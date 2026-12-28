@@ -50,7 +50,7 @@ use floti_protocol::channels::common::PermissionMode;
 
 use super::launch_folder::{ContextTold, HookState, HookStatus, write_context, write_status};
 use super::rules::{Action, Cause, Decision, LaunchRules, RULES_FILE, Reason, Rule, Verdict};
-use super::{ToolRule, antigravity, claude_code, codex};
+use super::{ToolRule, antigravity, claude_code, codex, pi};
 use crate::session::{BlockedKind, LAUNCH_DIR_ENV};
 
 pub use floti::FlotiFormat;
@@ -225,6 +225,12 @@ pub trait EventFormat: Send + Sync {
         None
     }
 
+    /// The file the agent keeps its conversation in, for an agent whose
+    /// events name it.
+    fn conversation_file(&self, _input: &[u8]) -> Option<String> {
+        None
+    }
+
     /// Whether the agent goes ahead on every answer short of a refusal, so
     /// that when the hook cannot decide (an event it cannot read, rules it
     /// cannot read, a fault of its own) it must refuse rather than ask. A
@@ -236,11 +242,12 @@ pub trait EventFormat: Send + Sync {
 
 /// The format `floti hook <name>` reads, or `None` for a name no format has.
 pub fn format(name: &str) -> Option<&'static dyn EventFormat> {
-    let formats: [&'static dyn EventFormat; 4] = [
+    let formats: [&'static dyn EventFormat; 5] = [
         &FlotiFormat,
         &claude_code::hook::ClaudeCodeFormat,
         &codex::hook::CodexFormat,
         &antigravity::hook::AntigravityFormat,
+        &pi::hook::PiFormat,
     ];
     formats.into_iter().find(|format| format.name() == name)
 }
@@ -367,6 +374,7 @@ pub fn handle(
         status: state.map(|state| HookStatus {
             state,
             conversation_id: event.conversation_id,
+            conversation_file: format.conversation_file(input),
             agent_pid: event.agent_pid,
             mode: format.mode_named(input),
             at_ms: now_ms,

@@ -1453,7 +1453,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   the rules, the launch folder's deny included, and gives no answer to what
   they do not name, in every mode as in Auto; the mode table decides the
   rest only for an agent with no modes of its own. It writes
-  `status.json` (state, blocked kind, conversation id, agent pid, the mode
+  `status.json` (state, blocked kind, conversation id and file, agent pid, the mode
   the agent says it runs in, time) through a temporary file and a rename, and
   for Claude Code `context.json`: the model's window and the variables that set
   the size it compacts at (`agent/claude_code/window.rs`). Rules it cannot read, events it
@@ -1462,6 +1462,18 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   rules cannot be read), never allow.
   It starts no process, opens no socket and reads nothing beyond the launch
   folder, since it runs once per tool call.
+- Pi has no hooks file, so the hook is run by an extension of Floti's own
+  (`agent/pi/extension/floti.ts`, given with `-e`), as `floti hook pi`: before
+  every tool call, and as a session starts, works, waits at a dialog, settles
+  and ends. A refusal stops the call with its reason, and an ask is Pi's own
+  `confirm`, refused where Pi has no dialog. A hook that is missing, fails,
+  prints nothing it knows or takes 30 s is an ask, or a refusal in Don't ask.
+  The record it leaves also names the session's file. The extension registers
+  Floti's tool families with `pi.registerMcpServer`, and answers Pi's question
+  about trusting a project for this session only: yes where nobody is at the
+  terminal or nothing in `.pi` starts a program, else it is Pi's to ask. What
+  only an extension can learn, the context's tokens and window and Pi's
+  commands, it keeps in the launch folder's `pi.json`.
 - Claude Code is hook-bound (`agent/claude_code`). Its binding writes the
   launch's `--settings` file, `settings.json` in the launch folder, with
   `floti hook claude-code` on SessionStart, UserPromptSubmit, PreToolUse,

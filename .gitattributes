@@ -28,3 +28,6 @@ crates/host/src/workspace/templates/starter/** text eol=lf
 # include_str! and written as they are.
 crates/host/src/agent/shipped_skills/** text eol=lf
 crates/host/src/server/features/artifacts/shipped/** text eol=lf
+
+# Floti's Pi extension is embedded with include_str! and written as it is.
+crates/host/src/agent/pi/extension/** text eol=lf

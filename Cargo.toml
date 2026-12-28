@@ -203,6 +203,8 @@ ts-rs = { version = "11", features = ["serde-compat", "no-serde-warnings"] }
 # uniffi-bindgen-react-native in packages/mobile is built on; they move
 # together.
 uniffi = { version = "=0.31.0", default-features = false }
+# The decomposed names macOS gives files; already in comrak's tree.
+unicode-normalization = "0.1"
 # WHATWG URLs, for a plugin isolate's URL and URLSearchParams.
 url = "=2.5.9"
 windows-sys = { version = "0.61", features = [

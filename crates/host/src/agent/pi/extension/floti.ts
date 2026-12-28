@@ -1,0 +1,358 @@
+/**
+ * Floti's extension for Pi, given to one launch with `-e`.
+ *
+ * Every tool call is put to `floti hook pi`, which answers by the launch's
+ * rules and mode; what the session is doing is reported through it too. It
+ * fails closed: a hook that is missing, fails, or answers something else is a
+ * question to the person, or a refusal in Don't ask.
+ *
+ * What Pi says only here, how full its context is and its commands, it keeps
+ * in `pi.json` in the launch folder for the host to read.
+ *
+ * It imports nothing from Pi, and is told everything by its environment. Pi
+ * runs it as it is, so it holds only TypeScript that erases to JavaScript.
+ */
+import { spawn, type ChildProcessByStdio } from 'node:child_process'
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { Readable, Writable } from 'node:stream'
+
+/** How long the hook may take over one event before it counts as failed. */
+const HOOK_DEADLINE_MS = 30_000
+
+/** More than any answer of the hook's. */
+const ANSWER_LIMIT = 64 * 1024
+
+/** How much of a call its dialog shows. */
+const SHOWN_LIMIT = 4_000
+
+/**
+ * How long Pi waits on one of Floti's tools, in seconds. A held call reports
+ * progress each minute, which starts the wait again; Pi's own limit is that
+ * same minute.
+ */
+const TOOL_TIMEOUT_SECS = 600
+
+/** The keys of a project's `.pi/settings.json` that load or name a program. */
+const PROGRAM_SETTINGS = [
+  'packages',
+  'extensions',
+  'npmCommand',
+  'shellPath',
+  'shellCommandPrefix',
+  'externalEditor',
+  'selfUpdateCommand'
+]
+
+// What is used of Pi's extension API (its `core/extensions/types.d.ts`).
+
+interface PiEvent {
+  type?: string
+  cwd?: string
+  kind?: string
+  toolName?: string
+  input?: unknown
+}
+
+interface PiCommand {
+  name: string
+  description?: string
+  source: string
+}
+
+interface PiContext {
+  cwd?: string
+  getContextUsage?(): { tokens: number | null; contextWindow: number } | undefined
+  hasUI?: boolean
+  signal?: AbortSignal | undefined
+  sessionManager?: { getSessionId(): string; getSessionFile(): string | undefined }
+  ui: {
+    confirm(title: string, message: string, options?: { signal?: AbortSignal }): Promise<boolean>
+    notify(message: string, type?: 'info' | 'warning' | 'error'): void
+  }
+}
+
+interface McpServer {
+  url: string
+  headers: Record<string, string>
+  exposure: 'direct'
+  timeout: number
+}
+
+export interface PiApi {
+  on(event: string, handler: (event: PiEvent, ctx: PiContext) => unknown): void
+  registerMcpServer(name: string, config: McpServer): void
+  getCommands(): PiCommand[]
+}
+
+/** How one run of the hook ended: what it printed and its code, or why there is neither. */
+type Ran = { code: number | null; out: string } | { problem: string }
+
+type Verdict = { answer: 'run' } | { answer: 'ask'; problem?: string } | { answer: 'refuse'; reason: string }
+
+export default function floti(pi: PiApi): void {
+  const program = process.env.FLOTI_PI_HOOK ?? ''
+  const dontAsk = process.env.FLOTI_PI_DONT_ASK === '1'
+  const unattended = process.env.FLOTI_PI_UNATTENDED === '1'
+  const missing = registerFamilies(pi, process.env.FLOTI_PI_FAMILIES)
+
+  const note = noteKeeper(pi, process.env.FLOTI_LAUNCH_DIR)
+
+  let running = false
+  let hooks: Promise<unknown> = Promise.resolve()
+  let dialogs: Promise<unknown> = Promise.resolve()
+
+  /** Runs the hook on `event`, after every run before it, so the last status written is the latest. */
+  const hook = (event: PiEvent, ctx: PiContext, more: Record<string, unknown> = {}): Promise<Ran> => {
+    const told = { event: event.type, pid: process.pid, cwd: ctx.cwd, ...conversation(ctx), ...more }
+    const ran = hooks.then(() => runHook(program, told))
+    hooks = ran
+    return ran
+  }
+
+  /** Asks the person in Pi's own dialog, one at a time. */
+  const ask = (event: PiEvent, ctx: PiContext, problem?: string): Promise<boolean> => {
+    const asked = dialogs.then(() =>
+      ctx.ui.confirm(titleOf(event), messageOf(event, problem), ctx.signal ? { signal: ctx.signal } : {})
+    )
+    dialogs = asked.catch(() => undefined)
+    return asked
+  }
+
+  pi.on('project_trust', (event, ctx) => ({
+    trusted: unattended || runsNothing(event.cwd ?? ctx.cwd) ? 'yes' : 'undecided'
+  }))
+
+  pi.on('session_start', (event, ctx) => {
+    void hook(event, ctx)
+    note(ctx)
+    if (missing.length > 0 && ctx.hasUI) {
+      ctx.ui.notify(`Pi did not take these Floti tools: ${missing.join(', ')}`, 'warning')
+    }
+  })
+  pi.on('agent_start', (event, ctx) => {
+    running = true
+    void hook(event, ctx)
+  })
+  pi.on('agent_settled', (event, ctx) => {
+    running = false
+    void hook(event, ctx)
+    note(ctx)
+  })
+  pi.on('ui_prompt_start', (event, ctx) => void hook(event, ctx, { kind: event.kind }))
+  pi.on('ui_prompt_end', (event, ctx) => void hook(event, ctx, { running }))
+  // Pi exits once this is done, so every report before it is out by then.
+  pi.on('session_shutdown', async (event, ctx) => {
+    await hook(event, ctx)
+  })
+
+  // Where a message has joined the conversation, or what counts of it has
+  // changed. Pi has not added one yet at its own `message_end`.
+  for (const event of ['turn_end', 'session_compact', 'session_tree', 'model_select']) {
+    pi.on(event, (_event, ctx) => note(ctx))
+  }
+
+  pi.on('tool_call', async (event, ctx) => {
+    note(ctx)
+    const ran = await hook(event, ctx, { toolName: event.toolName, input: event.input })
+    const verdict = verdictOf(ran, dontAsk)
+    if (verdict.answer === 'run') return undefined
+    if (verdict.answer === 'refuse') return { block: true, reason: verdict.reason }
+    if (!ctx.hasUI) {
+      return { block: true, reason: 'Floti asks a person about this, and nobody is here to answer.' }
+    }
+    const yes = await ask(event, ctx, verdict.problem).catch(() => false)
+    return yes === true ? undefined : { block: true, reason: 'It was not approved in Pi.' }
+  })
+}
+
+/** Registers each family in `families`, and answers the names Pi did not take. */
+function registerFamilies(pi: PiApi, families: string | undefined): string[] {
+  const missing: string[] = []
+  for (const [name, url] of Object.entries(record(parsed(families ?? '')) ?? {})) {
+    if (typeof url !== 'string') continue
+    try {
+      pi.registerMcpServer(name, {
+        url,
+        // Pi reads the variable; the token is in no config of its own.
+        headers: { Authorization: 'Bearer ${FLOTI_AGENT_TOKEN}' },
+        exposure: 'direct',
+        timeout: TOOL_TIMEOUT_SECS
+      })
+    } catch {
+      missing.push(name)
+    }
+  }
+  return missing
+}
+
+/**
+ * What keeps `pi.json` in the launch folder `folder`, whole or not at all, and
+ * only where it says something new. Nothing that goes wrong here reaches Pi.
+ */
+function noteKeeper(pi: PiApi, folder: string | undefined): (ctx: PiContext) => void {
+  let kept = ''
+  return (ctx) => {
+    if (!folder) return
+    const file = join(folder, 'pi.json')
+    const temporary = `${file}.${process.pid}.tmp`
+    try {
+      const usage = ctx.getContextUsage?.()
+      const text = JSON.stringify({
+        version: 1,
+        sessionId: ctx.sessionManager?.getSessionId(),
+        // Unknown until Pi's next answer after a compaction.
+        contextTokens: usage?.tokens ?? null,
+        contextWindow: usage?.contextWindow ?? null,
+        commands: pi.getCommands().map(({ name, description, source }) => ({ name, description, source }))
+      })
+      if (text === kept) return
+      writeFileSync(temporary, text)
+      renameSync(temporary, file)
+      kept = text
+    } catch {
+      // The next event writes it again.
+      try {
+        rmSync(temporary, { force: true })
+      } catch {
+        // It goes with the launch folder.
+      }
+    }
+  }
+}
+
+/** The conversation Pi is in, as far as it says. */
+function conversation(ctx: PiContext): { sessionId?: string | undefined; sessionFile?: string | undefined } {
+  try {
+    return { sessionId: ctx.sessionManager?.getSessionId(), sessionFile: ctx.sessionManager?.getSessionFile() }
+  } catch {
+    // A context Pi has replaced throws.
+    return {}
+  }
+}
+
+/** Runs `floti hook pi` with `event` on its input. It never rejects. */
+function runHook(program: string, event: Record<string, unknown>): Promise<Ran> {
+  return new Promise((resolve) => {
+    if (program === '') {
+      resolve({ problem: 'its hook is not set' })
+      return
+    }
+    let input: string
+    let child: ChildProcessByStdio<Writable, Readable, null>
+    try {
+      input = JSON.stringify(event)
+      child = spawn(program, ['hook', 'pi'], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })
+    } catch {
+      resolve({ problem: 'its hook could not run' })
+      return
+    }
+    let out = ''
+    const end = (ran: Ran): void => {
+      clearTimeout(deadline)
+      resolve(ran)
+    }
+    const stop = (problem: string): void => {
+      child.kill()
+      end({ problem })
+    }
+    const deadline = setTimeout(() => stop('its hook did not answer in time'), HOOK_DEADLINE_MS)
+    child.on('error', () => end({ problem: 'its hook could not run' }))
+    child.on('close', (code) => end({ code, out }))
+    // One that ended before it read its input: its code says how.
+    child.stdin.on('error', () => undefined)
+    child.stdout.setEncoding('utf8')
+    child.stdout.on('data', (text: string) => {
+      out += text
+      if (out.length > ANSWER_LIMIT) stop('its hook gave no answer')
+    })
+    child.stdin.end(input)
+  })
+}
+
+/** What becomes of a tool call the hook ended on as `ran` says. */
+function verdictOf(ran: Ran, dontAsk: boolean): Verdict {
+  const undecided = (problem: string): Verdict =>
+    dontAsk
+      ? { answer: 'refuse', reason: `Floti refused it: Floti could not check it, as ${problem}.` }
+      : { answer: 'ask', problem: `Floti could not check this, as ${problem}.` }
+  if ('problem' in ran) return undecided(ran.problem)
+  // The hook decided, and could not say what.
+  if (ran.code === 2) return { answer: 'refuse', reason: 'Floti refused it: its hook could not give its answer.' }
+  if (ran.code !== 0) return undecided('its hook failed')
+  const said = record(parsed(ran.out))
+  switch (said?.answer) {
+    case 'allow':
+    case 'none':
+      return { answer: 'run' }
+    case 'deny':
+      return { answer: 'refuse', reason: typeof said.reason === 'string' ? said.reason : 'Floti refused it.' }
+    case 'ask':
+      return dontAsk ? { answer: 'refuse', reason: "Floti refused it: Don't ask mode asks nobody." } : { answer: 'ask' }
+    default:
+      return undecided('its hook gave no answer')
+  }
+}
+
+/** Whether nothing in the project's `.pi` starts a program once the project is trusted. */
+function runsNothing(cwd: string | undefined): boolean {
+  if (cwd === undefined) return false
+  const own = join(cwd, '.pi')
+  // Its MCP servers are commands as well.
+  if (existsSync(join(own, 'extensions')) || existsSync(join(own, 'mcp.json'))) return false
+  const file = join(own, 'settings.json')
+  if (!existsSync(file)) return true
+  try {
+    const settings = record(parsed(readFileSync(file, 'utf8').replace(/^\uFEFF/, '')))
+    return settings !== undefined && PROGRAM_SETTINGS.every((key) => isNothing(settings[key]))
+  } catch {
+    return false
+  }
+}
+
+function isNothing(value: unknown): boolean {
+  return value === undefined || value === null || (Array.isArray(value) && value.length === 0)
+}
+
+function isShell(event: PiEvent): boolean {
+  return event.toolName === 'bash' || event.toolName === 'powershell'
+}
+
+/** Pi's own tools whose path says what they act on. Any other tool's input may hold more than a path. */
+const FILE_TOOLS = ['read', 'write', 'edit', 'grep', 'find', 'ls']
+
+function titleOf(event: PiEvent): string {
+  return isShell(event) ? 'Run this command?' : `Allow ${shown(event.toolName ?? 'this tool')}?`
+}
+
+/** What a call acts on: its command, the path of one of Pi's file tools, or else all it was given. */
+function messageOf(event: PiEvent, problem: string | undefined): string {
+  const input = record(event.input)
+  const isFile = FILE_TOOLS.includes(event.toolName ?? '')
+  const subject = isShell(event) ? input?.command : isFile ? input?.path : undefined
+  const text = shown(typeof subject === 'string' ? subject : (JSON.stringify(event.input) ?? ''))
+  const more = text.length - SHOWN_LIMIT
+  const cut = more > 0 ? `${text.slice(0, SHOWN_LIMIT)}\n(${more} more characters)` : text
+  return problem === undefined ? cut : `${cut}\n\n${problem}`
+}
+
+/** `text` with each character that is not seen, or that changes how the rest is, as its code. */
+function shown(text: string): string {
+  return text.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, (c) =>
+    c === '\n' || c === '\t' ? c : `<U+${(c.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}>`
+  )
+}
+
+function parsed(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
+
+function record(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined
+}

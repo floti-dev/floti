@@ -730,6 +730,7 @@ mod tests {
             hook: Some(HookStatus {
                 state,
                 conversation_id: Some("c-hook".into()),
+                conversation_file: None,
                 agent_pid: Some(5120),
                 mode: None,
                 at_ms: 77,
@@ -954,6 +955,7 @@ mod tests {
             hook: Some(HookStatus {
                 state: HookState::Working,
                 conversation_id: Some("c-first".into()),
+                conversation_file: None,
                 agent_pid: Some(700),
                 mode: None,
                 at_ms: 80,
@@ -1008,6 +1010,7 @@ mod tests {
             hook: Some(HookStatus {
                 state: HookState::Idle,
                 conversation_id: Some("c-resumed".into()),
+                conversation_file: None,
                 agent_pid: Some(4410),
                 mode: None,
                 at_ms: 5,

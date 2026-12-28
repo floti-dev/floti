@@ -1,0 +1,382 @@
+import { EventEmitter } from 'node:events'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { PassThrough } from 'node:stream'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import floti, { type PiApi } from '../../../crates/host/src/agent/pi/extension/floti'
+
+/**
+ * Floti's Pi extension, with Pi's API and `floti hook pi` faked: what it asks
+ * the hook, and what it does with each answer.
+ */
+
+const SOURCE = join(__dirname, '../../../crates/host/src/agent/pi/extension/floti.ts')
+
+/** One run of the hook, which ends when the test says. */
+class HookRun extends EventEmitter {
+  stdin = new PassThrough()
+  stdout = new PassThrough()
+  kill = vi.fn()
+
+  constructor(
+    readonly program: string,
+    readonly args: string[]
+  ) {
+    super()
+  }
+
+  sent(): Record<string, unknown> {
+    return JSON.parse(String(this.stdin.read())) as Record<string, unknown>
+  }
+
+  async answers(out: string, code = 0): Promise<void> {
+    if (out !== '') this.stdout.write(out)
+    await new Promise(setImmediate)
+    this.emit('close', code)
+  }
+}
+
+const runs = vi.hoisted(() => [] as unknown[]) as HookRun[]
+const starts = vi.hoisted(() => ({ throws: false }))
+vi.mock('node:child_process', () => ({
+  spawn: (program: string, args: string[]) => {
+    if (starts.throws) throw new Error('no such program')
+    const run = new HookRun(program, args)
+    runs.push(run)
+    return run
+  }
+}))
+
+type Handler = Parameters<PiApi['on']>[1]
+type Context = Parameters<Handler>[1]
+
+function load(env: Record<string, string> = {}, registerMcpServer: PiApi['registerMcpServer'] = vi.fn()) {
+  vi.stubEnv('FLOTI_PI_HOOK', '/a b/floti')
+  for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value)
+  const handlers = new Map<string, Handler>()
+  const getCommands = vi.fn<PiApi['getCommands']>(() => [])
+  floti({ on: (event, handler) => void handlers.set(event, handler), registerMcpServer, getCommands })
+  const confirm = vi.fn<Context['ui']['confirm']>(async () => true)
+  const notify = vi.fn()
+  const ctx: Context = {
+    cwd: '/work',
+    hasUI: true,
+    sessionManager: { getSessionId: () => 'p-1', getSessionFile: () => '/sessions/p-1.jsonl' },
+    ui: { confirm, notify }
+  }
+  const fire = (type: string, more: object = {}, context: Partial<Context> = {}): Promise<unknown> =>
+    Promise.resolve(handlers.get(type)!({ type, ...more }, { ...ctx, ...context }))
+  return { fire, confirm, notify, getCommands }
+}
+
+/** The hook's `n`th run, once it has started. */
+const run = (n: number): Promise<HookRun> =>
+  vi.waitFor(() => {
+    const found = runs[n]
+    if (!found) throw new Error(`the hook has not run ${n + 1} times`)
+    return found
+  })
+
+const BASH = { toolName: 'bash', input: { command: 'make' } }
+
+beforeEach(() => {
+  runs.length = 0
+  starts.throws = false
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+})
+
+describe('a tool call', () => {
+  it('is put to floti hook pi with its input and the conversation it is in', async () => {
+    const pi = load()
+    const done = pi.fire('tool_call', BASH)
+    const hook = await run(0)
+    expect([hook.program, hook.args]).toEqual(['/a b/floti', ['hook', 'pi']])
+    expect(hook.sent()).toEqual({
+      event: 'tool_call',
+      pid: process.pid,
+      cwd: '/work',
+      sessionId: 'p-1',
+      sessionFile: '/sessions/p-1.jsonl',
+      ...BASH
+    })
+    await hook.answers('{"answer":"allow"}\n')
+    expect(await done).toBeUndefined()
+  })
+
+  it.each([
+    ['allow', { answer: 'allow' }, undefined],
+    ['no answer', { answer: 'none' }, undefined],
+    ['a refusal', { answer: 'deny', reason: 'Floti refused it: why.' }, { block: true, reason: 'Floti refused it: why.' }]
+  ])('does what %s says and asks nobody', async (_name, answer, result) => {
+    const pi = load()
+    const done = pi.fire('tool_call', BASH)
+    await (await run(0)).answers(JSON.stringify(answer))
+    expect(await done).toEqual(result)
+    expect(pi.confirm).not.toHaveBeenCalled()
+  })
+
+  it("asks in Pi's own dialog, and runs only on a yes", async () => {
+    const pi = load()
+    const refused = { block: true, reason: 'It was not approved in Pi.' }
+    const answers: [() => Promise<boolean>, unknown][] = [
+      [async () => true, undefined],
+      [async () => false, refused],
+      [() => Promise.reject(new Error('the dialog went')), refused]
+    ]
+    for (const [n, [answer, result]] of answers.entries()) {
+      pi.confirm.mockImplementationOnce(answer)
+      const signal = new AbortController().signal
+      const done = pi.fire('tool_call', BASH, { signal })
+      await (await run(n)).answers('{"answer":"ask"}')
+      expect(await done).toEqual(result)
+      expect(pi.confirm).toHaveBeenLastCalledWith('Run this command?', 'make', { signal })
+    }
+  })
+
+  it('that is asked about is refused where Pi has no dialog', async () => {
+    const pi = load()
+    const done = pi.fire('tool_call', BASH, { hasUI: false })
+    await (await run(0)).answers('{"answer":"ask"}')
+    expect(await done).toMatchObject({ block: true })
+    expect(pi.confirm).not.toHaveBeenCalled()
+  })
+
+  it('is asked about one at a time', async () => {
+    const pi = load()
+    let first!: (yes: boolean) => void
+    pi.confirm.mockImplementationOnce(() => new Promise((resolve) => (first = resolve)))
+    const one = pi.fire('tool_call', BASH)
+    await (await run(0)).answers('{"answer":"ask"}')
+    const two = pi.fire('tool_call', { toolName: 'write', input: { path: 'a.txt' } })
+    await (await run(1)).answers('{"answer":"ask"}')
+    expect(pi.confirm).toHaveBeenCalledTimes(1)
+    first(false)
+    expect(await one).toMatchObject({ block: true })
+    expect(await two).toBeUndefined()
+    expect(pi.confirm).toHaveBeenLastCalledWith('Allow write?', 'a.txt', {})
+  })
+
+  it.each([
+    ['mcp__docs__run', { path: '.', command: 'rm -rf x' }],
+    ['deploy', { path: '.', to: 'production' }]
+  ])('shows all that %s was given, whatever path is in it', async (toolName, input) => {
+    const pi = load()
+    const done = pi.fire('tool_call', { toolName, input })
+    await (await run(0)).answers('{"answer":"ask"}')
+    await done
+    expect(pi.confirm).toHaveBeenLastCalledWith(`Allow ${toolName}?`, JSON.stringify(input), {})
+  })
+
+  it('shows what cannot be seen in it, and how much is left out', async () => {
+    const pi = load()
+    const ask = async (n: number, command: string): Promise<string> => {
+      const done = pi.fire('tool_call', { toolName: 'powershell', input: { command } })
+      await (await run(n)).answers('{"answer":"ask"}')
+      await done
+      return pi.confirm.mock.lastCall![1]
+    }
+    expect(await ask(0, 'a\n\tb \u202e\x1b[2Jc')).toBe('a\n\tb <U+202E><U+001B>[2Jc')
+    expect(await ask(1, 'x'.repeat(4_005))).toBe(`${'x'.repeat(4_000)}\n(5 more characters)`)
+  })
+})
+
+describe('a hook that gives no answer', () => {
+  const failures: [string, (hook: HookRun) => unknown][] = [
+    ['fails', (hook) => hook.answers('{"answer":"allow"}', 1)],
+    ['is killed', (hook) => hook.emit('close', null)],
+    ['prints nothing', (hook) => hook.answers('')],
+    ['prints junk', (hook) => hook.answers('allow')],
+    ['prints another answer', (hook) => hook.answers('{"answer":"yes"}')],
+    ['prints without end', (hook) => hook.answers('x'.repeat(70_000))],
+    ['cannot start', (hook) => hook.emit('error', new Error('ENOENT'))]
+  ]
+
+  it.each(failures)('and %s is a question, or a refusal in Don’t ask', async (_name, fail) => {
+    const pi = load()
+    pi.confirm.mockResolvedValueOnce(false)
+    const asked = pi.fire('tool_call', BASH)
+    await fail(await run(0))
+    expect(await asked).toMatchObject({ block: true })
+    expect(pi.confirm.mock.lastCall![1]).toMatch(/^make\n\nFloti could not check this/)
+
+    const strict = load({ FLOTI_PI_DONT_ASK: '1' })
+    const refused = strict.fire('tool_call', BASH)
+    await fail(await run(1))
+    expect(await refused).toMatchObject({ block: true, reason: expect.stringMatching(/^Floti refused it/) })
+    expect(strict.confirm).not.toHaveBeenCalled()
+  })
+
+  it('and was never named, or throws as it starts, is a question', async () => {
+    const unnamed = load({ FLOTI_PI_HOOK: '' })
+    await unnamed.fire('tool_call', BASH)
+    expect(unnamed.confirm).toHaveBeenCalledTimes(1)
+    starts.throws = true
+    const broken = load()
+    await broken.fire('tool_call', BASH)
+    expect(broken.confirm).toHaveBeenCalledTimes(1)
+  })
+
+  it('and passes its deadline is ended and is a question', async () => {
+    vi.useFakeTimers()
+    const pi = load()
+    const done = pi.fire('tool_call', BASH)
+    await vi.advanceTimersByTimeAsync(29_999)
+    expect(pi.confirm).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    await done
+    expect(runs[0]!.kill).toHaveBeenCalled()
+    expect(pi.confirm).toHaveBeenCalledTimes(1)
+  })
+
+  it('and ends with exit 2 is a refusal: it decided, and could not say what', async () => {
+    const pi = load()
+    const done = pi.fire('tool_call', BASH)
+    await (await run(0)).answers('', 2)
+    expect(await done).toMatchObject({ block: true })
+    expect(pi.confirm).not.toHaveBeenCalled()
+  })
+})
+
+describe('what the session is doing', () => {
+  it('is reported one event after another, as Pi says it', async () => {
+    const pi = load()
+    void pi.fire('session_start')
+    void pi.fire('agent_start')
+    void pi.fire('ui_prompt_start', { kind: 'confirm' })
+    void pi.fire('ui_prompt_end')
+    void pi.fire('agent_settled')
+    void pi.fire('ui_prompt_end')
+    const shutdown = pi.fire('session_shutdown')
+    const sent: unknown[] = []
+    for (let n = 0; n < 7; n++) {
+      const hook = await run(n)
+      expect(runs).toHaveLength(n + 1)
+      const { event, kind, running, sessionId } = hook.sent()
+      expect(sessionId).toBe('p-1')
+      sent.push([event, kind ?? running])
+      await hook.answers('')
+    }
+    await shutdown
+    expect(sent).toEqual([
+      ['session_start', undefined],
+      ['agent_start', undefined],
+      ['ui_prompt_start', 'confirm'],
+      ['ui_prompt_end', true],
+      ['agent_settled', undefined],
+      ['ui_prompt_end', false],
+      ['session_shutdown', undefined]
+    ])
+  })
+})
+
+describe('what Pi says of its context and its commands', () => {
+  const folder = (): string => mkdtempSync(join(tmpdir(), 'pi launch '))
+  const kept = (launch: string): unknown => JSON.parse(readFileSync(join(launch, 'pi.json'), 'utf8'))
+
+  it('is kept whole in the launch folder as a session starts and wherever it changes', async () => {
+    const launch = folder()
+    const pi = load({ FLOTI_LAUNCH_DIR: launch })
+    const skill = { name: 'skill:tidy', description: 'Tidies', source: 'skill' }
+    pi.getCommands.mockReturnValue([{ ...skill, sourceInfo: { path: '/x' } } as typeof skill])
+    // No model yet.
+    await pi.fire('session_start')
+    const none = { version: 1, sessionId: 'p-1', contextTokens: null, contextWindow: null, commands: [skill] }
+    expect(kept(launch)).toEqual(none)
+
+    let tokens = 0
+    for (const event of ['tool_call', 'turn_end', 'session_compact', 'session_tree', 'model_select', 'agent_settled']) {
+      tokens += 10
+      const usage = { tokens, contextWindow: 200 }
+      void pi.fire(event, {}, { getContextUsage: () => usage })
+      expect(kept(launch), event).toEqual({ ...none, contextTokens: tokens, contextWindow: 200 })
+    }
+    void pi.fire('session_compact', {}, { getContextUsage: () => ({ tokens: null, contextWindow: 200 }) })
+    expect(kept(launch)).toEqual({ ...none, contextWindow: 200 })
+    expect(readdirSync(launch)).toEqual(['pi.json'])
+  })
+
+  it('stops nothing where it cannot be kept', async () => {
+    const pi = load({ FLOTI_LAUNCH_DIR: join(folder(), 'gone') })
+    const done = pi.fire('tool_call', BASH)
+    await (await run(0)).answers('{"answer":"allow"}')
+    expect(await done).toBeUndefined()
+  })
+})
+
+describe('the tool families', () => {
+  const FAMILIES = JSON.stringify({ 'floti-agents': 'http://127.0.0.1:9/agents', 'floti-browser': 'http://127.0.0.1:9/browser' })
+
+  it('are registered with Pi, which reads the token itself', () => {
+    const register = vi.fn<PiApi['registerMcpServer']>()
+    load({ FLOTI_PI_FAMILIES: FAMILIES, FLOTI_AGENT_TOKEN: 'a-token' }, register)
+    expect(register.mock.calls).toEqual(
+      [
+        ['floti-agents', 'http://127.0.0.1:9/agents'],
+        ['floti-browser', 'http://127.0.0.1:9/browser']
+      ].map(([name, url]) => [
+        name,
+        { url, headers: { Authorization: 'Bearer ${FLOTI_AGENT_TOKEN}' }, exposure: 'direct', timeout: 600 }
+      ])
+    )
+    expect(JSON.stringify(register.mock.calls)).not.toContain('a-token')
+  })
+
+  it('that Pi does not take are named to the user, and the rest still work', async () => {
+    const register = vi.fn<PiApi['registerMcpServer']>((name) => {
+      if (name === 'floti-agents') throw new Error('taken')
+    })
+    const pi = load({ FLOTI_PI_FAMILIES: FAMILIES }, register)
+    expect(register).toHaveBeenCalledTimes(2)
+    void pi.fire('session_start')
+    expect(pi.notify).toHaveBeenCalledWith('Pi did not take these Floti tools: floti-agents', 'warning')
+  })
+
+  it('are none where the launch has none', () => {
+    const register = vi.fn<PiApi['registerMcpServer']>()
+    load({ FLOTI_PI_FAMILIES: '{}' }, register)
+    load({}, register)
+    expect(register).not.toHaveBeenCalled()
+  })
+})
+
+describe('trusting a project', () => {
+  function project(files: Record<string, string>): string {
+    const cwd = mkdtempSync(join(tmpdir(), 'pi project '))
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(cwd, name)), { recursive: true })
+      writeFileSync(join(cwd, name), text)
+    }
+    return cwd
+  }
+
+  it.each([
+    ['skills alone', { '.agents/skills/a/SKILL.md': '' }, 'yes'],
+    ['settings that run nothing', { '.pi/settings.json': '{"theme":"dark","packages":[]}' }, 'yes'],
+    ['an extension', { '.pi/extensions/a.ts': '' }, 'undecided'],
+    ['a package', { '.pi/settings.json': '{"packages":["npm:a"]}' }, 'undecided'],
+    ['an extension named in its settings', { '.pi/settings.json': '{"extensions":["../a.ts"]}' }, 'undecided'],
+    ['a shell of its own', { '.pi/settings.json': '{"shellPath":"./sh"}' }, 'undecided'],
+    ['settings that do not read', { '.pi/settings.json': '{' }, 'undecided'],
+    ['MCP servers', { '.pi/mcp.json': '{}' }, 'undecided']
+  ])('with %s', async (_name, files, trusted) => {
+    const cwd = project(files)
+    // For this session only: nothing asks Pi to remember it.
+    expect(await load().fire('project_trust', { cwd })).toEqual({ trusted })
+    const unattended = load({ FLOTI_PI_UNATTENDED: '1' })
+    expect(await unattended.fire('project_trust', { cwd })).toEqual({ trusted: 'yes' })
+  })
+})
+
+it('runs as it is written: its types erase, and it imports only from Node', () => {
+  const source = readFileSync(SOURCE, 'utf8')
+  const run = stripTypeScriptTypes(source)
+  const from = [...run.matchAll(/^import .* from '(.+)'/gm)].map((match) => match[1])
+  expect(from.length).toBeGreaterThan(0)
+  expect(from.filter((name) => !name!.startsWith('node:'))).toEqual([])
+})

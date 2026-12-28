@@ -161,6 +161,9 @@ pub fn write_whole(path: &Path, contents: &[u8]) -> std::io::Result<()> {
 pub struct HookStatus {
     pub state: HookState,
     pub conversation_id: Option<String>,
+    /// The file the agent keeps that conversation in, when its event named
+    /// it.
+    pub conversation_file: Option<String>,
     /// The agent's own process, when its event gave it; `None` otherwise,
     /// and the record then belongs to the session's program as long as it
     /// runs.
@@ -193,6 +196,8 @@ struct StatusForm {
     message: Option<String>,
     #[serde(default)]
     conversation_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    conversation_file: Option<String>,
     #[serde(default)]
     agent_pid: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -240,6 +245,7 @@ impl HookStatus {
             blocked,
             message,
             conversation_id: self.conversation_id.clone(),
+            conversation_file: self.conversation_file.clone(),
             agent_pid: self.agent_pid,
             mode: self.mode,
             at_ms: self.at_ms,
@@ -269,6 +275,7 @@ impl HookStatus {
         Some(Self {
             state,
             conversation_id: form.conversation_id.filter(|id| !id.is_empty()),
+            conversation_file: form.conversation_file,
             agent_pid: form.agent_pid,
             mode: form.mode,
             at_ms: form.at_ms,
@@ -531,6 +538,7 @@ mod tests {
             let status = HookStatus {
                 state,
                 conversation_id: Some("c-1".into()),
+                conversation_file: Some("/c/c-1.jsonl".into()),
                 agent_pid: Some(4068),
                 mode: Some(PermissionMode::Plan),
                 at_ms: 1_800_000_000_000,
@@ -544,6 +552,7 @@ mod tests {
             Some(HookStatus {
                 state: HookState::Idle,
                 conversation_id: None,
+                conversation_file: None,
                 agent_pid: None,
                 mode: None,
                 at_ms: 5,
