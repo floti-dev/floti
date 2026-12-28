@@ -1142,7 +1142,9 @@ option open and is what makes the app genuinely portable.
 
 **The host's update check, at most once a day to floti.dev and to the
 GitHub release it names, is the only request Floti makes on its own
-initiative; the app itself contacts nothing.
+initiative, but for one: on Linux, and on Windows where it has no
+spelling checker for your language, the app downloads that language's
+dictionary from Google once.
 Everything else on the network happens because you asked for it: Check
 now and Update ask the host to check or to update, the browser pane
 fetches the page you navigate to, a plugin you added reaches the hosts
@@ -1179,13 +1181,20 @@ about the user's own `gh`: Floti no longer runs it.
   day while its `updateCheck` setting is on, and installs a newer floti it
   finds after its signature and SHA-256 checks, relaunching on it through the
   session keeper so no session ends ([PACKAGING.md](PACKAGING.md#the-hosts-own-update)).
-  It is the one automatic contact: floti.dev's `update.json`, and the GitHub
+  It is the host's one automatic contact: floti.dev's `update.json`, and the GitHub
   release it names when there is a newer floti. The app contacts nothing
-  itself (2026-11-12): it hears of a newer release on the host's
+  about updates (2026-11-12): it hears of a newer release on the host's
   `update:state`, and Check now and Update are requests to the host
   (`update:check`, `update:install`), unthrottled and with the tick off.
   `updateCheck` governs whether anything asks by itself, not whether the
   user may, so with it off nothing leaves the machine unasked for.
+- **The spelling dictionary** (2026-12-27) is Chromium's own request, read in
+  the source of Electron 43.8.10 (Chromium 150, `SpellcheckHunspellDictionary`).
+  macOS checks with the system's checker and never downloads. Windows checks
+  with its own too, and only for a language it has no checker for does the app
+  fetch a Hunspell dictionary, as it does for every language on Linux: a file
+  named for the language, from `redirector.gvt1.com`, kept in the app's data
+  folder and not asked for again. It sends no cookie and nothing that was typed.
 - **A relay** is contacted only by a host whose `reachAnywhere` setting is on,
   which it is not until the user or an agent of theirs turns it on: all of iroh's public ones, to find
   the nearest and stay connected to it, or only the user's own (`reachRelay`).

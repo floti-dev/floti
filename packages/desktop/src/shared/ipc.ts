@@ -95,6 +95,7 @@ import type {
 } from '@floti/core/types'
 import type { PanelKeyHeard, PanelKeysState, PanelKeysUsable } from './panelKeys'
 import type { PanelDragAt, PanelWindowMoved, PanelWindowPlace } from './panelWindows'
+import type { TextMenuAct, TextMenuAsk } from './textMenu'
 
 export type { LocalHostRestartOffer }
 import type { BrowserCommand } from './browserKeys'
@@ -1341,7 +1342,9 @@ export interface IpcRequests {
    *
    * **The host's update check, at most once a day to floti.dev and to the
    * GitHub release it names, is the only request Floti makes on its own
-   * initiative; the app itself contacts nothing.
+   * initiative, but for one: on Linux, and on Windows where it has no
+   * spelling checker for your language, the app downloads that language's
+   * dictionary from Google once.
    * Everything else on the network happens because you asked for it: Check
    * now and Update ask the host to check or to update, the browser pane
    * fetches the page you navigate to, a plugin you added reaches the hosts
@@ -2367,6 +2370,8 @@ export interface IpcSends {
   'panelWindow:close': { name: string }
   /** Where the pointer of a panel's drag is. */
   'panelWindow:drag': { at: PanelDragAt }
+  /** What was chosen in the menu of a right click on text, in the panel's window it names or the one that sends it. */
+  'textMenu:act': { window?: string; act: TextMenuAct }
   /** Forget one page from the browser's history: Shift+Delete on a suggestion. */
   'browser:forget': { url: string }
   /** Forget the browser's whole history: the More menu's Clear browsing history. */
@@ -2460,6 +2465,8 @@ export interface IpcEvents {
   'panelWindow:closed': { name: string }
   /** A panel's window came to rest somewhere else, or fills its screen or no longer does. */
   'panelWindow:moved': PanelWindowMoved
+  /** A right click on text in a field, or on selected text, in this window or a panel's (`main/textMenu.ts`). */
+  'textMenu:asked': TextMenuAsk
   /**
    * The session index moved. Pushed rather than polled: the file is shared
    * with every `claude` on the machine, so the change that matters most is the
@@ -2926,6 +2933,7 @@ export const SEND_CHANNELS = Object.keys({
   'panelWindow:show': true,
   'panelWindow:close': true,
   'panelWindow:drag': true,
+  'textMenu:act': true,
   'browser:forget': true,
   'browser:clearHistory': true,
   'browser:layer': true,
@@ -2960,6 +2968,7 @@ export const EVENT_CHANNELS = Object.keys({
   'panelWindow:closing': true,
   'panelWindow:closed': true,
   'panelWindow:moved': true,
+  'textMenu:asked': true,
   'history:changed': true,
   'archive:changed': true,
   'route:state': true,

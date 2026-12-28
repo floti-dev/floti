@@ -763,6 +763,11 @@ came to, through a relay (`pushRelay`) and the phone's push service.
     the web pages of that window only. A lint rule refuses the globals in
     `packages/ui`. A terminal is opened again in its new document
     (`followTerminals`), which `patches/` makes xterm follow.
+  - A right click on text that nothing in the page answered opens the window's
+    menu (`app/TextMenu.tsx`): the spelling of the word under it, then Cut, Copy,
+    Paste and Select all. Main hears from Chromium what applies and does what is
+    chosen as Chromium's own editing (`main/textMenu.ts`), so undo has it. The
+    terminal, and the pages in frames, keep their own right click.
   - Main holds a window that somebody closes until its panel is out, for two
     seconds. The page navigating or crashing ends them all.
   - Floti's window is not slowed in the background while one is open: every timer

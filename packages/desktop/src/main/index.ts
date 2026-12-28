@@ -71,6 +71,7 @@ import { createMenuLayers } from './menuLayer'
 import { createPanelKeys } from './panelKeys'
 import { createPanelDrag } from './panelDrag'
 import { createPanelWindows, type PanelWindows } from './panelWindows'
+import { followTextMenu } from './textMenu'
 import { browserAvailability, readAppArmorRestricts, withBrowserAvailability } from './browser-sandbox'
 import { installIpcRecorder } from './ipc-recorder'
 import { followHostUpdate } from './update'
@@ -498,6 +499,7 @@ function startApp(options: AppOptions = {}): void {
       followInput(webContents, (type) => lastUse.input(type))
       followPanelKeys(made)
       followMouseButtons(made, name)
+      followTextMenu(webContents, (menu) => emit(win, 'textMenu:asked', { ...menu, window: name }))
       made.on('focus', () => lastUse.front())
     },
     onLeaving: (name) => browsers.leaveWindow(name),
@@ -922,6 +924,7 @@ function startApp(options: AppOptions = {}): void {
     followPresses(shellWindow.webContents)
     panelWindows.follow(shellWindow)
     followPanelKeys(shellWindow)
+    followTextMenu(shellWindow.webContents, (menu) => emit(shellWindow, 'textMenu:asked', menu))
 
     shellWindow.on('resize', scheduleBoundsPersist)
     shellWindow.on('move', scheduleBoundsPersist)
@@ -960,6 +963,7 @@ function startApp(options: AppOptions = {}): void {
     }
     const page = createWindow('setup', null, windowTheme())
     setupWin = page
+    followTextMenu(page.webContents, (menu) => emit(page, 'textMenu:asked', menu))
     page.on('closed', () => {
       if (setupWin === page) setupWin = null
     })
