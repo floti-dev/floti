@@ -1267,6 +1267,37 @@ fn a_composed_projects_skills_are_read_unasked_in_every_mode_unless_a_rule_denie
 }
 
 #[test]
+fn what_floti_gives_a_launch_is_read_unasked_from_a_launch_folder_with_a_short_name() {
+    let own = home()
+        .with_file_name("SOMEON~1")
+        .join("floti data")
+        .join("launches")
+        .join("launch-1");
+    let overlay = own.join("overlays").join("my-workspace");
+    let read = |denied: &[&str], path: &Path| {
+        let composition = Composition {
+            artifacts_skill: true,
+            disallowed_tools: denied.iter().map(|rule| (*rule).to_owned()).collect(),
+            ..Composition::default()
+        };
+        let skills = [(overlay.clone(), PathBuf::from("skills"))];
+        let rules = launch_rules(&work("my app"), &own, &composition, &skills, &home()).unwrap();
+        rules.decide(&Action::Read {
+            path: path.to_str().unwrap().to_owned(),
+        })
+    };
+    for file in [
+        own.join("pictures").join("a.png"),
+        own.join("floti-app/skills/floti-artifacts/SKILL.md"),
+        overlay.join("skills").join("plan").join("SKILL.md"),
+    ] {
+        assert_eq!(read(&[], &file), Decision::Allow, "{}", file.display());
+        assert_eq!(read(&["read(**)"], &file), Decision::Deny);
+    }
+    assert_eq!(read(&[], &own.join(RULES_FILE)), Decision::Ask);
+}
+
+#[test]
 fn the_hook_starts_no_process_and_reaches_no_network() {
     // What runs in `floti hook`: its module, its formats, the edits a
     // request would make, and the launch folder's status, rules and request

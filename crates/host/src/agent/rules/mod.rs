@@ -25,11 +25,12 @@
 //!
 //! An action the matcher cannot read with confidence (a command line it
 //! cannot split, a path it cannot place) is never allowed by a rule, and a
-//! deny or ask rule that might name it does. A command line that cannot be
-//! split at all is never allowed: in Auto it is denied when a deny rule
-//! might name it and deferred otherwise; in the other modes it is asked
-//! about, or denied where the mode refuses commands or a rule denies every
-//! command.
+//! deny or ask rule that might name it does. A path with a Windows short name
+//! in it is allowed only by a rule that spells that name alike. A command
+//! line that cannot be split at all is never allowed: in Auto it is denied
+//! when a deny rule might name it and deferred otherwise; in the other modes
+//! it is asked about, or denied where the mode refuses commands or a rule
+//! denies every command.
 //!
 //! Deny and ask rules also see through a wrapper (`env rm`, `sudo rm`,
 //! `xargs rm`) and into a literal script handed to a shell (`bash -c`,
@@ -166,7 +167,8 @@ pub fn judge(
             rules,
             mode,
             Kind::Read,
-            folders.resolve(path),
+            Some(path),
+            Some(folders.working_place()),
             folders,
             || Acted::Read(path.clone()),
         ),
@@ -174,7 +176,8 @@ pub fn judge(
             rules,
             mode,
             Kind::Write,
-            folders.resolve(path),
+            Some(path),
+            Some(folders.working_place()),
             folders,
             || Acted::Write(path.clone()),
         ),
@@ -261,15 +264,19 @@ fn mode_default(mode: PermissionMode, kind: Kind, inside: Option<bool>) -> Decis
     }
 }
 
-/// A read or write of `path`, `None` when it could not be placed.
+/// A read or write of `path`, taken from the folder `from` when relative.
+/// `None` for a path the action does not spell out.
 fn decide_path(
     rules: &RuleSet,
     mode: PermissionMode,
     kind: Kind,
-    path: Option<Absolute>,
+    path: Option<&str>,
+    from: Option<&Absolute>,
     folders: &SessionFolders,
     acted: impl FnOnce() -> Acted,
 ) -> Verdict {
+    let spelled = path.and_then(|path| folders.spelled_from(path, from));
+    let path = path.and_then(|path| folders.resolve_from(path, from));
     let named = first_rule(rules, kind, |subject, lenient| {
         let Subject::Path(pattern) = subject else {
             return false;
@@ -278,12 +285,18 @@ fn decide_path(
             Some(path) => folders
                 .pattern(pattern)
                 .map_or(lenient, |pattern| folders.names(&pattern, path, lenient)),
-            None => pattern == "**" || lenient,
+            None if pattern == "**" || lenient => true,
+            None => spelled.as_ref().is_some_and(|path| {
+                folders
+                    .pattern(pattern)
+                    .is_some_and(|pattern| folders.names_as_spelled(&pattern, path))
+            }),
         }
     });
-    // A rule covering every path names an unplaced one surely; any other
-    // only might.
+    // A rule covering every path names an unplaced one surely, as an allow
+    // rule that spells it alike does; a deny or ask rule only might.
     if let (None, Some((effect, rule))) = (&path, named)
+        && effect != Effect::Allow
         && !matches!(rule.subject(), Subject::Path(pattern) if pattern == "**")
     {
         return Verdict::new(effect.into(), || Reason {
@@ -374,10 +387,7 @@ impl Line<'_> {
                         Redirect::Write(word) if !is_sink(word) => (Kind::Write, word),
                         Redirect::Write(_) => return None,
                     };
-                    let path = word
-                        .exact
-                        .then(|| self.folders.resolve_from(&word.text, from))
-                        .flatten();
+                    let path = word.exact.then_some(word.text.as_str());
                     let acted = || match kind {
                         Kind::Read => Acted::Read(word.raw.clone()),
                         _ => Acted::Write(word.raw.clone()),
@@ -387,6 +397,7 @@ impl Line<'_> {
                         self.mode,
                         kind,
                         path,
+                        from,
                         self.folders,
                         acted,
                     ))
