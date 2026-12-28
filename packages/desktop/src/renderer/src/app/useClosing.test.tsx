@@ -1,15 +1,14 @@
 import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { arrangementOf, closePanel, EMPTY_ARRANGEMENT, openPanel, paneId, panelsOf, type PanelRef, type TerminalRef } from '@floti/core/types'
-import { arrangementOnShow, closeEverywhere, type Arrangements, type OutPanel, type PageRef } from './arrangements'
+import { arrangementOnShow, type Arrangements, type OutPanel, type PageRef } from './arrangements'
 import { bridge } from './bridge.testkit'
-import { disposeShell, holdsShell } from './pterms'
+import { disposeShell } from './pterms'
 import { useClosing } from './useClosing'
 
 vi.mock('./bridge', () => import('./bridge.testkit'))
 vi.mock('./pterms', () => ({
   disposeShell: vi.fn(() => Promise.resolve()),
-  holdsShell: vi.fn(() => true),
   shellRuns: () => true,
   terminalShellKey: (id: number) => `terminal:${String(id)}`
 }))
@@ -28,7 +27,7 @@ function openWindow(panels: PanelRef[], { elsewhere = [], out = [], page = null,
     recent: ['other']
   }
   const closedAt: string[] = []
-  const did = { forget: vi.fn(), closePage: vi.fn(), notNow: vi.fn(), forgetAgentPage: vi.fn() }
+  const did = { forget: vi.fn(), closePage: vi.fn(), notNow: vi.fn(), forgetAgentPage: vi.fn(), onProblem: vi.fn() }
   const { result } = renderHook(() =>
     useClosing({
       arrangements: {
@@ -51,7 +50,10 @@ function openWindow(panels: PanelRef[], { elsewhere = [], out = [], page = null,
   return { did, closedAt, result, onShow: () => panelsOf(onShow), window: () => window }
 }
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.clearAllMocks()
+  bridge.reset()
+})
 
 describe('closing a panel', () => {
   it('ends no session and no terminal: both run on', () => {
@@ -94,22 +96,27 @@ describe('closing a panel', () => {
   })
 })
 
-it('ends a terminal that was not drawn here on its host', () => {
-  vi.mocked(holdsShell).mockReturnValueOnce(false)
-  bridge.reset()
-  bridge.answer('pterm:close', () => undefined)
-  const { result } = openWindow([])
-  act(() => result.current.endTerminal(terminal))
-  expect(bridge.invoked('pterm:close')).toEqual([{ id: 5 }])
-  expect(disposeShell).not.toHaveBeenCalled()
-})
+describe('ending a terminal', () => {
+  it.each([
+    [terminal, null],
+    [{ ...terminal, startedAtMs: 40 }, 40]
+  ])('ends it on its host by its number and start, lets go of its shell and closes it in every arrangement', async (ref, startedAtMs) => {
+    bridge.answer('pterm:close', () => undefined)
+    const { result, window } = openWindow([], { elsewhere: [ref] })
+    await act(async () => result.current.endTerminal(ref))
+    expect(bridge.invoked('pterm:close')).toEqual([{ id: 5, startedAtMs }])
+    expect(disposeShell).toHaveBeenCalledExactlyOnceWith('terminal:3', 'local')
+    expect(panelsOf(arrangementOnShow({ ...window(), shown: 'other' }))).toEqual([])
+  })
 
-it('ending a terminal ends its shell and closes it in every arrangement', () => {
-  const { result, window } = openWindow([], { elsewhere: [terminal] })
-  act(() => result.current.endTerminal(terminal))
-  expect(disposeShell).toHaveBeenCalledExactlyOnceWith('terminal:3', 'local')
-  expect(window()).toEqual(closeEverywhere(window(), 'terminal:3'))
-  expect(panelsOf(arrangementOnShow({ ...window(), shown: 'other' }))).toEqual([])
+  it('says why its host would not, and leaves its panel and its shell', async () => {
+    bridge.answer('pterm:close', () => Promise.reject(new Error('It would not end.')))
+    const { did, result, window } = openWindow([], { elsewhere: [terminal] })
+    await act(async () => result.current.endTerminal(terminal))
+    expect(did.onProblem).toHaveBeenLastCalledWith('It would not end.')
+    expect(disposeShell).not.toHaveBeenCalled()
+    expect(panelsOf(arrangementOnShow({ ...window(), shown: 'other' }))).toEqual([terminal])
+  })
 })
 
 describe('closing the page over the panels', () => {

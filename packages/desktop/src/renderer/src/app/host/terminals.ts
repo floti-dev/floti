@@ -304,6 +304,35 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
   const ownOf = (path: string): Shell | undefined =>
     [...open.values()].find((shell) => !shell.separate && shell.path === path)
 
+  /** Ends a terminal on its host, or says why it was not. */
+  const end = async (id: number): Promise<void> => {
+    const connection = deps.current()
+    if (connection === null) throw new Error('The terminal was not ended: its host is not connected.')
+    try {
+      await connection.request('pterm:close', { id })
+    } catch (error) {
+      failed('pterm:close')(error)
+      throw error
+    }
+  }
+
+  /**
+   * Ends the terminal with this number and start, drawn here or not, and lets go of it once its host has. One the
+   * host does not list has ended. A null start is one its host does not say, or has not yet of a shell opened here.
+   */
+  const endNamed = async (id: number, startedAtMs: number | null): Promise<void> => {
+    if (deps.current() !== null) {
+      await heardList()
+      const shell = open.get(id)
+      if (shell === undefined || (startedAtMs !== null && shell.startedAtMs !== startedAtMs)) {
+        if (listed.open === null) throw new Error('The terminal was not ended: its host does not say which it has.')
+        if (!listed.open.some((terminal) => terminal.id === id && terminal.startedAtMs === startedAtMs)) return
+      }
+    }
+    await end(id)
+    if (open.has(id)) drop(id)
+  }
+
   return {
     streamClosed,
     terminals: () => listed,
@@ -353,7 +382,8 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
         if (listSaid) learnStarts(listed.open ?? [])
         return opened
       },
-      'pterm:close': async ({ id, keep: leave }) => {
+      'pterm:close': async ({ id, keep: leave, startedAtMs }) => {
+        if (startedAtMs !== undefined) return endNamed(id, startedAtMs)
         const shell = open.get(id)
         if (shell === undefined) return
         const sized = taken.get(id)
@@ -370,10 +400,7 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
           await heardList()
           if (!ranOn(shell, listed.open?.find((terminal) => terminal.id === id))) return
         }
-        await deps
-          .current()
-          ?.request('pterm:close', { id })
-          .catch(failed('pterm:close'))
+        await end(id)
       },
       'pterm:shells': async () => (await link.connection()).request('pterm:shells', null),
       'pterm:checkShell': async ({ path }) => (await link.connection()).request('pterm:checkShell', { path })

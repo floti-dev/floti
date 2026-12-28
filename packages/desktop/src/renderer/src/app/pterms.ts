@@ -396,7 +396,8 @@ export async function reopenShell(
   return openAlone(key, async () => {
     const closed = disposeShell(opts.key ?? path, on)
     replacing.add(key)
-    await closed
+    // One its host would not end runs on there, listed: the new shell opens all the same.
+    await closed.catch(() => undefined)
     const opened = await openShell(path, container, opts, on, key)
     replacing.delete(key)
     return opened

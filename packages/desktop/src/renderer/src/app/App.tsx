@@ -2990,6 +2990,8 @@ export function App(): JSX.Element {
       host === LOCAL_HOST_KEY ? closeSession(id) : closeRemoteSession(host, id),
     [closeSession, closeRemoteSession],
   );
+  /** Why the last choice in a panel's menu was not done. */
+  const [menuError, setMenuError] = useState<string | null>(null);
   const closing = useClosing({
     arrangements,
     hasEnded: useCallback(
@@ -3004,6 +3006,7 @@ export function App(): JSX.Element {
     closePage: browsers.close,
     notNow,
     forgetAgentPage,
+    onProblem: setMenuError,
   });
   const panelKeys = usePanelKeys({
     onShow,
@@ -3017,8 +3020,6 @@ export function App(): JSX.Element {
     gap: settings?.paneGap ?? DEFAULT_SETTINGS.paneGap,
   });
   const panelKey = panelKeyIn(settings?.panelKey ?? null, isMac());
-  /** Why the last choice in a panel's menu was not done. */
-  const [menuError, setMenuError] = useState<string | null>(null);
   /** What each connected host shares of its sessions' servers. */
   const shares = useShares(
     useMemo(() => [LOCAL_HOST_KEY, ...connectedHostIds], [connectedHostIds]),

@@ -1612,9 +1612,11 @@ export interface IpcRequests {
   }
   /**
    * Kill the shell. Called when the project's page closes, not when it hides.
-   * With `keep` this window only lets go of it, and it runs on.
+   * With `keep` this window only lets go of it, and it runs on. `startedAtMs`
+   * names one that need not be drawn here, as its host lists it: one its host no
+   * longer has is closed already. Rejects where the host would not end it.
    */
-  'pterm:close': { request: { id: number; keep?: boolean }; response: void }
+  'pterm:close': { request: { id: number; keep?: boolean; startedAtMs?: number | null }; response: void }
   /**
    * Shells this machine has, for the picker in Settings that sets the default. Probed once per process - the
    * answer is a property of the installation, not of the desktop's state.
