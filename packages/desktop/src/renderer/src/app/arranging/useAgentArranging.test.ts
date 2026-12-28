@@ -316,6 +316,25 @@ it('gives back what the host did when a panel gets no window, by what the call d
   expect(textOf(half)).toContain('did not take back all')
 })
 
+it('judges a call by what the failed one before it left, where the host tells it late', async () => {
+  const app = await start()
+  await app.arrange({ do: 'group_make', name: 'A' }, { do: 'group_make', name: 'B' })
+  const [a, b] = saidIn(await app.call('desktop_panels', {})).groups as Array<{ id: string }>
+  app.host.late()
+  const steps = [
+    { do: 'group_rename', group: a!.id, name: 'Other' },
+    { do: 'group_add', group: b!.id, sessions: [3] }
+  ]
+  floatQuietly.mockResolvedValueOnce(false)
+  const failed = await app.arrange(...steps, { do: 'group_make', name: 'C' }, { do: 'float', panel: paneId(file('/work/a.ts')) })
+  expect(textOf(failed)).toContain('Nothing changed.')
+  await app.arrange(...steps)
+  expect(app.host.has()).toEqual([
+    ['Other', []],
+    ['B', ['t3']]
+  ])
+})
+
 it('undoes a rename whose list is drawn after the host answered', async () => {
   const app = await start()
   await app.arrange({ do: 'group_make', name: 'A' })

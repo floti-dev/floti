@@ -15,6 +15,7 @@ config.watchFolders = [
   resolve(app, '../core/src/browser'),
   resolve(app, '../core/src/chat'),
   resolve(app, '../core/src/layout'),
+  resolve(app, '../core/src/models'),
   resolve(app, '../core/src/terminals'),
   resolve(app, '../core/src/theme'),
   resolve(app, '../ui/src/components')

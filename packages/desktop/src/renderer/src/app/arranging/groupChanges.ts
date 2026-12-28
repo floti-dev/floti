@@ -27,18 +27,31 @@ async function madeAgain(host: string, group: GroupHere, change: ChangeWindow, i
 
 const isSameList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((each, at) => each === b[at])
 
-/** What takes one change back, in the order they were made. */
-export type TakeBack = Array<() => Promise<unknown>>
+/** What takes one change back. */
+interface Change {
+  undo: () => Promise<unknown>
+  /** Whether the groups drawn show it no more. */
+  isGone: (now: readonly GroupHere[]) => boolean
+}
 
-/** Takes back what a call had its host change, by what the call did and not by what is drawn. False when the host refused any of it. */
-export async function takeBack(back: TakeBack): Promise<boolean> {
-  let isBack = true
-  for (const undo of back.reverse()) {
-    await undo().catch(() => {
-      isBack = false
-    })
+/** What takes each change back, in the order they were made. */
+export type TakeBack = Change[]
+
+/**
+ * Takes back what a call had its host change, by what the call did and not by
+ * what is drawn. False when the host refused any of it. It answers once the
+ * window shows it, by `until`, as the next call is judged by what is drawn.
+ */
+export async function takeBack(back: TakeBack, until: (met: (now: readonly GroupHere[]) => boolean) => Promise<unknown>): Promise<boolean> {
+  const undone: Change[] = []
+  for (const change of back.toReversed()) {
+    await change.undo().then(
+      () => undone.push(change),
+      () => undefined
+    )
   }
-  return isBack
+  await until((now) => undone.every(({ isGone }) => isGone(now)))
+  return undone.length === back.length
 }
 
 /**
@@ -64,16 +77,22 @@ export async function changeGroups(
     if (was === undefined) {
       const id = await groupAsks.make(host, group.name, [...group.threads])
       made.set(group.id, id)
-      back.push(() => groupAsks.remove(host, id))
+      back.push({ undo: () => groupAsks.remove(host, id), isGone: (now) => !now.some((each) => each.id === id) })
       continue
     }
     if (was.name !== group.name) {
       await groupAsks.rename(host, group.id, group.name)
-      back.push(() => groupAsks.rename(host, group.id, was.name))
+      back.push({
+        undo: () => groupAsks.rename(host, group.id, was.name),
+        isGone: (now) => now.find(({ id }) => id === group.id)?.name !== group.name
+      })
     }
     for (const thread of group.threads.filter((each) => !was.threads.includes(each))) {
       const panel = await groupAsks.addSession(host, group.id, thread)
-      back.push(() => groupAsks.removePanel(host, panel))
+      back.push({
+        undo: () => groupAsks.removePanel(host, panel),
+        isGone: (now) => now.find(({ id }) => id === group.id)?.threads.includes(thread) !== true
+      })
     }
   }
   const wanted = to.map(({ id }) => made.get(id) ?? id)
@@ -83,13 +102,25 @@ export async function changeGroups(
   const now = [...from.filter(({ id }) => stay.has(id)).map(({ id }) => id), ...made.values()]
   if (!isSameList(now, wanted)) {
     await order(wanted)
-    back.push(() => order(from.map(({ id }) => id)))
+    const were = from.map(({ id }) => id)
+    back.push({
+      undo: () => order(were),
+      isGone: (now) => {
+        const there = now.map(({ id }) => id).filter((id) => were.includes(id))
+        const asIn = (ids: readonly string[]): boolean => isSameList(there, ids.filter((id) => there.includes(id)))
+        return asIn(were) || !asIn(wanted)
+      }
+    })
   }
   for (const group of gone) {
     await groupAsks.remove(host, group.id)
-    back.push(async () => {
-      const id = await madeAgain(host, group, change, isThere)
-      await order(from.map((each) => (each === group ? id : each.id)))
+    back.push({
+      undo: async () => {
+        const id = await madeAgain(host, group, change, isThere)
+        await order(from.map((each) => (each === group ? id : each.id)))
+      },
+      // `madeAgain` has waited for it.
+      isGone: () => true
     })
   }
   return made
