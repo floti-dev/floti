@@ -957,13 +957,19 @@ fn an_answer_that_cannot_be_written_whole_is_the_agents_own_exit_code_for_a_refu
         let mut written = Vec::new();
         assert_eq!(hand_over(format, &deny, &mut written, &mut Vec::new()), 0);
         assert_eq!(written, deny.stdout);
-        // No answer has nothing to write, and stays none.
+        // No answer has nothing to write, and stays none. Pi's is written, so
+        // that a hook that said nothing is never one that let a call through.
         let none = format.reply(Answer::None, Some(&tool));
         let mut stdout = Broken {
             room: 0,
             at_flush: true,
         };
-        assert_eq!(hand_over(format, &none, &mut stdout, &mut Vec::new()), 0);
+        let lost = if name == "pi" { refusal } else { 0 };
+        assert_eq!(
+            hand_over(format, &none, &mut stdout, &mut Vec::new()),
+            lost,
+            "{name}"
+        );
     }
 }
 
