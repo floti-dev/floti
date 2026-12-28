@@ -164,6 +164,20 @@ test('a link carries the list first, then the page on show, those beside it, and
   expect(topics(only)).toEqual([...beside, 'plugins:changed'])
 })
 
+test('a page on show that is no session’s has all it may use before the chats of the pages beside it', () => {
+  const channels = new Channels()
+  for (const session of [3, 5]) channels.follow(CHAT, { hostSessionId: session }, quiet)
+  for (const channel of ['plugins:changed', 'pterm:list']) channels.follow(channel, null, quiet)
+  const only = link()
+  let before: string[] = []
+  const reader = { opened: () => (before = topics(only)), data: () => {}, ended: () => {} }
+  channels.read('pterm:data', { id: 1 }, reader)
+  carryOver(channels, only)
+  expect(before).toEqual(['plugins:changed', 'pterm:list'])
+  expect(only.streams).toHaveLength(1)
+  expect(topics(only)).toEqual(['plugins:changed', 'pterm:list', `${CHAT} 3`, `${CHAT} 5`])
+})
+
 test('a page that comes on show has its turn at once, and one that goes makes way', () => {
   const channels = new Channels()
   const only = link()

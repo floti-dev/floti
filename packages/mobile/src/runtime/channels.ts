@@ -11,7 +11,7 @@ import {
   type TerminalStream
 } from './types'
 
-/** Followed for as long as the app is open, whether or not a page shows them. */
+/** Followed for as long as the app is open, and used by no page of a session. */
 const LAST: ReadonlySet<string> = new Set(['plugins:changed', 'artifacts:list', 'shares:state', 'pterm:list'])
 
 /** What is large enough for the rest to wait until it has come. */
@@ -46,6 +46,8 @@ interface Reading {
   readonly listener: Pick<StreamListener, 'opened' | 'ended'>
   /** Opens it on a link. `current` is whether what comes by it is still wanted. */
   readonly open: (link: Link, current: () => boolean, ended: LinkReader['ended']) => LinkStream
+  /** Opened on this link. */
+  asked: boolean
   stream: LinkStream | null
 }
 
@@ -54,9 +56,11 @@ interface Reading {
  * link carries one thing after another, so what is waited for goes first:
  *
  * 1. What is followed as `first`, which the session list is made of.
- * 2. Once `listed()` says that it has come, what the page on show follows.
- * 3. The chats of the pages beside it, once its own has come.
- * 4. What no page may show, once no chat is on its way.
+ * 2. Once `listed()` says that it has come, what the page on show follows. One
+ *    that is no session's may use anything that is no session's.
+ * 3. What is read into the terminals.
+ * 4. What the other sessions' pages follow, once the chat on show has come.
+ * 5. What a session's page on show does not use, once no chat is on its way.
  */
 export class Channels {
   readonly #following = new Set<Following>()
@@ -85,16 +89,17 @@ export class Channels {
       // The next link counts from nothing.
       each.since.bytes = 0
     }
-    for (const each of this.#reading) each.stream = null
+    for (const each of this.#reading) {
+      each.asked = false
+      each.stream = null
+    }
   }
 
   /** The session list has come: the rest begins. */
   listed(): void {
-    const link = this.#link
-    if (!link || this.#listed) return
+    if (!this.#link || this.#listed) return
     this.#listed = true
     this.#advance()
-    for (const each of [...this.#reading]) if (this.#link === link) this.#read(each, link)
   }
 
   /** The page of `session` is on show. Answers how to say that it no longer is, which says nothing once another is. */
@@ -140,7 +145,7 @@ export class Channels {
     if (!link || !this.#listed) return
     const isBeside = (each: Following) => {
       const session = sessionOf(each)
-      return this.#shown !== null && session !== null && session !== this.#shown
+      return session !== null && session !== this.#shown
     }
     const comes = (from: (each: Following) => boolean) =>
       [...this.#following].some((each) => each.channel === LARGE && each.asked !== 'answered' && from(each))
@@ -149,7 +154,10 @@ export class Channels {
         if (this.#link === link && this.#following.has(each) && each.asked === 'no' && which(each)) this.#follow(each, link)
       }
     }
-    begin((each) => !LAST.has(each.channel) && !isBeside(each))
+    begin((each) => !isBeside(each) && (this.#shown === null || !LAST.has(each.channel)))
+    for (const each of [...this.#reading]) {
+      if (this.#link === link && this.#reading.has(each) && !each.asked) this.#read(each, link)
+    }
     if (comes((each) => !isBeside(each))) return
     begin(isBeside)
     if (!comes(() => true)) begin(() => true)
@@ -169,6 +177,7 @@ export class Channels {
         const data = (bytes: Uint8Array) => (current() ? listener.data(bytes) : undefined)
         return link.openStream(channel, params, { data, ended })
       },
+      asked: false,
       stream: null
     }
     return this.#begin(reading)
@@ -197,6 +206,7 @@ export class Channels {
           },
           ended
         })),
+      asked: false,
       stream: null
     }
     return { ...this.#begin(reading), closed: async () => last?.closed() }
@@ -265,6 +275,7 @@ export class Channels {
       this.#finish(reading)
       listener.ended(reason)
     }
+    reading.asked = true
     listener.opened()
     if (!current()) return
     try {

@@ -348,7 +348,7 @@ test('a connection by which something still comes is kept however long its list 
   expect(host.tried.get()).toMatchObject({ connected: false })
 })
 
-test('the list is asked for before anything else and once, until a session does something else', async () => {
+test('the list is asked for before anything else and once, and again with each activity after the first, one at a time', async () => {
   const world = new World()
   saved(world)
   const { host } = await open(world)
@@ -365,10 +365,16 @@ test('the list is asked for before anything else and once, until a session does 
     link.subscriber('session:activity').event([{ id: 1, activity: 'busy', waitingFor: null, message: null, ...more }])
     link.subscriber('sessions:overview').event({ sessions: [live(1, 'busy', START)], readAtMs: START })
   }
-  tell({ progress: 40 })
-  expect(link.asked).toEqual([])
+  // The same again says that a title changed.
+  tell({})
+  tell({})
   tell({ activity: 'idle' })
   expect(link.asked.map(({ channel }) => channel)).toEqual(['session:list'])
+  await link.list([record(1)])
+  expect(link.asked.map(({ channel }) => channel)).toEqual(['session:list'])
+  await link.list([record(1, { title: 'Paging' })])
+  expect(link.asked).toEqual([])
+  expect(host.sessions.get().list[0]?.title).toBe('Paging')
 })
 
 test('a session that began while the first list was on its way is asked for', async () => {

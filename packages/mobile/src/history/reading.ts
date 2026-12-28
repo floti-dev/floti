@@ -6,7 +6,7 @@ import { type HostRuntime, type HostState, RequestFailed } from '../runtime/type
 import type { Conversation } from '../../../core/src/chat/conversation'
 import type { PastSession } from './past'
 
-type ReadingHost = Pick<HostRuntime, 'state' | 'request' | 'subscribe'>
+type ReadingHost = Pick<HostRuntime, 'state' | 'request' | 'show' | 'subscribe'>
 
 /**
  * Reads what was said in a past session into `conversation`: from its agent's
@@ -15,8 +15,12 @@ type ReadingHost = Pick<HostRuntime, 'state' | 'request' | 'subscribe'>
  */
 export function readPast(host: ReadingHost, { sessionId, conversationId }: PastSession, conversation: Conversation): () => void {
   if (sessionId !== null) {
+    const leave = host.show(sessionId)
     const following = host.subscribe('session:conversation', { hostSessionId: sessionId }, conversation)
-    return () => following.unsubscribe()
+    return () => {
+      following.unsubscribe()
+      leave()
+    }
   }
   let over = false
   /** The connection it was asked on, or null once it was answered. */

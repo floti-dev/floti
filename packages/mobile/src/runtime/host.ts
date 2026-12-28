@@ -13,7 +13,7 @@ import { Connector, type Phone } from './connection'
 import type { KnownHost, Link, Ports, SavedHost } from './ports'
 import { sameDoor, samePlace } from './place'
 import { waitAfter } from './retries'
-import { clockAhead, crashOf, doingIn, isUsersCrash, namesIn, sessionsOf } from './sessions'
+import { clockAhead, crashOf, isUsersCrash, namesIn, sessionsOf } from './sessions'
 import { chatLine, inFull, type StepTimes, type Tried } from './steps'
 import { Cell } from './store'
 import { PanelList } from './panels'
@@ -437,12 +437,12 @@ export class OneHost implements HostRuntime {
   /** Follows what the list is made of. */
   #followSessions(): void {
     const active = (activity: SessionActivityState[]) => {
-      const before = this.#activity
+      const isFirst = this.#activity === null
       this.#activity = activity
       this.#answered()
-      // A session's title and its children change with what it does. The first
-      // was asked for together with the list.
-      if (before && doingIn(before) !== doingIn(activity)) this.#list()
+      // The host sends it as it was, too, to say that a title or how much is
+      // told of a session changed. The first was asked for together with the list.
+      if (!isFirst) this.#list()
       this.#publish()
     }
     const overview = (read: SessionsOverview, fresh: boolean) => {

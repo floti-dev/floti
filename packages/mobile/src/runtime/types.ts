@@ -303,7 +303,7 @@ export interface HostRuntime {
   ahead(): number
   /** Whether a relay passes the connection on now. It changes without being told. */
   relayed(): boolean
-  /** The page of `sessionId` is on show: what it follows comes before what the pages beside it do. Answers how to say that it no longer is. */
+  /** A page of `sessionId`, live or past, is on show: what it follows comes before what other sessions' pages do. Answers how to say that it no longer is. */
   show(sessionId: number): () => void
   /** Tries now, whatever it is waiting for. */
   retry(): void

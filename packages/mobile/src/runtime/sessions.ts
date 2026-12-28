@@ -34,10 +34,6 @@ export function clockAhead(held: number, overview: SessionsOverview, now: number
   return known ? ahead : held
 }
 
-/** What of `activity` a change of may come with another title or other children in the list. */
-export const doingIn = (activity: readonly SessionActivityState[]) =>
-  JSON.stringify(activity.map(({ id, activity, conversationId }) => [id, activity, conversationId]))
-
 /** What an overview says that the list has too: who runs, and what they are called. */
 export const namesIn = (live: readonly LiveSession[]) =>
   JSON.stringify(live.filter(({ hostSessionId }) => hostSessionId !== null).map(({ hostSessionId, name }) => [hostSessionId, name]))

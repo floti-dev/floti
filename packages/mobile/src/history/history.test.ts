@@ -214,11 +214,13 @@ test('what was said is read from the record of the session it was run in', () =>
   const unsubscribe = vi.fn()
   const conversation = {} as Conversation
   const past = pastOf({ ...recorded('a', 5), hostSessionId: 12 }, 'juniper', 0)
-  const stop = readPast({ ...host, subscribe } as unknown as HostRuntime, past, conversation)
+  const leave = vi.fn()
+  const stop = readPast({ ...host, subscribe, show: () => leave } as unknown as HostRuntime, past, conversation)
   expect(subscribe).toHaveBeenCalledWith('session:conversation', { hostSessionId: 12 }, conversation)
   expect(host.asked).toEqual([])
   stop()
   expect(unsubscribe).toHaveBeenCalled()
+  expect(leave).toHaveBeenCalled()
 })
 
 test('one that Floti did not run is read from what the host kept of it, again on the next connection', async () => {
