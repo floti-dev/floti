@@ -9,6 +9,8 @@ import type { ArrangementsState } from './useArrangements'
 
 export interface ClosingDeps {
   arrangements: Pick<ArrangementsState, 'onShow' | 'shown' | 'out' | 'page' | 'change' | 'closeAt' | 'at' | 'held'>
+  /** Takes a session out of the group whose arrangement has this key. False for what is no group's session. */
+  takeOut: (key: string, session: SessionRef) => boolean
   /** Whether a session has ended, and so is only here to be read. */
   hasEnded: (session: SessionRef) => boolean
   /** Forgets a session that has ended. */
@@ -24,7 +26,7 @@ export interface ClosingDeps {
 }
 
 export interface Closing {
-  /** Closes a panel on show, or one that is out in a window. Nothing it shows ends with it. */
+  /** Closes a panel on show, or one that is out in a window: a session of a group leaves that. Nothing it shows ends with it. */
   close: (id: string) => void
   /** Lets go of what only a panel had that no arrangement holds any more. */
   letGo: (ref: PanelRef) => void
@@ -40,7 +42,7 @@ export interface Closing {
  * screen, a web page - goes once no arrangement holds it. A terminal whose
  * shell exits takes its panel with it, wherever that is.
  */
-export function useClosing({ arrangements, hasEnded, forget, closePage: closeWebPage, notNow, forgetAgentPage, onProblem }: ClosingDeps): Closing {
+export function useClosing({ arrangements, takeOut, hasEnded, forget, closePage: closeWebPage, notNow, forgetAgentPage, onProblem }: ClosingDeps): Closing {
   const { onShow, shown, out, page, change, closeAt, at, held } = arrangements
 
   const letGo = useCallback(
@@ -61,10 +63,12 @@ export function useClosing({ arrangements, hasEnded, forget, closePage: closeWeb
       const here = panelIn(onShow)
       const away = here === undefined ? out.find(({ key }) => panelIn(at(key)) !== undefined) : undefined
       const [ref, key] = away === undefined ? [here, shown] : [panelIn(at(away.key)), away.key]
-      if (ref === undefined || key === null || !closeAt(key, id)) return
+      if (ref === undefined || key === null) return
+      if (ref.kind === 'session' && takeOut(key, ref)) return
+      if (!closeAt(key, id)) return
       letGo(ref)
     },
-    [onShow, shown, out, at, closeAt, letGo]
+    [onShow, shown, out, at, takeOut, closeAt, letGo]
   )
 
   const endTerminal = useCallback(

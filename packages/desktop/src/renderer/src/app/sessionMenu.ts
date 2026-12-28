@@ -9,6 +9,8 @@ import type { MenuEntry } from '@floti/ui'
 
 /** End session: closing its panel leaves it running. */
 export const END_SESSION = 'end-session'
+/** It leaves the group it stands in. */
+export const TAKE_OUT = 'take-out'
 /** What it was launched as, and what it runs. */
 export const SESSION_DETAILS = 'details'
 

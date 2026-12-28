@@ -43,6 +43,7 @@ function draw(sessions: SidebarSession[]): SessionListProps {
     onClose: vi.fn(),
     onHistory: vi.fn(),
     onDragging: vi.fn(),
+    onTakeOut: null,
     menus: { entriesOf: () => [], onSelect: vi.fn(), onRename: vi.fn() },
     openMenu: vi.fn(),
     noticeActions: { onAllowMore: vi.fn(), onSettings: vi.fn(), onDismiss: vi.fn() }
@@ -56,7 +57,7 @@ it('says a session in words: its name, state, project, computer and program', as
   const row = screen.getByRole('button', { name: 'Session 1, idle, cove-web, build-box, Codex' })
   expect(row.getAttribute('aria-current')).toBe('true')
   await userEvent.click(row)
-  expect(onOpen).toHaveBeenCalledWith('box', 'session:1')
+  expect(onOpen).toHaveBeenCalledWith('box', 'session:1', undefined)
 })
 
 it('answers what a child asks in its parent’s row, and opens nothing for it', async () => {

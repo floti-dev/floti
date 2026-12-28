@@ -234,12 +234,26 @@ export interface HostGroups {
 /** Where the panels of an arrangement stand, as its group's icon draws them. */
 const layoutOf = ({ tiled }: Arrangement): PaneRect[] => [...placeRects(tiled.root).values()]
 
-/** The sidebar's groups, in the person's order, what was open before there were panels after them: those with a session that needs the user first. */
+/**
+ * The sidebar's groups, in the person's order, what was open before there were
+ * panels after them: those with a session that needs the user first, and in
+ * each group too. A session in several has a row in each, and what it asks
+ * under the first of them.
+ */
 export function sidebarGroups(hosts: readonly HostGroups[], rows: readonly SidebarSession[], shown: { host: string; group: string } | null): SidebarGroup[] {
-  const asking = new Set(rows.filter(needsUser).map(({ id }) => id))
+  const byId = new Map(rows.map((row) => [`${row.host} ${row.id}`, row]))
+  const under = (host: string, isShown: boolean, sessions: readonly string[]): SidebarSession[] => {
+    const all = sessions.flatMap((id): SidebarSession[] => {
+      const row = byId.get(`${host} ${id}`)
+      return row === undefined ? [] : [{ ...row, project: '', beside: undefined, shown: isShown ? row.shown : null }]
+    })
+    return [...all.filter(needsUser), ...all.filter((row) => !needsUser(row))]
+  }
   const all = hosts.flatMap(({ host, computer, away, groups, openBefore }) => [
-    ...groups.map(
-      ({ id, name, sessions, panels, ended, arrangement }): SidebarGroup => ({
+    ...groups.map(({ id, name, sessions, panels, ended, arrangement }): SidebarGroup => {
+      const isShown = shown?.host === host && shown.group === id
+      const inIt = under(host, isShown, sessions)
+      return {
         host,
         id,
         name,
@@ -248,11 +262,12 @@ export function sidebarGroups(hosts: readonly HostGroups[], rows: readonly Sideb
         panels,
         ended,
         layout: layoutOf(arrangement),
-        needsYou: sessions.some((each) => asking.has(each)),
-        shown: shown?.host === host && shown.group === id,
+        rows: inIt,
+        needsYou: inIt.some(needsUser),
+        shown: isShown,
         away
-      })
-    ),
+      }
+    }),
     ...(openBefore === undefined
       ? []
       : [
@@ -265,6 +280,7 @@ export function sidebarGroups(hosts: readonly HostGroups[], rows: readonly Sideb
             panels: panelsOf(openBefore).length,
             ended: [],
             layout: layoutOf(openBefore),
+            rows: [],
             loose: true,
             needsYou: false,
             shown: false,
@@ -272,7 +288,24 @@ export function sidebarGroups(hosts: readonly HostGroups[], rows: readonly Sideb
           }
         ])
   ])
-  return [...all.filter(({ needsYou }) => needsYou), ...all.filter(({ needsYou }) => !needsYou)]
+  const asked = new Set<string>()
+  return [...all.filter(({ needsYou }) => needsYou), ...all.filter(({ needsYou }) => !needsYou)].map((group) => ({
+    ...group,
+    rows: group.rows.map((row) => {
+      const key = `${row.host} ${row.id}`
+      if (!asked.has(key)) {
+        asked.add(key)
+        return row
+      }
+      return { ...row, asks: [], notice: undefined }
+    })
+  }))
+}
+
+/** The rows that stand under no group. */
+export function inNoGroup(rows: readonly SidebarSession[], groups: readonly SidebarGroup[]): SidebarSession[] {
+  const grouped = new Set(groups.flatMap((group) => group.rows.map(({ host, id }) => `${host} ${id}`)))
+  return rows.filter(({ host, id }) => !grouped.has(`${host} ${id}`))
 }
 
 /**
@@ -298,7 +331,8 @@ export function sidebarSessions(hosts: readonly HostSessions[], facts: SidebarFa
  * All that stands over the last request of the sidebar, each thing that takes
  * a line in its place. As it changes the requests under it move.
  */
-export function overRequests(groups: readonly SidebarGroup[], rows: readonly SidebarSession[]): string {
+export function overRequests(groups: readonly SidebarGroup[], sessions: readonly SidebarSession[]): string {
+  const rows = [...groups.flatMap((group) => group.rows.map((row) => ({ ...row, id: `${group.id} ${row.id}` }))), ...sessions]
   const last = rows.findLastIndex(({ asks }) => asks.some(({ request }) => request !== null))
   if (last < 0) return ''
   const lines = rows

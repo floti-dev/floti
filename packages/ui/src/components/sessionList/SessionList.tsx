@@ -1,4 +1,4 @@
-import { useState, type JSX, type MouseEvent } from 'react'
+import { useState, type CSSProperties, type JSX, type MouseEvent } from 'react'
 import { cn } from '../../lib/cn'
 import { SESSION_STATE_LABEL, commandTone } from '../../lib/sessionstate'
 import { AgentTag } from '../AgentTag'
@@ -11,6 +11,7 @@ import { rowClass } from '../ListRow'
 import type { MenuEntry } from '../Menu'
 import { NeedsYou } from '../NeedsYou'
 import { usePanelDrag, type CapsuleAnswer, type PanelDragProps, type PanelSubject } from '../panels'
+import { DropTarget } from '../panels/DropTarget'
 import { PanelIconView } from '../panels/PanelIconView'
 import { RenameField } from '../panels/RenameField'
 import { SectionLabel } from '../SectionLabel'
@@ -21,8 +22,8 @@ import type { SidebarAsk, SidebarSession } from './types'
 /** What a right-click on a row offers, and does. */
 export interface RowMenus {
   /** `RENAME_ROW` turns the row's name into a field. */
-  entriesOf: (host: string, id: string) => MenuEntry[]
-  onSelect: (host: string, id: string, item: string) => void
+  entriesOf: (host: string, id: string, group?: string) => MenuEntry[]
+  onSelect: (host: string, id: string, item: string, group?: string) => void
   /** Names a session, or with null has it go by its own name again. */
   onRename: (host: string, id: string, name: string | null) => void
 }
@@ -33,10 +34,9 @@ export const RENAME_ROW = 'rename'
 /** Opens a menu at the pointer. */
 export type OpenRowMenu = (event: MouseEvent, menu: { label: string; entries: readonly MenuEntry[]; onSelect: (item: string) => void }) => void
 
-export interface SessionListProps {
-  /** In the order they are listed: `needsUserFirst`. */
-  sessions: readonly SidebarSession[]
-  onOpen: (host: string, id: string) => void
+/** What the rows of sessions do, under a group or in none. `group` is the one a row stands under. */
+export interface SessionActs {
+  onOpen: (host: string, id: string, group?: string) => void
   /** Goes to session `id` of `host` with `panel`, which is open beside it, in front. */
   onOpenBeside: (host: string, id: string, panel: string) => void
   /** Answers what session `id` of `host` asks. */
@@ -44,10 +44,8 @@ export interface SessionListProps {
   /** Closes a session that has ended. */
   onClose: (host: string, id: string) => void
   menus: RowMenus
-  openMenu: OpenRowMenu
-  onHistory: () => void
   /** A session is being dragged, to be put beside a panel, or null once the drag is over. */
-  onDragging: (session: { host: string; id: string } | null) => void
+  onDragging: (session: DraggedSession | null) => void
   noticeActions: {
     onAllowMore: (key: string) => void
     onSettings: () => void
@@ -55,11 +53,26 @@ export interface SessionListProps {
   }
 }
 
-/** The sessions of the sidebar, each on one line, with what it asks under it. */
-export function SessionList({ sessions, onOpen, onOpenBeside, onAnswer, onClose, menus, openMenu, onHistory, onDragging, noticeActions }: SessionListProps): JSX.Element {
-  const [renaming, setRenaming] = useState<string | null>(null)
+export interface DraggedSession {
+  host: string
+  id: string
+  /** The group its row stands under. */
+  group?: string | undefined
+}
+
+export interface SessionListProps extends SessionActs {
+  /** In the order they are listed: `needsUserFirst`. */
+  sessions: readonly SidebarSession[]
+  openMenu: OpenRowMenu
+  onHistory: () => void
+  /** Takes the session that is dragged out of its group, or null while none that is in one is dragged. */
+  onTakeOut: (() => void) | null
+}
+
+/** The sessions of the sidebar that are in no group, each on one line, with what it asks under it. */
+export function SessionList({ sessions, onHistory, onTakeOut, ...acts }: SessionListProps): JSX.Element {
   return (
-    <section aria-label="Sessions" data-sidebar-sessions>
+    <section aria-label="Sessions" data-sidebar-sessions className="relative">
       <SectionLabel
         count={sessions.length}
         trailing={
@@ -71,88 +84,116 @@ export function SessionList({ sessions, onOpen, onOpenBeside, onAnswer, onClose,
         Sessions
       </SectionLabel>
       <ul className="m-0 flex list-none flex-col p-0">
-        {sessions.map((session) => {
-          const { host, id, name } = session
-          const key = `${host} ${id}`
-          return (
-            <li key={key}>
-              <div
-                className="group/row relative"
-                onContextMenu={(event) =>
-                  openMenu(event, {
-                    label: name,
-                    entries: menus.entriesOf(host, id),
-                    onSelect: (item) => (item === RENAME_ROW ? setRenaming(key) : menus.onSelect(host, id, item))
-                  })
-                }
-              >
-                {renaming === key ? (
-                  <div className={rowClass('line', session.shown === 'focused')}>
-                    <Marks session={session} />
-                    <RenameField
-                      what="session"
-                      initial={name}
-                      onDone={(next) => {
-                        setRenaming(null)
-                        if (next !== undefined) menus.onRename(host, id, next)
-                      }}
-                    />
-                  </div>
-                ) : session.drag === null ? (
-                  <Row session={session} onOpen={onOpen} onOpenBeside={onOpenBeside} />
-                ) : (
-                  <DraggedRow session={session} subject={session.drag} onOpen={onOpen} onOpenBeside={onOpenBeside} onDragging={onDragging} />
-                )}
-                {session.ended && (
-                  <span
-                    className={cn(
-                      'absolute inset-y-0 flex items-center opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100',
-                      // Beside the sign, which stays.
-                      session.beside === undefined || session.beside.length === 0 ? 'right-1' : 'right-10'
-                    )}
-                  >
-                    <IconButton size="xs" label={`Close ${session.name}`} title="Close" onClick={() => onClose(session.host, session.id)}>
-                      <CloseIcon width={12} height={12} />
-                    </IconButton>
-                  </span>
-                )}
-              </div>
-              {session.asks.map((ask) => (
-                <Ask key={ask.id} ask={ask} of={session.name} onOpen={(id) => onOpen(session.host, id)} onAnswer={(id, answer) => onAnswer(session.host, id, answer)} />
-              ))}
-              {session.notice !== undefined && (
-                <LimitNotice
-                  text={session.notice.text}
-                  detail={session.notice.detail}
-                  allowMore={session.notice.allowMore}
-                  indent={INDENT}
-                  onAllowMore={() => noticeActions.onAllowMore(session.notice!.key)}
-                  onSettings={noticeActions.onSettings}
-                  onDismiss={() => noticeActions.onDismiss(session.notice!.key)}
-                />
-              )}
-            </li>
-          )
-        })}
+        {sessions.map((session) => (
+          <SessionItem key={`${session.host} ${session.id}`} session={session} {...acts} />
+        ))}
       </ul>
+      <DropTarget active={onTakeOut !== null} does="move" empty says="Take out of group" onDrop={() => onTakeOut?.()} />
     </section>
   )
 }
+
+export interface SessionItemProps extends SessionActs {
+  session: SidebarSession
+  /** The group it stands under, further in than one of none. */
+  group?: string | undefined
+  openMenu: OpenRowMenu
+}
+
+/** A session's row, with what it asks under it. */
+export function SessionItem({ session, group, onOpen, onOpenBeside, onAnswer, onClose, menus, openMenu, onDragging, noticeActions }: SessionItemProps): JSX.Element {
+  const [isRenaming, setIsRenaming] = useState(false)
+  const { host, id, name } = session
+  const indent = group === undefined ? 0 : IN_GROUP
+  const row = { session, indent, onOpen: () => onOpen(host, id, group), onOpenBeside }
+  return (
+    <li>
+      <div
+        className="group/row relative"
+        onContextMenu={(event) =>
+          openMenu(event, {
+            label: name,
+            entries: menus.entriesOf(host, id, group),
+            onSelect: (item) => (item === RENAME_ROW ? setIsRenaming(true) : menus.onSelect(host, id, item, group))
+          })
+        }
+      >
+        {isRenaming ? (
+          <div className={rowClass('line', session.shown === 'focused')} style={inset(indent)}>
+            <Marks session={session} />
+            <RenameField
+              what="session"
+              initial={name}
+              onDone={(next) => {
+                setIsRenaming(false)
+                if (next !== undefined) menus.onRename(host, id, next)
+              }}
+            />
+          </div>
+        ) : session.drag === null ? (
+          <Row {...row} />
+        ) : (
+          <DraggedRow {...row} subject={session.drag} onDragging={(isDragged) => onDragging(isDragged ? { host, id, group } : null)} />
+        )}
+        {session.ended && (
+          <span
+            className={cn(
+              'absolute inset-y-0 flex items-center opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100',
+              // Beside the sign, which stays.
+              session.beside === undefined || session.beside.length === 0 ? 'right-1' : 'right-10'
+            )}
+          >
+            <IconButton size="xs" label={`Close ${name}`} title="Close" onClick={() => onClose(host, id)}>
+              <CloseIcon width={12} height={12} />
+            </IconButton>
+          </span>
+        )}
+      </div>
+      {session.asks.map((ask) => (
+        <Ask
+          key={ask.id}
+          ask={ask}
+          of={name}
+          indent={INDENT + indent}
+          onOpen={(asking) => onOpen(host, asking)}
+          onAnswer={(asking, answer) => onAnswer(host, asking, answer)}
+        />
+      ))}
+      {session.notice !== undefined && (
+        <LimitNotice
+          text={session.notice.text}
+          detail={session.notice.detail}
+          allowMore={session.notice.allowMore}
+          indent={INDENT + indent}
+          onAllowMore={() => noticeActions.onAllowMore(session.notice!.key)}
+          onSettings={noticeActions.onSettings}
+          onDismiss={() => noticeActions.onDismiss(session.notice!.key)}
+        />
+      )}
+    </li>
+  )
+}
+
+/** How much further in the rows of a group start. */
+const IN_GROUP = 22
+/** A row's own space at its left. */
+const ROW_INSET = 8
+const inset = (indent: number): CSSProperties | undefined => (indent === 0 ? undefined : { paddingLeft: ROW_INSET + indent })
 
 /** Where a row's name starts, which what stands under it lines up with. */
 const INDENT = 49
 
 interface RowProps {
   session: SidebarSession
-  onOpen: (host: string, id: string) => void
-  onOpenBeside: SessionListProps['onOpenBeside']
+  indent: number
+  onOpen: () => void
+  onOpenBeside: SessionActs['onOpenBeside']
   drag?: PanelDragProps | undefined
 }
 
 /** A row that can be dragged beside a panel. */
-function DraggedRow({ subject, onDragging, ...row }: Omit<RowProps, 'drag'> & { subject: PanelSubject } & Pick<SessionListProps, 'onDragging'>): JSX.Element {
-  const { host, id } = row.session
-  const { drag, ghost } = usePanelDrag(subject, id, (dragging) => onDragging(dragging ? { host, id } : null))
+function DraggedRow({ subject, onDragging, ...row }: Omit<RowProps, 'drag'> & { subject: PanelSubject; onDragging: (isDragged: boolean) => void }): JSX.Element {
+  const { drag, ghost } = usePanelDrag(subject, row.session.id, onDragging)
   return (
     <>
       <Row {...row} drag={drag} />
@@ -192,7 +233,7 @@ function Marks({ session: { kind, icon, backend, state, asks, outside } }: { ses
  * its name is cut, and once little of that is left the state's word goes:
  * each wraps to a line under the row's own, which is not drawn.
  */
-function Row({ session, onOpen, onOpenBeside, drag }: RowProps): JSX.Element {
+function Row({ session, indent, onOpen, onOpenBeside, drag }: RowProps): JSX.Element {
   const { host, id, name, apart, project, computer, kind, backend, state, note, hint, role, parent, outside, away, shown, isPublic = false, beside = [] } = session
   const card = useBesideCard({ name, beside, onPick: (panel) => onOpenBeside(host, id, panel) })
   const needsYou = state === 'waiting' || session.asks.length > 0
@@ -213,7 +254,8 @@ function Row({ session, onOpen, onOpenBeside, drag }: RowProps): JSX.Element {
         title={hint}
         aria-current={shown === 'focused' ? 'true' : undefined}
         aria-label={label.filter(Boolean).join(', ')}
-        onClick={() => onOpen(host, id)}
+        onClick={onOpen}
+        style={inset(indent)}
         className={cn(rowClass('line', shown === 'focused'), shown === 'visible' && 'bg-fill-faint hover:bg-fill', away && 'opacity-50')}
       >
         <Marks session={session} />
@@ -262,16 +304,18 @@ interface AskProps {
   ask: SidebarAsk
   /** The name of the row's session. */
   of: string
+  /** Where its text starts, under the row's name. */
+  indent: number
   onOpen: (id: string) => void
   onAnswer: (id: string, answer: CapsuleAnswer) => void
 }
 
-function Ask({ ask, of, onOpen, onAnswer }: AskProps): JSX.Element | null {
+function Ask({ ask, of, indent, onOpen, onAnswer }: AskProps): JSX.Element | null {
   const { id, child, request } = ask
   if (child === null && request === null) return null
   const name = child ?? of
   return (
-    <div data-ask={id} style={{ paddingLeft: INDENT }} className="flex min-w-0 flex-col items-start gap-1 pr-2 pb-2">
+    <div data-ask={id} style={{ paddingLeft: indent }} className="flex min-w-0 flex-col items-start gap-1 pr-2 pb-2">
       {child !== null && (
         <button
           type="button"

@@ -4,12 +4,11 @@ import { IconButton } from '../IconButton'
 import { PlusIcon } from '../icons'
 import { rowClass } from '../ListRow'
 import type { MenuEntry } from '../Menu'
-import { NeedsYou } from '../NeedsYou'
 import { GroupIcon } from '../panels/GroupIcon'
 import { chooseInGroupMenu, GROUP_NAME_MAX, groupHolds, groupMenu } from '../panels/groupWords'
 import { RenameField } from '../panels/RenameField'
 import { SectionLabel } from '../SectionLabel'
-import type { OpenRowMenu } from './SessionList'
+import { SessionItem, type OpenRowMenu, type SessionActs } from './SessionList'
 import type { SidebarGroup } from './types'
 
 export interface GroupListProps {
@@ -23,12 +22,14 @@ export interface GroupListProps {
     onRemove: (host: string, id: string) => void
   }
   openMenu: OpenRowMenu
+  /** What the rows of its sessions do. */
+  acts: SessionActs
 }
 
 const OPEN: MenuEntry = { kind: 'item', id: 'open', label: 'Open' }
 
-/** The groups of the sidebar, each on one line under a heading that is always there. */
-export function GroupList({ groups, onOpen, onAdd, menus, openMenu }: GroupListProps): JSX.Element {
+/** The groups of the sidebar, each with its sessions under its name, under a heading that is always there. */
+export function GroupList({ groups, onOpen, onAdd, menus, openMenu, acts }: GroupListProps): JSX.Element {
   /** The row whose name is being typed, by its key, or `new` for a group to be. */
   const [naming, setNaming] = useState<string | null>(null)
   return (
@@ -43,7 +44,7 @@ export function GroupList({ groups, onOpen, onAdd, menus, openMenu }: GroupListP
       >
         Groups
       </SectionLabel>
-      <ul className="m-0 flex list-none flex-col p-0">
+      <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
         {naming === 'new' && (
           <li className={rowClass('line')}>
             <GroupIcon layout={[]} />
@@ -60,7 +61,7 @@ export function GroupList({ groups, onOpen, onAdd, menus, openMenu }: GroupListP
           </li>
         )}
         {groups.map((group) => {
-          const { host, id, name, computer, sessions, panels, ended, layout, loose = false, needsYou, shown, away } = group
+          const { host, id, name, computer, sessions, panels, rows, ended, layout, loose = false, needsYou, shown, away } = group
           const key = `${host} ${id}`
           const holds = groupHolds({ sessions, panels, ended: ended.length })
           const icon = (
@@ -69,9 +70,9 @@ export function GroupList({ groups, onOpen, onAdd, menus, openMenu }: GroupListP
             </span>
           )
           return (
-            <li
-              key={key}
-              onContextMenu={(event) =>
+            <li key={key} data-group={id} className={cn('rounded-small', shown && 'bg-fill-faint')}>
+              <div
+                onContextMenu={(event) =>
                 openMenu(event, {
                   label: name,
                   entries: [OPEN, ...(loose ? [{ kind: 'item', id: 'remove', label: 'Remove group' } as const] : groupMenu(ended))],
@@ -87,7 +88,7 @@ export function GroupList({ groups, onOpen, onAdd, menus, openMenu }: GroupListP
               }
             >
               {naming === key ? (
-                <div className={rowClass('line', shown)}>
+                <div className={rowClass('line')}>
                   {icon}
                   <RenameField
                     what="group"
@@ -107,15 +108,21 @@ export function GroupList({ groups, onOpen, onAdd, menus, openMenu }: GroupListP
                   aria-current={shown ? 'true' : undefined}
                   aria-label={[name, needsYou ? 'needs you' : holds, computer].filter(Boolean).join(', ')}
                   onClick={() => onOpen(host, id)}
-                  className={cn(rowClass('line', shown), away && 'opacity-50')}
+                  className={cn(rowClass('line'), away && 'opacity-50')}
                 >
                   {icon}
-                  <span className="min-w-0 shrink truncate text-fg">{name}</span>
+                  <span className={cn('min-w-0 shrink truncate text-fg', shown && 'font-medium')}>{name}</span>
                   <span className="min-w-0 flex-1 shrink-[99] truncate text-meta text-fg-subtle">{computer}</span>
-                  <span className="shrink-0 text-meta text-fg-subtle tabular-nums">
-                    {needsYou ? <NeedsYou /> : sessions > 0 ? sessions : holds}
-                  </span>
+                  {rows.length === 0 && <span className="shrink-0 text-meta text-fg-subtle tabular-nums">{holds}</span>}
                 </button>
+              )}
+              </div>
+              {rows.length > 0 && (
+                <ul aria-label={`Sessions of ${name}`} className="m-0 flex list-none flex-col p-0">
+                  {rows.map((session) => (
+                    <SessionItem key={session.id} session={session} group={id} openMenu={openMenu} {...acts} />
+                  ))}
+                </ul>
               )}
             </li>
           )

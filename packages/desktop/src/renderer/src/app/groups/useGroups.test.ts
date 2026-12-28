@@ -84,6 +84,8 @@ function start(first: Told) {
         terminalId: () => 40
       }),
       arrangements,
+      sessionNames: () => [],
+      nameOf: () => '',
       onProblem: () => undefined
     })
     return { ...arrangements, inside }

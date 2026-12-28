@@ -3,7 +3,7 @@ import { arrangementOf, EMPTY_ARRANGEMENT, placePanel, sessionFamilies, type Pan
 import type { CapsuleRequest } from '@floti/ui'
 import type { SessionNow } from '../panels/sessionSubject'
 import type { PanelFacts } from '../panels/panelSubject'
-import { besidePanels, overRequests, sidebarGroups, sidebarSessions, type HostSessions, type SidebarFacts } from './sessionRows'
+import { besidePanels, inNoGroup, overRequests, sidebarGroups, sidebarSessions, type HostSessions, type SidebarFacts } from './sessionRows'
 
 const record = (id: number, more: Partial<SessionRecord> = {}): SessionRecord =>
   ({
@@ -127,6 +127,21 @@ it('puts a group whose session needs the user first', () => {
     { name: 'On the road', sessions: 2, needsYou: true, shown: false },
     { name: 'Morning', sessions: 1, needsYou: false, shown: true }
   ])
+})
+
+it('has a group’s sessions under it, one in two groups under both, and what it asks under the first', () => {
+  const states = { 3: { state: 'waiting', prompt: PROMPT } } as const
+  const rows = sidebarSessions([host([record(1), record(2), record(3), record(4)])], { ...facts(states), shownOf: (id) => (id === 'session:3' ? 'focused' : null) })
+  const of = (id: string, ...sessions: number[]) => ({ id, name: id, sessions: sessions.map((each) => `session:${String(each)}`), panels: 2, ended: [], arrangement: EMPTY_ARRANGEMENT })
+  const groups = sidebarGroups([{ host: 'local', computer: null, away: false, openBefore: undefined, groups: [of('a', 1, 2), of('b', 2, 3), of('c', 1, 3)] }], rows, { host: 'local', group: 'c' })
+  expect(groups.map(({ id, rows: under }) => [id, under.map(({ name, asks, shown }) => [name, asks.length, shown])])).toEqual([
+    ['b', [['s3', 1, null], ['s2', 0, null]]],
+    ['c', [['s3', 0, 'focused'], ['s1', 0, null]]],
+    ['a', [['s1', 0, null], ['s2', 0, null]]]
+  ])
+  expect(groups[0]!.rows[0]!.project).toBe('')
+  expect(inNoGroup(rows, groups).map(({ name }) => name)).toEqual(['s4'])
+  expect(overRequests(groups, inNoGroup(rows, groups))).toContain('session:3')
 })
 
 it('has what was open before there were panels after the groups, until it is opened', () => {

@@ -1,6 +1,7 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import { PANEL_MIME } from '../panels/usePanelDrag'
 import type { HostLineProps } from './HostLine'
 import { SessionsSidebar, type SessionsSidebarProps } from './SessionsSidebar'
 import type { SidebarGroup, SidebarSession } from './types'
@@ -9,13 +10,13 @@ const session = (over: Partial<SidebarSession> = {}): SidebarSession => ({
   host: 'local', id: 'session:1', name: 'payroll', project: 'floti', computer: null, kind: 'agent', backend: 'claude-code',
   state: 'idle', note: 'idle', hint: '', outside: false, ended: false, away: false, shown: null, asks: [], drag: null, ...over
 })
-const group: SidebarGroup = { host: 'local', id: 'g1', name: 'Release', computer: null, sessions: 2, panels: 3, ended: [], layout: [], needsYou: false, shown: false, away: false }
+const group: SidebarGroup = { host: 'local', id: 'g1', name: 'Release', computer: null, sessions: 2, panels: 3, rows: [], ended: [], layout: [], needsYou: false, shown: false, away: false }
 const box = (over: Partial<HostLineProps> = {}): HostLineProps => ({
   id: 'h1', name: 'build-box', phase: { kind: 'live' }, floti: null, onReconnect: vi.fn(), onRelist: vi.fn(), onUpdateFloti: vi.fn(), ...over
 })
 function show(over: Partial<SessionsSidebarProps> = {}): SessionsSidebarProps {
   const props: SessionsSidebarProps = {
-    groups: [group], onOpenGroup: vi.fn(), onAddGroup: vi.fn(), groupMenus: { onRename: vi.fn(), onResume: vi.fn(), onRemove: vi.fn() },
+    groups: [group], onOpenGroup: vi.fn(), onAddGroup: vi.fn(), onTakeOut: vi.fn(), groupMenus: { onRename: vi.fn(), onResume: vi.fn(), onRemove: vi.fn() },
     menus: { entriesOf: () => [{ kind: 'item', id: 'rename', label: 'Rename' }, { kind: 'item', id: 'end-session', label: 'End session' }], onSelect: vi.fn(), onRename: vi.fn() }, sessions: [session()], onOpen: vi.fn(), onOpenBeside: vi.fn(), onAnswer: vi.fn(),
     onClose: vi.fn(), onHistory: vi.fn(), onDragging: vi.fn(), noticeActions: { onAllowMore: vi.fn(), onSettings: vi.fn(), onDismiss: vi.fn() },
     local: { name: 'This PC', phase: { kind: 'live' }, onRelist: vi.fn() }, outsideUnread: null, hosts: [], onAddHost: vi.fn(), onNewSession: vi.fn(), ...over
@@ -35,6 +36,35 @@ describe('SessionsSidebar', () => {
     expect(screen.getByText('payroll')).toBeTruthy()
     await userEvent.type(filter, 'x')
     expect(screen.getByText('No match.')).toBeTruthy()
+  })
+
+  it('has a group’s sessions under its name, which open it there, are found by name, and have its menu', async () => {
+    const [imports, labels] = [session({ id: 'session:2', name: 'imports', project: '' }), session({ id: 'session:3', name: 'labels', project: '' })]
+    const props = show({ groups: [{ ...group, rows: [imports, labels] }] })
+    const under = within(screen.getByRole('list', { name: 'Sessions of Release' }))
+    await userEvent.click(under.getByRole('button', { name: /^labels/ }))
+    expect(props.onOpen).toHaveBeenCalledWith('local', 'session:3', 'g1')
+    await userEvent.pointer({ keys: '[MouseRight]', target: under.getByRole('button', { name: /^imports/ }) })
+    await userEvent.click(screen.getByRole('menuitem', { name: 'End session' }))
+    expect(props.menus.onSelect).toHaveBeenCalledWith('local', 'session:2', 'end-session', 'g1')
+    await userEvent.type(screen.getByRole('textbox', { name: 'Find group or session' }), 'labels')
+    expect(screen.getByRole('button', { name: /^Release/ })).toBeTruthy()
+    expect(screen.queryByText('imports')).toBeNull()
+    expect(screen.getByText('labels')).toBeTruthy()
+  })
+
+  it('takes a session out of its group when its row is let go over Sessions', async () => {
+    const drag = { name: 'labels', icon: { kind: 'terminal' } } as unknown as NonNullable<SidebarSession['drag']>
+    const props = show({ groups: [{ ...group, rows: [session({ id: 'session:3', name: 'labels', drag })] }] })
+    const dataTransfer = { setData: vi.fn(), setDragImage: vi.fn(), effectAllowed: '', dropEffect: '', types: [PANEL_MIME], getData: () => 'session:3' }
+    expect(screen.queryByText('Take out of group')).toBeNull()
+    fireEvent.dragStart(screen.getByRole('button', { name: /^labels/ }), { dataTransfer })
+    const target = document.querySelector('[data-sidebar-sessions] [data-drop-target]')!
+    // The drag is known once the browser has it.
+    await waitFor(() => expect(target.className).toContain('pointer-events-auto'))
+    fireEvent.dragOver(target, { dataTransfer })
+    fireEvent.drop(target, { dataTransfer })
+    expect(props.onTakeOut).toHaveBeenCalledWith('local', 'g1', 'session:3')
   })
 
   it('says Unknown of the sessions outside Floti while they cannot be read, and reads them again', async () => {
@@ -65,7 +95,7 @@ describe('SessionsSidebar', () => {
     await open()
     expect(screen.queryByRole('menuitem', { name: 'Add a host…' })).toBeNull()
     await userEvent.click(screen.getByRole('menuitem', { name: 'End session' }))
-    expect(props.menus.onSelect).toHaveBeenCalledWith('local', 'session:1', 'end-session')
+    expect(props.menus.onSelect).toHaveBeenCalledWith('local', 'session:1', 'end-session', undefined)
     await open()
     await userEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
     await userEvent.keyboard('costs{Enter}')

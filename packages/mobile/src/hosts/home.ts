@@ -1,4 +1,5 @@
 import type { Host, HostPanels, HostProblem, HostSession, HostSessions, HostState, HostTerminal, HostTerminals } from '../runtime/types'
+import { ownerKey } from '../runtime/panels'
 import { terminalName } from '../terminals/name'
 import { reportedIn } from '../terminals/reported'
 
@@ -20,6 +21,8 @@ export interface HomeRow {
   readonly child: false | 'more' | 'last'
   /** The session that started it, where it does not stand under it. */
   readonly startedBy: string | null
+  /** The group it stands under, where it opens in that. */
+  readonly group?: string
 }
 
 /** A plain terminal in its host's section. */
@@ -93,7 +96,7 @@ export function finding(hosts: readonly HostNow[], typed: string): readonly Host
   })
 }
 
-/** The home: what needs the user first, then each host's other sessions, each under the one that started it. */
+/** The home: what needs the user first, then each host's other sessions that are in no group, each under the one that started it. */
 export function homeOf(hosts: readonly HostNow[]): Home {
   const needsYou = hosts.flatMap((now) =>
     needingIn(now.sessions).map((session): HomeRow => {
@@ -120,10 +123,24 @@ function terminalsOf({ host, state, terminals }: HostNow): TerminalInHome[] {
   return terminals.list.map((terminal) => ({ host, terminal, live }))
 }
 
+/** The threads of the sessions that are in `group`, in its order. */
+const threadsIn = (panels: HostPanels, group: string): readonly string[] =>
+  (panels.owners.get(ownerKey({ kind: 'group', group })) ?? []).flatMap(({ shows }) => (shows.kind === 'session' ? [shows.session] : []))
+
+/** `tops` and all that is under them. A list has parents before their children. */
+export function withThoseUnder(list: readonly HostSession[], tops: ReadonlySet<number>): ReadonlySet<number> {
+  const all = new Set(tops)
+  for (const { id, parentId } of list) if (parentId !== null && all.has(parentId)) all.add(id)
+  return all
+}
+
 function rowsOf(now: HostNow): HomeRow[] {
-  const { host, sessions } = now
+  const { host, sessions, panels } = now
   const live = isLive(now)
-  const shown = sessions.list.filter((session) => session.state !== 'waiting')
+  const threads = new Set((panels.groups ?? []).flatMap(({ id }) => threadsIn(panels, id)))
+  const tops = sessions.list.flatMap(({ id, thread }) => (thread !== undefined && threads.has(thread) ? [id] : []))
+  const grouped = withThoseUnder(sessions.list, new Set(tops))
+  const shown = sessions.list.filter(({ id, state }) => state !== 'waiting' && !grouped.has(id))
   const ids = new Set(shown.map(({ id }) => id))
   // The list has parents before their children, so a session is under the
   // nearest row over it that is not a child.

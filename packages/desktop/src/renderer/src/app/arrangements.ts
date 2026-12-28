@@ -63,7 +63,26 @@ export interface HeldArrangement {
   readonly group?: string | undefined
   readonly host: string
   readonly arrangement: Arrangement
+  /** A session was put beside its own, and the host has not made their group yet (`groups/together.ts`). */
+  readonly coming?: Coming | undefined
 }
+
+export interface Coming {
+  /** The arrangement as it was before, which is put back if the host makes no group. */
+  readonly before: Arrangement
+  /** Whether the person did it here, and is asked for the group's name. */
+  readonly names: boolean
+}
+
+/** The groups a session is in, as this window knows them. */
+export interface GroupsKnown {
+  /** Those its host lists it in, in the person's order. `usedAt` is when each was last on show before this run. */
+  of: (session: SessionRef) => ReadonlyArray<{ group: string; usedAt: number | null }>
+  /** A group's arrangement while the window does not hold it, brought to what its host lists. */
+  leftOf: (host: string, group: string) => Arrangement
+}
+
+export const NO_GROUPS: GroupsKnown = { of: () => [], leftOf: () => EMPTY_ARRANGEMENT }
 
 export const NO_ARRANGEMENTS: Arrangements = { all: new Map(), shown: null, page: null, recent: [] }
 
@@ -164,11 +183,11 @@ const focusedId = (arrangement: Arrangement): string | null => {
 export const isHeld = (panels: readonly PaneRef[], id: string): boolean => panels.some((ref) => paneId(ref) === id)
 
 /** The number no panel of any arrangement has had. */
-const freeId = (all: Arrangements['all']): number =>
+export const freeId = (all: Arrangements['all']): number =>
   Math.max(1, ...[...all.values()].map(({ arrangement }) => arrangement.tiled.nextId))
 
 /** The arrangement, with the next panel it opens numbered past every other's: a panel is drawn and measured by its number. */
-const numbering = (arrangement: Arrangement, next: number): Arrangement =>
+export const numbering = (arrangement: Arrangement, next: number): Arrangement =>
   arrangement.tiled.nextId >= next ? arrangement : { ...arrangement, tiled: { ...arrangement.tiled, nextId: next } }
 
 /** Puts an arrangement on show, as `change` leaves it; `made` is what it is when it is not held yet. */
@@ -209,13 +228,46 @@ export function takenUp(kept: Arrangement, session: SessionRef, exists: (ref: Pa
 const hasSession = (arrangement: Arrangement, id: string): boolean => hasPanel(arrangement, id) || isAside(arrangement, id)
 
 /**
- * Shows a session: where it is, when what is on show has it already, brought
- * back if it was minimized there, else in its own arrangement as it was left. `kept` is what the last run left of that.
- * One in a window of its own, with nothing else to show here, changes nothing.
+ * The group a session is gone to in: of those it is in, the one used last. Null
+ * where it is in none. What the window holds of a group comes before what the
+ * host lists, which says a change later.
  */
-export function showSession(window: Arrangements, session: SessionRef, kept?: Arrangement): Arrangements {
+export function groupFor(window: Arrangements, session: SessionRef, groups: GroupsKnown): { host: string; group: string } | null {
+  const [host, id] = [hostOf(session), paneId(session)]
+  const key = window.recent.find((each) => {
+    const held = window.all.get(each)
+    return held?.group !== undefined && holdsPanel(held.arrangement, id)
+  })
+  const group = key === undefined ? undefined : window.all.get(key)!.group
+  if (group !== undefined) return { host, group }
+  const [last] = groups
+    .of(session)
+    .filter((each) => !window.all.has(groupKey(host, each.group)))
+    .sort((a, b) => (b.usedAt ?? 0) - (a.usedAt ?? 0))
+  return last === undefined ? null : { host, group: last.group }
+}
+
+/** Shows a group with the keyboard in panel `id` of it, brought back if it was minimized. */
+export function showInGroup(window: Arrangements, host: string, group: string, ref: PanelRef, { leftOf }: Pick<GroupsKnown, 'leftOf'>): Arrangements {
+  const id = paneId(ref)
+  const key = groupKey(host, group)
+  const kept = window.all.get(key)?.arrangement ?? leftOf(host, group)
+  if (isSeenApart(window, id, kept)) return bringOut(window, id)
+  return showGroup(window, host, group, kept, (now) => (holdsPanel(now, id) ? focusPanel(now, id) : openPanel(now, ref, { keep: true })))
+}
+
+/**
+ * Shows a session: where it is, when what is on show has it already, brought
+ * back if it was minimized there, else in the group of it used last
+ * (`groupFor`), else in its own arrangement as it was left. `kept` is what the
+ * last run left of that. One in a window of its own, with nothing else to show
+ * here, changes nothing.
+ */
+export function showSession(window: Arrangements, session: SessionRef, kept?: Arrangement, groups: GroupsKnown = NO_GROUPS): Arrangements {
   const id = paneId(session)
   if (hasSession(arrangementOnShow(window), id)) return changeOnShow(closePage(window), (now) => focusPanel(now, id))
+  const at = groupFor(window, session, groups)
+  if (at !== null) return showInGroup(window, at.host, at.group, session, groups)
   if (isSeenApart(window, id, window.all.get(id)?.arrangement ?? kept)) return window
   return show(
     window,
@@ -330,34 +382,6 @@ export const showGroup = (
   settle: (arrangement: Arrangement) => Arrangement
 ): Arrangements => show(window, groupKey(host, group), () => ({ session: null, host, group, arrangement: made }), settle)
 
-/** The sessions of an arrangement that stand for themselves, and not as another's child. */
-export const sessionsOf = (arrangement: Arrangement, isChild: (session: SessionRef) => boolean): SessionRef[] =>
-  panelsOf(arrangement).filter((ref): ref is SessionRef => ref.kind === 'session' && !isChild(ref))
-
-/**
- * What is on show as a new group, which is on show from now on. The
- * arrangement it was made from has its own session again, without the ones
- * that were brought in and what was opened for them.
- */
-export function groupMade(window: Arrangements, group: string, isChild: (session: SessionRef) => boolean): Arrangements {
-  const from = window.shown === null ? undefined : window.all.get(window.shown)
-  if (window.shown === null || from === undefined) return window
-  const { arrangement, session, host } = from
-  const guests = new Set(
-    sessionsOf(arrangement, isChild)
-      .map(paneId)
-      .filter((id) => session === null || id !== paneId(session))
-  )
-  const isGuests = (ref: PanelRef): boolean => {
-    const { maker } = marksOf(arrangement, paneId(ref))
-    return guests.has(paneId(ref)) || (maker !== null && guests.has(paneId(maker)))
-  }
-  const own = panelsOf(arrangement).filter(isGuests).map(paneId).reduce(closePanel, arrangement)
-  const all = new Map(window.all).set(window.shown, { ...from, arrangement: own })
-  const made = { ...arrangement, marks: Object.fromEntries(Object.entries(arrangement.marks).map(([id, marks]) => [id, { ...marks, listed: false }])) }
-  return showGroup({ ...window, all }, host, group, made, (same) => same)
-}
-
 /** Changes the arrangement with this key, on show or not. */
 export function changeAt(window: Arrangements, key: string, op: (arrangement: Arrangement) => Arrangement): Arrangements {
   const held = window.all.get(key)
@@ -368,7 +392,7 @@ export function changeAt(window: Arrangements, key: string, op: (arrangement: Ar
 }
 
 /** Shows a child beside the session that started it: a panel of the arrangement on show when either is there, else of `parent`'s own. */
-export function showChild(window: Arrangements, child: SessionRef, parent: SessionRef, kept?: Arrangement): Arrangements {
+export function showChild(window: Arrangements, child: SessionRef, parent: SessionRef, kept?: Arrangement, groups: GroupsKnown = NO_GROUPS): Arrangements {
   if (panelIsOut(window, paneId(child))) return window
   const front = arrangementOnShow(window)
   const isHere = [child, parent].some((ref) => hasSession(front, paneId(ref)))
@@ -377,7 +401,7 @@ export function showChild(window: Arrangements, child: SessionRef, parent: Sessi
   const at = isHere
     ? window
     : apart === undefined
-      ? showSession(window, parent, kept)
+      ? showSession(window, parent, kept, groups)
       : show(window, apart.key, () => window.all.get(apart.key)!, (same) => same)
   return changeOnShow(closePage(at), (now) => openPanel(now, child, { maker: parent }))
 }
@@ -415,18 +439,32 @@ export function openHere(window: Arrangements, ref: PanelRef, { host, loose, fro
   return how.focus === false ? { ...next, page: window.page } : next
 }
 
+/** Where a session is: the key of its arrangement, and its group while the window does not hold that yet. */
+export interface PlaceOf {
+  key: string
+  group?: string
+}
+
 /**
- * The key of the arrangement a session is in, on show or not: its own or that
- * of the nearest it was started by. `line` is the session and those, nearest first.
+ * The arrangement a session is in, on show or not: the one on show, else the
+ * group of it used last, else its own or another it was opened in, or that of
+ * the nearest it was started by. `line` is the session and those, nearest first.
  */
-export const keyFor = (window: Arrangements, line: readonly SessionRef[]): string | undefined =>
-  line
-    .map(paneId)
-    .flatMap((id) => window.recent.find((each) => holdsPanel(window.all.get(each)?.arrangement ?? EMPTY_ARRANGEMENT, id)) ?? [])[0]
+export function placeOf(window: Arrangements, line: readonly SessionRef[], groups: GroupsKnown = NO_GROUPS): PlaceOf | undefined {
+  for (const session of line) {
+    const id = paneId(session)
+    if (window.shown !== null && holdsPanel(arrangementOnShow(window), id)) return { key: window.shown }
+    const at = groupFor(window, session, groups)
+    if (at !== null) return { key: groupKey(at.host, at.group), group: at.group }
+    const key = window.recent.find((each) => holdsPanel(window.all.get(each)?.arrangement ?? EMPTY_ARRANGEMENT, id))
+    if (key !== undefined) return { key }
+  }
+  return undefined
+}
 
 /** Whether what opens for a session (`openFor`) is seen at once: its arrangement is on show, with no page over it. */
-export const isOnShowFor = (window: Arrangements, line: readonly SessionRef[]): boolean =>
-  window.page === null && window.shown !== null && keyFor(window, line) === window.shown
+export const isOnShowFor = (window: Arrangements, line: readonly SessionRef[], groups?: GroupsKnown): boolean =>
+  window.page === null && window.shown !== null && placeOf(window, line, groups)?.key === window.shown
 
 /**
  * Opens a panel for the session that asked, in the arrangement it is in, on
@@ -434,20 +472,26 @@ export const isOnShowFor = (window: Arrangements, line: readonly SessionRef[]): 
  * those it was started by, nearest first; where none of them is in an
  * arrangement yet, the last one's is held from now on, as `kept` has it.
  */
-export function openFor(window: Arrangements, ref: PanelRef, line: readonly SessionRef[], kept?: Arrangement): Arrangements {
+export function openFor(
+  window: Arrangements,
+  ref: PanelRef,
+  line: readonly SessionRef[],
+  kept?: Arrangement,
+  groups: GroupsKnown = NO_GROUPS
+): Arrangements {
   const [maker] = line
   const root = line.at(-1)
   if (maker === undefined || root === undefined || panelIsOut(window, paneId(ref))) return window
-  const key = keyFor(window, line)
-  const next = freeId(window.all)
-  const held = key === undefined ? undefined : window.all.get(key)
-  const { arrangement, ...whose } = held ?? { session: root, host: hostOf(root), arrangement: renumbered(kept ?? arrangementOf(root), next) }
-  const at = key ?? paneId(root)
-  return {
-    ...window,
-    all: new Map(window.all).set(at, { ...whose, arrangement: openPanel(numbering(arrangement, next), ref, { maker, focus: false }) }),
-    recent: window.recent.includes(at) ? window.recent : [...window.recent, at]
-  }
+  const { key, group } = placeOf(window, line, groups) ?? { key: paneId(root) }
+  const host = hostOf(root)
+  const held = hold(
+    window,
+    key,
+    group === undefined
+      ? { session: root, host, arrangement: kept ?? arrangementOf(root) }
+      : { session: null, host, group, arrangement: window.all.has(key) ? EMPTY_ARRANGEMENT : groups.leftOf(host, group) }
+  )
+  return changeAt(held, key, (now) => openPanel(now, ref, { maker, focus: false }))
 }
 
 /** Opens a web page beside page `from`, which opened it and stays, wherever that is. */

@@ -9,13 +9,15 @@ import { Menu, type MenuProps } from '../Menu'
 import { GroupList, type GroupListProps } from './GroupList'
 import { HostLine, PhaseLine, TryAgainButton, type HostLineProps, type HostPhase } from './HostLine'
 import { matchingGroups, matchingSessions } from './matching'
-import { SessionList, type OpenRowMenu, type SessionListProps } from './SessionList'
+import { SessionList, type DraggedSession, type OpenRowMenu, type SessionListProps } from './SessionList'
 
-export interface SessionsSidebarProps extends Omit<SessionListProps, 'openMenu'> {
+export interface SessionsSidebarProps extends Omit<SessionListProps, 'openMenu' | 'onTakeOut'> {
   groups: readonly GroupListProps['groups'][number][]
   onOpenGroup: GroupListProps['onOpen']
   onAddGroup: GroupListProps['onAdd']
   groupMenus: GroupListProps['menus']
+  /** Takes a session out of the group its row stood under. */
+  onTakeOut: (host: string, group: string, id: string) => void
   /** How this PC's host stands. */
   local: { name: string; phase: HostPhase; onRelist: () => void }
   /** Why the sessions outside Floti could not be read on this PC, and what reads them again. Null once they are. */
@@ -28,9 +30,18 @@ export interface SessionsSidebarProps extends Omit<SessionListProps, 'openMenu'>
 
 /** What the Sessions view of the sidebar lists: the groups, the sessions, and the computers there is something to say of. */
 export function SessionsSidebar(props: SessionsSidebarProps): JSX.Element {
-  const { groups, onOpenGroup, onAddGroup, groupMenus, local, outsideUnread, hosts, onAddHost, onNewSession, sessions, ...list } = props
+  const { groups, onOpenGroup, onAddGroup, groupMenus, local, outsideUnread, hosts, onAddHost, onNewSession, sessions, onTakeOut, onHistory, onDragging, ...rest } = props
   const [query, setQuery] = useState('')
   const [menu, setMenu] = useState<Pick<MenuProps, 'label' | 'at' | 'entries' | 'onSelect'> | null>(null)
+  /** The session whose row is dragged. */
+  const [dragged, setDragged] = useState<DraggedSession | null>(null)
+  const acts = {
+    ...rest,
+    onDragging: (session: DraggedSession | null) => {
+      setDragged(session)
+      onDragging(session)
+    }
+  }
   const isFiltering = query.trim() !== ''
   const [groupsShown, sessionsShown] = [matchingGroups(groups, query), matchingSessions(sessions, query)]
   const openMenu: OpenRowMenu = (event, opened) => {
@@ -57,14 +68,20 @@ export function SessionsSidebar(props: SessionsSidebarProps): JSX.Element {
         }}
       >
         {(!isFiltering || groupsShown.length > 0) && (
-          <GroupList groups={groupsShown} onOpen={onOpenGroup} onAdd={onAddGroup} menus={groupMenus} openMenu={openMenu} />
+          <GroupList groups={groupsShown} onOpen={onOpenGroup} onAdd={onAddGroup} menus={groupMenus} openMenu={openMenu} acts={acts} />
         )}
-        <SessionList {...list} openMenu={openMenu} sessions={sessionsShown} />
+        <SessionList
+          {...acts}
+          onHistory={onHistory}
+          onTakeOut={dragged?.group === undefined ? null : () => onTakeOut(dragged.host, dragged.group!, dragged.id)}
+          openMenu={openMenu}
+          sessions={sessionsShown}
+        />
         <PhaseLine phase={local.phase} name={local.name} id="local" onRelist={local.onRelist} />
         {isFiltering && groupsShown.length + sessionsShown.length === 0 && (
           <p className="px-2 py-6 text-center text-secondary text-fg-subtle">No match.</p>
         )}
-        {!isFiltering && isLive && outsideUnread === null && sessions.length === 0 && (
+        {!isFiltering && isLive && outsideUnread === null && sessions.length + groups.length === 0 && (
           <EmptyState
             name="sessions-empty"
             size="list"

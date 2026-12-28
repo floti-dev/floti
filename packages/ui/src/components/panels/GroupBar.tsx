@@ -1,12 +1,11 @@
-import { useEffect, useRef, useState, type JSX } from 'react'
+import { useRef, useState, type JSX } from 'react'
 import type { PaneRect } from '@floti/core/types'
-import { useOwnWindow } from '../../lib/ownWindow'
 import { Button } from '../Button'
 import { IconButton } from '../IconButton'
 import { MoreIcon, PlusIcon } from '../icons'
 import { Menu, type MenuAnchor } from '../Menu'
 import { GroupIcon } from './GroupIcon'
-import { chooseInGroupMenu, countSessions, GROUP_NAME_MAX, groupHolds, groupMenu, type EndedSession } from './groupWords'
+import { chooseInGroupMenu, GROUP_NAME_MAX, groupHolds, groupMenu, type EndedSession } from './groupWords'
 import { RenameField } from './RenameField'
 
 export interface GroupBarProps {
@@ -18,6 +17,10 @@ export interface GroupBarProps {
   panels: number
   /** Its sessions that ended, to resume. */
   ended: readonly EndedSession[]
+  /** It was just made, so its name is asked for. */
+  naming?: boolean | undefined
+  /** That is over, whatever the name is: by a key, or by a press elsewhere. */
+  onNamed?: ((byKey: boolean) => void) | undefined
   /** Asks what to add to it. */
   onAdd: () => void
   onRename: (name: string) => void
@@ -26,7 +29,7 @@ export interface GroupBarProps {
 }
 
 /** A group in the title bar: its name, and what is done with it as a whole. */
-export function GroupBar({ name, layout, sessions, panels, ended, onAdd, onRename, onResume, onRemove }: GroupBarProps): JSX.Element {
+export function GroupBar({ name, layout, sessions, panels, ended, naming = false, onNamed, onAdd, onRename, onResume, onRemove }: GroupBarProps): JSX.Element {
   const [isRenaming, setIsRenaming] = useState(false)
   const [menu, setMenu] = useState<MenuAnchor | null>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
@@ -34,14 +37,16 @@ export function GroupBar({ name, layout, sessions, panels, ended, onAdd, onRenam
   return (
     <div role="group" aria-label={`Group ${name}`} data-group-bar className="flex min-w-0 flex-1 items-center gap-2 text-fg-muted">
       <GroupIcon layout={layout} />
-      {isRenaming ? (
+      {isRenaming || naming ? (
         <span className="w-56">
           <RenameField
             what="group"
             initial={name}
             max={GROUP_NAME_MAX}
-            onDone={(next) => {
+            holds={naming}
+            onDone={(next, byKey) => {
               setIsRenaming(false)
+              if (naming) onNamed?.(byKey)
               if (next != null) onRename(next)
             }}
           />
@@ -69,78 +74,5 @@ export function GroupBar({ name, layout, sessions, panels, ended, onAdd, onRenam
         />
       )}
     </div>
-  )
-}
-
-export interface KeepGroupBarProps {
-  sessions: number
-  /** The name is being asked for. */
-  naming: boolean
-  onNaming: (naming: boolean) => void
-  /** Makes the group. It answers false when it was not made, and the name stays. */
-  onKeep: (name: string) => Promise<boolean>
-}
-
-/** Beside the name of what is on show, while sessions were put side by side there: keeps them as a group. */
-export function KeepGroupBar({ sessions, naming, onNaming, onKeep }: KeepGroupBarProps): JSX.Element {
-  const [name, setName] = useState('')
-  const [isKeeping, setIsKeeping] = useState(false)
-  const field = useRef<HTMLInputElement>(null)
-  const view = useOwnWindow()
-  // On the next frame too: a panel that was just opened gives its terminal the keyboard by then.
-  useEffect(() => {
-    if (!naming) return
-    field.current?.focus()
-    const frame = view.requestAnimationFrame(() => field.current?.focus())
-    return () => view.cancelAnimationFrame(frame)
-  }, [naming, view])
-  const leave = (): void => {
-    setName('')
-    onNaming(false)
-  }
-  const keep = (): void => {
-    if (name.trim() === '' || isKeeping) return
-    setIsKeeping(true)
-    void onKeep(name.trim()).then((isKept) => {
-      setIsKeeping(false)
-      if (isKept) leave()
-    })
-  }
-  return (
-    <form
-      aria-label="New group"
-      data-group-bar
-      className="ml-auto flex shrink-0 items-center gap-2 text-fg-muted"
-      onSubmit={(event) => {
-        event.preventDefault()
-        if (naming) keep()
-        else onNaming(true)
-      }}
-    >
-      <span className="hidden shrink-0 text-secondary @[460px]/title:inline">{countSessions(sessions)}</span>
-      {naming && (
-        <>
-          <input
-            ref={field}
-            aria-label="Group name"
-            placeholder="Group name"
-            value={name}
-            maxLength={GROUP_NAME_MAX}
-            onChange={(event) => setName(event.target.value)}
-            onKeyDown={(event) => {
-              event.stopPropagation()
-              if (event.key === 'Escape') leave()
-            }}
-            className="field h-7 w-44 min-w-0 rounded-small px-2 text-body text-fg outline-none"
-          />
-          <Button kind="quiet" size="sm" onClick={leave}>
-            Cancel
-          </Button>
-        </>
-      )}
-      <Button type="submit" size="sm" kind={naming ? 'main' : 'quiet'} disabled={naming && (name.trim() === '' || isKeeping)}>
-        Keep as group
-      </Button>
-    </form>
   )
 }

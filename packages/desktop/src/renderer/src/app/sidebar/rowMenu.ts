@@ -1,10 +1,10 @@
 import type { ServerShare, SessionRecord } from '@floti/core/types'
 import { RENAME_ROW, type MenuEntry, type SidebarSession } from '@floti/ui'
 import { TERMINAL_MENU } from '../plainTerminals'
-import { SESSION_DETAILS, sessionMenu } from '../sessionMenu'
+import { SESSION_DETAILS, sessionMenu, TAKE_OUT } from '../sessionMenu'
 
 /** What a row's menu has beside its panel's own. */
-export type RowAct = 'open' | 'beside' | 'resume' | 'close'
+export type RowAct = 'open' | 'beside' | 'resume' | 'close' | typeof TAKE_OUT
 
 const row = (id: RowAct | typeof RENAME_ROW | typeof SESSION_DETAILS, label: string): MenuEntry => ({ kind: 'item', id, label })
 
@@ -18,15 +18,17 @@ export interface RowFacts {
   canStandBeside: boolean
   /** Whether what ended can be resumed. */
   canResume: boolean
+  /** Whether the row stands under a group. */
+  inGroup?: boolean | undefined
 }
 
 /** What a right-click on a row of the sidebar offers: to open it, and what its panel's menu does. */
-export function rowMenu({ kind, record, servers, canStandBeside, canResume }: RowFacts): MenuEntry[] {
+export function rowMenu({ kind, record, servers, canStandBeside, canResume, inGroup = false }: RowFacts): MenuEntry[] {
   // One outside Floti has no panel, so a press opens its Details too.
   if (kind === 'agent' && record === undefined) return [row(SESSION_DETAILS, 'Details')]
   const entries = [row('open', 'Open'), ...(canStandBeside ? [row('beside', 'Open beside')] : [])]
   if (record !== undefined) {
-    entries.push(row(RENAME_ROW, 'Rename'))
+    entries.push(row(RENAME_ROW, 'Rename'), ...(inGroup ? [row(TAKE_OUT, 'Take out of group')] : []))
     if (record.status === 'running') return [...entries, ...sessionMenu(record, servers)]
     return [...entries, ...(canResume ? [row('resume', 'Resume')] : []), row(SESSION_DETAILS, 'Details'), row('close', 'Close')]
   }

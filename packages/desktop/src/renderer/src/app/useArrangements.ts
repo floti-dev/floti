@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  closePanel,
   dropGone,
   EMPTY_ARRANGEMENT,
   holdsPanel,
@@ -10,9 +9,12 @@ import {
   OPEN_BEFORE_OWNER,
   paneId,
   panelsOf,
+  placePanel,
   sessionRef,
   type Arrangement,
+  type PaneEdge,
   type PanelRef,
+  type ParentOf,
   type PaneRef,
   type SessionRef,
   type TerminalRef
@@ -23,7 +25,6 @@ import {
   changeHeld,
   changeOnShow,
   closeLoose,
-  groupMade,
   groupKey,
   heldPanels,
   hold,
@@ -42,6 +43,7 @@ import {
   showChild,
   showGroup,
   showHolding,
+  showInGroup,
   showLoose,
   showPanelOf,
   showAsLeft,
@@ -49,12 +51,14 @@ import {
   takenUp,
   withoutLoose,
   type Arrangements,
+  type GroupsKnown,
   type HeldArrangement,
   type OpenHere,
   type OutPanel,
   type PageRef
 } from './arrangements'
 import { desktop } from './bridge'
+import { broughtIn, cameApart, closedIn, dissolved, givenBack, groupMade, takenBack, takenOut, type Kin, type Leaving } from './groups/together'
 import { createKeptArrangements, groupOfOwner, groupOwner, keptName, ownerName, type EarlierTabs } from './keptArrangements'
 import { fitted, type PanelRoom } from './panels/panelRoom'
 
@@ -67,6 +71,12 @@ export interface ArrangementsDeps {
   hasTold?: ((held: HeldArrangement) => boolean) | undefined
   /** Whether a host has a group, true while it has not said. */
   hasGroup?: ((host: string, group: string) => boolean) | undefined
+  /** The groups a session's host lists it in, in the person's order. */
+  groupsOf?: ((session: SessionRef) => readonly string[]) | undefined
+  /** A group's arrangement brought to what its host lists. */
+  settleGroup?: ((host: string, group: string, arrangement: Arrangement) => Arrangement) | undefined
+  /** The session that started another. */
+  parentOf?: ParentOf | undefined
   /** What a session's arrangement is kept by (`ownerName`). */
   ownerOf: (session: SessionRef) => string
   /** The session an owner on a host is now, or null while there is none. */
@@ -130,10 +140,27 @@ export interface ArrangementsState {
   commitHeld: (op: (arrangement: Arrangement) => Arrangement) => void
   /** Changes the arrangement with this key, on show or not. */
   commitAt: (key: string, op: (arrangement: Arrangement) => Arrangement) => void
-  /** Shows a group as it was left, brought to what its host lists by `settle`. */
-  showGroup: (host: string, group: string, settle: (arrangement: Arrangement) => Arrangement) => void
-  /** Makes what is on show the arrangement of a new group (`groupMade`). */
-  makeGroup: (group: string, isChild: (session: SessionRef) => boolean) => void
+  /** Shows a group as it was left, brought to what its host lists by `settle`, or with the keyboard in panel `ref` of it. */
+  showGroup: (host: string, group: string, settle: (arrangement: Arrangement) => Arrangement, ref?: PanelRef) => void
+  /** The arrangements held, by key. */
+  all: Arrangements['all']
+  /** Puts a panel beside another of the arrangement on show. A session brings what it has open (`broughtIn`). */
+  place: (ref: PanelRef, beside: string | null, edge: PaneEdge) => void
+  /** Makes the arrangement with this key that of a group its host has made (`groupMade`). */
+  makeGroup: (key: string, group: string) => void
+  /** Puts it back as it was before a session came beside its own (`cameApart`). */
+  comeApart: (key: string) => void
+  /** Takes a session out of the group with this key (`takenOut`). */
+  takeOut: (key: string, session: SessionRef, leaving: Leaving) => void
+  /** Lets go of a group, each session with its own again (`dissolved`). */
+  dissolve: (key: string) => void
+  /** Gives each session what was opened for it in a group that went elsewhere (`givenBack`). */
+  giveBack: (group: Arrangement) => void
+  /** Puts the arrangements with these keys back as they were (`takenBack`). */
+  takeBack: (was: Arrangements, keys: readonly string[]) => void
+  /** What a session's place is found by (`placeOf`), and what goes with it as it comes and goes. */
+  known: GroupsKnown
+  kin: Kin
   /** Shows what is open on a host with no session, with the keyboard in panel `id` where one is given. */
   showLoose: (host: string, id?: string) => void
   /** Closes one panel of it, on show or not. True when it stands in no other arrangement. */
@@ -247,17 +274,20 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
     (key: string, op: (arrangement: Arrangement) => Arrangement) => change((current) => changeAt(current, key, op)),
     [change]
   )
+  /** Brings the window of a panel that is out in one to the front. */
+  const raiseLatest = useCallback((id: string) => {
+    if (panelIsOut(drawn.current, id)) latest.current.raise?.(id)
+  }, [])
   const showGroupHere = useCallback(
-    (host: string, group: string, settle: (arrangement: Arrangement) => Arrangement) => {
+    (host: string, group: string, settle: (arrangement: Arrangement) => Arrangement, ref?: PanelRef) => {
       setWantsLast(null)
       const made = kept.get(host, groupOwner(group)) ?? EMPTY_ARRANGEMENT
-      change((current) => showGroup(current, host, group, made, settle))
+      change((current) =>
+        ref === undefined ? showGroup(current, host, group, made, settle) : showInGroup(current, host, group, ref, { leftOf: () => settle(made) })
+      )
+      if (ref !== undefined) raiseLatest(paneId(ref))
     },
-    [change, kept]
-  )
-  const makeGroup = useCallback(
-    (group: string, isChild: (session: SessionRef) => boolean) => change((current) => groupMade(current, group, isChild)),
-    [change]
+    [change, kept, raiseLatest]
   )
 
   const out = useMemo(() => panelsOut(window), [window])
@@ -294,13 +324,6 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       return ![...window.all].some(([key, { arrangement }]) => key !== looseKey(host) && holdsPanel(arrangement, id))
     },
     [change, looseLeft, window.all]
-  )
-  const closeAt = useCallback(
-    (key: string, id: string) => {
-      change((current) => changeAt(current, key, (now) => closePanel(now, id)))
-      return ![...window.all].some(([each, { arrangement }]) => each !== key && holdsPanel(arrangement, id))
-    },
-    [change, window.all]
   )
   const ownerOfHeld = useCallback(
     ({ session, group }: HeldArrangement): string =>
@@ -342,14 +365,60 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
     },
     [kept]
   )
+  const known = useMemo(
+    (): GroupsKnown => ({
+      of: (session) => (latest.current.groupsOf?.(session) ?? []).map((group) => ({ group, usedAt: kept.usedAt(hostOf(session), groupOwner(group)) })),
+      leftOf: (host, group) => {
+        const arrangement = kept.get(host, groupOwner(group)) ?? EMPTY_ARRANGEMENT
+        return latest.current.settleGroup?.(host, group, arrangement) ?? arrangement
+      }
+    }),
+    [kept]
+  )
+  const kin = useMemo((): Kin => ({ parentOf: (session) => latest.current.parentOf?.(session), leftOf: left }), [left])
+  const closeAt = useCallback(
+    (key: string, id: string) => {
+      change((current) => closedIn(current, key, id, kin))
+      const after = closedIn(window, key, id, kin)
+      return !heldPanels(after).some((ref) => paneId(ref) === id)
+    },
+    [change, window, kin]
+  )
+  const place = useCallback(
+    (ref: PanelRef, beside: string | null, edge: PaneEdge) =>
+      change((current) => {
+        const now = changeOnShow(current, (arrangement) => placePanel(arrangement, ref, beside, edge))
+        return ref.kind === 'session' && now.shown !== null ? broughtIn(current, now, now.shown, ref, kin, true) : now
+      }),
+    [change, kin]
+  )
+  const makeGroup = useCallback(
+    (key: string, group: string) =>
+      change((current) => {
+        const host = current.all.get(key)?.host
+        return groupMade(current, key, group, kin, host === undefined ? undefined : kept.get(host, groupOwner(group)))
+      }),
+    [change, kept, kin]
+  )
+  const comeApart = useCallback((key: string) => change((current) => cameApart(current, key)), [change])
+  const takeOut = useCallback(
+    (key: string, session: SessionRef, leaving: Leaving) => change((current) => takenOut(current, key, session, kin, leaving)),
+    [change, kin]
+  )
+  const dissolve = useCallback((key: string) => change((current) => dissolved(current, key, kin)), [change, kin])
+  const giveBack = useCallback((group: Arrangement) => change((current) => givenBack(current, group, kin)), [change, kin])
+  const takeBack = useCallback(
+    (was: Arrangements, keys: readonly string[]) => change((current) => takenBack(current, was, keys)),
+    [change]
+  )
   const show = useCallback(
     (session: SessionRef) => {
       setWantsLast(null)
       const arrangement = left(session)
-      change((current) => showSession(current, session, arrangement))
+      change((current) => showSession(current, session, arrangement, known))
       raise(paneId(session))
     },
-    [change, left, raise]
+    [change, left, raise, known]
   )
   const showPanel = useCallback(
     (session: SessionRef, id: string) => {
@@ -364,10 +433,10 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
     (child: SessionRef, parent: SessionRef) => {
       setWantsLast(null)
       const arrangement = left(parent)
-      change((current) => showChild(current, child, parent, arrangement))
+      change((current) => showChild(current, child, parent, arrangement, known))
       raise(paneId(child))
     },
-    [change, left, raise]
+    [change, left, raise, known]
   )
   const open = useCallback(
     (ref: PanelRef, how: Omit<OpenHere, 'loose' | 'from'>) => {
@@ -376,18 +445,22 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       const inFront = latest.current.windowInFront?.() ?? null
       const from = out.find(({ id }) => id === inFront)
       const isAway = opensOut(window, ref, how.strip) !== undefined
-      change((current) => openHere(current, ref, { ...how, loose, from }))
+      change((current) => {
+        const next = openHere(current, ref, { ...how, loose, from })
+        const key = from?.key ?? next.shown
+        return ref.kind === 'session' && key !== null ? broughtIn(current, next, key, ref, kin, true) : next
+      })
       if (isAway && how.focus !== false) latest.current.raise?.(paneId(ref))
     },
-    [change, looseLeft, out, window]
+    [change, looseLeft, out, window, kin]
   )
   const openForSession = useCallback(
     (ref: PanelRef, line: readonly SessionRef[]) => {
       const root = line.at(-1)
       const arrangement = root === undefined ? undefined : left(root)
-      change((current) => openFor(current, ref, line, arrangement))
+      change((current) => openFor(current, ref, line, arrangement, known))
     },
-    [change, left]
+    [change, left, known]
   )
   const replace = useCallback(
     (pairs: ReadonlyMap<number, number>, host: string) => {
@@ -444,13 +517,18 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       }
       const session = sessionOf(host, owner)
       if (session === null) continue
+      // It was put in a group since, on another device: it is gone to there, as from anywhere.
+      if (known.of(session).length > 0) {
+        change((current) => ({ ...showSession(current, session, undefined, known), page: current.page }))
+        return
+      }
       const arrangement = left(session)
       // A page that is there already stays over it.
       change((current) => ({ ...showAsLeft(current, session, arrangement), page: current.page }))
       return
     }
     if (wantsLast?.other != null) show(wantsLast.other)
-  }, [wantsLast, window.shown, kept, stays, hasGroup, sessionOf, change, left, show])
+  }, [wantsLast, window.shown, kept, stays, hasGroup, sessionOf, change, left, show, known])
   useEffect(() => {
     if (!isReady || wantsLast === null) return undefined
     // After this commit and before it is painted, so that neither an empty window nor two renders in a row are seen.
@@ -595,7 +673,16 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       commitHeld,
       commitAt,
       showGroup: showGroupHere,
+      all: window.all,
+      place,
       makeGroup,
+      comeApart,
+      takeOut,
+      dissolve,
+      giveBack,
+      takeBack,
+      known,
+      kin,
       showLoose: showLooseHere,
       closeLoose: closeLooseHere,
       closeAt,
@@ -605,11 +692,11 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       showBeside,
       open,
       openFor: openForSession,
-      isOnShowFor: (line) => isOnShowFor(window, line),
+      isOnShowFor: (line) => isOnShowFor(window, line, known),
       replace,
       showLast,
       reveal
     }),
-    [window, kept, out, now, left, ownOf, onShow, groups, groupLeft, openBefore, loose, terminalsOfSessions, wantsLast, change, commit, commitHeld, commitAt, showGroupHere, makeGroup, showLooseHere, closeLooseHere, closeAt, removeLoose, show, showPanel, showBeside, open, openForSession, replace, showLast, reveal]
+    [window, kept, out, now, left, ownOf, onShow, groups, groupLeft, openBefore, loose, terminalsOfSessions, wantsLast, change, commit, commitHeld, commitAt, showGroupHere, place, makeGroup, comeApart, takeOut, dissolve, giveBack, takeBack, known, kin, showLooseHere, closeLooseHere, closeAt, removeLoose, show, showPanel, showBeside, open, openForSession, replace, showLast, reveal]
   )
 }
