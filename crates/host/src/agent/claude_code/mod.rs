@@ -1055,7 +1055,7 @@ impl LiveConversations for ClaudeCodeBackend {
         history::records(&self.settings.config_dir, conversation_id)
     }
 
-    fn reader(&self, _conversation_id: &str) -> Box<dyn RecordReader> {
+    fn reader(&self, _conversation_id: &str, _file: &Path) -> Box<dyn RecordReader> {
         Box::<live::Reader>::default()
     }
 

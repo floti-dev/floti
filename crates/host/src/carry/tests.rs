@@ -48,6 +48,7 @@ impl World {
                 session_id: session,
                 bytes: 100,
                 messages,
+                branches: false,
             },
         )
         .unwrap();

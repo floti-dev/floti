@@ -8,7 +8,7 @@
 //! [`crate::conversation`], the same way for every backend.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use floti_protocol::channels::sessions::{
     BackgroundTask, BackgroundTaskKind, BlockBody, ConversationBlock, EDIT_LINES_BYTES, FileEdit,
@@ -40,9 +40,9 @@ pub trait LiveConversations: Send + Sync {
     /// When none is found and a folder it could be in cannot be read.
     fn records(&self, conversation_id: &str) -> Result<Vec<PathBuf>>;
 
-    /// A reader of conversation `conversation_id`'s record, from its first
-    /// line.
-    fn reader(&self, conversation_id: &str) -> Box<dyn RecordReader>;
+    /// A reader of conversation `conversation_id`'s record `file`, from its
+    /// first line.
+    fn reader(&self, conversation_id: &str, file: &Path) -> Box<dyn RecordReader>;
 
     /// `using`, as an agent of `version` recorded it, with the size the agent
     /// itself counts the context against in the session `launched`. As it was
@@ -54,6 +54,14 @@ pub trait LiveConversations: Send + Sync {
         _launched: &LaunchedWith,
     ) -> ModelUse {
         using
+    }
+
+    /// The file beside the record that [`counted`](Self::counted) reads in
+    /// the session `launched` and the agent keeps up to date by itself: a
+    /// change to it is counted again. None, the default, for an agent that
+    /// has none.
+    fn counted_from(&self, _launched: &LaunchedWith) -> Option<PathBuf> {
+        None
     }
 }
 
@@ -73,6 +81,14 @@ pub trait RecordReader: Send {
     /// what it changed to `changes`. A line that is nobody's turn, or not a
     /// record at all, changes nothing.
     fn line(&mut self, at: LineAt, line: &[u8], changes: &mut Vec<BlockChange>);
+
+    /// Whether a line taken left what the lines before it made: the
+    /// conversation went back and on another way, and its record is to be
+    /// read again with a new reader. Never, the default, for an agent whose
+    /// records only go on.
+    fn branched(&self) -> bool {
+        false
+    }
 
     /// What the lines taken say was started in the background and has not
     /// ended, oldest first. One left by a process of the agent's that is gone

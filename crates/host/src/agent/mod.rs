@@ -784,6 +784,14 @@ pub trait HistorySource: Send + Sync {
         Ok(self.transcript(conversation_id)?.is_some())
     }
 
+    /// Whether a conversation can go back and on another way, so that what
+    /// was a message of it may no longer be one: the archive then keeps those
+    /// it has now, and drops the others. No, the default, for an agent whose
+    /// conversations only go on.
+    fn branches(&self) -> bool {
+        false
+    }
+
     /// The folder its transcripts are kept under, which the history index
     /// names as the record it was fed from when the agent keeps no prompt
     /// record. `None`, the default, names the folder above the one each

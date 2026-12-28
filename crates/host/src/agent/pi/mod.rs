@@ -23,6 +23,11 @@
 //! - The skills of the projects composed in, and Floti's own, are folders
 //!   given with `--skill`. Those of the working folder and above it Pi finds
 //!   itself, once the project is trusted, which the extension answers.
+//! - Its conversations are its session files ([`entries`]): History
+//!   ([`history`]) and a running session's chat ([`live`]) both read them, and
+//!   a resume names the file with `--session`. What only the running Pi says,
+//!   how full its context is and its commands, the extension keeps in the
+//!   launch folder ([`note`]).
 //! - Its status is the OSC 7501 reports it writes itself, asked for with
 //!   `PI_PROGRAM_STATUS` ([`StatusOrigin::OwnReports`]). Floti picks the
 //!   conversation's id (`--session-id`), and the hook's record names its file.
@@ -38,10 +43,15 @@
 //! `PI_CODING_AGENT_SESSION_DIR`, are the user's, and every run of Pi has
 //! them.
 
+mod commands;
+mod entries;
 pub mod extension;
+mod history;
 pub mod hook;
+mod live;
 pub mod managed;
 pub mod models;
+mod note;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -49,21 +59,26 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
 use floti_protocol::channels::common::PermissionMode;
-use floti_protocol::channels::sessions::EffortLevel;
+use floti_protocol::channels::sessions::{EffortLevel, ModelUse, SessionCommand};
+use floti_protocol::channels::workspace::EffectiveEntry;
 use floti_protocol::{BackendId, Knowable, WorkspacePart, WorkspaceSupport};
 
 use super::ask;
 use super::availability;
 use super::catalogs::{self, Catalogs};
+use super::commands::{AgentCommands, BuiltIn, FromFile};
+use super::live::{LaunchedWith, LiveConversations, RecordReader};
 use super::rules::Rule;
 use super::shipped_skills;
 use super::workspace::{PortableLayer, launch_instructions};
 use super::{
-    AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Delivery, EventFormat,
-    ExecutableFixes, ExecutableSetup, HookBinding, HookCommand, Launch, LaunchFolder,
-    LaunchRequest, LaunchSpec, Permissions, PortableDelivery, Registration, SignIn, SignInCheck,
-    StatusOrigin, TestedVersions, ToolRule, Version,
+    AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Conversation, Delivery,
+    EventFormat, ExecutableFixes, ExecutableSetup, HistorySource, HookBinding, HookCommand, Launch,
+    LaunchFolder, LaunchRequest, LaunchSpec, Permissions, PictureInput, PortableDelivery,
+    Registration, ResumeRequest, Resumer, SignIn, SignInCheck, StatusOrigin, TestedVersions,
+    ToolRule, Transcript, Version,
 };
+use crate::agent_config::EffectiveInput;
 use crate::platform::command_shell::ShellFamily;
 use crate::platform::folders::UserEnv;
 use crate::platform::launcher::{self, FileIdentity, Program, ProgramLauncher, batch};
@@ -206,6 +221,7 @@ pub struct PiBackend {
     catalogs: Arc<Catalogs<models::Catalog>>,
     /// Pi's files as the list was last read beside them.
     files: Mutex<Option<(models::Stamp, models::Files)>>,
+    sessions: history::Sessions,
 }
 
 impl PiBackend {
@@ -213,6 +229,7 @@ impl PiBackend {
         Self {
             id: BackendId::new(ID),
             catalogs: Catalogs::new(settings.ask_within, catalogs::RETRY_AFTER),
+            sessions: history::Sessions::new(&settings),
             settings,
             chosen: RwLock::new(None),
             files: Mutex::new(None),
@@ -387,10 +404,12 @@ impl PiBackend {
         .collect()
     }
 
-    /// Composes one launch of a new conversation in `cwd`.
+    /// Composes one launch in `cwd`, of the conversation `reopened` or of a
+    /// new one.
     fn compose(
         &self,
         cwd: &Path,
+        reopened: Option<&str>,
         prompt: Option<&str>,
         composition: &Composition,
         folder: &LaunchFolder,
@@ -432,9 +451,22 @@ impl PiBackend {
                     .then(|| folder.path().join(shipped_skills::artifacts_folder())),
             )
             .collect();
-        let conversation = super::new_conversation_id();
+        self.sessions.launched_in(cwd);
+        // Pi takes a file that is not there for a new conversation, without a
+        // word, so it is looked for first.
+        let record = reopened
+            .map(|conversation| self.sessions.record(conversation))
+            .transpose()?
+            .flatten();
+        if reopened.is_some() && record.is_none() {
+            warnings.push("Pi has nothing kept of this conversation, so it starts empty.".into());
+        }
+        let conversation = reopened.map_or_else(super::new_conversation_id, str::to_owned);
         let args = argv(&Argv {
-            conversation: &conversation,
+            conversation: match &record {
+                Some(file) => ConversationArg::File(file),
+                None => ConversationArg::Id(&conversation),
+            },
             extension: &extension::write(folder.path())?,
             appended: &self.appended(cwd, written),
             skills: &skills,
@@ -468,9 +500,18 @@ impl PiBackend {
     }
 }
 
+/// How a command line names the conversation.
+#[derive(Clone, Copy)]
+enum ConversationArg<'a> {
+    /// By the id Floti gives it.
+    Id(&'a str),
+    /// By the file it is kept in.
+    File(&'a Path),
+}
+
 /// What one launch's command line is made of.
 struct Argv<'a> {
-    conversation: &'a str,
+    conversation: ConversationArg<'a>,
     extension: &'a Path,
     appended: &'a [PathBuf],
     skills: &'a [PathBuf],
@@ -483,7 +524,10 @@ struct Argv<'a> {
 /// with a dash is no option. Pi takes one beginning with `@` for a file even
 /// there, so a space goes before it.
 fn argv(launch: &Argv) -> Vec<OsString> {
-    let mut args: Vec<OsString> = vec!["--session-id".into(), launch.conversation.into()];
+    let mut args: Vec<OsString> = match launch.conversation {
+        ConversationArg::Id(id) => vec!["--session-id".into(), id.into()],
+        ConversationArg::File(file) => vec!["--session".into(), file.into()],
+    };
     let mut each = |flag: &str, paths: &[PathBuf]| {
         for path in paths {
             args.extend([flag.into(), path.clone().into_os_string()]);
@@ -543,6 +587,7 @@ impl AgentBackend for PiBackend {
     fn launch(&self, request: &LaunchRequest, folder: &LaunchFolder) -> Result<Launch> {
         self.compose(
             &request.folder,
+            None,
             request.prompt.as_deref(),
             &request.composition,
             folder,
@@ -572,6 +617,22 @@ impl AgentBackend for PiBackend {
     }
 
     fn sign_in(&self) -> Option<&dyn SignInCheck> {
+        Some(self)
+    }
+
+    fn resumer(&self) -> Option<&dyn Resumer> {
+        Some(self)
+    }
+
+    fn history(&self) -> Option<&dyn HistorySource> {
+        Some(self)
+    }
+
+    fn live_conversations(&self) -> Option<&dyn LiveConversations> {
+        Some(self)
+    }
+
+    fn commands(&self) -> Option<&dyn AgentCommands> {
         Some(self)
     }
 
@@ -661,16 +722,102 @@ impl AgentBackend for PiBackend {
     /// only a person enters anything then, as Floti waits for the turn's end,
     /// and it is left to them. Ctrl+C would clear it, and quits Pi when
     /// pressed twice in half a second, so it is never sent. Its prompts are
-    /// answered in its terminal.
+    /// answered in its terminal. A picture is a path in the message, which Pi
+    /// opens with its `read` tool.
     fn input(&self) -> Option<AgentInput> {
         Some(
             AgentInput::bracketed(b"\r", Some(b"\x1b"), INPUT_PAUSE, TURN_SHOWS_WITHIN)
-                .with_commands('/'),
+                .with_commands('/')
+                .taking_pictures(PictureInput::Named),
         )
     }
 
     fn workspace(&self) -> WorkspaceSupport {
         workspace_support()
+    }
+}
+
+impl Resumer for PiBackend {
+    fn resume(&self, request: &ResumeRequest, folder: &LaunchFolder) -> Result<Launch> {
+        self.compose(
+            &request.folder,
+            Some(&request.conversation_id),
+            request.prompt.as_deref(),
+            &request.composition,
+            folder,
+        )
+    }
+
+    fn command(&self) -> &'static str {
+        "pi --session"
+    }
+}
+
+impl HistorySource for PiBackend {
+    fn conversations(&self) -> Result<Vec<Conversation>> {
+        self.sessions.conversations()
+    }
+
+    fn transcript(&self, conversation_id: &str) -> Result<Option<Transcript>> {
+        self.sessions.transcript(conversation_id)
+    }
+
+    fn holds(&self, conversation_id: &str) -> Result<bool> {
+        Ok(!self.sessions.records(conversation_id)?.is_empty())
+    }
+
+    /// `/tree` goes back to an earlier message.
+    fn branches(&self) -> bool {
+        true
+    }
+
+    fn transcripts_dir(&self) -> Option<PathBuf> {
+        Some(self.sessions.root())
+    }
+}
+
+impl LiveConversations for PiBackend {
+    fn root(&self) -> PathBuf {
+        self.sessions.root()
+    }
+
+    fn records(&self, conversation_id: &str) -> Result<Vec<PathBuf>> {
+        self.sessions.records(conversation_id)
+    }
+
+    fn reader(&self, conversation_id: &str, file: &Path) -> Box<dyn RecordReader> {
+        Box::new(live::Reader::new(conversation_id, file))
+    }
+
+    fn counted(
+        &self,
+        using: ModelUse,
+        _version: Option<&str>,
+        launched: &LaunchedWith,
+    ) -> ModelUse {
+        live::counted(using, launched)
+    }
+
+    fn counted_from(&self, launched: &LaunchedWith) -> Option<PathBuf> {
+        launched.folder.as_deref().map(note::file_in)
+    }
+}
+
+impl AgentCommands for PiBackend {
+    fn built_in(&self) -> &'static [BuiltIn] {
+        commands::BUILT_IN
+    }
+
+    fn given(&self, launched: &LaunchedWith) -> Option<Vec<SessionCommand>> {
+        Some(commands::given(&self.settings, launched))
+    }
+
+    fn typed(&self, _: FromFile, _: &EffectiveEntry) -> Option<String> {
+        None
+    }
+
+    fn folders(&self, _: &EffectiveInput) -> Vec<PathBuf> {
+        Vec::new()
     }
 }
 

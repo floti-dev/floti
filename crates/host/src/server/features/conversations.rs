@@ -30,6 +30,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use floti_protocol::ClientChannels;
 use floti_protocol::channel::Router;
@@ -284,6 +285,8 @@ pub(super) struct Followee {
     recorded: ModelUse,
     /// The same with the size they count against, as its clients were told.
     using: ModelUse,
+    /// What [`Tail::counted_stamp`] was when that was counted.
+    counted_at: Option<(u64, Option<SystemTime>)>,
 }
 
 impl Followee {
@@ -296,6 +299,7 @@ impl Followee {
             state: ConversationState::None,
             recorded: ModelUse::default(),
             using: ModelUse::default(),
+            counted_at: None,
         }
     }
 
@@ -325,15 +329,24 @@ impl Followee {
         self.state = state;
         self.watch_record();
         let recorded = self.read_tail().map(Tail::using).unwrap_or_default();
+        // Taken before it is read, so that a change meanwhile is read again.
+        let counted_at = self
+            .read_tail()
+            .and_then(|tail| tail.counted_stamp(&launched));
         // Its settings are read again at what it records, not at every look.
         let using = match self.read_tail() {
-            Some(_) if matches!(found, Found::Same) && recorded == self.recorded => {
+            Some(_)
+                if matches!(found, Found::Same)
+                    && recorded == self.recorded
+                    && counted_at == self.counted_at =>
+            {
                 self.using.clone()
             }
             Some(tail) => tail.counted(&launched),
             None => ModelUse::default(),
         };
         self.recorded = recorded;
+        self.counted_at = counted_at;
         let changed_use = (using != self.using).then(|| using.clone());
         self.using = using;
         if before != (self.state, self.conversation()) {

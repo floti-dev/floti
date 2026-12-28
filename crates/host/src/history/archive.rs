@@ -21,7 +21,7 @@
 //! conversation, and failing the read would lose the rest with it.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::io::{Read as _, Write as _};
 
 use flate2::Compression;
@@ -60,6 +60,10 @@ pub struct ArchiveInput<'a> {
     pub bytes: u64,
     /// Every message the transcript holds now, in order.
     pub messages: &'a [ArchiveMessage],
+    /// Its conversation can go back and on another way
+    /// ([`HistorySource::branches`](crate::agent::HistorySource::branches)):
+    /// a stored message that is not among these is no longer part of it.
+    pub branches: bool,
 }
 
 /// What archiving one transcript did.
@@ -151,7 +155,8 @@ pub fn state_of(conn: &Connection, session_id: &str) -> Result<Option<ArchiveSes
 }
 
 /// Archives one transcript's messages. A message already stored is left as
-/// it is; a conversation the ceiling dropped has nothing stored, and its
+/// it is, and dropped where its conversation went on without it
+/// ([`ArchiveInput::branches`]); a conversation the ceiling dropped has nothing stored, and its
 /// cursor still moves, so it is not offered again.
 pub fn archive_transcript(conn: &Connection, input: &ArchiveInput<'_>) -> Result<ArchiveWrite> {
     let session = input.session_id.to_lowercase();
@@ -173,10 +178,15 @@ pub fn archive_transcript(conn: &Connection, input: &ArchiveInput<'_>) -> Result
         } else {
             let encoded: Vec<StoredMessage<'_>> =
                 input.messages.iter().map(StoredMessage::encode).collect();
+            let dropped = if input.branches {
+                drop_others(&tx, &session, input.messages)?
+            } else {
+                0
+            };
             let (messages, stored_bytes) = insert_messages(&tx, &session, &encoded)?;
             result.messages = messages;
             result.stored_bytes = stored_bytes;
-            if result.messages > 0 {
+            if result.messages > 0 || dropped > 0 {
                 tx.execute(
                     "INSERT INTO transcript_sessions
                        (session_id, source_file, state, first_at, last_at,
@@ -216,6 +226,33 @@ pub fn archive_transcript(conn: &Connection, input: &ArchiveInput<'_>) -> Result
     run(&mut result).map_err(sql("archive a transcript"))?;
     tx.commit().map_err(sql("finish an archive pass"))?;
     Ok(result)
+}
+
+/// Drops the messages stored of `session` that are not among `messages`, and
+/// answers how many. A transcript with none says nothing of them: they stay.
+fn drop_others(
+    tx: &Connection,
+    session: &str,
+    messages: &[ArchiveMessage],
+) -> rusqlite::Result<usize> {
+    if messages.is_empty() {
+        return Ok(0);
+    }
+    let kept: HashSet<&str> = messages
+        .iter()
+        .map(|message| message.uuid.as_str())
+        .collect();
+    let stored: Vec<String> = tx
+        .prepare("SELECT uuid FROM transcript_messages WHERE session_id = ?")?
+        .query_map([session], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    // Their delete trigger takes them out of the search index.
+    let mut drop = tx.prepare("DELETE FROM transcript_messages WHERE uuid = ?")?;
+    let mut dropped = 0;
+    for uuid in stored.iter().filter(|uuid| !kept.contains(uuid.as_str())) {
+        dropped += drop.execute([uuid])?;
+    }
+    Ok(dropped)
 }
 
 /// A message as it is stored: its body compressed when that makes it

@@ -338,6 +338,7 @@ pub fn index_history<S: Deref<Target = Store>>(
                 session_id,
                 bytes: *bytes,
                 messages,
+                branches: source.branches(),
             },
         )?;
     }

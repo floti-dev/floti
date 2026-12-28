@@ -402,3 +402,47 @@ fn every_parameter_of_flotis_tools_has_a_name_pi_declares() {
         }
     }
 }
+
+#[test]
+fn a_conversation_is_reopened_from_its_file_and_begins_again_by_its_id_where_there_is_none() {
+    let dirs = TestDirs::new();
+    let fake = FakePi::install(&dirs);
+    let cwd = dirs.folder("my project");
+    const ID: &str = "0b1d2e3f-0000-4000-8000-000000000001";
+    let resume = || {
+        let folder = LaunchFolder::create(&dirs.folder("floti data")).unwrap();
+        let backend = fake.backend();
+        backend
+            .resumer()
+            .unwrap()
+            .resume(
+                &ResumeRequest {
+                    conversation_id: ID.to_owned(),
+                    folder: cwd.clone(),
+                    prompt: Some("carry on".to_owned()),
+                    composition: Composition::default(),
+                },
+                &folder,
+            )
+            .unwrap()
+    };
+    let launch = resume();
+    assert_eq!(given(&launch, "--session-id"), [ID]);
+    assert!(given(&launch, "--session").is_empty());
+    assert_eq!(launch.warnings.len(), 1, "{:?}", launch.warnings);
+
+    let file = fake
+        .agent_dir()
+        .join("sessions/--w--")
+        .join(format!("2026-12-26T10-00-00-000Z_{ID}.jsonl"));
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "{}\n").unwrap();
+    let launch = resume();
+    assert_eq!(given(&launch, "--session"), [file.to_string_lossy()]);
+    assert!(given(&launch, "--session-id").is_empty());
+    assert_eq!(given(&launch, "-e").len(), 1);
+    assert_eq!(launch.spec.conversation_id.as_deref(), Some(ID));
+    assert_eq!(launch.spec.cwd, cwd);
+    assert_eq!(launch.spec.args.last().unwrap(), "carry on");
+    assert!(launch.warnings.is_empty(), "{:?}", launch.warnings);
+}

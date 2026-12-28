@@ -17,17 +17,17 @@ use floti_host::history::archive;
 use floti_host::platform::process_tree::Native as NativeTree;
 use floti_host::server::HostConfig;
 use floti_host::testkit::{
-    FakeAntigravity, FakeCodex, PATIENCE, RunningHost, TestClient, TestDirs,
+    FakeAntigravity, FakeCodex, FakePi, PATIENCE, RunningHost, TestClient, TestDirs,
 };
 use floti_protocol::channel::from_payload;
 use floti_protocol::channels::host::{HostStop, HostStopReason, HostStopRequest};
 use floti_protocol::channels::sessions::{
     ArchiveChanged, ArchiveConversation, ArchiveSessionState, ArchiveStats, HistoryChanged,
     HistoryPage, HistoryProjects, HistoryPrompts, HistoryQuery, HistoryRefresh, HistoryRename,
-    HistoryResume, HistorySessionRef, HistorySessions, HistorySummary, ReadArchiveStats,
-    ReadHistorySummary, RenameHistorySessionRequest, RestoreSessionsRequest, ResumeSessionRequest,
-    SessionList, SessionRestorable, SessionRestore, SessionStart, SessionToRestore,
-    StartSessionRequest,
+    HistoryResume, HistorySessionRef, HistorySessions, HistorySummary, HostSessionKey,
+    ReadArchiveStats, ReadHistorySummary, RenameHistorySessionRequest, RestoreSessionsRequest,
+    ResumeSessionRequest, SessionCommands, SessionList, SessionRestorable, SessionRestore,
+    SessionStart, SessionToRestore, StartSessionRequest,
 };
 use floti_protocol::{BackendId, EventChannel, Message, Payload};
 use serde_json::{Value, json};
@@ -1495,4 +1495,238 @@ async fn an_antigravity_conversation_from_outside_floti_is_listed_in_the_folder_
 #[tokio::test(flavor = "multi_thread")]
 async fn an_antigravity_conversation_in_a_folder_with_spaces_is_listed_there_and_resumed() {
     an_outside_conversation_is_listed_in_its_folder_and_resumed("my work folder").await;
+}
+
+/// The first run of the fake Pi that `found` takes, once there is one.
+async fn pi_log(pi: &FakePi, found: impl Fn(&Value) -> bool) -> Value {
+    let deadline = std::time::Instant::now() + PATIENCE;
+    loop {
+        if let Some(log) = pi.logs().into_iter().find(|log| found(log)) {
+            return log;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no run of the fake pi matched in time; its runs: {}",
+            serde_json::to_string_pretty(&pi.logs()).unwrap_or_default()
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+}
+
+/// A host whose backends are Claude Code's fake and the fake Pi.
+fn with_pi(world: &Claude, pi: &FakePi) -> HostConfig {
+    let mut config = world.hosting_config();
+    config
+        .backends
+        .push(Arc::new(pi.backend()) as Arc<dyn AgentBackend>);
+    config
+}
+
+/// Starts a Pi session in `project` and waits for its fake to read its
+/// terminal.
+async fn start_pi(client: &mut TestClient, pi: &FakePi, project: &Path) -> u64 {
+    let session = client
+        .request::<SessionStart>(&StartSessionRequest {
+            backend: Some(BackendId::new("pi")),
+            cwd: project.display().to_string(),
+            cols: 80,
+            rows: 24,
+            ..StartSessionRequest::default()
+        })
+        .await
+        .unwrap();
+    client.attach(2, session.id).await;
+    pi_log(pi, |log| log["listening"] == true).await;
+    session.id
+}
+
+/// The value after `flag` on a fake run's command line.
+fn after<'a>(log: &'a Value, flag: &str) -> Option<&'a str> {
+    let argv = words(log);
+    let at = argv.iter().position(|word| *word == flag)?;
+    argv.get(at + 1).copied()
+}
+
+/// Whether a run has Floti's extension, by the hook it ran, and its tools.
+fn is_flotis(log: &Value) -> bool {
+    let some = |key: &str| {
+        log[key].as_array().is_some_and(|list| !list.is_empty())
+            || log[key].as_object().is_some_and(|map| !map.is_empty())
+    };
+    after(log, "-e").is_some_and(|file| file.ends_with("floti.ts"))
+        && some("hooks")
+        && some("mcpServers")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pi_conversation_is_listed_archived_on_the_way_it_took_and_resumed_from_its_file() {
+    let world = Claude::new();
+    let pi = FakePi::install(&world.dirs);
+    let project = resolved(&world.project("alpha"));
+    std::fs::create_dir_all(project.join(".pi/prompts")).unwrap();
+    std::fs::write(project.join(".pi/prompts/review.md"), "Look at it.").unwrap();
+    let config = with_pi(&world, &pi);
+    let endpoint = config.endpoint.clone();
+    let host = RunningHost::start(config);
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    let start: HistorySummary = snapshot(client.subscribe_on(1, HistoryChanged::NAME).await);
+    assert_eq!(start.sessions, 0);
+
+    let id = start_pi(&mut client, &pi, &project).await;
+    let commands = client
+        .request::<SessionCommands>(&HostSessionKey {
+            host_session_id: id,
+        })
+        .await
+        .expect("its commands");
+    for expected in ["compact", "model", "review"] {
+        assert!(
+            commands.iter().any(|command| command.name == expected),
+            "{expected} not in {commands:?}"
+        );
+    }
+    client
+        .type_into(
+            2,
+            b"plan the release\rgo the first way\r/tree\rgo the other way\r/act read notes.txt\r/exit\r",
+        )
+        .await;
+
+    // Its end is what indexes it, from the file the fake wrote.
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    loop {
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        match client.next(left).await {
+            Some(Message::Event(event)) if event.subscription == 1 => {
+                let summary: HistorySummary = from_payload(&event.payload).unwrap();
+                if summary.sessions == 1 {
+                    break;
+                }
+            }
+            Some(_) => {}
+            None => panic!(
+                "the Pi conversation was never indexed; the fake's runs: {}",
+                serde_json::to_string_pretty(&pi.logs()).unwrap_or_default()
+            ),
+        }
+    }
+    let ran = pi_log(&pi, |log| log["exitCode"].is_number()).await;
+    let conversation = ran["conversation"].as_str().unwrap().to_owned();
+    assert_eq!(after(&ran, "--session-id"), Some(conversation.as_str()));
+    let page = client
+        .request::<HistorySessions>(&HistoryQuery::default())
+        .await
+        .unwrap();
+    let listed = &page.sessions[0];
+    assert_eq!(listed.session_id, conversation);
+    assert_eq!(listed.backend, BackendId::new("pi"));
+    assert_eq!(resolved(Path::new(&listed.project)), project);
+    assert_eq!(listed.title, "plan the release");
+    assert!(listed.first_at > 0 && listed.first_at <= listed.last_at);
+
+    let archived = client
+        .request::<ArchiveConversation>(&HistorySessionRef {
+            session_id: conversation.clone(),
+        })
+        .await
+        .unwrap()
+        .expect("archived from its file");
+    let texts: Vec<&str> = archived
+        .messages
+        .iter()
+        .map(|message| message.text.as_str())
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            "plan the release",
+            "Noted: plan the release",
+            "go the other way",
+            "Noted: go the other way",
+            "/act read notes.txt",
+            "[tool: read]",
+            "Done.",
+        ]
+    );
+
+    let resumed = client
+        .request::<HistoryResume>(&ResumeSessionRequest {
+            session_id: conversation.clone(),
+            agent: None,
+            session: None,
+            cols: 80,
+            rows: 24,
+        })
+        .await
+        .expect("resume from history");
+    assert_eq!(resumed.session.backend, BackendId::new("pi"));
+    assert_eq!(resolved(Path::new(&resumed.session.cwd)), project);
+    assert_eq!(
+        resumed.session.conversation_id.as_deref(),
+        Some(conversation.as_str())
+    );
+    let again = pi_log(&pi, |log| {
+        log["resumed"] == true && log["listening"] == true && is_flotis(log)
+    })
+    .await;
+    assert_eq!(again["conversation"], conversation.as_str());
+    assert_eq!(after(&again, "--session"), ran["sessionFile"].as_str());
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pi_session_stopped_for_an_update_is_restored_with_its_conversation() {
+    let world = Claude::new();
+    let pi = FakePi::install(&world.dirs);
+    let project = resolved(&world.project("alpha"));
+    let config = with_pi(&world, &pi);
+    let endpoint = config.endpoint.clone();
+    let host = RunningHost::start(config);
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    let id = start_pi(&mut client, &pi, &project).await;
+    client.type_into(2, b"plan the release\r").await;
+    let first = pi_log(&pi, |log| {
+        log["sessionFile"]
+            .as_str()
+            .and_then(|file| std::fs::read_to_string(file).ok())
+            .is_some_and(|text| text.contains("Noted: plan the release"))
+    })
+    .await;
+    let conversation = first["conversation"].as_str().unwrap().to_owned();
+    client
+        .request::<HostStop>(&HostStopRequest {
+            reason: HostStopReason::Update,
+        })
+        .await
+        .unwrap();
+    assert_eq!(host.stopped().await, HostStopReason::Update);
+
+    let host = RunningHost::start(HostConfig {
+        endpoint: endpoint.clone(),
+        ..with_pi(&world, &pi)
+    });
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    let result = client
+        .request::<SessionRestore>(&RestoreSessionsRequest {
+            sessions: vec![SessionToRestore {
+                id,
+                cols: 80,
+                rows: 24,
+                without_agent: false,
+                without_profile: false,
+            }],
+        })
+        .await
+        .unwrap();
+    assert!(result.failed.is_empty(), "{:?}", result.failed);
+    let restored = &result.restored[0].launched;
+    assert!(restored.warnings.is_empty(), "{:?}", restored.warnings);
+    assert_eq!(
+        restored.session.conversation_id.as_deref(),
+        Some(conversation.as_str())
+    );
+    let again = pi_log(&pi, |log| log["resumed"] == true && is_flotis(log)).await;
+    assert_eq!(again["conversation"], conversation.as_str());
+    assert_eq!(resolved(Path::new(again["cwd"].as_str().unwrap())), project);
+    host.stop(HostStopReason::Stop).await;
 }

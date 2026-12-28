@@ -35,6 +35,9 @@ pub trait Subject: Send + Sync + Sized + 'static {
     /// Whether they name the file a command there writes to.
     const RECORDS_OUTPUT: bool = false;
 
+    /// Whether its agent has a to-do list, which its records then hold.
+    const RECORDS_TODOS: bool = true;
+
     /// The prompt to give the session `record` is, as a person would, so its
     /// agent starts: `None` for an agent that starts at launch, or one given
     /// its first prompt already.
