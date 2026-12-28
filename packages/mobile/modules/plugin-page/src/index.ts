@@ -30,11 +30,13 @@ export interface PluginPageProps extends ViewProps {
   /**
    * The wrapper page, whole, and the one origin it may frame. On an iPhone the page is empty, and `script` is run
    * apart from what runs in it. `headers` go with every answer from that origin, its content policy among them:
-   * a page given none may do nothing. Set once: another page is another view.
+   * a page given none may do nothing. `sideways` is run in every frame on Android, before what the page runs, and says
+   * which ways a finger moves something there. Set once: another page is another view.
    */
   page: {
     readonly wrapper: string
     readonly script: string
+    readonly sideways: string
     readonly origin: string
     readonly headers: Readonly<Record<string, string>>
   }

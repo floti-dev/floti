@@ -136,6 +136,9 @@ together. The agent tools listener's token and origin rules are in
   asks the app for every file, a miss is a 404, and the page has the desktop's
   policy, `connect-src 'none'` included. `floti.fetch` is sent from the host
   under the plugin's manifest.
+- On Android the app also runs a script of its own in every page, which tells it
+  which ways a finger scrolls something there, and nothing else. It takes what it
+  speaks through out of the page before the page's own scripts run.
 - On an iPhone the page is served under a scheme of the app's own, and a content
   rule list blocks every load but that scheme's, `data:` and `blob:`, whatever
   the page's policy says. A page whose rule list cannot be made is not opened.
