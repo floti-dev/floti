@@ -13,6 +13,10 @@
 //! (for a command of the agent's own, only where it drew nothing between the
 //! two: [`AgentInput::names_a_command`]).
 //!
+//! A backend whose agent takes a message during a turn says with which keys
+//! ([`DuringTurn`]). None of them is pressed a second time: the agent is at
+//! work already, so no sign tells a key it read from one it did not.
+//!
 //! A backend also says how its agent is given a picture ([`PictureInput`]), and
 //! [`AgentInput::pastes`] is what a message with pictures is typed as.
 //!
@@ -62,6 +66,9 @@ pub struct AgentInput {
     /// whose signals are not known to show each turn (a plain command line):
     /// it gets neither the second key nor the wait.
     pub turn_shows_within: Option<Duration>,
+    /// The keys that give the agent what was pasted during its turn, or none
+    /// for an agent that is not known to take a message then.
+    pub during_turn: Option<DuringTurn>,
     /// What a message begins with that names a command of the agent's own,
     /// which it may answer without a turn or with a menu that the submit key
     /// would choose in ([`Self::names_a_command`]). None for an agent with no
@@ -73,6 +80,18 @@ pub struct AgentInput {
     /// The keys that answer the agent's own permission prompt for a client,
     /// or none for an agent whose prompts are answered in its terminal only.
     pub prompts: Option<&'static PromptKeys>,
+}
+
+/// The keys that give an agent a pasted message while it is in a turn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DuringTurn {
+    /// The key that enters it.
+    pub enter: Vec<u8>,
+    /// The key pressed after it, [`AgentInput::pause`] later, that has the
+    /// agent read at once what was entered, for one that keeps it back by
+    /// itself. The message is the agent's by then, and is read later where
+    /// this key does nothing.
+    pub read_now: Option<Vec<u8>>,
 }
 
 /// How an agent is given a picture that is a file on its computer.
@@ -146,9 +165,22 @@ impl AgentInput {
             stop: stop.map(<[u8]>::to_vec),
             pause,
             turn_shows_within: Some(turn_shows_within),
+            during_turn: None,
             commands: None,
             pictures: None,
             prompts: None,
+        }
+    }
+
+    /// Taking a message during a turn: `enter`, then `read_now` where the
+    /// agent needs it.
+    pub fn during_a_turn(self, enter: &[u8], read_now: Option<&[u8]>) -> Self {
+        Self {
+            during_turn: Some(DuringTurn {
+                enter: enter.to_vec(),
+                read_now: read_now.map(<[u8]>::to_vec),
+            }),
+            ..self
         }
     }
 
@@ -213,6 +245,7 @@ impl AgentInput {
             stop,
             pause: PLAIN_PAUSE,
             turn_shows_within: None,
+            during_turn: None,
             commands: None,
             pictures: None,
             prompts: None,

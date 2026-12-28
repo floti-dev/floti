@@ -165,6 +165,7 @@ fn claude_run(log: &Value) -> Run {
         received: strings(&log["received"]),
         prompts: strings(&log["prompts"]),
         queued: strings(&log["queued"]),
+        joined: strings(&log["joined"]),
         pastes: log["pastes"]
             .as_array()
             .map(|pastes| {
@@ -366,6 +367,7 @@ fn codex_run(log: &Value) -> Run {
         received: strings(&log["received"]),
         prompts: strings(&log["prompts"]),
         queued: strings(&log["queued"]),
+        joined: strings(&log["joined"]),
         pastes: log["pastes"]
             .as_array()
             .map(|pastes| {
@@ -717,6 +719,7 @@ fn other_run(record: &OtherAgentRecord) -> Run {
         received: record.received.clone(),
         prompts: record.prompts.clone(),
         queued: record.queued.clone(),
+        joined: Vec::new(),
         pastes: record
             .pastes
             .iter()

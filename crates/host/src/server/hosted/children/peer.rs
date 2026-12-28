@@ -8,7 +8,9 @@
 //! before, and is typed by the same delivery as a parent's message
 //! ([`super::send`]): only when the recipient can take a turn, never over a
 //! person's typing since its last turn, never into a permission prompt or a
-//! dialog, and kept across a host restart. A peer has no interrupt.
+//! dialog, and kept across a host restart. A peer has no interrupt. It may ask
+//! for its text to be given during the recipient's turn, where the agent takes
+//! one then ([`Hosted::give_now_locked`]).
 //!
 //! **Never read as the user.** The text is typed under
 //! [`peer_message`]'s line, naming the sender and its session number and
@@ -49,6 +51,8 @@ use floti_protocol::channels::common::SessionStatus;
 pub(crate) struct SendPeer {
     pub session: u64,
     pub text: String,
+    /// Given during the recipient's turn, where its agent takes a text then.
+    pub now: bool,
     pub patience: Option<Duration>,
 }
 
@@ -65,8 +69,9 @@ pub(crate) struct PeerSent {
 /// Where a peer's message stands when the send answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PeerState {
-    /// Typed into the recipient's terminal as its next turn.
-    Delivered,
+    /// Typed into the recipient's terminal, during the turn it was in or as
+    /// its next one.
+    Delivered { during_turn: bool },
     /// It waits in the recipient's queue.
     Queued {
         /// The message's number, to take it back by.
@@ -204,7 +209,14 @@ impl Hosted {
                 .await?
             };
             self.children.news.message_settled();
-            let delivery = self.deliver_locked(recipient, Some(id)).await;
+            let delivery = if request.now {
+                self.give_now_locked(recipient, id, Some(id)).await
+            } else {
+                self.deliver_locked(recipient, Some(id)).await
+            };
+            if !delivery.delivered.contains(&id) {
+                self.not_broken_off(id, &peer.name).await?;
+            }
             let ahead = self.ahead_of(recipient, id).await?;
             (id, delivery, ahead)
         };
@@ -214,7 +226,9 @@ impl Hosted {
             state,
         };
         if delivery.delivered.contains(&id) {
-            return Ok(sent(PeerState::Delivered));
+            return Ok(sent(PeerState::Delivered {
+                during_turn: delivery.during_turn,
+            }));
         }
         let queued = PeerState::Queued {
             id,
@@ -229,7 +243,9 @@ impl Hosted {
             .wait_for_message(sender, id, patience, &mut settled)
             .await
         {
-            Waited::Settled(Outcome::Delivered) => return Ok(sent(PeerState::Delivered)),
+            Waited::Settled(Outcome::Delivered) => {
+                return Ok(sent(PeerState::Delivered { during_turn: false }));
+            }
             Waited::Settled(Outcome::Cancelled) => return Err(taken_back(&peer.name, asked)),
             Waited::Settled(Outcome::Dropped | Outcome::BrokenOff) => {
                 return Err(format!(
@@ -243,7 +259,7 @@ impl Hosted {
         // Where it stands now, rather than when it was queued.
         let delivery = self.deliver_to(recipient, None).await;
         match self.outcome_of(id).await? {
-            Outcome::Delivered => Ok(sent(PeerState::Delivered)),
+            Outcome::Delivered => Ok(sent(PeerState::Delivered { during_turn: false })),
             Outcome::Cancelled => Err(taken_back(&peer.name, asked)),
             Outcome::Dropped | Outcome::BrokenOff => Err(format!(
                 "{} (session {asked}) ended before it could take the message, so it was never delivered.",

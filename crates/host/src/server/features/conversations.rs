@@ -1,6 +1,6 @@
 //! What a client that reads a session without drawing its terminal follows
 //! and does: `session:conversation` and `conversation:before`, what was said
-//! in it, and `session:messages`, `session:enqueue` and
+//! in it, and `session:messages`, `session:enqueue`, `session:sendNow` and
 //! `session:cancelQueued`, the texts clients queued for it, and
 //! `session:interrupt`, which stops its turn, and `session:answerPrompt`,
 //! which answers the prompt it waits on. `conversation:picture` answers a
@@ -38,9 +38,10 @@ use floti_protocol::channels::sessions::{
     AnsweredPrompt, CancelledMessage, ClientMessage, ConversationBefore, ConversationEvent,
     ConversationPicture, ConversationPictureRequest, ConversationSnapshot, ConversationState,
     EnqueuedMessage, HostSessionKey, InterruptedSession, ModelUse, PicturePiece, ReceivedPicture,
-    SessionAnswerPrompt, SessionCancelQueued, SessionConversation, SessionEnqueue,
-    SessionInterrupt, SessionMessages, SessionPicture, SessionTasks,
+    SentNow, SessionAnswerPrompt, SessionCancelQueued, SessionConversation, SessionEnqueue,
+    SessionInterrupt, SessionMessages, SessionPicture, SessionSendNow, SessionTasks,
 };
+use tokio::runtime::Handle;
 use tokio::sync::Notify;
 
 use super::background::Tasks;
@@ -179,6 +180,24 @@ impl Feature for Conversations {
                         .cancel_from_client(request.host_session_id, request.message_id)
                         .map(|cancelled| CancelledMessage { cancelled })
                 })
+            })
+            // It waits on the terminal between its keys. A client that knows
+            // the message's id has been told that it is queued. The task goes on
+            // where the client leaves, so that nothing is left half typed.
+            .handle_later::<SessionSendNow>(move |request| {
+                let hosted = hosted();
+                let runtime = Handle::try_current()
+                    .map_err(|_| "This is served only inside the host's runtime.".to_owned())?;
+                let sent = runtime.spawn(async move {
+                    hosted
+                        .send_now_from_client(request.host_session_id, request.message_id)
+                        .await
+                });
+                Ok(Box::pin(async move {
+                    sent.await
+                        .map_err(|_| "The host stopped before the message was sent.".to_owned())?
+                        .map(|sent| SentNow { sent })
+                }))
             })
             .handle_keyed::<SessionInterrupt, _, _, _>(&self.queued, move |request| {
                 let hosted = hosted();

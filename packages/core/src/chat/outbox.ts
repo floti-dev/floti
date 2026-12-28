@@ -28,6 +28,10 @@ export interface Outgoing {
   readonly again: boolean
   /** It waits because a person typed in the session's terminal. */
   readonly behindTyping: boolean
+  /** It waits for the agent's turn alone, and can be given to the agent during it. */
+  readonly canSendNow: boolean
+  /** It was given to the agent during a turn, which reads it only after the step it is on. */
+  readonly duringTurn: boolean
   readonly cancelling: boolean
   /** Why it was refused, in the host's words. */
   readonly reason: string | null
@@ -123,6 +127,10 @@ export class Outbox implements ChannelListener<'session:messages'> {
   readonly #shown = new Set<number>()
   /** What each message that is asked back had when it was, until it is known whether it was taken back. */
   readonly #cancelling = new Map<number, Asked>()
+  /** Messages asked to be given now, until that is answered or the connection ends. */
+  readonly #sendingNow = new Set<number>()
+  /** Messages given to the agent during its turn. */
+  readonly #duringTurn = new Set<number>()
   /** Messages there is nothing more to show of. */
   readonly #done = new Set<number>()
   /** For each message that was typed in, the last block shown at the time. */
@@ -306,6 +314,28 @@ export class Outbox implements ChannelListener<'session:messages'> {
         }
       )
       .finally(() => this.#publish())
+  }
+
+  /** Gives the agent one that waits for its turn during that turn. It goes on waiting where the host could not. */
+  sendNow(key: string): void {
+    const id = this.#idOf(key)
+    const item = this.#view.get().items.find((each) => each.key === key)
+    if (id === null || !item?.canSendNow) return
+    this.#sendingNow.add(id)
+    this.#publish()
+    this.#host
+      .request('session:sendNow', { hostSessionId: this.#session, messageId: id })
+      .then(
+        ({ sent }) => {
+          if (sent) this.#duringTurn.add(id)
+        },
+        // It still waits, for all that is known, and the host's list tells where it stands.
+        () => {}
+      )
+      .finally(() => {
+        this.#sendingNow.delete(id)
+        this.#publish()
+      })
   }
 
   /** It is known whether a message that was asked back was taken back. */
@@ -580,13 +610,18 @@ export class Outbox implements ChannelListener<'session:messages'> {
     })
     const mine = new Map(this.#mine.map((each) => [each.id, each]))
     const items: Outgoing[] = []
-    for (const message of listed) {
+    for (const [index, message] of listed.entries()) {
       const own = mine.get(message.id)
       if (message.state === 'queued' || own) this.#shown.add(message.id)
       // Until then it may be dropped, and sent again from here.
       if (message.state === 'sent') for (const picture of own?.pictures ?? []) picture.drop()
       if (message.state === 'cancelled' || this.#done.has(message.id) || !this.#shown.has(message.id)) continue
-      if (message.state === 'sent' && !this.#after.has(message.id)) this.#after.set(message.id, this.#last())
+      if (message.state === 'sent' && !this.#after.has(message.id)) {
+        this.#after.set(message.id, this.#last())
+        // Any client may have had it given before those ahead of it.
+        if (listed.slice(0, index).some(({ state }) => state === 'queued')) this.#duringTurn.add(message.id)
+      }
+      const cancelling = this.#cancelling.get(message.id)?.lost === false
       items.push({
         key: own?.key ?? keyOf(message.id),
         text: message.text,
@@ -597,7 +632,9 @@ export class Outbox implements ChannelListener<'session:messages'> {
         // The session is still there after a picture was gone or typing was broken off, but not after a text alone.
         again: message.state === 'dropped' && own !== undefined && own.pictures.length > 0,
         behindTyping: message.waitsFor === 'personTyped',
-        cancelling: this.#cancelling.get(message.id)?.lost === false,
+        canSendNow: message.state === 'queued' && message.canSendNow === true && !cancelling && !this.#sendingNow.has(message.id),
+        duringTurn: this.#duringTurn.has(message.id),
+        cancelling,
         reason: null,
         at: message.at,
         after: this.#after.get(message.id) ?? null
@@ -608,7 +645,7 @@ export class Outbox implements ChannelListener<'session:messages'> {
       const standing = fate === 'asked' || fate === 'taken' ? 'sending' : fate
       const again = (fate === 'unknown' || fate === 'failed') && (text !== '' || pictures.length > 0)
       const more = { pictures, pictureCount: pictures.length, unsure: false, again }
-      items.push({ key, text, ...more, standing, behindTyping: false, cancelling: false, reason, at: null, after: null })
+      items.push({ key, text, ...more, standing, behindTyping: false, canSendNow: false, duringTurn: false, cancelling: false, reason, at: null, after: null })
     }
     this.#view.set({
       draft: this.#draft,
@@ -679,9 +716,11 @@ export function lastOf(rows: readonly Row[]): string | null {
 /**
  * Those of `items` to show under `rows`. One that was typed in goes once the
  * conversation has it, or has gone on, or the next one was typed in: not every
- * text is recorded as it was sent, such as a command's.
+ * text is recorded as it was sent, such as a command's. One given during a turn
+ * stays while the session is `working` until the conversation has it, as the
+ * agent goes on with its step before it reads it.
  */
-export function pending(items: readonly Outgoing[], rows: readonly Row[]): readonly Outgoing[] {
+export function pending(items: readonly Outgoing[], rows: readonly Row[], working: boolean): readonly Outgoing[] {
   const last = lastOf(rows)
   const isRecorded = ({ text, at, pictureCount }: Outgoing) =>
     rows.some(
@@ -692,8 +731,9 @@ export function pending(items: readonly Outgoing[], rows: readonly Row[]): reado
         (row.block.pictures?.length ?? 0) === pictureCount &&
         plain(row.block.text) === plain(text)
     )
-  const newest = items.findLast(({ standing }) => standing === 'sent')
-  return items.filter((item) => item.standing !== 'sent' || (item === newest && item.after === last && !isRecorded(item)))
+  const newest = items.findLast(({ standing, duringTurn }) => standing === 'sent' && !duringTurn)
+  const isWaitedFor = (item: Outgoing) => (item.duringTurn ? working : item === newest && item.after === last)
+  return items.filter((item) => item.standing !== 'sent' || (isWaitedFor(item) && !isRecorded(item)))
 }
 
 const plain = (text: string) => text.replaceAll(/\r\n?/g, '\n').trim()

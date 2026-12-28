@@ -46,7 +46,7 @@ export function Pending({ items, outbox, live }: PendingProps) {
 
 function Stands({ item, outbox, live }: { item: Outgoing } & Omit<PendingProps, 'items'>) {
   const styles = useStyles()
-  const { key, standing, behindTyping, cancelling } = item
+  const { key, standing, behindTyping, canSendNow, cancelling } = item
   if (standing === 'uploading' || standing === 'sending' || standing === 'queued' || standing === 'sent') {
     const says =
       standing === 'sent' ? 'Sent' : standing === 'uploading' ? 'Sending' : behindTyping ? 'Queued behind typing in the terminal' : 'Queued'
@@ -56,6 +56,13 @@ function Stands({ item, outbox, live }: { item: Outgoing } & Omit<PendingProps, 
         <Text size="small" tone="fgSubtle" accessibilityLiveRegion="polite">
           {says}
         </Text>
+        {canSendNow && live && (
+          <Pressable accessibilityRole="button" hitSlop={{ top: 14, bottom: 14, left: 8, right: 4 }} style={styles.now} onPress={() => outbox.sendNow(key)}>
+            <Text size="label" tone="fgMuted">
+              Send now
+            </Text>
+          </Pressable>
+        )}
         {(standing === 'uploading' || (standing === 'queued' && live && !cancelling)) && (
           <Pressable accessibilityRole="button" hitSlop={{ top: 14, bottom: 14, left: 8, right: 16 }} onPress={() => outbox.cancel(key)}>
             <Text size="label" tone="fgMuted">
@@ -84,6 +91,7 @@ const useStyles = makeStyles(() => ({
   item: { alignItems: 'flex-end', gap: 6, paddingTop: 14 },
   text: { lineHeight: SAID_LINE },
   line: { minHeight: 18, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  now: { paddingRight: 10 },
   says: { textAlign: 'right' },
   choices: { flexDirection: 'row', gap: space.sm, paddingTop: 3 }
 }))

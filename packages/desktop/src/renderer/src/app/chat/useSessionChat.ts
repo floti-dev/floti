@@ -92,6 +92,7 @@ export function useSessionChat({ host, session, agent, project, activity, since,
             }
           : undefined,
       onCancel: (key) => chat.outbox.cancel(key),
+      onSendNow: (key) => chat.outbox.sendNow(key),
       onDismiss: (key) => chat.outbox.dismiss(key),
       onSendAgain: (key) => chat.outbox.sendAgain(key),
       onAnswer: (asks, answer) => chat.answering.give(asks, answer),

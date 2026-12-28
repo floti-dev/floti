@@ -999,7 +999,10 @@ async function turnBegan(line) {
 async function turnEnded() {
   await emit('turn_end')
   const next = steering.shift()
-  if (next !== undefined) return run(next)
+  if (next !== undefined) {
+    log.joined.push(next)
+    return run(next)
+  }
   await emit('agent_settled', { aborted: false })
   // Told before the terminal is, so that nothing is typed while the hook runs.
   await hooksEnded()

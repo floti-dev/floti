@@ -366,7 +366,7 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   capsule and its tree row in place of the folder's name, except a child, which keeps the
   name its parent gave it. History calls a conversation by its hand-given name, else its
   agent's title, else the title of its first prompt that says something.
-- `sessions_send` (`floti session send [--wait] <number> <text>` from the
+- `sessions_send` (`floti session send [--now] [--wait] <number> <text>` from the
   shell) is the other write: a message from the caller to another live session
   the host runs, whoever started either and whichever backend each runs
   (`hosted/children/peer.rs`). It takes the recipient's session number, as
@@ -380,7 +380,8 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   every gate of [Sending to a child](#sending-to-a-child) holds: typed only
   when the recipient can take a turn, never over a person's typing since its
   last turn, never into a permission prompt or dialog, kept across a host
-  restart. There is no interrupt. It is typed under one line,
+  restart. There is no interrupt; `now` gives the text to the recipient during
+  its turn, as `agents_send`'s does. It is typed under one line,
   `Message from <sender's name> (session <n>), another agent session, not your
   user:`, so it never reads as the user. The send answers delivered, or queued
   with why and how many wait ahead; with `wait` it holds until the text is
@@ -709,7 +710,13 @@ The queue below also carries the peer messages of `sessions_send`
   it as working. The user's own message from a client
   (`session:enqueue`) is held only by keys typed after it was sent: those
   before it are the same person's, who has moved to that client, and half a
-  line they left in the prompt goes with it. `interrupt` presses the stop key and does not
+  line they left in the prompt goes with it. `now` gives the text to the agent
+  during its turn, ahead of what waits, by the keys the backend declares for it
+  (`AgentInput::during_turn`: Claude Code's queue and the chord that has it
+  read, a steer for the others). Only the turn's end is not waited for. The
+  turn in hand stays the one it was, and the submit key is never pressed again
+  for it. Where the child is in no turn, or its agent has no such keys, the
+  text goes as any other. `interrupt` presses the stop key and does not
   wait for the turn to end, and still waits for the rest. A backend with no
   signal of its turns takes a message as soon as no person has typed. An
   agent that reports its own status from its start (Codex, Antigravity) takes

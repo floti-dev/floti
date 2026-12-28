@@ -1482,6 +1482,8 @@ export interface IpcRequests {
   'session:enqueue': { request: P.EnqueueMessageRequest; response: P.EnqueuedMessage }
   /** Takes back a queued text that was not typed in yet. */
   'session:cancelQueued': { request: P.CancelQueuedRequest; response: P.CancelledMessage }
+  /** Gives the agent a queued text during the turn it waits for. */
+  'session:sendNow': { request: P.SendNowRequest; response: P.SentNow }
   /** A piece of a picture that goes with a session's next turn. */
   'session:picture': { request: P.SessionPictureRequest; response: P.ReceivedPicture }
   /** Answers the prompt a session waits on with one of the answers the host says it has. */
@@ -2782,6 +2784,7 @@ export const REQUEST_CHANNELS = Object.keys({
   'session:launch': true,
   'session:enqueue': true,
   'session:cancelQueued': true,
+  'session:sendNow': true,
   'session:picture': true,
   'session:answerPrompt': true,
   'session:interrupt': true,

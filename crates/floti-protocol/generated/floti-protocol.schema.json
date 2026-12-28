@@ -2888,6 +2888,10 @@
           "minimum": 0,
           "type": "integer"
         },
+        "canSendNow": {
+          "description": "`session:sendNow` can give it to the agent now: it waits only for the\nagent's turn to end, and the agent takes a message during one. Left out\nwhen it cannot, and by a host before protocol 4.42.",
+          "type": "boolean"
+        },
         "id": {
           "format": "uint64",
           "minimum": 0,
@@ -2940,7 +2944,7 @@
         },
         {
           "const": "sent",
-          "description": "It was typed into the session as its next turn.",
+          "description": "It was typed into the session, as its next turn or during the one it\nwas in.",
           "type": "string"
         },
         {
@@ -12761,6 +12765,37 @@
       ],
       "type": "object"
     },
+    "SendNowRequest": {
+      "properties": {
+        "hostSessionId": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "messageId": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "hostSessionId",
+        "messageId"
+      ],
+      "type": "object"
+    },
+    "SentNow": {
+      "properties": {
+        "sent": {
+          "description": "Whether the text was typed. False for one that waits on, one that no\nlonger waited, and an id that is no client's message to this session.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "sent"
+      ],
+      "type": "object"
+    },
     "SessionActivation": {
       "properties": {
         "id": {
@@ -18283,6 +18318,17 @@
       }
     },
     {
+      "capability": "terminal",
+      "kind": "request",
+      "name": "session:sendNow",
+      "request": {
+        "$ref": "#/$defs/SendNowRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/SentNow"
+      }
+    },
+    {
       "capability": null,
       "kind": "request",
       "name": "session:setNotify",
@@ -18718,5 +18764,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.41"
+  "x-protocolVersion": "4.42"
 }

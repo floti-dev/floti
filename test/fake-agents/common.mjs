@@ -341,7 +341,8 @@ export class PastedPictures {
  *   end of the paste, which is then part of the paste and submits nothing.
  * - `prompts`: each line taken as a prompt turn, in the order the turns ran.
  * - `queued`: each line typed while a turn was running, in order; it is taken
- *   as the next turn once that turn ends.
+ *   as the next turn once that turn ends, unless it joined it.
+ * - `joined`: each of those the agent read during that turn.
  * - `interrupts`: how many times its stop key ended a running turn.
  * - `listening`: true once it reads its terminal. Until then what is typed
  *   waits in the terminal, and a paste and the key pressed after it arrive in
@@ -371,6 +372,7 @@ export class RunLog {
       pastes: [],
       prompts: [],
       queued: [],
+      joined: [],
       interrupts: 0,
       listening: false,
       answers: [],

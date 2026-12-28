@@ -687,9 +687,16 @@ impl AgentBackend for ClaudeCodeBackend {
     /// choice is something else, so neither is among the tools. No hook runs
     /// for its other dialogs, the sandbox's for the network among them, and
     /// its record waits on them under other words than a permission prompt's.
+    ///
+    /// Entered during a turn, a message waits in Claude Code's own queue for
+    /// the running tool call. Ctrl+X Ctrl+S has it read at once: what runs
+    /// goes on in the background, and an answer being written is cut off.
+    /// Where the user has bound the chord to something else, the message is
+    /// still in that queue.
     fn input(&self) -> Option<AgentInput> {
         Some(
             AgentInput::bracketed(b"\r", Some(b"\x1b"), INPUT_PAUSE, TURN_SHOWS_WITHIN)
+                .during_a_turn(b"\r", Some(b"\x18\x13"))
                 .with_commands('/')
                 .taking_pictures(PictureInput::Pasted {
                     pause: PICTURE_PAUSE,

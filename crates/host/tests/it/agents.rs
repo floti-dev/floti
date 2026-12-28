@@ -1116,6 +1116,7 @@ fn cli_send(child: &str, text: &str, interrupt: bool) -> SendCommand {
         text: text.to_owned(),
         cancel: None,
         interrupt,
+        now: false,
         wait: false,
         json: false,
     }
@@ -4725,6 +4726,57 @@ async fn a_text_sent_to_a_working_child_is_queued_untyped_and_is_its_next_turn_o
             run.queued
         );
     }
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// Which keys each agent takes then is the contract's (`contract`).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_text_sent_with_now_by_a_parent_or_a_peer_is_read_during_the_turn_ahead_of_what_waits() {
+    let world = World::new();
+    let host = world.host().await;
+    let (parent, child) = world.family(CLAUDE, "at-work").await;
+    let peer = world
+        .session(CLAUDE, &world.project("a peer's"), "peer")
+        .await;
+    world.give_a_held_turn(&parent, &child, "at-work").await;
+    world.until_busy(&child).await;
+    let waits = parent.send("at-work", "after it").await.done();
+    assert_eq!(waits["why"], "working", "{waits}");
+
+    let sent = parent
+        .call(
+            "agents_send",
+            json!({ "child": "at-work", "text": "look at this", "now": true }),
+        )
+        .await
+        .done();
+    assert_eq!(sent["during_turn"], true, "{sent}");
+    let told = peer
+        .peer(json!({ "session": child.id(), "text": "and this", "now": true }))
+        .await;
+    assert!(told.text().contains("during its turn"), "{told:?}");
+    let both = ["look at this".to_owned(), from_peer(&peer, "and this")];
+    let read = |run: &Run| {
+        both.iter()
+            .all(|text| run.prompts.iter().any(|prompt| is_line(prompt, text)))
+    };
+    let run = eventually("both to be read", async || {
+        let run = world.reread(&child);
+        read(&run).then_some(run)
+    })
+    .await;
+    assert_eq!(run.interrupts, 0);
+    assert!(!run.received.iter().any(|line| is_line(line, "after it")));
+
+    world.type_line(&child, "/idle").await;
+    eventually("what waited to be the next turn", async || {
+        let run = world.reread(&child);
+        run.prompts
+            .last()
+            .is_some_and(|line| is_line(line, "after it"))
+            .then_some(())
+    })
+    .await;
     host.stop(HostStopReason::Stop).await;
 }
 

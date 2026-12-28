@@ -23,6 +23,7 @@ pub(super) fn declare(catalogue: &mut Catalogue) {
         .request::<SessionPicture>()
         .request::<SessionEnqueue>()
         .request::<SessionCancelQueued>()
+        .request::<SessionSendNow>()
         .keyed_event::<SessionMessages>()
         .keyed_event::<SessionTasks>();
 }
@@ -94,6 +95,15 @@ request_channel! {
 request_channel! {
     /// Takes back a queued text that has not been typed yet.
     SessionCancelQueued = "session:cancelQueued", CancelQueuedRequest => CancelledMessage, needs Terminal
+}
+
+request_channel! {
+    /// Gives a queued text to the agent during the turn it waits for, before
+    /// whatever was queued ahead of it. A text whose turn has ended by then is
+    /// typed as the queue has it. Answers whether it was typed: not over a
+    /// person's typing or into a prompt, and not where the agent takes none
+    /// during a turn. Added in 4.42.
+    SessionSendNow = "session:sendNow", SendNowRequest => SentNow, needs Terminal
 }
 
 event_channel! {
@@ -574,6 +584,23 @@ pub struct CancelledMessage {
     pub cancelled: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SendNowRequest {
+    #[ts(type = "number")]
+    pub host_session_id: u64,
+    #[ts(type = "number")]
+    pub message_id: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SentNow {
+    /// Whether the text was typed. False for one that waits on, one that no
+    /// longer waited, and an id that is no client's message to this session.
+    pub sent: bool,
+}
+
 /// A text a client queued for a session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
@@ -600,6 +627,12 @@ pub struct ClientMessage {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(as = "Option<bool>", optional)]
     pub unsure: bool,
+    /// `session:sendNow` can give it to the agent now: it waits only for the
+    /// agent's turn to end, and the agent takes a message during one. Left out
+    /// when it cannot, and by a host before protocol 4.42.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub can_send_now: bool,
 }
 
 /// Where a client's message stands.
@@ -608,7 +641,8 @@ pub struct ClientMessage {
 pub enum ClientMessageState {
     /// It waits in the session's queue.
     Queued,
-    /// It was typed into the session as its next turn.
+    /// It was typed into the session, as its next turn or during the one it
+    /// was in.
     Sent,
     /// A client took it back before it was typed.
     Cancelled,

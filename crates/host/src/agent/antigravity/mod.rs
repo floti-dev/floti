@@ -701,9 +701,19 @@ impl AgentBackend for AntigravityBackend {
     ///
     /// agy 1.6.3 attaches a picture from the clipboard alone, never a pasted
     /// path, and reads a file mentioned on a line of its own at once.
+    ///
+    /// During a turn agy keeps a message until the turn ends or gives it to
+    /// the turn after the running step, as the user has set it, and Alt+M does
+    /// the other one. So the key is Enter where theirs gives it at once.
     fn input(&self) -> Option<AgentInput> {
+        let enter: &[u8] = if config::enter_gives_at_once(&self.settings.state_dir) {
+            b"\r"
+        } else {
+            b"\x1bm"
+        };
         Some(
             AgentInput::bracketed(b"\r", Some(b"\x1b"), INPUT_PAUSE, TURN_SHOWS_WITHIN)
+                .during_a_turn(enter, None)
                 .with_commands('/')
                 .taking_pictures(PictureInput::Mentioned)
                 .answering(None),

@@ -119,7 +119,7 @@ export function SessionPage({ runtime, host, state, panel, group, panels, goTo, 
   const ending = useEnding(runtime, sessionId, gone && crashed === null)
   // One that a notification opened may never have been in a list.
   const ended = now === null && (crashed !== null || (gone && (session !== null || panel.was !== null || ending !== null)))
-  const going = pending(items, rows)
+  const going = pending(items, rows, now?.state === 'working')
   const onItsWay = going.length > 0 && <Pending items={going} outbox={outbox} live={live && !ended} />
   const takesPictures = useTakesPictures(state, session)
   const pictures = useMemo(() => ({ host: runtime, sessionId }), [runtime, sessionId])

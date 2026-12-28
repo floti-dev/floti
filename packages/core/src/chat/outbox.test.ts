@@ -173,6 +173,34 @@ describe('what waits for a session', () => {
     expect(shown()).toEqual([])
   })
 
+  it('can be sent now where the host says so, once a press, and waits on when it could not be', async () => {
+    const { outbox, asked, answer, fail, items, shown } = open()
+    const now = { canSendNow: true }
+    outbox.snapshot([listed(2, 'before'), listed(3, 'go on', 'queued', now)])
+    expect(items().map(({ canSendNow }) => canSendNow)).toEqual([false, true])
+    const [before = '', key = ''] = items().map((item) => item.key)
+    outbox.sendNow(before)
+    outbox.sendNow(key)
+    outbox.sendNow(key)
+    expect(asked).toMatchObject([{ channel: 'session:sendNow', payload: { hostSessionId: 7, messageId: 3 } }])
+    expect(items()[1]?.canSendNow).toBe(false)
+    await answer({ sent: false })
+    expect(items()[1]).toMatchObject({ standing: 'queued', canSendNow: true })
+    outbox.sendNow(key)
+    await fail(lost())
+    expect(items()[1]?.canSendNow).toBe(true)
+    outbox.cancel(key)
+    expect(items()[1]?.canSendNow).toBe(false)
+    await answer({ cancelled: false })
+    outbox.sendNow(key)
+    outbox.event([listed(2, 'before'), listed(3, 'go on', 'sent')])
+    await answer({ sent: true })
+    expect(shown()).toEqual([
+      ['before', 'queued'],
+      ['go on', 'sent']
+    ])
+  })
+
   it('is shown from any client, with what became of it, and nothing from before', () => {
     const { outbox, shown, items } = open()
     outbox.snapshot([listed(1, 'old', 'sent'), listed(2, 'lost', 'dropped'), listed(3, 'mine', 'queued', { waitsFor: 'personTyped' })])
@@ -201,13 +229,36 @@ describe('a text that was typed in', () => {
     outbox.event([listed(3, text, 'sent')])
     return items()
   }
-  const texts = (items: ReturnType<typeof sent>, blocks: ConversationBlock[]) =>
-    pending(items, rowsOf(blocks, [])).map(({ text }) => text)
+  const texts = (items: ReturnType<typeof sent>, blocks: ConversationBlock[], working = true) =>
+    pending(items, rowsOf(blocks, []), working).map(({ text }) => text)
 
   it('stays until the conversation has it', () => {
     const items = sent('go on')
     expect(texts(items, [said('b0', 'go on', 200), answered('b1')])).toEqual(['go on'])
     expect(texts(items, [answered('b1'), said('b2', 'go on\r\n', 300)])).toEqual([])
+  })
+
+  it('stays when it was given during a turn until the conversation has it, or the turn ends', async () => {
+    const { outbox, items, say, answer } = open()
+    outbox.snapshot([listed(3, 'go on', 'queued', { canSendNow: true })])
+    outbox.sendNow(items()[0]?.key ?? '')
+    outbox.event([listed(3, 'go on', 'sent')])
+    await answer({ sent: true })
+    say('b2')
+    const later = [answered('b1'), answered('b2')]
+    expect(texts(items(), later)).toEqual(['go on'])
+    expect(texts(items(), [...later, said('b3', 'go on', 300)])).toEqual([])
+    expect(texts(items(), later, false)).toEqual([])
+  })
+
+  it('stays so whichever client had it given, and hides none that is typed in after it', () => {
+    const { outbox, items } = open()
+    outbox.snapshot([listed(3, 'ahead'), listed(4, 'given')])
+    outbox.event([listed(3, 'ahead'), listed(4, 'given', 'sent')])
+    expect(texts(items(), [answered('b1'), answered('b2')])).toEqual(['ahead', 'given'])
+    outbox.event([listed(3, 'ahead', 'sent'), listed(4, 'given', 'sent')])
+    expect(texts(items(), [answered('b1'), said('b2', 'given', 400)])).toEqual([])
+    expect(texts(items(), [answered('b1')], false)).toEqual(['ahead'])
   })
 
   it('goes when the next one was typed in', () => {
@@ -416,8 +467,8 @@ describe('a message with pictures', () => {
     outbox.event([listed(1, '', 'sent', { pictures: ['p'] })])
     const said = (pictures: number) =>
       rowsOf([{ kind: 'user', id: 'b1', at: 200, text: '', pictures: Array(pictures).fill({ type: 'image/png' }) } as ConversationBlock], [])
-    expect(pending(items(), said(0))).toHaveLength(1)
-    expect(pending(items(), said(1))).toEqual([])
+    expect(pending(items(), said(0), true)).toHaveLength(1)
+    expect(pending(items(), said(1), true)).toEqual([])
   })
 })
 

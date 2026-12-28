@@ -42,7 +42,7 @@ export function Chat(props: ChatProps): JSX.Element {
     () => ({ agent: { backend, name }, folder, artifacts, childSessions, enters, place, revealing, pictures, actions, toBox }),
     [backend, name, folder, artifacts, childSessions, enters, place, revealing, pictures, actions, toBox]
   )
-  const going = pending(outbox.items, rows)
+  const going = pending(outbox.items, rows, status?.state === 'working')
   useImperativeHandle<HTMLTextAreaElement | null, HTMLTextAreaElement | null>(props.boxRef, () => box.current)
   const { ref, wide } = useWide()
   const sections = side === undefined ? [] : sectionsOf(side.holds)

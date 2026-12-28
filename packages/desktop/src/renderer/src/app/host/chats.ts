@@ -64,6 +64,7 @@ export function createChatsAdapter(link: HostReach): ChatsAdapter {
       'session:enqueue': async (ask) => (await act()).request('session:enqueue', ask),
       'session:picture': async (ask) => (await act()).request('session:picture', ask),
       'session:cancelQueued': async (ask) => (await act()).request('session:cancelQueued', ask),
+      'session:sendNow': async (ask) => (await act()).request('session:sendNow', ask),
       'session:answerPrompt': async (ask) => (await act()).request('session:answerPrompt', ask),
       'session:interrupt': async (ask) => (await act()).request('session:interrupt', ask)
     },

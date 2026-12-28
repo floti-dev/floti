@@ -57,7 +57,7 @@ export interface ChannelListener<C extends keyof EventChannels> {
 }
 
 /** What a chat asks of its host. */
-export type ChatRequest = 'session:enqueue' | 'session:cancelQueued' | 'session:picture'
+export type ChatRequest = 'session:enqueue' | 'session:cancelQueued' | 'session:sendNow' | 'session:picture'
 
 /** A session's host, as its chat sees it. */
 export interface ChatHost {

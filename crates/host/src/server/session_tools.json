@@ -43,7 +43,7 @@
     },
     {
       "name": "sessions_send",
-      "description": "Use this when the user asks you to message, brief or ask another session, or when your work needs another session’s help. Sends another session Floti hosts a message: your text is typed into its terminal as its next turn, under one line saying it is from you (your name and session number) and that you are another agent session, not its user. Pass its session number: the number after \"session number\" in sessions_list and session_detail. The text waits in that session’s queue until it can take a turn - never typed over a person’s typing or into a permission prompt or dialog, and kept across a Floti restart - and nothing interrupts it. The answer says whether it was delivered or is queued, why, and its message number: pass that in cancel to take it back while it waits. With wait true the call holds until it is delivered or cannot be. An ended or unknown number is refused and never sent to another session. Your own agents are reached with agents_send, and the session that started you with agents_report. Read what it says to it with session_read.",
+      "description": "Use this when the user asks you to message, brief or ask another session, or when your work needs another session’s help. Sends another session Floti hosts a message: your text is typed into its terminal as its next turn, under one line saying it is from you (your name and session number) and that you are another agent session, not its user. Pass its session number: the number after \"session number\" in sessions_list and session_detail. The text waits in that session’s queue until it can take a turn - never typed over a person’s typing or into a permission prompt or dialog, and kept across a Floti restart - and nothing interrupts it. With now true the text is given to it during its turn in progress, where its agent takes one then: it reads it after the step it is on, and goes on. Use that only for what cannot wait for its turn to end. The answer says whether it was delivered or is queued, why, and its message number: pass that in cancel to take it back while it waits. With wait true the call holds until it is delivered or cannot be. An ended or unknown number is refused and never sent to another session. Your own agents are reached with agents_send, and the session that started you with agents_report. Read what it says to it with session_read.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -58,6 +58,10 @@
           "wait": {
             "type": "boolean",
             "description": "Hold until the text is delivered, or can never be, rather than answering at once that it is queued. A person typing to you ends the wait."
+          },
+          "now": {
+            "type": "boolean",
+            "description": "Whether to give the text to the session during its turn in progress rather than after it."
           },
           "cancel": {
             "type": "integer",

@@ -35,7 +35,7 @@
 //! not end it.
 //!
 //! `floti session title <text>` titles the session it runs in, as its
-//! `session_title` tool does, and `floti session send [--wait] <number>
+//! `session_title` tool does, and `floti session send [--now] [--wait] <number>
 //! <text>` sends another session the host runs a message, as its
 //! `sessions_send` tool does, and `floti session notify <text>` sends the user
 //! a notification, as its `notify_user` tool does, and `floti session share
@@ -74,10 +74,10 @@ pub const TOKEN_VAR: &str = "FLOTI_AGENT_TOKEN";
 pub const SESSIONS_URL_VAR: &str = "FLOTI_AGENT_SESSIONS_URL";
 
 /// What `floti session` accepts.
-pub const SESSION_USAGE: &str = "usage: floti session title <text>\n       floti session send [--wait] <session number> [--] <text>\n       floti session send --cancel <message> <session number>\n       floti session notify [--asked] [--] <text>\n       floti session share [--public] <port>|--artifact <id>\n       floti session unshare <port>|--artifact <id>\n       floti session read [--output] [--before <place>] [--search <text>] <session number>|past <past>\n       floti session history [--search <text>] [--folder <text>] [--since <day>] [--until <day>] [--limit <n>] [<title>]\n       floti session resume <past>\n       floti session rename <session>|past <past> <name>\n       floti session stop [--turn|--background] <session>\n       floti session level [<session>] [every|needsMe|off|default]\n       floti session projects [--rescan]\n       floti session profiles [save <name> [--<choice> <value>]... | delete <name>]\n       floti session workspace <folder> [--template <name>]";
+pub const SESSION_USAGE: &str = "usage: floti session title <text>\n       floti session send [--now] [--wait] <session number> [--] <text>\n       floti session send --cancel <message> <session number>\n       floti session notify [--asked] [--] <text>\n       floti session share [--public] <port>|--artifact <id>\n       floti session unshare <port>|--artifact <id>\n       floti session read [--output] [--before <place>] [--search <text>] <session number>|past <past>\n       floti session history [--search <text>] [--folder <text>] [--since <day>] [--until <day>] [--limit <n>] [<title>]\n       floti session resume <past>\n       floti session rename <session>|past <past> <name>\n       floti session stop [--turn|--background] <session>\n       floti session level [<session>] [every|needsMe|off|default]\n       floti session projects [--rescan]\n       floti session profiles [save <name> [--<choice> <value>]... | delete <name>]\n       floti session workspace <folder> [--template <name>]";
 
 /// What `floti agent` accepts.
-pub const USAGE: &str = "usage: floti agent start --task <text> [--agent <name>] [--backend <id>] [--folder <path>] [--profile <name>] [--name <name>] [--worktree <name>] [--model <model>] [--effort <level>] [--outlive] [--can-start] [--wait] [--json]\n       floti agent start --resume <name> --task <text> [--model <model>] [--effort <level>] [--wait] [--json]\n       floti agent start --standalone --task <text> [the same choices but --outlive, --can-start and --wait] [--json]\n       floti agent send [--interrupt] [--wait] [--json] <name> [--] <text>\n       floti agent send --interrupt [--json] <name>\n       floti agent send --cancel <message> [--json] <name>\n       floti agent rename [--json] <name> <new name>\n       floti agent read [--lines <n>] [--json] <name>\n       floti agent run [--name <name>] [--wait] [--json] -- <command...>\n       floti agent wait [--all] [--background] [--json] [<name>...]\n       floti agent stop [--keep] [--json] <name>";
+pub const USAGE: &str = "usage: floti agent start --task <text> [--agent <name>] [--backend <id>] [--folder <path>] [--profile <name>] [--name <name>] [--worktree <name>] [--model <model>] [--effort <level>] [--outlive] [--can-start] [--wait] [--json]\n       floti agent start --resume <name> --task <text> [--model <model>] [--effort <level>] [--wait] [--json]\n       floti agent start --standalone --task <text> [the same choices but --outlive, --can-start and --wait] [--json]\n       floti agent send [--interrupt | --now] [--wait] [--json] <name> [--] <text>\n       floti agent send --interrupt [--json] <name>\n       floti agent send --cancel <message> [--json] <name>\n       floti agent rename [--json] <name> <new name>\n       floti agent read [--lines <n>] [--json] <name>\n       floti agent run [--name <name>] [--wait] [--json] -- <command...>\n       floti agent wait [--all] [--background] [--json] [<name>...]\n       floti agent stop [--keep] [--json] <name>";
 
 /// How long a connection waits to be made.
 const CONNECT_WAIT: Duration = Duration::from_secs(10);
@@ -143,6 +143,8 @@ pub struct SendText {
     /// Whether `--interrupt` was given: the agent's stop key is pressed
     /// before the text.
     pub interrupt: bool,
+    /// Whether `--now` was given: the agent is given the text during its turn.
+    pub now: bool,
     /// Whether `--wait` was given: the command then also prints the agent's
     /// next news.
     pub wait: bool,
@@ -218,6 +220,9 @@ pub struct PeerText {
     /// Whether `--wait` was given: the command then holds until the text is
     /// delivered or cannot be.
     pub wait: bool,
+    /// Whether `--now` was given: the session is given the text during its
+    /// turn.
+    pub now: bool,
 }
 
 /// What `floti session share` shares.
@@ -406,6 +411,7 @@ fn parse_send(args: &[String]) -> Result<SendText, String> {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--interrupt" => send.interrupt = true,
+            "--now" => send.now = true,
             "--cancel" => send.cancel = Some(message_number(args.next())?),
             "--wait" => send.wait = true,
             "--json" => send.json = true,
@@ -428,11 +434,15 @@ fn parse_send(args: &[String]) -> Result<SendText, String> {
         .filter(|child| !child.trim().is_empty())
         .ok_or_else(|| "Name the agent to send to, as floti agent start printed it.".to_owned())?;
     let text = text.filter(|text| !text.trim().is_empty());
+    if send.now && send.interrupt {
+        return Err("Give either --interrupt or --now, not both.".to_owned());
+    }
     match text {
         Some(_) if send.cancel.is_some() => {
             return Err("Give either a text or --cancel, not both.".to_owned());
         }
         Some(text) => send.text = text,
+        None if send.now => return Err("--now goes with a text.".to_owned()),
         None if send.cancel.is_some() || send.interrupt => {}
         None => return Err("Give the text to send as one argument, in quotes.".to_owned()),
     }
@@ -886,6 +896,7 @@ fn parse_history(args: &[String]) -> Result<Look, String> {
 /// is the text, and after `--` even a word that starts with a dash.
 fn parse_peer_send(args: &[String]) -> Result<PeerText, String> {
     let mut wait = false;
+    let mut now = false;
     let mut cancel = None;
     let mut rest = args;
     let session = loop {
@@ -897,6 +908,7 @@ fn parse_peer_send(args: &[String]) -> Result<PeerText, String> {
         rest = after;
         match first.as_str() {
             "--wait" => wait = true,
+            "--now" => now = true,
             "--cancel" => {
                 cancel = Some(message_number(rest.first())?);
                 rest = rest.get(1..).unwrap_or_default();
@@ -914,7 +926,7 @@ fn parse_peer_send(args: &[String]) -> Result<PeerText, String> {
         }
     };
     let text = words_of(rest);
-    if cancel.is_some() && (wait || !text.is_empty()) {
+    if cancel.is_some() && (wait || now || !text.is_empty()) {
         return Err("Give either a text or --cancel, not both.".to_owned());
     }
     if cancel.is_none() && text.trim().is_empty() {
@@ -925,6 +937,7 @@ fn parse_peer_send(args: &[String]) -> Result<PeerText, String> {
         text,
         cancel,
         wait,
+        now,
     })
 }
 
@@ -978,10 +991,13 @@ pub fn run_session(command: &SessionCommand) -> u8 {
 
 /// Calls `sessions_send` at `url`, as the session `token` names.
 pub fn execute_peer_send(send: &PeerText, url: &str, token: &str) -> Outcome {
-    let arguments = match send.cancel {
+    let mut arguments = match send.cancel {
         Some(message) => json!({ "session": send.session, "cancel": message }),
         None => json!({ "session": send.session, "text": send.text, "wait": send.wait }),
     };
+    if send.now {
+        arguments["now"] = json!(true);
+    }
     execute_session("sessions_send", arguments, url, token)
 }
 
@@ -1133,6 +1149,9 @@ fn send_arguments(send: &SendText) -> Value {
     }
     if send.interrupt {
         arguments["interrupt"] = json!(true);
+    }
+    if send.now {
+        arguments["now"] = json!(true);
     }
     if send.wait {
         arguments["wait"] = json!(true);
@@ -1512,11 +1531,17 @@ pub(crate) mod tests {
             Ok(json!({ "child": "worker", "interrupt": true }))
         );
         assert_eq!(
+            sent(&["send", "--now", "worker", "text"]),
+            Ok(json!({ "child": "worker", "text": "text", "now": true }))
+        );
+        assert_eq!(
             sent(&["send", "--cancel", "31", "worker"]),
             Ok(json!({ "child": "worker", "cancel": 31 }))
         );
         for bad in [
             &["send", "worker"][..],
+            &["send", "--now", "worker"],
+            &["send", "--now", "--interrupt", "worker", "text"],
             &["send", "--cancel", "x", "worker"],
             &["send", "--cancel", "31", "worker", "text"],
         ] {
@@ -1657,6 +1682,7 @@ pub(crate) mod tests {
                 text: String::new(),
                 cancel: Some(31),
                 wait: false,
+                now: false,
             }))
         );
         for bad in [
@@ -1855,6 +1881,7 @@ pub(crate) mod tests {
                 text: "do this\nand that".to_owned(),
                 cancel: None,
                 interrupt: false,
+                now: false,
                 wait: false,
                 json: false,
             }))
@@ -1866,6 +1893,7 @@ pub(crate) mod tests {
                 text: "stop".to_owned(),
                 cancel: None,
                 interrupt: true,
+                now: false,
                 wait: false,
                 json: true,
             }))
@@ -1878,6 +1906,7 @@ pub(crate) mod tests {
                 text: "--interrupt is a flag".to_owned(),
                 cancel: None,
                 interrupt: false,
+                now: false,
                 wait: false,
                 json: false,
             }))
@@ -1920,6 +1949,7 @@ pub(crate) mod tests {
             text: "hello".to_owned(),
             cancel: None,
             interrupt: false,
+            now: false,
             wait: false,
             json: false,
         };
@@ -2642,6 +2672,7 @@ pub(crate) mod tests {
                 text: text.to_owned(),
                 cancel: None,
                 wait,
+                now: false,
             }))
         };
         assert_eq!(
@@ -2656,6 +2687,16 @@ pub(crate) mod tests {
             parse_session(&args(&["send", "12", "--", "--force", "is", "fine"])),
             sent(12, "--force is fine", false)
         );
+        assert_eq!(
+            parse_session(&args(&["send", "--now", "12", "stop there"])),
+            Ok(SessionCommand::Send(PeerText {
+                session: 12,
+                text: "stop there".to_owned(),
+                cancel: None,
+                wait: false,
+                now: true,
+            }))
+        );
         for (refused, says) in [
             (&["send"][..], "session number"),
             (&["send", "--wait"], "session number"),
@@ -2664,9 +2705,10 @@ pub(crate) mod tests {
             (&["send", "12"], "Give the text"),
             (&["send", "12", "  "], "Give the text"),
             (
-                &["send", "--now", "12", "x"],
+                &["send", "--force", "12", "x"],
                 "not a floti session send option",
             ),
+            (&["send", "--now", "--cancel", "31", "12"], "not both"),
         ] {
             let reason = parse_session(&args(refused)).unwrap_err();
             assert!(reason.contains(says), "{refused:?}: {reason}");
@@ -2684,6 +2726,7 @@ pub(crate) mod tests {
             text: "rebase on main".to_owned(),
             cancel: None,
             wait: true,
+            now: true,
         };
         assert_eq!(
             execute_peer_send(&send, &delivered.url, "secret-token"),

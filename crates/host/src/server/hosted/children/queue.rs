@@ -12,7 +12,8 @@
 //!
 //! **In the order sent.** A message waits until every one sent to the same
 //! session before it has been delivered, whoever sent it; the queue's id is
-//! that order.
+//! that order. One its sender wants given now ([`may_send_now`]) goes during
+//! the turn, before those, and they keep their order.
 //!
 //! **When a child can take a message** is [`hold`], over what the host already
 //! reads of the child ([`Moment`]): a person's keys, a dialog, its activity and
@@ -677,6 +678,14 @@ pub(super) fn hold(moment: &Moment, interrupt: bool) -> Option<Hold> {
     }
 }
 
+/// Whether a message can be given at `moment` to an agent that takes one
+/// during its turn: the turn is all that holds it. The child is seen at work,
+/// so it is not a turn that a message gave and nothing has shown yet, nor a
+/// child whose activity is not known.
+pub(super) fn may_send_now(moment: &Moment) -> bool {
+    hold(moment, false) == Some(Hold::Working) && moment.activity == Some(SessionActivity::Busy)
+}
+
 /// Whether a stop key pressed at `moment` stops a turn and does nothing
 /// else: the session's signals have it at work, and no prompt is open, which
 /// the key would answer. One that handed back with a background task still
@@ -1284,6 +1293,65 @@ mod tests {
         };
         assert_eq!(hold(&given, false), Some(Hold::Working));
         assert_eq!(hold(&given, true), None);
+    }
+
+    #[test]
+    fn a_message_is_given_during_a_turn_only_where_the_turn_is_all_that_holds_it() {
+        let working = Moment {
+            activity: Some(SessionActivity::Busy),
+            given_a_turn: true,
+            ..resting()
+        };
+        assert!(may_send_now(&working));
+        for (moment, why) in [
+            (
+                Moment {
+                    person_typed: true,
+                    ..working
+                },
+                "a person typed",
+            ),
+            (
+                Moment {
+                    at_a_prompt: true,
+                    ..working
+                },
+                "a prompt its program reports",
+            ),
+            (
+                Moment {
+                    activity: Some(SessionActivity::Waiting),
+                    ..working
+                },
+                "a prompt its records tell",
+            ),
+            (
+                Moment {
+                    activity: None,
+                    begun: false,
+                    given_a_turn: false,
+                    ..working
+                },
+                "it is starting",
+            ),
+            (
+                Moment {
+                    activity: None,
+                    ..working
+                },
+                "what it does is not known",
+            ),
+            (
+                Moment {
+                    activity: Some(SessionActivity::Idle),
+                    ..working
+                },
+                "a turn given that nothing has shown",
+            ),
+            (resting(), "it takes its next turn"),
+        ] {
+            assert!(!may_send_now(&moment), "{why}");
+        }
     }
 
     #[test]

@@ -109,7 +109,8 @@
 //   `AGENTS.md`, outermost first; the skills it found are in `skills` too.
 //
 // Its input: bracketed paste, submitted by CR, its stop key Escape (which
-// ends a running turn as an interrupt). An LF is a line break in the
+// ends a running turn as an interrupt). Enter in a turn steers it: the text
+// joins the turn after its running tool call. An LF is a line break in the
 // composer. Ctrl-C quits. A paste that is a picture's path alone attaches the
 // picture.
 //
@@ -951,6 +952,8 @@ let buffer = ''
 let question = null
 const runningTurns = []
 const queuedLines = []
+/** What was entered for the turn in progress, which it reads after its running step. */
+const steers = []
 let toolTurn = false
 /** Whether its last report was `done`, which the next key turns to `idle`. */
 let done = false
@@ -985,9 +988,25 @@ function endTurn(running, text, { interrupted = false } = {}) {
   if (at < 0) return
   runningTurns.splice(at, 1)
   if (running.timer !== null) clearTimeout(running.timer)
-  if (runningTurns.length === 0) turnEnded({ interrupted })
+  if (runningTurns.length === 0) {
+    if (interrupted) queuedLines.unshift(...steers.splice(0))
+    else takeSteers()
+    turnEnded({ interrupted })
+  }
   answer(text)
   drainQueue()
+}
+
+/** The turn reads what was entered for it, before it ends. */
+function takeSteers() {
+  for (const line of steers.splice(0)) {
+    log.joined.push(line)
+    log.prompts.push(line)
+    saveLog()
+    recordUser(line)
+    recordAnswer(`Noted: ${line}`)
+    answer(`Noted: ${line}`)
+  }
 }
 
 function drainQueue() {
@@ -998,7 +1017,9 @@ function submit(line, key) {
   log.received.push(line)
   log.submitKeys.push(key)
   if (busy() && !/^\/idle\b/.test(line.trim())) {
-    queuedLines.push(line)
+    // Commands of its own wait for the turn's end.
+    if (line.trim().startsWith('/')) queuedLines.push(line)
+    else steers.push(line)
     log.queued.push(line)
     saveLog()
     return
@@ -1053,6 +1074,7 @@ function useTool({ toolName, toolInput, needsEscalation, entry, perform, settle 
       if (toolName === 'apply_patch') recordFileChange(entry, carried && result?.failed === undefined, carried)
       recordToolOutput(toolName, toolUseId, carried ? (result?.failed ?? result?.text ?? 'Done.') : 'Refused.')
       if (carried) runHook('PostToolUse', { tool_name: toolName, tool_input: toolInput, tool_use_id: toolUseId })
+      takeSteers()
       toolTurn = false
       turnEnded()
       settle(outcome, result)
@@ -1397,6 +1419,12 @@ function promptParts(line) {
   return [...attached, { type: 'input_text', text: line }]
 }
 
+/** What the person says, in the rollout. */
+function recordUser(line) {
+  appendRollout('response_item', { type: 'message', role: 'user', content: promptParts(line) })
+  appendRollout('event_msg', { type: 'user_message', message: line, images: [] })
+}
+
 /** What the agent says, in the rollout. */
 function recordAnswer(said) {
   appendRollout('response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: said }] })
@@ -1412,8 +1440,7 @@ function prompt(line) {
     const context = `<environment_context>\n  <cwd>${cwd}</cwd>\n</environment_context>`
     appendRollout('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: context }] })
   }
-  appendRollout('response_item', { type: 'message', role: 'user', content: promptParts(line) })
-  appendRollout('event_msg', { type: 'user_message', message: line, images: [] })
+  recordUser(line)
   appendRollout('response_item', {
     type: 'reasoning',
     summary: [{ type: 'summary_text', text: `Reading the prompt.` }],

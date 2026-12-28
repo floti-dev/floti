@@ -1000,9 +1000,15 @@ async fn send(
             SHORT_PATIENCE
         }
     });
+    let now = match arguments.get("now") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(now)) => *now,
+        Some(_) => return problem("now is true or false. Nothing was sent."),
+    };
     let request = SendPeer {
         session,
         text: text_asked.clone(),
+        now,
         patience,
     };
     match world.send(me, request).await {
@@ -1043,7 +1049,10 @@ async fn take_back(
 pub(crate) fn describe_sent(sent: &PeerSent) -> String {
     let recipient = format!("{} (session {})", sent.name, sent.session);
     match sent.state {
-        PeerState::Delivered => format!(
+        PeerState::Delivered { during_turn: true } => format!(
+            "Delivered to {recipient}: given to it during its turn in progress, under a line naming you as the sender."
+        ),
+        PeerState::Delivered { during_turn: false } => format!(
             "Delivered to {recipient}: typed into its terminal as its next turn, under a line naming you as the sender."
         ),
         PeerState::Queued {

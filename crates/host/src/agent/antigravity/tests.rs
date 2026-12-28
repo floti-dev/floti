@@ -539,3 +539,26 @@ fn every_other_blocked_report_stays_a_prompt_whatever_the_hook_says() {
         }
     }
 }
+
+#[test]
+fn a_text_is_given_to_the_turn_by_alt_m_or_by_enter_where_the_user_has_set_that() {
+    let dirs = TestDirs::new();
+    let backend = backend(&dirs);
+    let settings = dirs.folder("agy state").join("settings.json");
+    let enter = || {
+        let keys = backend.input().unwrap().during_turn.unwrap();
+        assert_eq!(keys.read_now, None);
+        keys.enter
+    };
+    assert_eq!(enter(), b"\x1bm", "with no settings of theirs");
+    for (set, key) in [
+        (r#"{"queuedMessages":"send-immediately"}"#, &b"\r"[..]),
+        (r#"{"queuedMessages":"send-after-turn"}"#, b"\x1bm"),
+        (r#"{"queuedMessages":["send-immediately"]}"#, b"\x1bm"),
+        ("{", b"\x1bm"),
+    ] {
+        std::fs::write(&settings, set).unwrap();
+        assert_eq!(enter(), key, "{set}");
+        assert_eq!(std::fs::read_to_string(&settings).unwrap(), set);
+    }
+}
