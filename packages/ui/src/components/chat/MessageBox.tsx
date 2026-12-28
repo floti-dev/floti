@@ -1,4 +1,4 @@
-import { useEffect, useId, useImperativeHandle, useRef, useState, type JSX, type KeyboardEvent, type Ref } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type KeyboardEvent, type RefObject } from 'react'
 import { commandTyped, matching, MOST_PICTURES, type Command, type OutboxView, type StopStanding } from '@floti/core/chat'
 import { cn } from '../../lib/cn'
 import { IconButton } from '../IconButton'
@@ -7,7 +7,7 @@ import { rowFill } from '../ListRow'
 import { useChatWorld } from './context'
 import { Attached } from './Pictures'
 
-export interface MessageBoxProps extends Pick<OutboxView, 'draft' | 'pictures' | 'trouble'> {
+export interface MessageBoxProps extends Pick<OutboxView, 'draft' | 'pictures' | 'trouble' | 'back'> {
   /** The session it writes to, by its name. */
   to: string
   commands: readonly Command[]
@@ -16,15 +16,13 @@ export interface MessageBoxProps extends Pick<OutboxView, 'draft' | 'pictures' |
   stop: StopStanding | null
   /** Send is the main button once there is something to send. */
   main: boolean
-  boxRef?: Ref<HTMLTextAreaElement> | undefined
+  boxRef: RefObject<HTMLTextAreaElement | null>
 }
 
 /** Where the user writes to the session. */
-export function MessageBox({ to, draft, pictures, trouble, commands, takesPictures, live, stop, main, boxRef }: MessageBoxProps): JSX.Element {
+export function MessageBox({ to, draft, pictures, trouble, back, commands, takesPictures, live, stop, main, boxRef: box }: MessageBoxProps): JSX.Element {
   const { actions } = useChatWorld()
   const listId = useId()
-  const box = useRef<HTMLTextAreaElement>(null)
-  useImperativeHandle<HTMLTextAreaElement | null, HTMLTextAreaElement | null>(boxRef, () => box.current, [])
   const chooser = useRef<HTMLInputElement>(null)
   const typed = commandTyped(draft)
   /** The draft whose list the user put away. */
@@ -33,6 +31,13 @@ export function MessageBox({ to, draft, pictures, trouble, commands, takesPictur
   const [picked, setPicked] = useState({ of: '', at: 0 })
   const at = picked.of === draft ? Math.min(picked.at, found.length - 1) : 0
   const canSend = live && (draft.trim() !== '' || pictures.length > 0)
+
+  useLayoutEffect(() => {
+    const text = box.current
+    // The keyboard stays where the user went meanwhile.
+    if (back === null || text === null || text.ownerDocument.activeElement !== text) return
+    text.setSelectionRange(back.caret, back.caret)
+  }, [box, back])
 
   const focus = (): void => box.current?.focus()
   const choose = ({ name }: Command): void => {

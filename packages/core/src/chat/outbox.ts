@@ -48,6 +48,14 @@ export interface OutboxView {
   readonly items: readonly Outgoing[]
   /** How many times something was sent from here. */
   readonly sends: number
+  /** A cancelled message came back to the box, another object each time, until the box is changed. */
+  readonly back: CameBack | null
+}
+
+/** A cancelled message that is in the box again. */
+export interface CameBack {
+  /** Where its text ends in the draft. */
+  readonly caret: number
 }
 
 /** A message sent from here. */
@@ -69,6 +77,14 @@ interface Mine {
   reason: string | null
 }
 
+/** A message the user cancelled, whose answer has not come. */
+interface Asked {
+  readonly text: string
+  readonly pictures: readonly Attachment[]
+  /** The connection ended before the answer. */
+  lost: boolean
+}
+
 /**
  * What the user writes to one session: the draft and its pictures, and each
  * message sent, until the conversation has it. One is asked for once, after its
@@ -83,7 +99,8 @@ export class Outbox implements ChannelListener<'session:messages'> {
     pictures: [],
     trouble: null,
     items: [],
-    sends: 0
+    sends: 0,
+    back: null
   })
   #draft = ''
   #pictures: readonly Attachment[] = []
@@ -92,6 +109,9 @@ export class Outbox implements ChannelListener<'session:messages'> {
   #returned: string | null = null
   /** A reply that came to the box from a notification, for as long as it is there as it came. */
   #restored: { readonly text: string; readonly above: string; readonly draft: string; readonly used: () => void } | null = null
+  #back: CameBack | null = null
+  /** The text that came back over one being written, until the box is next changed. */
+  #over: { readonly text: string; readonly under: string } | null = null
   /** The last message that waits for pictures, until it is asked for. */
   #uploading: Promise<void> | null = null
   #sends = 0
@@ -101,7 +121,8 @@ export class Outbox implements ChannelListener<'session:messages'> {
   #listed: readonly ClientMessage[] | null = null
   /** Messages shown while they waited, so that what became of them is shown too. */
   readonly #shown = new Set<number>()
-  readonly #cancelling = new Set<number>()
+  /** What each message that is asked back had when it was, until it is known whether it was taken back. */
+  readonly #cancelling = new Map<number, Asked>()
   /** Messages there is nothing more to show of. */
   readonly #done = new Set<number>()
   /** For each message that was typed in, the last block shown at the time. */
@@ -155,11 +176,24 @@ export class Outbox implements ChannelListener<'session:messages'> {
   }
 
   write(draft: string): void {
-    if (this.#restored && draft !== this.#restored.draft) this.#use()
-    this.#draft = draft
+    const text = this.#withOver(draft)
+    if (this.#restored && text !== this.#restored.draft) this.#use()
+    this.#draft = text
     this.#trouble = null
+    this.#back = null
     if (this.#isEmpty()) this.#returned = null
     this.#publish()
+  }
+
+  /**
+   * `draft` with the text that came back over it. A phone's keyboard may have gone on with what was in the box
+   * before it had the new text, and tells of it only after.
+   */
+  #withOver(draft: string): string {
+    const over = this.#over
+    this.#over = null
+    if (!over || draft.startsWith(over.text) || draft === over.under || !draft.startsWith(over.under)) return draft
+    return `${over.text}\n\n${draft}`
   }
 
   /** How many more pictures the draft takes. */
@@ -176,7 +210,12 @@ export class Outbox implements ChannelListener<'session:messages'> {
     this.#trouble = added.length < addresses.length ? FULL : null
     this.#pictures = [...this.#pictures, ...added]
     this.#publish()
-    for (const picture of added) {
+    this.#watch(added)
+  }
+
+  /** Takes those of `pictures` that cannot be read out of the draft, once that is known. */
+  #watch(pictures: readonly Attachment[]): void {
+    for (const picture of pictures) {
       void picture.ready.then((body) => {
         if (body === null && this.#pictures.includes(picture)) this.#without(picture, UNREADABLE)
       })
@@ -216,10 +255,7 @@ export class Outbox implements ChannelListener<'session:messages'> {
     const text = this.#draft.trim()
     const pictures = this.#pictures
     if ((text === '' && pictures.length === 0) || !this.#isOnline()) return false
-    this.#draft = ''
-    this.#pictures = []
-    this.#trouble = null
-    this.#returned = null
+    this.#clear()
     this.#use()
     this.#ask(text, pictures)
     return true
@@ -244,30 +280,56 @@ export class Outbox implements ChannelListener<'session:messages'> {
     this.#publish()
   }
 
-  /** Takes back one that waits. It stays when it was typed in first. */
+  /** Takes back one that waits, and puts it in the box. It stays when it was typed in first. */
   cancel(key: string): void {
     const going = this.#mine.find((mine) => mine.key === key && mine.fate === 'uploading')
     if (going) {
       going.stop.abort()
-      return this.dismiss(key)
+      this.#mine = this.#mine.filter((mine) => mine !== going)
+      this.#bringBack(going)
+      return this.#publish()
     }
     const id = this.#idOf(key)
-    if (id === null || this.#cancelling.has(id)) return
-    this.#cancelling.add(id)
+    const item = this.#view.get().items.find((each) => each.key === key)
+    if (id === null || !item || this.#cancelling.get(id)?.lost === false) return
+    const asked: Asked = { text: item.text, pictures: item.pictures, lost: false }
+    this.#cancelling.set(id, asked)
     this.#publish()
     this.#host
       .request('session:cancelQueued', { hostSessionId: this.#session, messageId: id })
       .then(
-        ({ cancelled }) => {
-          if (cancelled) this.#done.add(id)
-        },
-        // It still waits, for all that is known, and can be cancelled again.
-        () => {}
+        ({ cancelled }) => this.#answered(id, cancelled),
+        (error: unknown) => {
+          if (error instanceof RequestFailed && error.kind === 'refused') return this.#answered(id, false)
+          // It still waits, for all that is known, and can be cancelled again. The host's list tells.
+          asked.lost = true
+        }
       )
-      .finally(() => {
-        this.#cancelling.delete(id)
-        this.#publish()
-      })
+      .finally(() => this.#publish())
+  }
+
+  /** It is known whether a message that was asked back was taken back. */
+  #answered(id: number, cancelled: boolean): void {
+    const asked = this.#cancelling.get(id)
+    this.#cancelling.delete(id)
+    // One that was let go, or sent again, has its pictures elsewhere.
+    if (!asked || this.#done.has(id)) return
+    if (cancelled) {
+      this.#done.add(id)
+      this.#mine = this.#mine.filter((mine) => mine.id !== id)
+      this.#bringBack(asked)
+    } else if (!this.#mine.some((mine) => mine.id === id)) {
+      for (const picture of asked.pictures) picture.drop()
+    }
+  }
+
+  /** Looks in the host's list for what became of those whose answer was lost. */
+  #findLost(): void {
+    if (this.#listed === null) return
+    for (const [id, { lost }] of this.#cancelling) {
+      const state = lost && this.#listed.find((message) => message.id === id)?.state
+      if (state !== false && state !== 'queued') this.#answered(id, state === 'cancelled')
+    }
   }
 
   /**
@@ -285,26 +347,56 @@ export class Outbox implements ChannelListener<'session:messages'> {
     }
     const keys = new Set(unsent.map(({ key }) => key))
     this.#mine = this.#mine.filter(({ key }) => !keys.has(key))
-    this.#draft = ''
-    this.#pictures = []
-    this.#trouble = null
-    this.#returned = null
+    this.#clear()
     this.#use()
     this.#publish()
     next.#receive(texts, pictures)
   }
 
   #receive(texts: readonly string[], pictures: readonly Attachment[]): void {
-    this.#draft = [...texts, this.#draft.trim()].filter((text) => text !== '').join('\n\n')
-    const all = [...pictures, ...this.#pictures]
-    this.#pictures = all.slice(0, MOST_PICTURES)
-    for (const picture of all.slice(MOST_PICTURES)) picture.drop()
-    this.#say(all.length > MOST_PICTURES ? FULL : null)
+    this.#putOver(texts.filter((text) => text !== '').join('\n\n'), pictures)
+    this.#publish()
+  }
+
+  /** Puts a cancelled message in the box, over what is being written there. */
+  #bringBack({ text, pictures }: Pick<Mine, 'text' | 'pictures'>): void {
+    const above = text.trim()
+    if (above === '' && pictures.length === 0) return
+    const before = this.#over
+    const under = this.#draft
+    this.#putOver(above, pictures)
+    if (above !== '' && under.trim() !== '') {
+      this.#over = before ? { text: `${above}\n\n${before.text}`, under: before.under } : { text: above, under }
+    }
+    this.#back = { caret: above === '' ? this.#draft.length : above.length }
+  }
+
+  /** Puts `text` and `pictures` over what is in the box, which is kept: pictures there is no room for are let go. */
+  #putOver(text: string, pictures: readonly Attachment[]): void {
+    const over = (under: string) => [text, under].filter((each) => each.trim() !== '').join('\n\n')
+    if (text !== '') this.#draft = over(this.#draft)
+    if (this.#restored) this.#restored = { ...this.#restored, above: over(this.#restored.above), draft: this.#draft }
+    const added = pictures.slice(0, this.room)
+    for (const picture of pictures.slice(added.length)) picture.drop()
+    if (added.length < pictures.length) this.#trouble = FULL
+    this.#pictures = [...added, ...this.#pictures]
+    this.#watch(added)
+  }
+
+  #clear(): void {
+    this.#draft = ''
+    this.#pictures = []
+    this.#trouble = null
+    this.#returned = null
+    this.#back = null
+    this.#over = null
   }
 
   snapshot(list: readonly ClientMessage[]): void {
     this.#listed = list
     this.#claim()
+    // One that still waits on another connection was never taken back, and another client may do so from now on.
+    for (const { id, state } of list) if (state === 'queued' && this.#cancelling.get(id)?.lost) this.#cancelling.delete(id)
     // The conversation comes afresh as well, with what was typed in meanwhile.
     for (const { id, state } of list) if (state === 'sent') this.#done.add(id)
     this.#publish()
@@ -335,10 +427,7 @@ export class Outbox implements ChannelListener<'session:messages'> {
     if (reason === null || !this.#hasEnded()) return
     this.#use()
     this.#mine.push({ ...this.#made(`kept ${++this.#kept}`, this.#draft.trim(), this.#pictures), fate: 'failed', reason })
-    this.#draft = ''
-    this.#pictures = []
-    this.#trouble = null
-    this.#returned = null
+    this.#clear()
     this.#publish()
   }
 
@@ -394,12 +483,12 @@ export class Outbox implements ChannelListener<'session:messages'> {
     await before
     try {
       for (const [index, picture] of mine.pictures.entries()) {
-        const body = await picture.ready
+        const body = await unlessStopped(picture.ready, signal)
         if (signal.aborted) return
         if (body === null) {
-          const read = await Promise.all(mine.pictures.map(({ ready }) => ready))
+          const read = await unlessStopped(Promise.all(mine.pictures.map(({ ready }) => ready)), signal)
           if (signal.aborted) return
-          const unreadable = mine.pictures.filter((_, each) => read[each] === null)
+          const unreadable = mine.pictures.filter((_, each) => read?.[each] === null)
           return this.#notBrought(mine, UNREADABLE, unreadable)
         }
         if (!(await upload(this.#hostOf(mine), this.#session, mine.uploadIds[index] as string, body, signal))) return
@@ -478,13 +567,17 @@ export class Outbox implements ChannelListener<'session:messages'> {
 
   #publish(): void {
     this.#claim()
+    this.#findLost()
     const listed = this.#listed ?? []
     const newest = listed.at(-1)?.id ?? 0
     const byId = new Map(listed.map((message) => [message.id, message]))
     // The host lists only the latest of those that wait no more.
-    this.#mine = this.#mine.filter(
-      ({ id }) => id === null || !(this.#done.has(id) || (byId.get(id)?.state === 'cancelled') || (id < newest && !byId.has(id)))
-    )
+    this.#mine = this.#mine.filter(({ id, pictures }) => {
+      if (id === null || !(this.#done.has(id) || byId.get(id)?.state === 'cancelled' || (id < newest && !byId.has(id)))) return true
+      // Those of one that is asked back may yet go in the box.
+      if (this.#done.has(id) || !this.#cancelling.has(id)) for (const picture of pictures) picture.drop()
+      return false
+    })
     const mine = new Map(this.#mine.map((each) => [each.id, each]))
     const items: Outgoing[] = []
     for (const message of listed) {
@@ -504,7 +597,7 @@ export class Outbox implements ChannelListener<'session:messages'> {
         // The session is still there after a picture was gone or typing was broken off, but not after a text alone.
         again: message.state === 'dropped' && own !== undefined && own.pictures.length > 0,
         behindTyping: message.waitsFor === 'personTyped',
-        cancelling: this.#cancelling.has(message.id),
+        cancelling: this.#cancelling.get(message.id)?.lost === false,
         reason: null,
         at: message.at,
         after: this.#after.get(message.id) ?? null
@@ -522,7 +615,8 @@ export class Outbox implements ChannelListener<'session:messages'> {
       pictures: this.#pictures,
       trouble: this.#trouble,
       items,
-      sends: this.#sends
+      sends: this.#sends,
+      back: this.#back
     })
   }
 }
@@ -532,6 +626,16 @@ const UNREADABLE = 'A picture could not be read.'
 const NOT_SENT = 'The pictures could not be sent.'
 
 const newUploadId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+
+/** What `value` resolves to, or null as soon as `signal` says to stop. */
+function unlessStopped<T>(value: Promise<T>, signal: AbortSignal): Promise<T | null> {
+  if (signal.aborted) return Promise.resolve(null)
+  return new Promise((resolve, reject) => {
+    const stopped = () => resolve(null)
+    signal.addEventListener('abort', stopped)
+    void value.then(resolve, reject).finally(() => signal.removeEventListener('abort', stopped))
+  })
+}
 
 /** The host's entry is for another computer than the message was written to. */
 class Moved extends Error {}

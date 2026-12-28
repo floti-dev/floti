@@ -363,7 +363,8 @@ describe('a message with pictures', () => {
     expect(items()).toEqual([])
     await answer({ receivedBytes: 10 })
     expect(asked).toHaveLength(1)
-    expect(outbox.view.get()).toMatchObject({ draft: '', items: [] })
+    expect(outbox.view.get()).toMatchObject({ draft: 'look', items: [] })
+    expect(keys(outbox)).toEqual(['a'])
   })
 
   it('is known by its pictures when its answer was lost', async () => {
@@ -503,6 +504,142 @@ describe('a message with pictures that did not get there', () => {
     unread(null)
     await settle()
     expect(items()).toMatchObject([{ standing: 'failed', reason: 'A picture could not be read.', again: false }])
+  })
+})
+
+describe('a message that is cancelled', () => {
+  const box = (outbox: Outbox) => {
+    const { draft, back } = outbox.view.get()
+    return { draft, caret: back && back.caret }
+  }
+  /** One with a picture that the host has queued as message 1. */
+  async function queued() {
+    const opened = open()
+    const { outbox, asked, answer } = opened
+    const one = picture('a')
+    outbox.snapshot([])
+    outbox.attach(['a'], () => one)
+    opened.send('look')
+    await settle()
+    await answer({ receivedBytes: 10 })
+    await answer({ messageId: 1 })
+    const { pictures } = asked[1]?.payload as { pictures: string[] }
+    const list = (state: ClientMessageState) => outbox.event([listed(1, 'look', state, { pictures })])
+    list('queued')
+    return { ...opened, one, list, cancel: () => outbox.cancel(opened.items()[0]?.key ?? '') }
+  }
+
+  it.each(['the list', 'the answer'])('comes back over what is in the box, where %s tells of it first', async (first) => {
+    const { outbox, cancel, list, answer, one, items } = await queued()
+    outbox.write('and then ')
+    attached(outbox, 'b')
+    cancel()
+    if (first === 'the list') list('cancelled')
+    expect(box(outbox)).toEqual({ draft: 'and then ', caret: null })
+    await answer({ cancelled: true })
+    list('cancelled')
+    expect(box(outbox)).toEqual({ draft: 'look\n\nand then ', caret: 4 })
+    expect(keys(outbox)).toEqual(['a', 'b'])
+    expect(one.drop).not.toHaveBeenCalled()
+    expect(items()).toEqual([])
+    expect(outbox.send()).toBe(true)
+    expect(items()).toMatchObject([{ text: 'look\n\nand then', pictureCount: 2, standing: 'uploading' }])
+  })
+
+  it('does not come back when it was typed in first, and its picture is let go', async () => {
+    const { outbox, cancel, list, answer, one } = await queued()
+    cancel()
+    list('sent')
+    await answer({ cancelled: false })
+    expect(box(outbox)).toEqual({ draft: '', caret: null })
+    expect(keys(outbox)).toEqual([])
+    expect(one.drop).toHaveBeenCalled()
+  })
+
+  it('does not come back when another client took it back, and its picture is let go', async () => {
+    const { outbox, list, one } = await queued()
+    list('cancelled')
+    expect(box(outbox)).toEqual({ draft: '', caret: null })
+    expect(one.drop).toHaveBeenCalled()
+  })
+
+  it('comes back once the list tells of it, when the answer was lost', async () => {
+    const { outbox, cancel, list, fail } = await queued()
+    cancel()
+    await fail(lost())
+    expect(box(outbox).draft).toBe('')
+    list('cancelled')
+    list('cancelled')
+    expect(box(outbox)).toEqual({ draft: 'look', caret: 4 })
+    expect(keys(outbox)).toEqual(['a'])
+  })
+
+  it('is no longer asked back once the next connection lists it as waiting', async () => {
+    const { outbox, fail, items } = open()
+    outbox.snapshot([listed(3, 'go on')])
+    outbox.cancel(items()[0]?.key ?? '')
+    await fail(lost())
+    outbox.snapshot([listed(3, 'go on')])
+    outbox.event([listed(3, 'go on', 'cancelled')])
+    expect(box(outbox).draft).toBe('')
+  })
+
+  it('comes back with its text alone where it was sent from elsewhere', async () => {
+    const { outbox, answer, items } = open()
+    outbox.snapshot([listed(3, 'go on', 'queued', { pictures: ['theirs'] }), listed(4, '', 'queued', { pictures: ['theirs too'] })])
+    const [first, second] = items()
+    outbox.cancel(first?.key ?? '')
+    await answer({ cancelled: true })
+    expect(box(outbox)).toEqual({ draft: 'go on', caret: 5 })
+    const before = outbox.view.get().back
+    outbox.cancel(second?.key ?? '')
+    await answer({ cancelled: true })
+    expect(outbox.view.get()).toMatchObject({ draft: 'go on', pictures: [], items: [] })
+    expect(outbox.view.get().back).toBe(before)
+  })
+
+  it('leaves the box its own pictures where there is no room for all', async () => {
+    const { outbox, cancel, answer, one } = await queued()
+    const own = Array.from({ length: 10 }, (_, index) => `own ${index}`)
+    attached(outbox, ...own)
+    cancel()
+    await answer({ cancelled: true })
+    expect(keys(outbox)).toEqual(own)
+    expect(one.drop).toHaveBeenCalled()
+    expect(outbox.view.get()).toMatchObject({ draft: 'look', trouble: 'A message can have 10 pictures at most.' })
+  })
+
+  it('is not lost to a keyboard that goes on with the text from before it', async () => {
+    const { outbox, cancel, answer } = await queued()
+    outbox.write('and')
+    cancel()
+    await answer({ cancelled: true })
+    outbox.write('and then')
+    expect(outbox.view.get().draft).toBe('look\n\nand then')
+    // From then on the text is the user's to take out.
+    outbox.write('and then this')
+    expect(outbox.view.get().draft).toBe('and then this')
+  })
+
+  it('can be taken out of the box at once', async () => {
+    const { outbox, cancel, answer } = await queued()
+    outbox.write('and')
+    cancel()
+    await answer({ cancelled: true })
+    outbox.write('and')
+    expect(box(outbox)).toEqual({ draft: 'and', caret: null })
+  })
+
+  it('leaves a reply from a notification kept until the user changes the box', async () => {
+    const { outbox, cancel, answer } = await queued()
+    const used = vi.fn()
+    outbox.restore('yes', used)
+    cancel()
+    await answer({ cancelled: true })
+    expect(outbox.view.get()).toMatchObject({ draft: 'look\n\nyes', trouble: 'Your reply was not sent.' })
+    expect(used).not.toHaveBeenCalled()
+    outbox.restore('yes, both', () => {})
+    expect(outbox.view.get().draft).toBe('look\n\nyes, both')
   })
 })
 

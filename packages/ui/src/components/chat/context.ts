@@ -9,6 +9,8 @@ export interface ChatWorld extends Pick<ChatProps, 'agent' | 'folder' | 'artifac
   readonly revealing: Store<Revealing | null>
   readonly pictures: ChatPictures
   readonly actions: ChatActions
+  /** Gives the message box the keyboard. */
+  readonly toBox: () => void
 }
 
 /** Told of what the user pressed that is about to change its height, so that it stays where it is. */

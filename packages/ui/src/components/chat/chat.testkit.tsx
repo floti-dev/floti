@@ -63,7 +63,7 @@ export const actions = () =>
     onCopy: vi.fn(() => Promise.resolve(true))
   }) satisfies ChatActions
 
-export const EMPTY: OutboxView = { draft: '', pictures: [], trouble: null, items: [], sends: 0 }
+export const EMPTY: OutboxView = { draft: '', pictures: [], trouble: null, items: [], sends: 0, back: null }
 export const talk = (rows: readonly Row[], earlier: ConversationView['earlier'] = 'none'): ConversationView => ({ phase: 'ready', rows, earlier })
 export const PICTURE: DrawnPicture = { width: 4, height: 3, url: 'data:image/png;base64,AAAA', release: () => {} }
 
