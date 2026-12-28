@@ -2,7 +2,8 @@ import { useCallback } from 'react'
 import { hostOf, paneId, panelsOf, type Arrangement, type PanelRef, type SessionRef, type TerminalRef } from '@floti/core/types'
 import { closeEverywhere, closePage } from './arrangements'
 import { bridgeFor } from './bridge'
-import { disposeShell, holdsShell, shellRuns, terminalShellKey } from './pterms'
+import { readable } from './errors'
+import { disposeShell, shellRuns, terminalShellKey } from './pterms'
 import type { ArrangementsState } from './useArrangements'
 
 export interface ClosingDeps {
@@ -17,6 +18,8 @@ export interface ClosingDeps {
   notNow: () => void
   /** Forgets what an agent's page was holding. */
   forgetAgentPage: (page: string) => void
+  /** Says why a terminal was not ended, or null as another is asked for. */
+  onProblem: (problem: string | null) => void
 }
 
 export interface Closing {
@@ -26,7 +29,7 @@ export interface Closing {
   letGo: (ref: PanelRef) => void
   /** Closes the page over the arrangement. */
   leavePage: () => void
-  /** Ends a terminal and closes its panels. */
+  /** Ends a terminal, and closes its panels once its host has ended it. */
   endTerminal: (ref: TerminalRef) => void
 }
 
@@ -35,7 +38,7 @@ export interface Closing {
  * the sidebar lists them. What only the panel had - an ended session's last
  * screen, a web page - goes once no arrangement holds it.
  */
-export function useClosing({ arrangements, hasEnded, forget, closePage: closeWebPage, notNow, forgetAgentPage }: ClosingDeps): Closing {
+export function useClosing({ arrangements, hasEnded, forget, closePage: closeWebPage, notNow, forgetAgentPage, onProblem }: ClosingDeps): Closing {
   const { onShow, shown, out, page, change, closeAt, at } = arrangements
 
   const letGo = useCallback(
@@ -64,13 +67,17 @@ export function useClosing({ arrangements, hasEnded, forget, closePage: closeWeb
 
   const endTerminal = useCallback(
     (ref: TerminalRef) => {
-      const [shell, host] = [terminalShellKey(ref.id), hostOf(ref)]
-      if (holdsShell(shell, host)) void disposeShell(shell, host)
-      // One that was not drawn here since the window opened.
-      else if (ref.pterm !== undefined) void bridgeFor(host).invoke('pterm:close', { id: ref.pterm })
-      change((current) => closeEverywhere(current, paneId(ref)))
+      const host = hostOf(ref)
+      const end = async (): Promise<void> => {
+        // By its number and start: it need not be drawn here, and its panel may have lost it while its host runs it still.
+        if (ref.pterm !== undefined) await bridgeFor(host).invoke('pterm:close', { id: ref.pterm, startedAtMs: ref.startedAtMs ?? null })
+        await disposeShell(terminalShellKey(ref.id), host)
+        change((current) => closeEverywhere(current, paneId(ref)))
+      }
+      onProblem(null)
+      end().catch((error: unknown) => onProblem(readable(error)))
     },
-    [change]
+    [change, onProblem]
   )
 
   const leavePage = useCallback(() => {

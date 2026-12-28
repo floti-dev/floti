@@ -1490,6 +1490,47 @@ describe('plain terminals over the window’s own connection', () => {
     expect(adapters.terminals().here).toEqual(new Set())
   })
 
+  it('ends a terminal that is not drawn here, by its number and start, and none that has its number since', async () => {
+    const { adapters, connection } = world()
+    await ask(adapters, 'session:list')
+    const ending = ask(adapters, 'pterm:close', { id: 9, startedAtMs: 1 })
+    await settle()
+    expect(connection.payloads('pterm:close')).toEqual([])
+    connection.snapshot('pterm:list', [theirs])
+    await ending
+    expect(connection.payloads('pterm:close')).toEqual([{ id: 9 }])
+
+    // One that has ended is closed already, whatever has its number now.
+    for (const startedAtMs of [2, null]) await ask(adapters, 'pterm:close', { id: 9, startedAtMs })
+    expect(connection.payloads('pterm:close')).toHaveLength(1)
+  })
+
+  it('ends a shell opened here whose start its host has not said yet, and lets go of it', async () => {
+    const connection = new FakeConnection().answer('pterm:open', () => ({ id: 3, shell: 'pwsh', requested: null, problem: null }))
+    const { adapters } = world({ connection })
+    await ask(adapters, 'pterm:open', { path: '/work dir/app', cols: 80, rows: 24 })
+    connection.snapshot('pterm:list', [])
+    await ask(adapters, 'pterm:close', { id: 3, startedAtMs: null })
+    expect(connection.payloads('pterm:close')).toEqual([{ id: 3 }])
+    expect(adapters.terminals().here).toEqual(new Set())
+  })
+
+  it('says why a terminal was not ended', async () => {
+    const connection = new FakeConnection()
+      .answer('pterm:open', () => ({ id: 3, shell: 'pwsh', requested: null, problem: null }))
+      .answer('pterm:close', () => {
+        throw new Error('It would not end.')
+      })
+    const { adapters } = world({ connection })
+    await ask(adapters, 'pterm:open', { path: '/work dir/app', cols: 80, rows: 24 })
+    connection.snapshot('pterm:list', [theirs, listed(3)])
+    for (const named of [{ id: 9, startedAtMs: 1 }, { id: 3, startedAtMs: 1003 }]) {
+      await expect(ask(adapters, 'pterm:close', named)).rejects.toThrow('It would not end.')
+    }
+    // Drawn still, as it runs still.
+    expect(adapters.terminals().here).toEqual(new Set([3]))
+  })
+
   it('waits for the host’s list before it joins, and joins none that has ended', async () => {
     const { adapters, connection } = world()
     const joining = ask(adapters, 'pterm:open', { path: '/work dir/app', cols: 80, rows: 24, separate: true, join: { id: 4, startedAtMs: 1 } })
