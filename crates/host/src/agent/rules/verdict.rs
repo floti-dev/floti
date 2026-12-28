@@ -128,6 +128,12 @@ impl fmt::Display for Reason {
                 Phrase(&self.action)
             ),
             Cause::Mode { mode, kind } => match mode {
+                PermissionMode::DontAsk if *kind == Kind::Read => write!(
+                    f,
+                    "Don't ask mode allows no read outside the session's folders that no rule \
+                     allows: {}.",
+                    Phrase(&self.action)
+                ),
                 PermissionMode::DontAsk => write!(
                     f,
                     "Don't ask mode allows only what a rule allows: {}.",

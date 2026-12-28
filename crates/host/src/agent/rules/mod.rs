@@ -12,7 +12,7 @@
 //! | Plan | allow inside the session's folders, else ask | deny | deny | ask | ask |
 //! | Manual (Ask) | allow inside, else ask | ask | ask | ask | ask |
 //! | AcceptEdits | allow inside, else ask | allow inside, else ask | ask | ask | ask |
-//! | DontAsk | deny | deny | deny | deny | deny |
+//! | DontAsk | allow inside, else deny | deny | deny | deny | deny |
 //! | BypassPermissions | allow | allow | allow | allow | allow |
 //! | Auto | defer | defer | defer | defer | defer |
 //!

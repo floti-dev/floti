@@ -263,6 +263,7 @@ pub trait AgentBackend: Send + Sync {
     fn tool_support(&self) -> ToolSupport {
         ToolSupport {
             backgrounds_long_calls: false,
+            keeps_long_calls: false,
             background_command_wakes: false,
             mcp_tasks: false,
             mcp_tools: self.agent_tools().is_some(),
@@ -274,11 +275,14 @@ pub trait AgentBackend: Send + Sync {
     /// told to wait in the background, which a person talking to it does not
     /// end: one woken by a finished background command that also answers its
     /// tool calls as tasks is told to wait either way, one with no tasks to
-    /// wait in a background command, and any other is told the wait answers
-    /// at once and to call it again.
+    /// wait in a background command, one that keeps a long call open that the
+    /// wait holds up its turn, and any other that the wait answers at once and
+    /// to call it again.
     fn waiting_guidance(&self) -> &'static str {
         let support = self.tool_support();
-        if !support.background_command_wakes {
+        if support.keeps_long_calls {
+            guidance::HOLDS_THE_TURN
+        } else if !support.background_command_wakes {
             guidance::ANSWERS_AT_ONCE
         } else if support.mcp_tasks {
             guidance::WAITS_IN_A_TASK
@@ -586,6 +590,20 @@ pub trait HookBinding: Send + Sync {
     fn runs_auto_run_first(&self) -> bool {
         false
     }
+
+    /// Where a launch in `cwd` with the launch folder `launch_folder` is given
+    /// the skills of the projects in `overlays`, as its agent may name them:
+    /// each a folder and the skills' path inside it. The launch's rules let the
+    /// agent read them unasked ([`hook::launch_rules`]). The default is each
+    /// project's own `.agents/skills`.
+    fn skill_folders(
+        &self,
+        _cwd: &Path,
+        _launch_folder: &Path,
+        overlays: &[PathBuf],
+    ) -> Vec<(PathBuf, PathBuf)> {
+        workspace::shared_skill_folders(overlays)
+    }
 }
 
 /// Reopens a conversation.
@@ -769,6 +787,11 @@ pub struct ToolSupport {
     /// Whether the agent moves a long tool call to the background on its own,
     /// so a call that has not answered is not a call that failed.
     pub backgrounds_long_calls: bool,
+    /// Whether the agent keeps a long tool call open to its end, with its turn
+    /// waiting on it, for as long as the call says that it is still there. A
+    /// wait then holds up its turn, and gives way to a person's key and to a
+    /// message sent to it.
+    pub keeps_long_calls: bool,
     /// Whether a background shell command the agent started wakes it when it
     /// finishes, with its output as a new turn. A wait run from the shell
     /// holds only for an agent that does, since only then is a held command

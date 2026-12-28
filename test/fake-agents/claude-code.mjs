@@ -984,15 +984,16 @@ function insideCwd(path) {
  * What Claude Code does with a call its hooks gave no answer for, in its
  * mode, as measured: its classifier lets a command through in plan and auto
  * (the fake's classifier allows everything), reads in its working folder
- * pass, accept edits writes there, and anything else asks.
+ * pass, accept edits writes there, and anything else asks, which don't ask
+ * refuses.
  */
 function ownJudgement(tool, input) {
   if (claudeRules('allow').some((rule) => ruleNames(rule, tool, input))) {
     return mode === 'plan' && tool === 'Write' ? 'refused' : 'ran'
   }
   if (mode === 'bypassPermissions' || mode === 'auto') return 'ran'
-  if (mode === 'dontAsk') return 'refused'
   if (tool === 'Read' && insideCwd(input.file_path)) return 'ran'
+  if (mode === 'dontAsk') return 'refused'
   if (mode === 'plan' && tool === 'Bash') return 'ran'
   if (mode === 'plan' && tool === 'Write') return 'refused'
   if (mode === 'acceptEdits' && tool === 'Write' && insideCwd(input.file_path)) return 'ran'

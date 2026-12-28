@@ -86,6 +86,10 @@ fn posix_quote(text: &str) -> String {
 /// and of the pictures the user sends the session, which some agents open with
 /// a tool of their own.
 ///
+/// `skills` are the skills folders of the projects composed in, as the agent's
+/// binding names them ([`super::super::HookBinding::skill_folders`]), which it
+/// may read as well.
+///
 /// Last comes a deny of every write into `launch_folder`, which holds the
 /// rules themselves and the status the host reads. Deny wins over every
 /// other rule and every mode, Bypass included, so an agent cannot loosen its
@@ -101,6 +105,7 @@ pub fn launch_rules(
     folder: &Path,
     launch_folder: &Path,
     composition: &Composition,
+    skills: &[(PathBuf, PathBuf)],
     home: &Path,
 ) -> Result<LaunchRules> {
     let text = |path: &Path| {
@@ -152,6 +157,11 @@ pub fn launch_rules(
     if composition.artifacts_skill {
         for rule in shipped_skills::read_rules(launch_folder, &shipped_skills::artifacts_folder()) {
             add(Effect::Allow, "shipped skills", &rule)?;
+        }
+    }
+    for (folder, inside) in skills {
+        for rule in shipped_skills::read_rules(folder, inside) {
+            add(Effect::Allow, "composed skills", &rule)?;
         }
     }
     for rule in shipped_skills::read_rules(launch_folder, Path::new(SENT_FOLDER)) {

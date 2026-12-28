@@ -2365,6 +2365,108 @@ async fn child_in_a_held_turn<S: Subject>(world: &World<S>, name: &str) -> (Sess
     (parent, child)
 }
 
+/// A parent whose agent keeps a long call open waits on its child in one call,
+/// for as long as the child works. A message for the parent ends the wait and is
+/// its next turn, and so does a person's key. The agent's stop key leaves no
+/// wait behind: the news that comes after it goes to the next one.
+pub async fn wait_that_holds_up_a_turn<S: Subject>() {
+    let world = World::<S>::new();
+    if !world.backend().tool_support().keeps_long_calls {
+        return skipped::<S>(
+            "a wait that holds up a turn",
+            "it does not keep a long call open",
+        );
+    }
+    let host = world.host().await;
+    let (parent, child) = child_in_a_held_turn(&world, "waited on").await;
+    let mut client = world.client().await;
+    client.subscribe_on(ACTIVITY, "session:activity").await;
+    let answered = async |at: usize, why: &str| {
+        world
+            .until(
+                &format!("the wait to be answered at {why}"),
+                &parent,
+                |run| run.tool_calls.get(at)?.text.clone(),
+            )
+            .await
+    };
+    let wait = async || {
+        let at = world.reread(&parent).tool_calls.len();
+        world
+            .type_line(&parent, r#"/mcp floti-agents agents_wait {"for":"all"}"#)
+            .await;
+        world
+            .until("the wait to be called", &parent, |run| {
+                run.tool_calls.get(at).map(drop)
+            })
+            .await;
+        at
+    };
+
+    let at = wait().await;
+    client
+        .request::<SessionEnqueue>(&EnqueueMessageRequest {
+            host_session_id: parent.id(),
+            text: "how is it going".into(),
+            pictures: Vec::new(),
+            once: None,
+        })
+        .await
+        .expect("the message is queued");
+    let said = answered(at, "a message").await;
+    assert!(
+        said.contains("A message waits for your turn to end"),
+        "{said}"
+    );
+    assert!(said.contains("Still working: kid."), "{said}");
+    world
+        .until("the message to be the next turn", &parent, |run| {
+            run.prompts
+                .iter()
+                .any(|prompt| is_line(prompt, "how is it going"))
+                .then_some(())
+        })
+        .await;
+
+    let at = wait().await;
+    // A key typed before the host has the wait does not end it, so a person
+    // keeps typing until it is answered.
+    let deadline = std::time::Instant::now() + PATIENCE;
+    let said = loop {
+        world.press(&parent, "x\x7f").await;
+        if let Some(said) = world.reread(&parent).tool_calls[at].text.clone() {
+            break said;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "a key did not end the wait within {PATIENCE:?}"
+        );
+    };
+    assert!(said.contains("typed into your terminal"), "{said}");
+
+    let at = wait().await;
+    let interrupts = world.reread(&parent).interrupts;
+    let stopped = client
+        .request::<SessionInterrupt>(&SessionInterruptRequest {
+            host_session_id: parent.id(),
+        })
+        .await
+        .expect("an agent with a stop key");
+    assert!(stopped.interrupted);
+    world
+        .until("the stop key to end the turn", &parent, |run| {
+            (run.interrupts > interrupts).then_some(())
+        })
+        .await;
+    assert_eq!(world.reread(&parent).tool_calls[at].text, None);
+    world.type_line(&child, "/idle all done").await;
+    let at = wait().await;
+    let said = answered(at, "news after a stop").await;
+    assert!(said.contains("kid"), "{said}");
+    assert!(!said.contains("Nothing new"), "{said}");
+    host.stop(HostStopReason::Stop).await;
+}
+
 /// Waits until `child` has taken `text` as its last turn, and says that the
 /// hold made it read the paste and its submit key together: otherwise the
 /// scenario did not test what it means to. The key read with the paste is a
@@ -2649,6 +2751,38 @@ pub async fn workspace_skills<S: Subject>() {
         }
     }
     assert!(launched.not_taken.is_empty(), "{launched:?}");
+    if world.backend().hook().is_some() {
+        // The skill and what lies beside it, by each path the agent may name.
+        let sandboxed = world
+            .backend()
+            .capabilities()
+            .sandbox_runs_workspace_actions;
+        let mut given = vec![plan.clone(), plan.with_file_name("steps.md")];
+        given.extend(
+            run.skill_folders
+                .iter()
+                .map(|folder| folder.join("skills").join("plan").join("SKILL.md"))
+                .filter(|file| file.is_file()),
+        );
+        let session = Session {
+            record: launched.session.clone(),
+            run: run.clone(),
+        };
+        for file in given {
+            let (answer, became) = act(&world, &session, "read", &text(&file)).await;
+            assert_eq!(became, Becomes::Ran, "{}: {}", S::ID, file.display());
+            // A sandbox that reads without asking has nothing to be answered.
+            assert!(
+                answer == "allow" || (sandboxed && answer == "none"),
+                "{}: {}: {answer}",
+                S::ID,
+                file.display()
+            );
+        }
+        let beside = text(&workspace.join("notes.md"));
+        let (answer, _) = act(&world, &session, "read", &beside).await;
+        assert_ne!(answer, "allow", "{}", S::ID);
+    }
     assert_eq!(tree_state(&workspace), before);
     host.stop(HostStopReason::Stop).await;
 }

@@ -45,6 +45,10 @@ pub const WAKES_ON_BACKGROUND_COMMAND: &str = "To hear from your children while 
 /// never left holding a call.
 pub const ANSWERS_AT_ONCE: &str = "Call agents_wait to hear from your children: it answers at once with their news, or says nothing is new yet; call it again after your next piece of work, and again whenever it fails.";
 
+/// The waiting sentence for an agent that keeps a long tool call open with its
+/// turn waiting on it, and is woken by nothing.
+pub const HOLDS_THE_TURN: &str = "To hear from your children, call agents_wait: it returns at their next news, however long that takes. It holds up your turn, so do first what you can do without them, and do not end your turn to wait, as nothing wakes you. It ends early when a person types to you or a message waits for you. If it ends with nothing new, or fails or is cut off, call it again.";
+
 /// How many children a parent keeps working at once: its own judgment, from
 /// what each one does. The family's instructions (`floti_agents.json`) carry
 /// the same sentence.
@@ -257,6 +261,8 @@ mod tests {
         let text = floti_sections(&composition, &waits(ANSWERS_AT_ONCE)).expect("the guide");
         assert!(text.contains("answers at once"));
         assert!(text.contains("after your next piece of work"));
+        let text = floti_sections(&composition, &waits(HOLDS_THE_TURN)).expect("the guide");
+        assert!(text.contains("call agents_wait: it returns at their next news"));
         for word in ["start", "send", "wait", "read", "stop"] {
             assert!(text.contains(word), "{word}");
         }
@@ -323,7 +329,7 @@ mod tests {
             agent_guide: true,
             ..Composition::default()
         };
-        for waiting in [WAITS_IN_A_TASK, ANSWERS_AT_ONCE] {
+        for waiting in [WAITS_IN_A_TASK, HOLDS_THE_TURN, ANSWERS_AT_ONCE] {
             let text = floti_sections(&composition, &waits(waiting)).expect("the sections");
             let guide = &text[text.find("# Starting and waiting on agents").unwrap()..];
             let tools = guide.find("Use the floti-agents tools first").unwrap();

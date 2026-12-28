@@ -274,9 +274,9 @@ fn rule_file_name(n: usize) -> String {
 pub struct Written {
     /// The settings file, given with `--settings`.
     pub settings: PathBuf,
-    /// The links made to the skills Floti ships, by their paths in the
-    /// launch folder.
-    pub shipped: Vec<PathBuf>,
+    /// The links made to the skills it is given, by their paths in the launch
+    /// folder.
+    pub skills: Vec<PathBuf>,
 }
 
 /// What one launch writes into its launch folder.
@@ -312,29 +312,27 @@ pub fn write(folder: &Path, contents: &Contents<'_>) -> Result<Written> {
             std::fs::write(&path, text).map_err(|source| Error::path("write", &path, source))?;
         }
     }
-    let shipped = link_skills(folder, contents.layer)?;
+    let skills = link_skills(folder, contents.layer)?;
     let settings = folder.join(SETTINGS_FILE);
     let text = format!(
         "{:#}",
         self::settings(contents.cwd, contents.mode, contents.rules)
     );
     std::fs::write(&settings, text).map_err(|source| Error::path("write", &settings, source))?;
-    Ok(Written { settings, shipped })
+    Ok(Written { settings, skills })
 }
 
 /// Links each skill of a project agy does not walk to, then each Floti ships,
 /// into the `.agents/skills` of `folder`, by its folder's name; of two with
-/// one name, the first composed wins. Answers the links to what Floti ships,
-/// by their paths in `folder`.
+/// one name, the first composed wins. Answers the links, by their paths in
+/// `folder`.
 fn link_skills(folder: &Path, layer: &PortableLayer) -> Result<Vec<PathBuf>> {
     let skills = Path::new(AGENTS_DIR).join("skills");
     let composed = layer
         .unwalked_projects()
-        .flat_map(WorkspaceProject::shared_skill_entries)
-        .map(|skill| (skill, false));
-    let shipped = layer.shipped.iter().cloned().map(|skill| (skill, true));
+        .flat_map(WorkspaceProject::shared_skill_entries);
     let mut links = Vec::new();
-    for (skill, ships) in composed.chain(shipped) {
+    for skill in composed.chain(layer.shipped.iter().cloned()) {
         let Some(target) = skill.file.parent() else {
             continue;
         };
@@ -348,9 +346,7 @@ fn link_skills(folder: &Path, layer: &PortableLayer) -> Result<Vec<PathBuf>> {
         }
         create_dir(&folder.join(&skills))?;
         Links.link_folder(target, &link)?;
-        if ships {
-            links.push(inside);
-        }
+        links.push(inside);
     }
     Ok(links)
 }

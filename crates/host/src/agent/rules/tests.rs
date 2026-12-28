@@ -1197,7 +1197,7 @@ fn the_mode_that_refused_is_named_as_the_ui_names_it() {
     );
     assert_eq!(
         refusal("", DontAsk, &read("/anywhere")),
-        "Floti refused it: Don't ask mode allows only what a rule allows: reading /anywhere."
+        "Floti refused it: Don't ask mode allows no read outside the session's folders that no rule allows: reading /anywhere."
     );
     assert_eq!(
         refusal("", DontAsk, &served("x", "y")),

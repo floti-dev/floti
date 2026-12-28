@@ -340,13 +340,18 @@ impl AntigravityBackend {
         {
             return Ok(rules);
         }
-        super::hook::launch_rules(cwd, folder.path(), composition, &self.settings.home)
+        super::hook::launch_rules(
+            cwd,
+            folder.path(),
+            composition,
+            &self.skill_folders(cwd, folder.path(), &composition.overlays),
+            &self.settings.home,
+        )
     }
 
     /// Lets the hook of a launch that has one allow the reading of `links`,
-    /// the links in `folder` to the skills Floti ships: only once they are made
-    /// is it known that a composed project's skill has not taken the name.
-    fn allow_shipped(
+    /// the links in `folder` to the skills it is given.
+    fn allow_skills(
         folder: &LaunchFolder,
         mut rules: LaunchRules,
         links: &[PathBuf],
@@ -360,7 +365,7 @@ impl AntigravityBackend {
         {
             let rule = Rule::parse(&text).map_err(|err| {
                 Error::Refused(format!(
-                    "The shipped skills rule {text} is not one Floti's rules read: {err}."
+                    "The skills rule {text} is not one Floti's rules read: {err}."
                 ))
             })?;
             rules.rules.add(Effect::Allow, rule);
@@ -409,7 +414,7 @@ impl AntigravityBackend {
             },
         )?;
         let mode = rules.mode;
-        Self::allow_shipped(folder, rules, &written.shipped)?;
+        Self::allow_skills(folder, rules, &written.skills)?;
         let (program, leading) = self.command();
         let args: Vec<OsString> = leading
             .into_iter()

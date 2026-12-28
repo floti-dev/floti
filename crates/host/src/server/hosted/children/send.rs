@@ -595,6 +595,7 @@ impl Hosted {
             })
             .await?
         };
+        self.children.news.message_settled();
         let delivery = self.deliver_locked(child, Some(id)).await;
         let queued = if delivery.delivered.contains(&id) {
             None

@@ -1030,7 +1030,14 @@ fn a_launchs_rules_come_from_its_composition_and_its_tool_families() {
         }],
         ..Composition::default()
     };
-    let rules = launch_rules(&work("my app"), &launch_folder(), &composition, &home()).unwrap();
+    let rules = launch_rules(
+        &work("my app"),
+        &launch_folder(),
+        &composition,
+        &[],
+        &home(),
+    )
+    .unwrap();
     assert_eq!(rules.mode, PermissionMode::AcceptEdits);
     assert_eq!(rules.folders.working(), work("my app").to_str().unwrap());
     assert_eq!(
@@ -1070,6 +1077,7 @@ fn a_launch_with_no_mode_is_decided_in_ask_and_one_with_a_rule_floti_cannot_read
         &work("app"),
         &launch_folder(),
         &Composition::default(),
+        &[],
         &home(),
     )
     .unwrap();
@@ -1091,6 +1099,7 @@ fn a_launch_with_no_mode_is_decided_in_ask_and_one_with_a_rule_floti_cannot_read
             disallowed_tools: vec!["frobnicate(x)".into()],
             ..Composition::default()
         },
+        &[],
         &home(),
     )
     .unwrap_err()
@@ -1103,6 +1112,7 @@ fn a_launch_with_no_mode_is_decided_in_ask_and_one_with_a_rule_floti_cannot_read
         Path::new("app"),
         &launch_folder(),
         &Composition::default(),
+        &[],
         &home(),
     )
     .unwrap_err()
@@ -1128,7 +1138,7 @@ fn no_rule_and_no_mode_lets_an_agent_write_into_its_own_launch_folder() {
             extra_folders: vec![own.clone()],
             ..Composition::default()
         };
-        let rules = launch_rules(&work("my app"), &own, &composition, &home()).unwrap();
+        let rules = launch_rules(&work("my app"), &own, &composition, &[], &home()).unwrap();
         for file in [RULES_FILE, "status.json", "a new file"] {
             assert_eq!(
                 rules.decide(&Action::Write { path: inside(file) }),
@@ -1156,7 +1166,7 @@ fn no_rule_and_no_mode_lets_an_agent_write_into_its_own_launch_folder() {
         permission_mode: Some(PermissionMode::BypassPermissions),
         ..Composition::default()
     };
-    let rules = launch_rules(&work("my app"), &own, &bypass, &home()).unwrap();
+    let rules = launch_rules(&work("my app"), &own, &bypass, &[], &home()).unwrap();
     assert_eq!(
         rules.decide(&Action::Read {
             path: inside(RULES_FILE)
@@ -1188,7 +1198,7 @@ fn a_shipped_skill_and_a_sent_picture_are_read_unasked_in_every_mode_and_nothing
                 artifacts_skill,
                 ..Composition::default()
             };
-            launch_rules(&work("my app"), &own, &composition, &home()).unwrap()
+            launch_rules(&work("my app"), &own, &composition, &[], &home()).unwrap()
         };
         let (on, off) = (given(true), given(false));
         for file in [
@@ -1211,6 +1221,48 @@ fn a_shipped_skill_and_a_sent_picture_are_read_unasked_in_every_mode_and_nothing
         ] {
             assert_eq!(read(&on, file), read(&off, file), "{mode:?} {file}");
         }
+    }
+}
+
+#[test]
+fn a_composed_projects_skills_are_read_unasked_in_every_mode_unless_a_rule_denies_it() {
+    let given = [(work("other project"), Path::new(".agents").join("skills"))];
+    let read = |mode, denied: &[&str], file: &str| {
+        let composition = Composition {
+            permission_mode: Some(mode),
+            disallowed_tools: denied.iter().map(|rule| (*rule).to_owned()).collect(),
+            ..Composition::default()
+        };
+        let rules = launch_rules(
+            &work("my app"),
+            &launch_folder(),
+            &composition,
+            &given,
+            &home(),
+        )
+        .unwrap();
+        rules.decide(&Action::Read {
+            path: work("other project").join(file).to_str().unwrap().into(),
+        })
+    };
+    for mode in [
+        PermissionMode::Plan,
+        PermissionMode::Manual,
+        PermissionMode::AcceptEdits,
+        PermissionMode::DontAsk,
+        PermissionMode::Auto,
+        PermissionMode::BypassPermissions,
+    ] {
+        for file in ["SKILL.md", "steps/first.md"] {
+            let file = format!(".agents/skills/plan/{file}");
+            assert_eq!(read(mode, &[], &file), Decision::Allow, "{mode:?}");
+        }
+    }
+    let manual = PermissionMode::Manual;
+    let skill = ".agents/skills/plan/SKILL.md";
+    assert_eq!(read(manual, &["read(**)"], skill), Decision::Deny);
+    for file in ["notes.md", ".agents/skills/../../notes.md"] {
+        assert_eq!(read(manual, &[], file), Decision::Ask, "{file}");
     }
 }
 

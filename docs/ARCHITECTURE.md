@@ -1261,8 +1261,10 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   a folder given with `--skill`. The
   launch does not list it among its overlays. Every mode may read it, by an
   allow rule that names the folder Floti wrote and, for Antigravity, the link
-  Floti made, never a skill of that name in a composed project. What its pages may name, `floti/page.css` and
-  `floti/chart.js`, is in `server/features/artifacts/shipped`.
+  Floti made. The skills of the projects composed in are read unasked the same
+  way, by rules that name each folder as the agent is given it
+  (`HookBinding::skill_folders`); a deny rule still wins. What
+  an artifact's pages may name, `floti/page.css` and `floti/chart.js`, is in `server/features/artifacts/shipped`.
 - Launch folders are swept only at host start, and only where every owning
   process is provably dead. `EPERM` counts as alive; unknown means keep.
 - Templates live in `templates` in the host's config folder: for the
@@ -1510,7 +1512,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     Unknown.
   - Version: `pi --version` against `TESTED_VERSIONS` (1.11.0 up to 1.13.0).
   - Status is its own OSC 7501 reports, which it writes because the launch
-    sets `PI_PROGRAM_STATUS=1`.
+    sets `PI_PROGRAM_STATUS=1`. A `/compact` that Pi refuses or that fails
+    reads as idle.
   - Setup (`agent/pi/setup`, `piSetup:*`): the servers in `models.json`, the
     choices in `settings.json` and Pi's packages, changed only when the user
     or an agent of theirs asks. A change reads the file afresh, edits only the

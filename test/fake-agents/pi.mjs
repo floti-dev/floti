@@ -64,7 +64,7 @@
 //   /exit, /crash [code], /busy <ms>|hold, /idle [text], /flood <n>,
 //   /shell <cmd>, /report <state> [text], /reload
 //   /new         begins another conversation in the same process
-//   /compact     puts a summary in place of what was said
+//   /compact     puts a summary in place of what was said, or fails with nothing said
 //   /tree        goes back to before the last prompt: what is said next is on
 //                another way, and what was said since stays in the file
 //   /wait [two]  a turn in which an extension asks the person, or asks twice at
@@ -923,6 +923,8 @@ function loadAll() {
 let inTurn = false
 /** What `/busy` holds open: `{ held, timer }`. */
 let busy = null
+/** Whether the turn is on a tool call, which Escape cuts off. */
+let usingTool = false
 /** What was entered in a turn, for the turn to take. */
 const steering = []
 
@@ -957,6 +959,7 @@ async function abort() {
   saveLog()
   if (busy?.timer) clearTimeout(busy.timer)
   busy = null
+  usingTool = false
   aborting.abort()
   recordText('Working on', 'aborted')
   inTurn = false
@@ -990,12 +993,21 @@ function submit(line, key) {
  * it. `perform` carries it out, and `settled(result)` hears what came of it.
  */
 async function useTool({ line, toolName, input, entry, perform, settled }) {
-  await turnBegan(line)
+  usingTool = true
+  const began = turnBegan(line)
+  const { signal } = aborting
+  const stopped = () => {
+    entry.outcome = 'aborted'
+    saveLog()
+  }
+  await began
+  if (signal.aborted) return stopped()
   const id = `call_${randomUUID()}`
   recordAnswer([{ type: 'toolCall', id, name: toolName, arguments: input }], 'toolUse')
   calling = entry
   const blocked = (await emit('tool_call', { toolCallId: id, toolName, input })).find((said) => said?.block === true)
   calling = null
+  if (signal.aborted) return stopped()
   let result
   if (blocked !== undefined) {
     entry.outcome = entry.asked ? 'declined' : 'refused'
@@ -1004,8 +1016,10 @@ async function useTool({ line, toolName, input, entry, perform, settled }) {
     result = await Promise.resolve()
       .then(perform)
       .catch((error) => ({ text: String(error?.message ?? error), isError: true }))
+    if (signal.aborted) return stopped()
     entry.outcome = entry.asked ? 'allowed' : 'ran'
   }
+  usingTool = false
   settled(result)
   saveLog()
   recordResult(id, toolName, result.text, result.isError, { details: result.details })
@@ -1047,10 +1061,11 @@ function act(line, rest) {
   })
 }
 
-/** Puts one JSON-RPC request to `server`, and answers what it answered. */
-async function askServer(server, method, params) {
+/** Puts one JSON-RPC request to `server`, and answers what it answered, unless `signal` cuts it off. */
+async function askServer(server, method, params, signal) {
   const response = await fetch(server.url, {
     method: 'POST',
+    signal: signal ?? null,
     headers: {
       'content-type': 'application/json',
       accept: 'application/json, text/event-stream',
@@ -1147,7 +1162,7 @@ function mcp(line, rest) {
       if (log.codemodeOnly.includes(toolName)) {
         return { text: `Tool ${toolName} is not available as a direct tool call`, isError: true }
       }
-      const result = await askServer(servers[name], 'tools/call', { name: tool, arguments: input })
+      const result = await askServer(servers[name], 'tools/call', { name: tool, arguments: input }, aborting.signal)
       return { text: (result.content ?? []).map((block) => block.text ?? '').join('\n'), isError: result.isError === true }
     },
     settled({ text, isError }) {
@@ -1203,9 +1218,16 @@ async function run(line) {
     case '/new':
       return another()
     case '/compact':
+      report(['state=working'], 'Compacting context')
+      if (log.prompts.length === 0) {
+        const why = 'Compaction failed: Nothing to compact (session too small)'
+        report(['state=error'], why)
+        return done(`Error: ${why}`)
+      }
       record('compaction', { summary: 'What was said so far.', firstKeptEntryId: leaf, tokensBefore: 1010 })
       compacted = true
       await emit('session_compact')
+      if (!inTurn) report(['state=done'])
       return done('Compacted.')
     case '/tree': {
       const [, ...entries] = entriesOf(session.file)
@@ -1278,7 +1300,7 @@ let clearedAt = -Infinity
 
 function onStop() {
   if (dialog !== null) dialog('escape')
-  else if (inTurn && busy !== null) void abort()
+  else if (inTurn && (busy !== null || usingTool)) void abort()
 }
 
 function onSequence(sequence) {

@@ -19,7 +19,10 @@
 //! ([`Holding`]). One that holds up the turn (a held tool call that is not a
 //! task, `floti agent wait` without `--background`) ends early, with what is
 //! unseen, when a person types into the caller's terminal, so a person is
-//! never queued behind it. One in the background (an MCP task,
+//! never queued behind it. Where the agent keeps the call open to its end
+//! ([`crate::agent::ToolSupport::keeps_long_calls`]) it ends too while a
+//! message waits in the caller's own queue, which only the turn's end
+//! delivers. One in the background (an MCP task,
 //! `floti agent wait --background`) blocks nothing, since the agent takes a
 //! person's message as a turn of its own meanwhile, so the caller's terminal
 //! does not end it: a person can talk to the caller while it waits on its
@@ -110,6 +113,8 @@ pub(crate) enum WaitEnd {
     /// A person typed into the caller's terminal while the wait held up its
     /// turn.
     Typed,
+    /// A message waits in the caller's queue for the turn the wait held up.
+    MessageWaits,
     /// The caller ended.
     CallerEnded,
 }
@@ -156,6 +161,8 @@ pub(super) struct Snapshot {
     pub caller_runs: bool,
     /// The message the wait is for was taken back.
     pub taken_back: bool,
+    /// A message waits in the caller's own queue.
+    pub message_waits: bool,
 }
 
 /// Whether a wait for `wait_for` has what it waits for in `snapshot`.
@@ -199,6 +206,10 @@ impl Hosted {
             .typing();
         typed.borrow_and_update();
         let mut changes = self.children.news.changes();
+        let mut messages = self.children.news.messages_settled();
+        // An agent that moves the call to the background may be at rest by now,
+        // and take the message meanwhile.
+        let gives_way = request.holding == Holding::BlockingTurn && self.keeps_long_calls(parent);
         let asked = {
             let hosted = Arc::clone(self);
             let asked = request.children.clone();
@@ -207,6 +218,7 @@ impl Hosted {
         let message = request.message;
         loop {
             changes.borrow_and_update();
+            messages.borrow_and_update();
             let snapshot = {
                 let hosted = Arc::clone(self);
                 let asked = asked.clone();
@@ -224,6 +236,8 @@ impl Hosted {
                 Some(WaitEnd::TakenBack)
             } else if request.holding == Holding::No {
                 Some(WaitEnd::NothingNew)
+            } else if gives_way && snapshot.message_waits {
+                Some(WaitEnd::MessageWaits)
             } else {
                 None
             };
@@ -236,6 +250,11 @@ impl Hosted {
             }
             tokio::select! {
                 moved = changes.changed() => {
+                    if moved.is_err() {
+                        return Err("The host is stopping.".to_owned());
+                    }
+                }
+                moved = messages.changed(), if gives_way => {
                     if moved.is_err() {
                         return Err("The host is stopping.".to_owned());
                     }
@@ -346,14 +365,31 @@ impl Hosted {
             working,
             caller_runs: self.sessions.get(parent).is_some(),
             taken_back,
+            message_waits: queued.contains(&parent),
         })
     }
 
-    /// Whether a wait by session `caller` holds: the caller's backend declares
-    /// that a held tool call is moved to the background (for the agent's own
-    /// tool call) or that a finished background command wakes it (for a
-    /// command in its shell). Any other backend's wait answers at once.
+    /// Whether a wait by session `caller` holds: it can wait in the background
+    /// ([`Self::waits_in_background`]), or for the agent's own tool call its
+    /// backend declares that it keeps a long one open, its turn waiting on it.
+    /// Any other backend's wait answers at once.
     pub(crate) fn waits_hold(&self, caller: SessionId, from_shell: bool) -> bool {
+        self.waits_in_background(caller, from_shell)
+            || (!from_shell && self.keeps_long_calls(caller))
+    }
+
+    /// Whether session `caller`'s backend declares that it keeps a long tool
+    /// call open, its turn waiting on it.
+    fn keeps_long_calls(&self, caller: SessionId) -> bool {
+        self.tool_support_of(caller)
+            .is_some_and(|support| support.keeps_long_calls)
+    }
+
+    /// Whether session `caller` can wait in the background: its backend
+    /// declares that a held tool call is moved there (for the agent's own tool
+    /// call) or that a finished background command wakes it (for a command in
+    /// its shell).
+    pub(crate) fn waits_in_background(&self, caller: SessionId, from_shell: bool) -> bool {
         self.tool_support_of(caller).is_some_and(|support| {
             if from_shell {
                 support.background_command_wakes

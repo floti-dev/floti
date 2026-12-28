@@ -1521,6 +1521,6 @@ impl SessionsWorld for HostWorld {
         self.hosted
             .upgrade()
             .zip(session_id(sender))
-            .is_some_and(|(hosted, id)| hosted.waits_hold(id, shell))
+            .is_some_and(|(hosted, id)| hosted.waits_in_background(id, shell))
     }
 }
