@@ -51,6 +51,7 @@ use floti_protocol::channel::{RequestChannel, from_payload, to_payload};
 use floti_protocol::channels::common::SessionStatus;
 use floti_protocol::channels::host::{HostStop, HostStopReason, HostStopRequest};
 use floti_protocol::channels::sessions::SessionList;
+use floti_protocol::channels::update::UpdateInstall;
 use floti_protocol::message::{ClientInfo, ClientKind, Hello, Request};
 use floti_protocol::{Message, PROTOCOL_VERSION};
 
@@ -213,6 +214,34 @@ pub fn relaunch_host() -> HostRelaunch {
     });
     runtime.shutdown_background();
     relaunched(outcome)
+}
+
+/// Asks the host on this computer, as the host itself, to follow the `floti
+/// update` running here, so its clients hear that it waits for the desktop
+/// app. It is `update:install`, which starts nothing while an update runs:
+/// the caller's own holds the run file.
+pub fn follow_in_host() -> Result<(), String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|err| format!("could not start: {err}"))?;
+    let asked = runtime.block_on(async {
+        let folders = folders::resolve(&UserEnv::from_process())
+            .map_err(|err| Outcome::Failed(BridgeExit::Failed, err.to_string()))?;
+        let mut connection = as_host(&folders).await?;
+        let asked = async {
+            welcomed(&mut connection).await?;
+            request::<UpdateInstall>(&mut connection, &()).await
+        }
+        .await;
+        connection.close().await;
+        asked
+    });
+    runtime.shutdown_background();
+    asked.map_err(|failed| match failed {
+        Outcome::Failed(_, why) => why.trim_end_matches('.').to_owned(),
+        other => format!("the host answered {other:?}"),
+    })
 }
 
 /// What asking the host to relaunch ended with.

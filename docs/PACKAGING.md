@@ -1382,7 +1382,8 @@ the running floti's own release rather than the channel's: it reads that
 release's signed desktop SHA-256 list as `floti add desktop` does, not
 `update.json`. It runs no `install-self`: the app's floti is the one in
 place, and the app's start places it anyway. A host runs it for a desktop it refused (**The host's own
-update**).
+update**). `floti update --preview` goes to a preview instead (**Previews**,
+below).
 
 **The manifest.** It reads `https://floti.dev/update.json` and its signature
 `update.json.minisig`, which each stable release writes and copies there
@@ -1483,6 +1484,38 @@ says so. No downloaded file carries a quarantine flag or a
 download mark: floti's own process writes them, which neither Gatekeeper's
 quarantine nor Windows' mark of the web applies to, and `--noqtn` keeps
 `ditto` from carrying one over from the archive.
+
+**Previews.** `floti update --preview` brings floti, this computer's host
+and the desktop app to the newest preview, and `floti update --preview
+<version>` to that one (`crates/host/src/update/preview.rs`):
+
+- The newest is the highest version among the published pre-releases on
+  GitHub that hold this computer's floti, and its desktop file where there is
+  a desktop app for this kind of computer. A preview built for Windows alone
+  is passed over on a Mac. The list is GitHub's releases API, read without
+  signing in, 30 releases a page and ten pages at most. It only picks the
+  version. A named version does not read it.
+- The files are the ones the release's two signed lists give,
+  `floti-<version>-SHA256SUMS` and `Floti-<version>-desktop-SHA256SUMS`, and
+  pass the same checks as any update's before anything is replaced.
+- It never goes to a version equal to or older than the running one, named
+  or not: it says so and exits 0. With floti already there and the app older,
+  the app alone is updated.
+- It is for once. The remembered channel is neither read nor changed, and
+  the host's own check stays on its channel, so a later stable release
+  replaces the preview.
+- An open app quits, floti's host moves to the new floti with its sessions,
+  and the app opens again, in the order `--from-desktop` has. The host did
+  not start this update, so once it waits for the app it asks the host to
+  follow it: `update:install`, which starts nothing while an update runs. A
+  host that cannot be asked leaves the app for the user to quit, and it says
+  so.
+- Run from a session or a plain terminal in Floti it goes on while the app is
+  closed and the host restarts, as the session keeper holds it. Only a new
+  host that cannot take that keeper back ends it, with the sessions (**The
+  handover**).
+
+It goes with no other option.
 
 ### The host's own update
 
