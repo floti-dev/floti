@@ -9,6 +9,7 @@ import type {
   RequestPayload,
   RequestResult
 } from '../../../../shared/ipc'
+import { profileFromHost } from '../../../../shared/host/records'
 import { HOST_UNUSABLE_FOR_ACTIONS } from './link'
 import { createProfilesAdapter } from './profiles'
 import type { HostAdapter } from './router'
@@ -60,6 +61,7 @@ function world(options: Options = {}, connection: FakeConnection | null = new Fa
       if (at >= 0) hosted.splice(at, 1)
       return { deleted: at >= 0 }
     })
+    .answer('profile:restore', (deleted) => ({ profile: deleted, problems: [] }))
     .answer('profile:pin', ({ ids }) => ids.map((id, order) => ({ ...hosted.find((p) => p.id === id)!, pinnedOrder: order })))
     .answer('profile:export', ({ id }) => ({ fileName: `${hosted.find((p) => p.id === id)!.name}.yaml`, yaml: 'name: x\n' }))
     .answer('profile:import', ({ fileName }) => ({
@@ -147,6 +149,14 @@ describe('the window’s profiles over its own connection', () => {
     expect(connection.payloads('profile:delete')).toEqual([{ id: 1 }])
     await expect(ask(adapter, 'profile:delete', { id: 1 })).resolves.toEqual({ deleted: false })
     expect(asked).toEqual([])
+  })
+
+  it('puts a deleted profile back whole, with its id and every choice', async () => {
+    const { adapter, connection } = world()
+    const was = profile(7, 'review', { models: { 'claude-code': 'opus', codex: 'gpt' }, sessionAgents: false, pinnedOrder: 2 })
+    const back = await ask(adapter, 'profile:restore', profileFromHost(was))
+    expect(connection.payloads('profile:restore')).toEqual([expect.objectContaining({ ...was, model: 'opus' })])
+    expect(back).toEqual({ profile: profileFromHost(was), problems: [] })
   })
 
   it('exports the host’s document through Floti’s save dialog', async () => {

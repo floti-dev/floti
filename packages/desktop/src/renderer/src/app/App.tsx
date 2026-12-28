@@ -722,10 +722,9 @@ export function App(): JSX.Element {
   const [badAgentPages, setBadAgentPages] = useState<ReadonlySet<string>>(
     new Set(),
   );
-  /** The one change to an agent made without asking, with its Undo, until it is closed or the next replaces it. */
+  /** What was done without asking, each with its Undo until it is closed. */
   const agentToasts = useAgentToast();
   const arrangingTools = useArrangingTools();
-  const agentToast = agentToasts.toast;
   /** The History an agent offers (`desktop_open`), until the user opens or closes it. */
   const [historyOffer, setHistoryOffer] = useState<{
     host: string;
@@ -3687,7 +3686,8 @@ export function App(): JSX.Element {
         await bridgeFor(host).invoke("plugins:setSetting", { plugin, key, value });
       },
       sessionName: sessionNameOn,
-      raise: raiseAgentToast,
+      raise: (title, detail, undo, about) =>
+        raiseAgentToast(title, detail, undo, undefined, "Undo", about),
     };
     return {
       desktop_settings: (call) => listSettings(call, window),
@@ -3734,9 +3734,16 @@ export function App(): JSX.Element {
           profiles: (host) => bridgeFor(host).invoke("profile:list"),
           saveProfile: (host, id, draft) =>
             bridgeFor(host)
-              .invoke("profile:save", id === undefined ? { draft } : { id, draft })
+              .invoke("profile:save", { id, draft })
               .then(
                 (saved) => (saved.profile === null ? saved.problems.join(" ") : null),
+                readable,
+              ),
+          restoreProfile: (host, profile) =>
+            bridgeFor(host)
+              .invoke("profile:restore", profile)
+              .then(
+                (back) => (back.profile === null ? back.problems.join(" ") : null),
                 readable,
               ),
           deleteProfile: (host, id) =>
@@ -4254,7 +4261,7 @@ export function App(): JSX.Element {
   const attentionShowing =
     (needsYou.toasts.length > 0 ||
       awayLists.length > 0 ||
-      agentToast !== null ||
+      agentToasts.toasts.length > 0 ||
       historyOffer !== null) &&
     confirmAsk === null;
   // With the sidebar hidden the stack is over the panes, where a page would paint over it.
@@ -4265,57 +4272,62 @@ export function App(): JSX.Element {
   );
   const stackMaxWidth = useStackWidth(sidebarShown, attentionShowing);
   const attentionStack = attentionShowing ? (
-    <div
-      data-attention-stack
-      className="pointer-events-none fixed bottom-8 left-2 z-40 flex flex-col gap-2"
-      style={{ maxWidth: stackMaxWidth }}
-    >
-      {awayLists.map((list) => (
-        <AwayList
-          key={list.host}
-          host={list.name}
-          rows={list.rows}
-          onClose={() => hostNoticesSource.closeAway(list.host)}
-        />
-      ))}
-      {needsYou.toasts.map((toast) => (
-        <NeedsYouToast
-          key={toast.key}
-          name={toast.childName}
-          detail={toastDetail(toast)}
-          onShow={() => {
-            openSessionOn(toast.host, toast.childId);
-            needsYou.closeToast(toast.key);
-          }}
-          onClose={() => needsYou.closeToast(toast.key)}
-        />
-      ))}
-      {historyOffer !== null && (
-        <HistoryToast
-          name={historyFrom === undefined ? "a session" : sessionLabel(historyFrom)}
-          search={historyOffer.search}
-          past={historyOffer.conversation !== undefined}
-          onShow={() => {
-            const { host, search, conversation } = historyOffer;
-            setHistoryOffer(null);
-            if (conversation === undefined) openHistoryOn(host, search);
-            else void openPastOn(host, conversation, search);
-          }}
-          onClose={() => setHistoryOffer(null)}
-        />
-      )}
-      {agentToast !== null && (
-        <UndoToast
-          key={agentToast.key}
-          title={agentToast.title}
-          detail={agentToast.detail}
-          undoing={agentToast.undoing}
-          error={agentToast.error}
-          action={agentToast.action}
-          onUndo={() => void agentToasts.runUndo()}
-          onClose={agentToasts.close}
-        />
-      )}
+    // Taller than the window, it scrolls from its newest at the bottom. The
+    // padding is room for the shadows, which a box that scrolls cuts off, and
+    // its scrollbar would stand on the panes.
+    <div className="pointer-events-none fixed bottom-0 left-0 z-40 flex max-h-[calc(100vh-36px)] flex-col-reverse overflow-y-auto [scrollbar-width:none]! pt-4 pr-4 pb-8 pl-2">
+      <div
+        data-attention-stack
+        className="flex flex-col gap-2"
+        style={{ maxWidth: stackMaxWidth }}
+      >
+        {awayLists.map((list) => (
+          <AwayList
+            key={list.host}
+            host={list.name}
+            rows={list.rows}
+            onClose={() => hostNoticesSource.closeAway(list.host)}
+          />
+        ))}
+        {needsYou.toasts.map((toast) => (
+          <NeedsYouToast
+            key={toast.key}
+            name={toast.childName}
+            detail={toastDetail(toast)}
+            onShow={() => {
+              openSessionOn(toast.host, toast.childId);
+              needsYou.closeToast(toast.key);
+            }}
+            onClose={() => needsYou.closeToast(toast.key)}
+          />
+        ))}
+        {historyOffer !== null && (
+          <HistoryToast
+            name={historyFrom === undefined ? "a session" : sessionLabel(historyFrom)}
+            search={historyOffer.search}
+            past={historyOffer.conversation !== undefined}
+            onShow={() => {
+              const { host, search, conversation } = historyOffer;
+              setHistoryOffer(null);
+              if (conversation === undefined) openHistoryOn(host, search);
+              else void openPastOn(host, conversation, search);
+            }}
+            onClose={() => setHistoryOffer(null)}
+          />
+        )}
+        {agentToasts.toasts.map((toast) => (
+          <UndoToast
+            key={toast.key}
+            title={toast.title}
+            detail={toast.detail}
+            undoing={toast.undoing}
+            error={toast.error}
+            action={toast.action}
+            onUndo={() => void agentToasts.runUndo(toast.key)}
+            onClose={() => agentToasts.close(toast.key)}
+          />
+        ))}
+      </div>
     </div>
   ) : null;
 

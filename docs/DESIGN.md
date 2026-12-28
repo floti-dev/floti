@@ -335,6 +335,12 @@ A toast that only tells something ("Resumed 5 sessions.") goes by itself after
 six seconds, and stays while the pointer is on it (`LineToast`). One that says
 something failed, or that offers a button, stays until it is closed.
 
+What was done without asking has a toast with **Undo** (`UndoToast`). Each has
+its own, one over the other with the newest at the bottom, so a change never
+takes away the Undo of the one before it. Only a toast about the same settings
+takes the place of the last, and one with **Show** that of the last with Show.
+A stack taller than the window scrolls.
+
 **Floti draws its own dialogs, including the ones the main process asks for.**
 A `dialog.showMessageBox` is a Win32 window - system typeface, system ground,
 a blue circled "i" - and nothing in this document can reach it. Where main owns

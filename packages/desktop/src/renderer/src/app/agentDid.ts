@@ -30,8 +30,10 @@ export interface AgentDidWindow {
   rename: (host: string, conversation: string, name: string | null) => Promise<string | null>
   /** The profiles of a host, as it has them now. It rejects when the host cannot say. */
   profiles: (host: string) => Promise<readonly Profile[]>
-  /** Saves a profile as the profile editor does, a new one without `id`: null once it is, else why not. */
-  saveProfile: (host: string, id: number | undefined, draft: ProfileDraft) => Promise<string | null>
+  /** Saves over a profile as the profile editor does: null once it is, else why not. */
+  saveProfile: (host: string, id: number, draft: ProfileDraft) => Promise<string | null>
+  /** Puts a deleted profile back under its own id: null once it is, else why not. */
+  restoreProfile: (host: string, profile: Profile) => Promise<string | null>
   deleteProfile: (host: string, id: number) => Promise<string | null>
   restoreArtifact: (host: string, artifact: string) => Promise<string | null>
   /** Opens a project's page. */
@@ -54,15 +56,20 @@ function draftOf({ id: _id, createdAt: _created, updatedAt: _updated, ...draft }
   return draft
 }
 
-/** Undoes a profile that was saved: as it was `before`, or gone. One changed since stays. */
+/**
+ * Undoes a profile that was saved: as it was `before`, or gone. One changed
+ * since stays, and so does its pin, which is only the user's.
+ */
 async function undoSave(window: AgentDidWindow, host: string, saved: Profile, before: Profile | null): Promise<string | null> {
+  let now: Profile | undefined
   try {
-    const now = (await window.profiles(host)).find(({ id }) => id === saved.id)
-    if (now?.updatedAt !== saved.updatedAt) return PROFILE_CHANGED_SINCE
+    now = (await window.profiles(host)).find(({ id }) => id === saved.id)
   } catch (error) {
     return readable(error)
   }
-  return before === null ? window.deleteProfile(host, saved.id) : window.saveProfile(host, saved.id, draftOf(before))
+  if (now?.updatedAt !== saved.updatedAt) return PROFILE_CHANGED_SINCE
+  if (before === null) return window.deleteProfile(host, saved.id)
+  return window.saveProfile(host, saved.id, { ...draftOf(before), pinnedOrder: now.pinnedOrder })
 }
 
 const said = (text: string, isError = false): Promise<DesktopToolResult> =>
@@ -125,7 +132,7 @@ export function showAgentDid(call: DesktopCall, window: AgentDidWindow): Promise
       )
       break
     case 'profileDeleted':
-      window.raise(`${who} deleted a profile`, did.profile.name, () => window.saveProfile(call.host, undefined, draftOf(did.profile)))
+      window.raise(`${who} deleted a profile`, did.profile.name, () => window.restoreProfile(call.host, did.profile))
       break
     case 'artifactDeleted':
       window.raise(`${who} deleted an artifact`, did.title, () => window.restoreArtifact(call.host, did.artifact))

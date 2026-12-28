@@ -1632,6 +1632,8 @@ export interface IpcRequests {
    * the form should show errors against rather than a dialog. */
   'profile:save': { request: SaveProfileRequest; response: SaveProfileResult }
   'profile:delete': { request: { id: number }; response: { deleted: boolean } }
+  /** Puts a deleted profile back under its own id. Returns the problems, as a save does. */
+  'profile:restore': { request: Profile; response: SaveProfileResult }
   /** Rewrites the pin order from the given ids; anything omitted is unpinned. */
   'profile:pin': { request: { ids: number[] }; response: Profile[] }
   /** Native save dialog, then the YAML. */
@@ -2788,6 +2790,7 @@ export const REQUEST_CHANNELS = Object.keys({
   'profile:list': true,
   'profile:save': true,
   'profile:delete': true,
+  'profile:restore': true,
   'profile:pin': true,
   'profile:export': true,
   'profile:import': true,

@@ -6242,6 +6242,7 @@ export interface RequestChannels {
   "profile:launch": { request: LaunchProfileRequest; response: LaunchedProfile; capability: null };
   "profile:list": { request: null; response: Array<Profile>; capability: null };
   "profile:pin": { request: PinProfilesRequest; response: Array<Profile>; capability: null };
+  "profile:restore": { request: Profile; response: SaveProfileResult; capability: null };
   "profile:save": { request: SaveProfileRequest; response: SaveProfileResult; capability: null };
   "pterm:checkShell": { request: PtermCheckShellRequest; response: CheckedShell; capability: null };
   "pterm:close": { request: PtermCloseRequest; response: null; capability: "terminal" };
@@ -6484,6 +6485,7 @@ export const CHANNELS = [
   { name: "profile:launch", kind: "request", capability: null },
   { name: "profile:list", kind: "request", capability: null },
   { name: "profile:pin", kind: "request", capability: null },
+  { name: "profile:restore", kind: "request", capability: null },
   { name: "profile:save", kind: "request", capability: null },
   { name: "profiles:changed", kind: "event", capability: null },
   { name: "pterm:checkShell", kind: "request", capability: null },

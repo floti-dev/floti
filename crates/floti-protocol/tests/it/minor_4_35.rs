@@ -1,5 +1,6 @@
 //! A client on 4.34 and a host on 4.35 talk as before: protocol 4.35 brings
-//! back an artifact an agent deleted, and names a past session to open.
+//! back an artifact or a profile an agent deleted, and names a past session to
+//! open.
 
 use floti_protocol::channels::agent_desktop::DesktopOpen;
 use floti_protocol::record::{Change, differences, records, records_dir};
@@ -19,7 +20,7 @@ fn record_text(version: ProtocolVersion) -> String {
 }
 
 #[test]
-fn protocol_4_35_brings_back_a_deleted_artifact_and_opens_a_past_session_and_adds_nothing_else() {
+fn protocol_4_35_brings_back_what_was_deleted_and_opens_a_past_session_and_adds_nothing_else() {
     assert!(PROTOCOL_VERSION >= V4_35);
     assert_eq!(negotiate(V4_35, V4_34), Ok(V4_34));
     let differences = differences(&record_text(V4_34), &record_text(V4_35)).unwrap();
@@ -31,6 +32,7 @@ fn protocol_4_35_brings_back_a_deleted_artifact_and_opens_a_past_session_and_add
         named,
         [
             ("artifacts:restore", Change::Added),
+            ("profile:restore", Change::Added),
             ("ArtifactRestoreRequest", Change::Added),
             ("DesktopOpen", Change::Changed)
         ]

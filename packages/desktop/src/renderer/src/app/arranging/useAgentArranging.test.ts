@@ -137,7 +137,17 @@ async function start() {
       arrangements,
       onProblem: () => undefined
     })
-    const toast = useAgentToast()
+    const { toasts, raise, runUndo, close } = useAgentToast()
+    /** The newest toast: the last call's. */
+    const newest = toasts.at(-1) ?? null
+    const toast = {
+      toast: newest,
+      raise,
+      runUndo: () => runUndo(newest!.key),
+      close: () => {
+        if (newest !== null) close(newest.key)
+      }
+    }
     const tools = useArrangingTools()
     const [closed, setClosed] = useState<readonly PanelRef[]>([])
     useAgentArranging(tools, {
@@ -251,7 +261,7 @@ it('puts a removed group, a name, an order and a session taken out back', async 
     { do: 'group_order', groups: [c!.id] }
   )
   await waitFor(() => expect(app.host.has()).toEqual([['Last', ['t3']], ['A', ['t2']]]))
-  // The call before it had a toast too, which is on show until this one is drawn.
+  // The call before it had a toast too, which is the newest until this one is drawn.
   await waitFor(() => expect(app.result.current.toast.toast?.detail).toContain('Took s3 out of A'))
   await undo(app)
   await waitFor(() => expect(app.host.has().map(([name, sessions]) => [name, [...sessions].sort()])).toEqual([['A', ['t2', 't3']], ['B', ['t4']], ['C', []]]))
@@ -272,7 +282,7 @@ it('puts a session back in its group when Undo comes before the host has let it 
   expect(panelsAt(app, groupKey('local', a!.id))).toEqual(['session:2'])
   letsGo()
   await undone
-  await waitFor(() => expect(app.result.current.toast.toast).toBeNull())
+  await waitFor(() => expect(app.result.current.toast.toast?.detail).toContain('Made the group A'))
   expect(app.host.has()).toEqual([['A', ['t2', 't3']]])
   expect(panelsAt(app, groupKey('local', a!.id))).toEqual(['session:2', 'session:3'])
 })

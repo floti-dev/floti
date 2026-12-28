@@ -17,7 +17,8 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use floti_protocol::channel::Router;
 use floti_protocol::channels::sessions::{
     Profile, ProfileDelete, ProfileDeleted, ProfileDraft, ProfileExport, ProfileImport,
-    ProfileList, ProfilePin, ProfileSave, ProfilesChanged, SaveProfileRequest, SaveProfileResult,
+    ProfileList, ProfilePin, ProfileRestore, ProfileSave, ProfilesChanged, SaveProfileRequest,
+    SaveProfileResult,
 };
 
 use super::blocking::{BlockingRoutes, Ordered};
@@ -75,12 +76,7 @@ impl ProfilesHandle {
         let profile = saved.profile.ok_or_else(|| saved.problems.join(" "))?;
         if let Err(why) = seen(&profile, before.as_ref()) {
             match &before {
-                Some(before) => {
-                    state.save(&SaveProfileRequest {
-                        id,
-                        draft: profile_draft(before),
-                    })?;
-                }
+                Some(before) => state.take_back(&profile, before)?,
                 None => {
                     state.delete(profile.id)?;
                 }
@@ -106,11 +102,11 @@ impl ProfilesHandle {
         may(&profile)?;
         state.delete(profile.id)?;
         if let Err(why) = seen(&profile) {
-            state.save(&SaveProfileRequest {
-                id: None,
-                draft: profile_draft(&profile),
-            })?;
-            return Err(why);
+            let back = state.restore(&profile)?;
+            return Err(match back.profile {
+                Some(_) => why,
+                None => back.problems.join(" "),
+            });
         }
         Ok(profile.name)
     }
@@ -164,6 +160,32 @@ impl ProfilesState {
         Ok(deleted)
     }
 
+    /// Puts back a deleted profile under its own id.
+    fn restore(&self, profile: &Profile) -> Result<SaveProfileResult, String> {
+        let back =
+            profiles::restore(self.hosted.ledger().store().connection(), profile).map_err(text)?;
+        if back.profile.is_some() {
+            self.changed()?;
+        }
+        Ok(back)
+    }
+
+    /// Puts `saved` back to what it was `before`, but for its pin, which is
+    /// only the user's. One the user saved since stays as they saved it.
+    fn take_back(&self, saved: &Profile, before: &Profile) -> Result<(), String> {
+        let now = store::read(self.hosted.ledger().store().connection(), saved.id).map_err(text)?;
+        if let Some(now) = now.filter(|now| now.updated_at == saved.updated_at) {
+            self.save(&SaveProfileRequest {
+                id: Some(saved.id),
+                draft: ProfileDraft {
+                    pinned_order: now.pinned_order,
+                    ..profile_draft(before)
+                },
+            })?;
+        }
+        Ok(())
+    }
+
     /// Sends every subscriber the whole list as it is now.
     fn changed(&self) -> Result<(), String> {
         self.events
@@ -200,6 +222,10 @@ impl Feature for Profiles {
                     state.changed()?;
                     state.list()
                 }
+            })
+            .handle_ordered::<ProfileRestore, _>(changes, move |profile| {
+                let state = state();
+                move || state.restore(&profile)
             })
             .handle_blocking::<ProfileExport, _>(move |profile| {
                 let state = state();

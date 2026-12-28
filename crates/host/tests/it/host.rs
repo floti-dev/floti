@@ -40,10 +40,10 @@ use floti_protocol::channels::plugins::{
 };
 use floti_protocol::channels::sessions::{
     CloseSessionRequest, HistoryRefresh, LaunchSessionRequest, PlainTerminal, ProfileDelete,
-    ProfileExport, ProfileImport, ProfileList, ProfilePin, ProfileSave, ProfilesChanged, PtermExit,
-    PtermExited, PtermList, PtermOpen, PtermOpenRequest, PtermStreamOpen, RestoreSessionsRequest,
-    SessionClose, SessionExit, SessionLaunch, SessionList, SessionRestorable, SessionRestore,
-    SessionStart, SessionToRestore, StartSessionRequest,
+    ProfileExport, ProfileImport, ProfileList, ProfilePin, ProfileRestore, ProfileSave,
+    ProfilesChanged, PtermExit, PtermExited, PtermList, PtermOpen, PtermOpenRequest,
+    PtermStreamOpen, RestoreSessionsRequest, SessionClose, SessionExit, SessionLaunch, SessionList,
+    SessionRestorable, SessionRestore, SessionStart, SessionToRestore, StartSessionRequest,
 };
 use floti_protocol::channels::workspace;
 use floti_protocol::message::ErrorCode;
@@ -2646,6 +2646,7 @@ async fn a_client_calling_subscribing_to_or_opening_any_workspace_channel_is_ser
             ProfileList::NAME,
             ProfileSave::NAME,
             ProfileDelete::NAME,
+            ProfileRestore::NAME,
             ProfilePin::NAME,
             ProfileExport::NAME,
             ProfileImport::NAME,

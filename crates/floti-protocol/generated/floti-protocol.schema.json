@@ -16693,6 +16693,17 @@
     {
       "capability": null,
       "kind": "request",
+      "name": "profile:restore",
+      "request": {
+        "$ref": "#/$defs/Profile"
+      },
+      "response": {
+        "$ref": "#/$defs/SaveProfileResult"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
       "name": "profile:save",
       "request": {
         "$ref": "#/$defs/SaveProfileRequest"

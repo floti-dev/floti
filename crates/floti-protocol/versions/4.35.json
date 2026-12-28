@@ -1304,6 +1304,16 @@
         "type": "array"
       }
     },
+    "profile:restore": {
+      "capability": null,
+      "kind": "request",
+      "request": {
+        "$ref": "#/$defs/Profile"
+      },
+      "response": {
+        "$ref": "#/$defs/SaveProfileResult"
+      }
+    },
     "profile:save": {
       "capability": null,
       "kind": "request",

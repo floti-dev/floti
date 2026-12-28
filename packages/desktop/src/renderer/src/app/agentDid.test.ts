@@ -1,7 +1,11 @@
+import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type * as P from '../../../shared/host/protocol'
 import { profileFromHost } from '../../../shared/host/records'
 import { type AgentDidWindow, showAgentDid } from './agentDid'
+import { useAgentToast } from './agents/useAgentToast'
+
+vi.mock('./bridge', () => import('./bridge.testkit'))
 
 const HOST = 'buildbox'
 
@@ -32,6 +36,7 @@ function shown(): AgentDidWindow & { raise: ReturnType<typeof vi.fn<AgentDidWind
     rename: vi.fn(() => Promise.resolve(null)),
     profiles: vi.fn(() => Promise.resolve([])),
     saveProfile: vi.fn(() => Promise.resolve(null)),
+    restoreProfile: vi.fn(() => Promise.resolve(null)),
     deleteProfile: vi.fn(() => Promise.resolve(null)),
     restoreArtifact: vi.fn(() => Promise.resolve(null)),
     openProject: vi.fn(),
@@ -87,13 +92,13 @@ describe('what an agent did for the user', () => {
       [null, 'made'],
       [profile({ name: 'Old', updatedAt: '1', pinnedOrder: 2 }), 'changed']
     ] as const) {
-      const window = { ...shown(), profiles: () => Promise.resolve([profileFromHost(saved)]) }
+      const window = { ...shown(), profiles: () => Promise.resolve([profileFromHost({ ...saved, pinnedOrder: 5 })]) }
       await showAgentDid(told({ did: 'profileSaved', profile: saved, before }), window)
       const [says, detail, undo] = window.raise.mock.calls[0]!
       expect([says, detail]).toEqual([`buildbox 7 ${title} a profile`, 'Review'])
       expect(await undo()).toBeNull()
       if (before === null) expect(window.deleteProfile).toHaveBeenCalledWith(HOST, 4)
-      else expect(window.saveProfile).toHaveBeenCalledWith(HOST, 4, expect.objectContaining({ name: 'Old', pinnedOrder: 2 }))
+      else expect(window.saveProfile).toHaveBeenCalledWith(HOST, 4, expect.objectContaining({ name: 'Old', pinnedOrder: 5 }))
     }
 
     const window = { ...shown(), profiles: () => Promise.resolve([profileFromHost(profile({ updatedAt: '3' }))]) }
@@ -113,9 +118,21 @@ describe('what an agent did for the user', () => {
       ['buildbox 7 made a workspace', '/work/new', 'Show']
     ])
     for (const [, , act] of window.raise.mock.calls) expect(await act()).toBeNull()
-    expect(window.saveProfile).toHaveBeenCalledWith(HOST, undefined, expect.objectContaining({ name: 'Review', pinnedOrder: 1 }))
+    expect(window.restoreProfile).toHaveBeenCalledWith(HOST, profileFromHost(profile({ pinnedOrder: 1 })))
     expect(window.restoreArtifact).toHaveBeenCalledWith(HOST, 'a1')
     expect(window.openProject).toHaveBeenCalledWith(HOST, '/work/new')
+  })
+
+  it('keeps the Undo of a deletion when another follows it', async () => {
+    const { result } = renderHook(() => useAgentToast())
+    const window = { ...shown(), raise: vi.fn(result.current.raise) }
+    for (const [artifact, title] of [['a1', 'Plan'], ['a2', 'Report']])
+      await act(async () => void (await showAgentDid(told({ did: 'artifactDeleted', artifact, title }), window)))
+    expect(result.current.toasts.map(({ detail }) => detail)).toEqual(['Plan', 'Report'])
+
+    await act(() => result.current.runUndo(result.current.toasts[0]!.key))
+    expect(window.restoreArtifact).toHaveBeenCalledExactlyOnceWith(HOST, 'a1')
+    expect(result.current.toasts.map(({ detail }) => detail)).toEqual(['Report'])
   })
 
   it('shows nothing for what it does not know', async () => {

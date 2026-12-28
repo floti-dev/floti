@@ -69,8 +69,11 @@ export interface DesktopSettingsWindow {
   setPluginSetting(host: string, plugin: string, key: string, value: PluginSettingValue): Promise<void>
   /** What the window calls session `session` of `host`. */
   sessionName(host: string, session: number): string
-  /** Shows the toast saying what changed, with its Undo: null once Undo put it back, else why not. */
-  raise(title: string, detail: string | null, undo: () => Promise<string | null>): void
+  /**
+   * Shows the toast saying what changed, with its Undo: null once Undo put it
+   * back, else why not. The next toast `about` the same settings takes its place.
+   */
+  raise(title: string, detail: string | null, undo: () => Promise<string | null>, about: string): void
 }
 
 export type PluginSwitch = 'on' | 'tools'
@@ -540,7 +543,8 @@ export async function setSettings(call: DesktopCall, window: DesktopSettingsWind
       }
       const back = await write(window, host.id, reversed(done), now)
       return back.failed === null ? null : back.failed.problem
-    }
+    },
+    JSON.stringify([host.id, ...done.map(changeName).sort()])
   )
 
   const changed = done.map((change) => `${changeLabel(change)}: ${changeWords(change)} (${changeName(change)}) ${landing(change, host)}`)

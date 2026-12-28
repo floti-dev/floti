@@ -891,7 +891,6 @@ async fn a_link_opens_the_newest_version_for_its_reach_until_it_is_stopped_and_n
     assert!(unknown.unwrap_err().contains("none"));
 }
 
-/// Publishes a next version of the page `id`, which says two.
 #[test]
 fn what_an_agent_deleted_comes_back_with_its_versions_and_links_until_the_host_stops() {
     let world = World::new();
@@ -934,6 +933,7 @@ fn only_the_last_ten_deleted_artifacts_are_held() {
     world.book.restore(&ids[1]).unwrap();
 }
 
+/// Publishes a next version of the page `id`, which says two.
 fn page_again(world: &World, id: &str) {
     let page = world.write("page.html", "<title>P</title><img src='a b.svg'>two");
     assert_eq!(world.again(id, &page).version, 2);

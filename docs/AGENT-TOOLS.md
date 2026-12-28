@@ -412,7 +412,9 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   family lists, and the window shows a toast with Show or Undo
   (`app/agentDid.ts`). A changed or deleted profile and a deleted artifact
   stand only once a window has shown that: with none, the call is refused and
-  nothing is changed. For the rest, no window, or an older one, is no error.
+  nothing is changed. A deleted profile comes back under its own id
+  (`profile:restore`), so that its sessions find it, and the Undo of a changed
+  one leaves its pin. For the rest, no window, or an older one, is no error.
 - `notify_user` (`floti session notify [--asked] <text>` from the shell) sends
   the user's phones a notification from the caller, of at most 300 characters.
   The shell takes `--asked` before the text or after it. Any session may call
