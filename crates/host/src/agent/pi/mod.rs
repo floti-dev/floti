@@ -23,6 +23,11 @@
 //! - The skills of the projects composed in, and Floti's own, are folders
 //!   given with `--skill`. Those of the working folder and above it Pi finds
 //!   itself, once the project is trusted, which the extension answers.
+//! - A profile's and a role's Pi options ([`PiOptions`]) go with the launch
+//!   alone: `-e` for each extension, as it was written, `--tools` with the
+//!   tools turned on and off, and `--models`. One that Pi has installed is left
+//!   out ([`packages`]), as Pi loads it already. Pi itself keeps what it
+//!   fetches for an `npm:` or `git:` one under its own folder.
 //! - Its status is the OSC 7501 reports it writes itself, asked for with
 //!   `PI_PROGRAM_STATUS` ([`StatusOrigin::OwnReports`]). Floti picks the
 //!   conversation's id (`--session-id`), and the hook's record names its file.
@@ -42,6 +47,7 @@ pub mod extension;
 pub mod hook;
 pub mod managed;
 pub mod models;
+mod packages;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -49,7 +55,7 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
 use floti_protocol::channels::common::PermissionMode;
-use floti_protocol::channels::sessions::EffortLevel;
+use floti_protocol::channels::sessions::{EffortLevel, PiOptions};
 use floti_protocol::{BackendId, Knowable, WorkspacePart, WorkspaceSupport};
 
 use super::ask;
@@ -436,6 +442,12 @@ impl PiBackend {
         let args = argv(&Argv {
             conversation: &conversation,
             extension: &extension::write(folder.path())?,
+            extensions: &packages::not_loaded(
+                &composition.pi.extensions,
+                &self.settings.agent_dir,
+                cwd,
+            ),
+            options: &composition.pi,
             appended: &self.appended(cwd, written),
             skills: &skills,
             model,
@@ -472,6 +484,9 @@ impl PiBackend {
 struct Argv<'a> {
     conversation: &'a str,
     extension: &'a Path,
+    /// The profile's and the role's, without those Pi loads itself.
+    extensions: &'a [String],
+    options: &'a PiOptions,
     appended: &'a [PathBuf],
     skills: &'a [PathBuf],
     model: Option<&'a str>,
@@ -482,8 +497,15 @@ struct Argv<'a> {
 /// Pi's arguments. The prompt comes last, behind `--`, so that one beginning
 /// with a dash is no option. Pi takes one beginning with `@` for a file even
 /// there, so a space goes before it.
+///
+/// Floti's extension comes after those of a profile or a role: Pi runs them in
+/// this order, and one may change a call, which Floti's rules then judge as it
+/// will run.
 fn argv(launch: &Argv) -> Vec<OsString> {
     let mut args: Vec<OsString> = vec!["--session-id".into(), launch.conversation.into()];
+    for extension in launch.extensions {
+        args.extend(["-e".into(), extension.into()]);
+    }
     let mut each = |flag: &str, paths: &[PathBuf]| {
         for path in paths {
             args.extend([flag.into(), path.clone().into_os_string()]);
@@ -492,6 +514,16 @@ fn argv(launch: &Argv) -> Vec<OsString> {
     each("-e", &[launch.extension.to_path_buf()]);
     each("--append-system-prompt", launch.appended);
     each("--skill", launch.skills);
+    // Signed names alone: Pi takes a plain list for all the tools there are,
+    // and drops Floti's own.
+    for (flag, list) in [
+        ("--tools", &launch.options.tools),
+        ("--models", &launch.options.models),
+    ] {
+        if !list.is_empty() {
+            args.extend([flag.into(), list.join(",").into()]);
+        }
+    }
     if let Some(model) = launch.model {
         args.extend(["--model".into(), model.into()]);
     }

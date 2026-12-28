@@ -761,7 +761,9 @@ fn a_profiles_one_model_and_effort_become_its_own_backends_or_claude_codes() {
     assert_eq!(store.migrations().applied, carried()[upto..]);
     let columns = column_names(store.connection(), "profiles");
     assert!(
-        columns.contains(&"models".to_owned()) && columns.contains(&"efforts".to_owned()),
+        ["models", "efforts", "pi"]
+            .iter()
+            .all(|&name| columns.contains(&name.to_owned())),
         "{columns:?}"
     );
     assert!(
@@ -792,7 +794,7 @@ fn a_profiles_one_model_and_effort_become_its_own_backends_or_claude_codes() {
     );
     assert_eq!(codex.effort, Some(EffortLevel::new("ultra")));
     let blank = by_name("blank");
-    assert!(blank.models.is_empty() && blank.efforts.is_empty());
+    assert!(blank.models.is_empty() && blank.efforts.is_empty() && blank.pi.is_none());
     assert_eq!((blank.model.as_ref(), blank.effort.as_ref()), (None, None));
     let effort_only = by_name("effort only");
     assert!(effort_only.models.is_empty());

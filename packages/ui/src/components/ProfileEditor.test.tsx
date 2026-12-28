@@ -345,6 +345,87 @@ describe('ProfileEditor', () => {
     expect(props.onSave).toHaveBeenCalledWith(expect.objectContaining({ agent: 'ghost:helper', mcp: ['gone-server'] }))
   })
 
+  describe('Pi’s options', () => {
+    const PI: InstalledBackend = {
+      id: 'pi',
+      name: 'Pi',
+      models: ['openai/gpt', 'anthropic/claude'],
+      efforts: [],
+      auto: false
+    }
+    const pi = { extensions: ['npm:pi-notes'], tools: ['-bash'], models: ['openai/gpt'] }
+    const save = (): void => {
+      fireEvent.click(screen.getByRole('button', { name: /^Save/ }))
+    }
+
+    it('shows them for Pi alone, unfolded where one is set, and keeps them while another program is picked', () => {
+      const { onSave } = renderEditor({ backends: [CLAUDE, PI], initial: { ...BLANK, name: 'Notes', root: HUB, backend: 'pi', pi } })
+      expect(screen.getByRole('group', { name: 'Extensions' })).toBeTruthy()
+      choose('Program', 'claude-code')
+      expect(screen.queryByRole('group', { name: 'Pi options' })).toBeNull()
+      save()
+      expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ backend: 'claude-code', pi }))
+      choose('Program', 'pi')
+      // Letting go of the last one folds nothing under the pointer; the label does.
+      fireEvent.click(screen.getByRole('button', { name: 'Remove npm:pi-notes' }))
+      choose('Tool bash', '')
+      fireEvent.click(screen.getByRole('combobox', { name: 'Models to cycle' }))
+      fireEvent.click(screen.getByRole('option', { name: 'gpt' }))
+      expect(screen.getByRole('group', { name: 'Extensions' })).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Pi options' }))
+      expect(screen.queryByRole('group', { name: 'Extensions' })).toBeNull()
+    })
+
+    it('takes extensions as they are typed, tools on or off, and several models in order', () => {
+      const { onSave } = renderEditor({ backends: [CLAUDE, PI], initial: { ...BLANK, name: 'Notes', root: HUB, backend: 'pi' } })
+      // Folded while none is set.
+      expect(screen.queryByRole('group', { name: 'Extensions' })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Pi options' }))
+      type('Add an extension', 'npm:pi-review')
+      fireEvent.keyDown(screen.getByRole('textbox', { name: 'Add an extension' }), { key: 'Enter' })
+      type('Add an extension', 'git:github.com/example/tools')
+      fireEvent.keyDown(screen.getByRole('textbox', { name: 'Add an extension' }), { key: 'Enter' })
+
+      choose('Tool grep', 'on')
+      choose('Tool bash', 'off')
+      choose('Tool read', 'on')
+      choose('Tool read', '')
+      type('Add a tool', 'mcp__docs__*')
+      fireEvent.keyDown(screen.getByRole('textbox', { name: 'Add a tool' }), { key: 'Enter' })
+      expect(screen.getByRole('alert').textContent).toBe('Type one tool’s exact name.')
+      type('Add a tool', 'deploy')
+      expect(screen.queryByRole('alert')).toBeNull()
+      fireEvent.keyDown(screen.getByRole('textbox', { name: 'Add a tool' }), { key: 'Enter' })
+      expect((screen.getByRole('combobox', { name: 'Tool deploy' }) as HTMLSelectElement).value).toBe('on')
+
+      fireEvent.click(screen.getByRole('combobox', { name: 'Models to cycle' }))
+      const list = screen.getByRole('listbox', { name: 'Models' })
+      expect(within(list).queryByRole('option', { name: 'Default' })).toBeNull()
+      fireEvent.click(within(list).getByRole('option', { name: 'claude' }))
+      fireEvent.click(within(list).getByRole('option', { name: 'gpt' }))
+      expect(within(list).getAllByRole('option', { selected: true })).toHaveLength(2)
+      expect(screen.getByRole('combobox', { name: 'Models to cycle' }).textContent).toBe('2 models')
+
+      // A pattern is typed, and once taken is a row to let go of.
+      fireEvent.change(screen.getByRole('combobox', { name: 'Search or type a model' }), { target: { value: 'openai/*' } })
+      fireEvent.click(within(list).getByRole('option', { name: 'Use openai/*' }))
+      expect(within(list).getAllByRole('option', { selected: true })).toHaveLength(3)
+      fireEvent.click(within(list).getByRole('option', { name: 'openai/*' }))
+      expect(within(list).queryByRole('option', { name: 'openai/*' })).toBeNull()
+
+      save()
+      expect(onSave).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          pi: {
+            extensions: ['npm:pi-review', 'git:github.com/example/tools'],
+            tools: ['+grep', '-bash', '+deploy'],
+            models: ['anthropic/claude', 'openai/gpt']
+          }
+        })
+      )
+    })
+  })
+
   describe('Program', () => {
     it('offers Default and the five modes only while the host’s backends are unknown', () => {
       for (const backends of [null, undefined, []]) {

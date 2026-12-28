@@ -153,7 +153,8 @@ describe('the window’s profiles over its own connection', () => {
 
   it('puts a deleted profile back whole, with its id and every choice', async () => {
     const { adapter, connection } = world()
-    const was = profile(7, 'review', { models: { 'claude-code': 'opus', codex: 'gpt' }, sessionAgents: false, pinnedOrder: 2 })
+    const pi = { extensions: ['npm:pi-notes'], tools: ['-bash'], models: [] }
+    const was = profile(7, 'review', { models: { 'claude-code': 'opus', codex: 'gpt' }, pi, sessionAgents: false, pinnedOrder: 2 })
     const back = await ask(adapter, 'profile:restore', profileFromHost(was))
     expect(connection.payloads('profile:restore')).toEqual([expect.objectContaining({ ...was, model: 'opus' })])
     expect(back).toEqual({ profile: profileFromHost(was), problems: [] })

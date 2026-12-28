@@ -54,6 +54,9 @@ fn a_file_with_every_field_reads_as_that_agent_and_its_body_is_the_instructions(
          can_start: true\n\
          allowed_tools: Read, Bash(git log --format=a,b:*)\n\
          disallowed_tools:\n  - Edit\n  - Write\n\
+         pi_extensions:\n  - ./tools/a, b.ts\n  - npm:pi-notes\n\
+         pi_tools: \"+grep, -bash, +bash\"\n\
+         pi_models: openai/*, anthropic/claude:high\n\
          ---\n\
          \n\
          Read the code first.\n\n\
@@ -81,7 +84,20 @@ fn a_file_with_every_field_reads_as_that_agent_and_its_body_is_the_instructions(
         ["Read", "Bash(git log --format=a,b:*)"]
     );
     assert_eq!(agent.disallowed_tools, ["Edit", "Write"]);
+    assert_eq!(agent.pi.extensions, ["./tools/a, b.ts", "npm:pi-notes"]);
+    assert_eq!(agent.pi.tools, ["+grep", "+bash"]);
+    assert_eq!(agent.pi.models, ["openai/*", "anthropic/claude:high"]);
     assert_eq!(agent.instructions, "Read the code first.\n\nThen report.");
+}
+
+#[test]
+fn a_pi_tool_with_no_sign_is_a_problem_on_its_line() {
+    let problems = parse_agent("odd", "---\ndescription: Odd\npi_tools: read\n---\n")
+        .expect_err("a plain list would be the only tools Pi has");
+    assert_eq!(problems.len(), 1);
+    assert_eq!(problems[0].field.as_deref(), Some("pi_tools"));
+    assert_eq!(problems[0].line, Some(3));
+    assert!(problems[0].message.contains("the Pi tool read"));
 }
 
 #[test]

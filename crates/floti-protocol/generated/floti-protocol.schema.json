@@ -336,6 +336,18 @@
             }
           ]
         },
+        "pi": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PiOptions"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What its launches on Pi are given of Pi's own options (protocol\n4.40); null for none."
+        },
         "profile": {
           "type": [
             "string",
@@ -8387,6 +8399,36 @@
       ],
       "type": "string"
     },
+    "PiOptions": {
+      "description": "Options of Pi's own for one launch, kept in a profile or a role (protocol\n4.40). They go with the launch alone and change none of Pi's settings;\nanother backend's launch takes none of them.",
+      "properties": {
+        "extensions": {
+          "default": [],
+          "description": "Extensions and packages loaded beside the user's own, each as Pi's\n`-e` takes it: a path on the host, or an `npm:` or `git:` spec.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "models": {
+          "default": [],
+          "description": "The models Pi cycles through, in order, as its `--models` takes them:\na model's id or a pattern. Empty leaves them to Pi's own settings.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tools": {
+          "default": [],
+          "description": "Tools turned on (`+name`) or off (`-name`), as Pi's `--tools` takes\nthem; any other tool stays as Pi has it. A name without a sign is\nrefused: Pi reads a plain list as the only tools there are.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "PicturePiece": {
       "description": "A picture, or the part of it from an offset. A client reads from\n`offset + body.length` until it holds `totalBytes`; an offset at or past\nthe end answers an empty body. Added in 4.19.",
       "properties": {
@@ -10399,6 +10441,18 @@
             }
           ]
         },
+        "pi": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PiOptions"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What its launches on Pi are given of Pi's own options (protocol\n4.40), kept whatever backend it runs on; null for none."
+        },
         "pinnedOrder": {
           "description": "Launcher ordering; null means unpinned.",
           "format": "uint32",
@@ -10569,6 +10623,18 @@
               "type": "null"
             }
           ]
+        },
+        "pi": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PiOptions"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Pi's options, replacing what the profile holds (protocol 4.40); empty\nones clear them. A client before 4.40 sends none, and they stay as\nstored."
         },
         "pinnedOrder": {
           "format": "uint32",
@@ -17880,5 +17946,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.39"
+  "x-protocolVersion": "4.40"
 }

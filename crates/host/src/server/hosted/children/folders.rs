@@ -138,6 +138,7 @@ mod tests {
             backend: None,
             models: Default::default(),
             efforts: Default::default(),
+            pi: None,
         }
     }
 

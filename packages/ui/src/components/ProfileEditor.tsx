@@ -8,6 +8,9 @@ import {
   backendName,
   CLAUDE_CODE_BACKEND,
   entryFor,
+  hasPiOptions,
+  NO_PI_OPTIONS,
+  PI_BACKEND,
   withEntry,
   type EffectiveEntry,
   type EffectiveMcpServer,
@@ -27,6 +30,7 @@ import { FIELD, FIELD_LABEL } from './Field'
 import { CaretIcon, FlotiMarkIcon } from './icons'
 import { ModelPicker } from './ModelPicker'
 import { Overlay } from './Overlay'
+import { PiOptionFields } from './PiOptionFields'
 
 /**
  * The half of the effective view the two name pickers need.
@@ -131,7 +135,8 @@ type Answer = { key: string } & (
  * A saved value the backend does not list is kept and shown as such. Model
  * and Effort are each backend's own: the profile keeps every backend's, so
  * picking another backend shows its choices, or Default, and picking the
- * first again shows the first's.
+ * first again shows the first's. Pi's own options show for Pi alone, and are
+ * kept while hidden.
  *
  * The two fields still differ in what they *do*, and the form now says so
  * rather than looking alike. `agent` becomes `--agent` on the argv. `mcp` does
@@ -169,6 +174,8 @@ export function ProfileEditor({
   const [sessionAgents, setSessionAgents] = useState(initial.sessionAgents !== false)
   // Off unless the profile turns it on; only the on choice is ever stored.
   const [remoteControl, setRemoteControl] = useState(initial.remoteControl === true)
+  // Kept, and shown again, whatever program is picked in between.
+  const [pi, setPi] = useState(initial.pi ?? NO_PI_OPTIONS)
   const [filter, setFilter] = useState('')
 
   const nameRef = useRef<HTMLInputElement>(null)
@@ -354,7 +361,8 @@ export function ProfileEditor({
       // setting, so it is saved as having no choice at all.
       ...(sessionAgents ? {} : { sessionAgents: false }),
       // Only the on choice is a value: a profile that leaves it off has no choice.
-      ...(remoteControl ? { remoteControl: true } : {})
+      ...(remoteControl ? { remoteControl: true } : {}),
+      ...(hasPiOptions(pi) ? { pi } : {})
     })
   }
 
@@ -554,6 +562,20 @@ export function ProfileEditor({
             </Field>
           )}
         </div>
+
+        {chosen === PI_BACKEND && (
+          <div className="mt-[14px]">
+            <PiOptionFields
+              program={descriptor}
+              extensions={pi.extensions}
+              tools={pi.tools}
+              models={pi.models}
+              onExtensions={(extensions) => setPi((current) => ({ ...current, extensions }))}
+              onTools={(tools) => setPi((current) => ({ ...current, tools }))}
+              onModels={(models) => setPi((current) => ({ ...current, models }))}
+            />
+          </div>
+        )}
 
         <div className="mt-[14px]">
           <Field label="First message">

@@ -844,7 +844,7 @@ mod tests {
             .insert(DRIVE_AGENT_ENV.into(), home.clone().into_os_string());
         let backend = OtherAgentBackend::for_drive(&env).expect("the variable names a folder");
         assert_eq!(backend.id().as_str(), OtherAgentBackend::ID);
-        assert_eq!(backend.models(), OTHER_AGENT_MODELS);
+        assert_eq!(backend.models(), DRIVE_MODELS);
         assert!(!backend.capabilities().auto);
 
         let bin = dirs.folder("bin");

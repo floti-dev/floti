@@ -351,6 +351,13 @@
       "when": 1798421446264,
       "tag": "0049_session_names_are_told",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "6",
+      "when": 1798438115295,
+      "tag": "0050_profile_pi_options",
+      "breakpoints": true
     }
   ]
 }

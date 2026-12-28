@@ -9,6 +9,7 @@ import {
   text,
   uniqueIndex
 } from 'drizzle-orm/sqlite-core'
+import type { PiOptions } from '../piOptions'
 
 /**
  * `profiles` and `config_snapshots` are not read by any surface yet - they exist
@@ -68,6 +69,8 @@ export const profiles = sqliteTable(
      * (`claude-code`). Null is the launcher's default, Claude Code.
      */
     backend: text('backend'),
+    /** JSON object of Pi's own options for its launches (`PiOptions`). Null is none. */
+    pi: text('pi', { mode: 'json' }).$type<PiOptions>(),
     createdAt: text('created_at').notNull().default(now),
     updatedAt: text('updated_at').notNull().default(now)
   },

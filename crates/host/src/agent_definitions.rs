@@ -53,7 +53,7 @@ use std::sync::Arc;
 
 use floti_protocol::BackendId;
 use floti_protocol::channels::common::PermissionMode;
-use floti_protocol::channels::sessions::EffortLevel;
+use floti_protocol::channels::sessions::{EffortLevel, PiOptions};
 
 use crate::agent::{AgentBackend, ToolRules};
 
@@ -100,6 +100,8 @@ pub struct AgentDefinition {
     pub allowed_tools: Vec<String>,
     /// Tools its children never use.
     pub disallowed_tools: Vec<String>,
+    /// What its launches on Pi are given of Pi's own options; empty for none.
+    pub pi: PiOptions,
     /// Whether its children may start children of their own.
     pub can_start: bool,
     /// The name of the profile its children run under, when it names one.
@@ -133,6 +135,7 @@ impl AgentDefinition {
             permission: None,
             allowed_tools: Vec::new(),
             disallowed_tools: Vec::new(),
+            pi: PiOptions::default(),
             can_start: false,
             profile: None,
             worktree: false,

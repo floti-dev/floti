@@ -241,7 +241,17 @@
               "agents": { "type": "boolean", "description": "False: its sessions start no agents." },
               "agent": { "type": "string", "description": "The agent its sessions start as; empty for none." },
               "mcp": { "type": "array", "items": { "type": "string" }, "description": "Names of MCP servers." },
-              "remote_control": { "type": "boolean" }
+              "remote_control": { "type": "boolean" },
+              "pi": {
+                "type": "object",
+                "description": "Pi's own options. A list given replaces the one saved.",
+                "properties": {
+                  "extensions": { "type": "array", "items": { "type": "string" }, "description": "Each a path, npm: or git: spec." },
+                  "tools": { "type": "array", "items": { "type": "string" }, "description": "+name turns a tool on, -name off." },
+                  "models": { "type": "array", "items": { "type": "string" }, "description": "The models Pi cycles through." }
+                },
+                "additionalProperties": false
+              }
             },
             "required": ["name"],
             "additionalProperties": false

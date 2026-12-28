@@ -3,6 +3,7 @@ import {
   agentFileValues,
   agentNameIssue,
   applyAgentDraftChange,
+  blankAgentText,
   copyName,
   differingLines,
   listedAgentNames,
@@ -113,6 +114,63 @@ describe('applyAgentDraftChange', () => {
     expect(text).toContain('disallowed_tools: Edit, Write\n---')
     expect(text).toContain('description: "Plans: then stops"')
     expect(readAgentDraft(text).description).toBe('Plans: then stops')
+  })
+
+  it('writes Pi’s options the host reads back, a path with a comma in it whole', () => {
+    const pi = {
+      extensions: ['C:\\my ext\\a, b.ts', 'npm:pi-notes', './own.ts'],
+      tools: ['+grep', '-bash'],
+      models: ['openai/*', 'anthropic/claude:high']
+    }
+    const text = applyAgentDraftChange(
+      applyAgentDraftChange(
+        applyAgentDraftChange(blankAgentText(), { field: 'piModels', value: pi.models }),
+        { field: 'piExtensions', value: pi.extensions }
+      ),
+      { field: 'piTools', value: pi.tools }
+    )
+    expect(text.split('\n').slice(2, 8)).toEqual([
+      'pi_extensions:',
+      '  - C:\\my ext\\a, b.ts',
+      '  - npm:pi-notes',
+      '  - "./own.ts"',
+      'pi_tools: "+grep, -bash"',
+      'pi_models: openai/*, anthropic/claude:high'
+    ])
+    expect(readAgentDraft(text).pi).toEqual(pi)
+    const cleared = applyAgentDraftChange(text, { field: 'piExtensions', value: [] })
+    expect(cleared).not.toContain('pi_extensions')
+  })
+
+  it('reads a list in every form the host takes one, and writes a change to it back in one', () => {
+    const tools = ['-bash', '+grep']
+    for (const written of [
+      ' -bash, +grep',
+      ' -bash, +grep  # no shell',
+      ' "-bash, +grep"',
+      " '-bash,+grep' # no shell",
+      '\n  -bash,\n  +grep',
+      ' [-bash, "+grep"] # no shell',
+      ' [\n    -bash,  # no shell\n    +grep,\n  ]',
+      '\n  - -bash\n  - "+grep" # search',
+      '\n- -bash\n  # search\n-  +grep',
+      ' >-\n  -bash,\n  +grep',
+      ' |\n  -bash,\n  +grep'
+    ]) {
+      const text = `---\ndescription: d\npi_tools:${written}\n---\n`
+      expect(readAgentDraft(text).pi.tools, written).toEqual(tools)
+      const changed = applyAgentDraftChange(text, { field: 'piTools', value: [...tools, '+ls'] })
+      expect(changed).toBe('---\ndescription: d\npi_tools: "-bash, +grep, +ls"\n---\n')
+    }
+    const alone = (written: string): string[] => readAgentDraft(`---\npi_tools: ${written}\n---\n`).pi.tools
+    expect(alone('-bash')).toEqual(['-bash'])
+    expect(alone('~')).toEqual([])
+    // A comma inside a rule is the rule's, and inside a path its own item's.
+    const other = readAgentDraft(
+      '---\nallowed_tools: Bash(git log --format=a,b:*), Read\npi_extensions: ["./a, b.ts", npm:c]\n---\n'
+    )
+    expect(other.allowedTools).toEqual(['Bash(git log --format=a,b:*)', 'Read'])
+    expect(other.pi.extensions).toEqual(['./a, b.ts', 'npm:c'])
   })
 
   it('leaves an absent flag out when it is turned off', () => {

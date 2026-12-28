@@ -243,6 +243,7 @@ describe('profiles in the local host', () => {
             effort: null,
             models: { 'claude-code': 'sonnet' },
             efforts: {},
+            pi: { extensions: [], tools: [], models: [] },
             permissionMode: 'plan',
             agent: null,
             mcp: [],

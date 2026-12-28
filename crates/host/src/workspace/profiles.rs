@@ -57,6 +57,10 @@ pub fn save(conn: &Connection, request: &SaveProfileRequest) -> Result<SaveProfi
     let (models, efforts) = choices::saved_choices(&draft, stored.as_ref());
     draft.models = Some(models);
     draft.efforts = Some(efforts);
+    // Nor does one from a client that knows nothing of Pi's options.
+    if draft.pi.is_none() {
+        draft.pi = stored.and_then(|profile| profile.pi);
+    }
 
     let saved = match request.id {
         None => Some(store::create(conn, &draft)?),

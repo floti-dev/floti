@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 
 use floti_protocol::BackendId;
-use floti_protocol::channels::sessions::{EffortLevel, Profile, ProfileDraft};
+use floti_protocol::channels::sessions::{EffortLevel, PiOptions, Profile, ProfileDraft};
 
 /// Each backend's model, by backend id.
 pub type Models = BTreeMap<String, String>;
@@ -119,6 +119,12 @@ pub fn efforts_from_column(text: Option<&str>) -> Efforts {
         .filter_map(|(backend, word)| Some((backend.trim().to_owned(), EffortLevel::parse(word)?)))
         .filter(|(backend, _)| !backend.is_empty())
         .collect()
+}
+
+/// A `pi` column as stored: Pi's options as a JSON object. None, or a column
+/// that is not one, reads as no options.
+pub fn pi_from_column(text: Option<&str>) -> Option<PiOptions> {
+    serde_json::from_str::<PiOptions>(text?).ok()?.given()
 }
 
 /// A map as its column holds it.

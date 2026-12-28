@@ -31,7 +31,7 @@ use ts_rs::TS;
 
 use crate::channel::Catalogue;
 use crate::channels::common::PermissionMode;
-use crate::channels::sessions::EffortLevel;
+use crate::channels::sessions::{EffortLevel, PiOptions};
 use crate::channels::workspace::RenderedMarkdown;
 use crate::{BackendDescriptor, BackendId};
 
@@ -290,6 +290,11 @@ pub struct AgentFields {
     pub command: Option<String>,
     pub submit: Option<String>,
     pub stop: Option<String>,
+    /// What its launches on Pi are given of Pi's own options (protocol
+    /// 4.40); null for none.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub pi: Option<PiOptions>,
 }
 
 /// A whole text to write under an agent's name.

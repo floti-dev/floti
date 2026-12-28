@@ -114,6 +114,7 @@ impl World {
             backend: None,
             models: None,
             efforts: None,
+            pi: None,
         }
     }
 

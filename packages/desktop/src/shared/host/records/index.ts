@@ -29,6 +29,7 @@ import type * as P from '../protocol'
 import {
   HOST_SETTING_KEYS,
   HOST_WORKSPACE_KEYS,
+  NO_PI_OPTIONS,
   profileBackend,
   profileChoices,
   type HostSettingKey,
@@ -148,6 +149,8 @@ export function profileFromHost(profile: P.Profile): Profile {
     ...(profile.remoteControl === true ? { remoteControl: true } : {}),
     // Absent from a host before protocol 4.4, which runs every profile on Claude Code.
     ...(profile.backend == null ? {} : { backend: profile.backend }),
+    // Absent from a host before protocol 4.40, and none of them is no options.
+    ...(profile.pi == null ? {} : { pi: profile.pi }),
     createdAt: profile.createdAt,
     updatedAt: profile.updatedAt
   }
@@ -171,12 +174,13 @@ function choicesFromHost<T>(
 /**
  * A draft as the host takes it: every backend's choices, which replace what
  * the profile holds, and its own backend's as the one model and effort a
- * host before 4.10 reads.
+ * host before 4.10 reads. A draft with none of Pi's options sends them empty,
+ * which clears what the profile holds: none at all would keep it.
  */
 export function profileDraftToHost(draft: ProfileDraft): P.ProfileDraft {
   const own = profileChoices(draft, profileBackend(draft))
   const { models, efforts, ...rest } = draft
-  return { ...rest, model: own.model, effort: own.effort, models, efforts }
+  return { ...rest, model: own.model, effort: own.effort, models, efforts, pi: draft.pi ?? { ...NO_PI_OPTIONS } }
 }
 
 /** A whole profile as the host takes it back. */
