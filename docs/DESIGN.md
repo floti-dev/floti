@@ -455,7 +455,8 @@ the same look.
   with its provider at the right, then a group for each provider under a
   section label, its models without the provider's part of their id. The search
   at the top finds by every word typed, and its last row, "Use …", takes the
-  text as it is. The list keeps its height while it is searched. Up to eight
+  text as it is. The list is as tall as what it
+  shows and stays on the side of the field it opened on. Up to eight
   models of one provider are a plain list with no search and no groups, and
   **Other…** at its end brings the search up. The arrows, a letter, Space and
   Enter open it, but for New session, where Enter starts; Escape closes it and

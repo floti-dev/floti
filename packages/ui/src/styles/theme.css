@@ -384,7 +384,8 @@
     color: var(--floti-field-hint);
   }
 
-  &:hover:not(:disabled) {
+  /* `:where` so that it ranks under the focus and refused lines below. */
+  &:hover:not(:where(:disabled)) {
     box-shadow: inset 0 0 0 1px var(--floti-border);
   }
 

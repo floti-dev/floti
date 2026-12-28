@@ -9,7 +9,7 @@ export type PopupAnchor = { x: number; y: number } | { below: DOMRect }
 /** Kept clear of the window's edge, so the border is never the edge. */
 export const POPUP_MARGIN = 8
 /** The gap between a control and what drops from it. */
-const DROP = 4
+export const POPUP_DROP = 4
 
 /**
  * Where a popup of `size` goes, `at` a point or under a control, in a window
@@ -29,8 +29,9 @@ export function placePopup(
   let top: number
   if ('below' in at) {
     left = at.below.left
-    top = at.below.bottom + DROP
-    if (top > maxTop && at.below.top - size.height - DROP >= POPUP_MARGIN) top = at.below.top - size.height - DROP
+    top = at.below.bottom + POPUP_DROP
+    const above = at.below.top - size.height - POPUP_DROP
+    if (top > maxTop && above >= POPUP_MARGIN) top = above
   } else {
     left = at.x
     top = at.y

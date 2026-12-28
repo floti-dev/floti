@@ -13,7 +13,7 @@ import {
 } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import { useOwnWindow } from '../lib/ownWindow'
-import { usePopup } from '../lib/popup'
+import { POPUP_DROP, POPUP_MARGIN, usePopup } from '../lib/popup'
 import { Search } from './Field'
 import { CaretIcon } from './icons'
 import { SectionLabel } from './SectionLabel'
@@ -41,9 +41,10 @@ const SIZE = {
   xs: 'h-7 pr-6 pl-2 text-meta'
 } as const
 
-/** What it opened with: where the field is, and the letter that opened it. */
+/** What it opened with: where the field is, in a window of what size, and the letter that opened it. */
 interface Opened {
   below: DOMRect
+  viewport: { width: number; height: number }
   typed: string
 }
 
@@ -68,6 +69,7 @@ export function ModelPicker({
   className,
   'data-agent-model': agentModel
 }: ModelPickerProps): JSX.Element {
+  const view = useOwnWindow()
   const listId = useId()
   const fieldRef = useRef<HTMLButtonElement>(null)
   const [opened, setOpened] = useState<Opened | null>(null)
@@ -75,11 +77,27 @@ export function ModelPicker({
 
   const open = (typed = ''): void => {
     const field = fieldRef.current
-    if (field !== null) setOpened({ below: field.getBoundingClientRect(), typed })
+    if (field === null) return
+    const viewport = { width: view.innerWidth, height: view.innerHeight }
+    setOpened({ below: field.getBoundingClientRect(), viewport, typed })
   }
   const close = (): void => {
     setOpened(null)
     fieldRef.current?.focus({ preventScroll: true })
+  }
+  /**
+   * A press elsewhere, or the window changing under the list. Another window
+   * taking the keyboard, to copy a model's id say, leaves the list as it is:
+   * it has the keyboard again when the user is back.
+   */
+  const leave = (): void => {
+    const { document: within, innerWidth, innerHeight } = view
+    const resized = opened?.viewport.width !== innerWidth || opened.viewport.height !== innerHeight
+    if (!within.hasFocus() && !resized) return
+    // A page in a frame that was pressed has the keyboard already; anything
+    // else that was pressed takes it from the field after this.
+    if (within.activeElement?.tagName === 'IFRAME') setOpened(null)
+    else close()
   }
 
   return (
@@ -129,7 +147,7 @@ export function ModelPicker({
             if (model !== value) onChange(model)
           }}
           onClose={close}
-          onLeave={() => setOpened(null)}
+          onLeave={leave}
         />
       )}
     </span>
@@ -143,6 +161,25 @@ function isLetter(event: KeyboardEvent): boolean {
 
 /** The last row of a list with no search: it brings the search up, to type a model the program does not list. */
 const OTHER = 'other'
+
+/** As tall as a list gets: one with a search, and a short one. */
+const TALLEST = { searched: 380, short: 420 } as const
+
+/**
+ * The side of the field a list stands on, and the room it has there. The side
+ * is settled once, by the list with nothing typed: what is found while typing
+ * is shorter, and would send it from one side to the other. It hangs from the
+ * edge at the field, so it stays against it at any height.
+ */
+type Side = { top: number; room: number } | { bottom: number; room: number }
+
+function sideOf({ below, viewport }: Opened, fitsBelow: boolean): Side {
+  const under = viewport.height - below.bottom - POPUP_DROP - POPUP_MARGIN
+  const over = below.top - POPUP_DROP - POPUP_MARGIN
+  return fitsBelow || under >= over
+    ? { top: below.bottom + POPUP_DROP, room: under }
+    : { bottom: viewport.height - below.top + POPUP_DROP, room: over }
+}
 
 type Row = { key: string; group: number } & ({ choice: ModelChoice } | { choice: null })
 
@@ -164,7 +201,7 @@ function ModelPopup({
   onChoose: (model: string | null) => void
   /** Closed by a key: the keyboard goes back to the field. */
   onClose: () => void
-  /** Closed by a press elsewhere, which has the keyboard now. */
+  /** A press elsewhere, or the window left or resized. */
   onLeave: () => void
 }): JSX.Element {
   const view = useOwnWindow()
@@ -177,13 +214,17 @@ function ModelPopup({
   const [moved, setMoved] = useState<string | null>(null)
   const place = usePopup({ ref: popupRef, at: opened, anchorRef: fieldRef, onDismiss: onLeave })
   const placed = place !== null
+  const [side, setSide] = useState<Side | null>(null)
+  if (place !== null && side === null) setSide(sideOf(opened, place.top >= opened.below.bottom))
 
-  const groups = modelRows(list, value, typed)
+  // Measured with everything in it, for `sideOf`.
+  const looked = placed ? typed : ''
+  const groups = modelRows(list, value, looked)
   const rows: Row[] = groups.flatMap(({ choices }, group) =>
     choices.map((choice): Row => ({ key: keyOf(choice), group, choice }))
   )
   if (!searching) rows.push({ key: OTHER, group: groups.length, choice: null })
-  const start = rowToStartOn(groups, value, typed)
+  const start = rowToStartOn(groups, value, looked)
   const active = Math.max(
     0,
     rows.findIndex(({ key }) => key === (moved ?? (start === null ? OTHER : keyOf(start))))
@@ -261,8 +302,6 @@ function ModelPopup({
           aria-selected={chosen}
           data-model={choice?.model ?? undefined}
           title={choice?.model ?? undefined}
-          // The pointer leaves the keyboard where it is.
-          onMouseDown={(event) => event.preventDefault()}
           onMouseMove={on ? undefined : () => setMoved(row.key)}
           onClick={() => take(row)}
           className={cn(
@@ -283,16 +322,20 @@ function ModelPopup({
       ref={popupRef}
       data-model-popup
       onKeyDown={onKeyDown}
+      // A press on anything but the search leaves the keyboard where it is.
+      onMouseDown={(event) => {
+        if (event.target !== searchRef.current) event.preventDefault()
+      }}
       style={{
         left: place?.left ?? 0,
-        top: place?.top ?? 0,
+        ...(side === null ? { top: 0 } : 'top' in side ? { top: side.top } : { bottom: side.bottom }),
+        maxHeight: Math.min(TALLEST[list.searchable ? 'searched' : 'short'], side?.room ?? opened.viewport.height - 2 * POPUP_MARGIN),
         minWidth: opened.below.width,
         visibility: placed ? undefined : 'hidden'
       }}
       className={cn(
         'popup fixed z-50 flex flex-col p-1.5 text-fg',
-        // As high whatever is found, so that the search stays where it is.
-        list.searchable ? 'h-[min(380px,calc(100vh-16px))] w-[320px]' : 'max-h-[min(420px,calc(100vh-16px))] max-w-[360px]',
+        list.searchable ? 'w-[320px]' : 'max-w-[360px]',
         searching && !list.searchable && 'w-[280px]'
       )}
     >

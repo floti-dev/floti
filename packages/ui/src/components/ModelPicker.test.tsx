@@ -1,8 +1,8 @@
 import type { ListedModels } from '@floti/core/types'
-import { render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ModelPicker } from './ModelPicker'
 import { Overlay } from './Overlay'
 
@@ -40,6 +40,11 @@ const active = (): string | null => {
   const at = (search() ?? screen.getByRole('listbox')).getAttribute('aria-activedescendant')
   return at === null ? null : (document.getElementById(at)?.textContent ?? null)
 }
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
 
 describe('ModelPicker', () => {
   it('shows a short list plain, with no search and no groups, and chooses from it', async () => {
@@ -145,6 +150,85 @@ describe('ModelPicker', () => {
     expect(onDismiss).not.toHaveBeenCalled()
     expect(onKeyDown).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(field())
+  })
+
+  it('keeps the keyboard in the search for a press on the glass, the padding or a group’s name', async () => {
+    const onDismiss = vi.fn()
+    render(
+      <Overlay aria-label="Dialog" onDismiss={onDismiss}>
+        <ModelPicker label="Model" program={LONG} value={null} onChange={vi.fn()} />
+      </Overlay>
+    )
+    await userEvent.click(field())
+    const popup = document.querySelector<HTMLElement>('[data-model-popup]')!
+    for (const pressed of [popup, popup.querySelector('svg')!, screen.getByText('Favorites')]) {
+      await userEvent.click(pressed)
+      expect(document.activeElement).toBe(search())
+    }
+    await userEvent.keyboard('qwen')
+    expect(options()).toEqual(['qwen2.5-coder:7b', 'Use qwen'])
+    await userEvent.click(popup)
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(onDismiss).not.toHaveBeenCalled()
+  })
+
+  it('stays open, with what was typed, while another window has the keyboard', async () => {
+    show(LONG)
+    await userEvent.click(field())
+    await userEvent.keyboard('qwen')
+    const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    fireEvent.blur(window)
+    focused.mockReturnValue(true)
+    fireEvent.focus(window)
+    expect(document.activeElement).toBe(search())
+    expect((search() as HTMLInputElement).value).toBe('qwen')
+  })
+
+  it('closes when the window changes size, and the field has the keyboard', async () => {
+    show(LONG)
+    await userEvent.click(field())
+    vi.stubGlobal('innerHeight', window.innerHeight - 100)
+    fireEvent(window, new Event('resize'))
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(document.activeElement).toBe(field())
+  })
+
+  it('leaves the keyboard with what a press elsewhere put it on', async () => {
+    show(LONG)
+    render(<button type="button">Elsewhere</button>)
+    await userEvent.click(field())
+    await userEvent.click(screen.getByRole('button', { name: 'Elsewhere' }))
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Elsewhere' }))
+  })
+
+  it('stays on the side of the field it opened on, however little is found', async () => {
+    let height = 380
+    let resized = (): void => undefined
+    vi.stubGlobal('innerHeight', 768)
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          resized = callback
+        }
+        observe(): void {}
+        disconnect(): void {}
+      }
+    )
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute('data-model-popup') ? new DOMRect(0, 0, 320, height) : new DOMRect(100, 600, 170, 30)
+    })
+    show(LONG)
+    await userEvent.click(field())
+    const { style } = document.querySelector<HTMLElement>('[data-model-popup]')!
+    // Over the field, hanging from its top edge.
+    expect([style.top, style.bottom, style.maxHeight]).toEqual(['', '172px', '380px'])
+    await userEvent.keyboard('qwen')
+    height = 100
+    act(() => resized())
+    expect([style.top, style.bottom, style.height]).toEqual(['', '172px', ''])
   })
 
   it('does not open while it is disabled', async () => {
