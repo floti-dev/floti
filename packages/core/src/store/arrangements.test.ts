@@ -162,10 +162,10 @@ describe('arrangements kept', () => {
   })
 
   it('move to the new id of their owner, and go with it', () => {
-    writeArrangement(store, kept('old', toSavedArrangement(full)))
+    writeArrangement(store, kept('old', toSavedArrangement(full)), () => 5000)
     writeArrangement(store, kept('new'))
     expect(renameArrangementOwner(store, 'local', 'old', 'new')).toBe(true)
-    expect(readArrangements(store)).toEqual([kept('new', toSavedArrangement(full))])
+    expect(readArrangements(store)).toEqual([{ ...kept('new', toSavedArrangement(full)), usedAt: 5000 }])
     expect(renameArrangementOwner(store, 'local', 'old', 'new')).toBe(false)
     removeArrangement(store, 'local', 'new')
     expect(readArrangements(store)).toEqual([])

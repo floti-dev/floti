@@ -25,6 +25,8 @@ export interface PanelKeysDeps {
 export interface PanelKeys {
   /** The next key is the panels'. */
   on: boolean
+  /** There is a panel for them to act on: without one only the switcher opens. */
+  hasPanel: boolean
 }
 
 /** Does what the panels' keys say, which main takes from whatever has the keyboard (`main/panelKeys.ts`). */
@@ -34,7 +36,8 @@ export function usePanelKeys(deps: PanelKeysDeps): PanelKeys {
   const run = (command: PanelCommand): void => {
     const { onShow, commit, close, float, keyboardToPanel, onSplit, gap } = deps
     const inFocus = focusedPanel(onShow)
-    if (inFocus === null) return
+    // Those two need no panel, and are the switcher's (`useSwitcher`).
+    if (inFocus === null || command.do === 'switch' || command.do === 'cycle') return
     if (command.do === 'split') {
       onSplit(command.edge)
       return
@@ -68,7 +71,7 @@ export function usePanelKeys(deps: PanelKeysDeps): PanelKeys {
     keyboardToPanel()
   }
 
-  // Told beforehand: while there is nothing to act on, main leaves the key to whatever has the keyboard.
+  // Told beforehand: while there is nothing to act on main takes only the switcher's keys, and under a dialog none.
   const isOverlaid = useOverlayOpen()
   const why = deps.covered ? 'page' : isOverlaid ? 'overlay' : focusedPanel(deps.onShow) === null ? 'no-panel' : undefined
   const isUsable = why === undefined
@@ -80,11 +83,11 @@ export function usePanelKeys(deps: PanelKeysDeps): PanelKeys {
     hear.current = (command, isOn) => {
       // Off with nothing asked: main may have it wrong whether there is anything to act on.
       if (!isOn && command === null) say()
-      const canAct = isUsable && !overlayOpen()
+      const isOpen = !overlayOpen()
       // Drawn, and the keyboard given, before this returns: the next key finds the panel that is marked.
       flushSync(() => {
-        setOn(isOn && canAct)
-        if (canAct && command !== null) run(command)
+        setOn(isOn && isOpen)
+        if (isOpen && isUsable && command !== null) run(command)
       })
     }
   })
@@ -97,5 +100,5 @@ export function usePanelKeys(deps: PanelKeysDeps): PanelKeys {
     []
   )
 
-  return { on }
+  return { on, hasPanel: isUsable }
 }

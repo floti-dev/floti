@@ -1244,14 +1244,34 @@ screen. What agents read is written for them and is not held to this.
   goes to the panel on that side, Shift and an arrow moves the panel, Alt and
   an arrow sizes it, V and H split it (the **Open beside** picker, for what
   goes at the right or below), Z zooms it, F gives it its own window, X closes it and Escape restores the panels
-  while one is zoomed, and else only leaves. It works
-  whatever has the keyboard. Moving and sizing stay on for the next arrow;
+  while one is zoomed, and else only leaves. S opens the switcher, below. It works
+  whatever has the keyboard; with no panel on show, or under a page such as
+  Settings, only S does. Moving and sizing stay on for the next arrow;
   anything else ends it, and a key that means nothing types nothing. Pressed
   twice, the key goes to the program. The status bar names the key at its right,
   after a keyboard icon, in `fg` while it is on and `fg-muted` otherwise; when half a second passes with no next key,
   the keys are listed (`PanelKeyList`) in the window's bottom right corner, over
   a web page too, with the panel they act on. The list takes neither the
   keyboard nor a press's place.
+
+  **The switcher** (`Switcher`), S after that key, goes to any group, or any
+  running session in none, on every connected computer. It is a palette at
+  980px: the field "Find group or session" over tiles, four to a row and fewer
+  in a narrow window. A tile is a small plan of the panels, 136px high, each
+  where it stands, on `fill` (a terminal on `surface-sunken`), with its
+  state or icon and its name at 11px; a strip of tabs is one, named by the tab
+  in front. Under it are the state mark, the name at 500, how long ago it was
+  used, or "Here" on the one on show, and what is in it. What needs the user
+  comes first, then what was used last, and the one used before this is chosen,
+  so S and Enter go back and forth between two. Letters filter by name; one
+  found by a panel in it has that panel on the chosen fill, and Enter goes to
+  that panel. The four arrows move, Enter or a click goes, and Escape or a
+  press outside leaves everything as it was.
+
+  **Ctrl+Shift+Down and Ctrl+Shift+Up go to the next session and the one
+  before** (**Next session**, **Previous session**, General), with no list: the
+  same groups and sessions, in the sidebar's order from top to bottom, and
+  round. Held down, they go on.
 
   Every divider is the gap between two panels, empty at rest, with a short grip
   in the accent under the pointer and a 9px target. Where the panels are joined it

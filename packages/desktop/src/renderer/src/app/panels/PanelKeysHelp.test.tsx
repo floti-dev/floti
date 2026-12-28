@@ -19,3 +19,9 @@ it('lists the keys only for who waits, over a web page too', () => {
   unmount()
   expect(close).toHaveBeenCalledOnce()
 })
+
+it('lists only what needs no panel while there is none', () => {
+  render(<PanelKeysHelp panelKey="Ctrl+Space" panel={null} layer={null} />)
+  act(() => void vi.advanceTimersByTime(LIST_AFTER_MS))
+  expect(screen.getAllByRole('term').map(({ textContent }) => textContent)).toEqual(['Switch session', 'Send to program', 'Cancel'])
+})

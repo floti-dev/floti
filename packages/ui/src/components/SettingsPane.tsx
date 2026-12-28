@@ -76,7 +76,7 @@ import {
   useDraft
 } from './SettingsKit'
 import { IconButton } from './IconButton'
-import { PanelKeySetting, type PanelKeySettingProps } from './PanelKeySetting'
+import { KEY_SETTINGS, PanelKeySetting, type KeySetting, type PanelKeySettingProps } from './PanelKeySetting'
 import { Segmented } from './Segmented'
 import { Switch } from './Switch'
 import { TextInput } from './Field'
@@ -159,8 +159,13 @@ export interface SettingsPaneProps {
   onClearAgentOverride: (backend: string) => void
   /** Starts the guided first run again at step 1, in its own window. */
   onShowWalkthrough: () => void
-  /** The panels' key, and what asks for another. */
-  panelKey: PanelKeySettingProps
+  /** The panels' key and those that go to another session, and what asks for another. */
+  keys: {
+    values: Readonly<Record<KeySetting, string | null>>
+    onChange: (setting: KeySetting, next: string | null) => void
+    record: (setting: KeySetting, onHeard: Parameters<PanelKeySettingProps['record']>[0]) => Promise<string | null>
+    onGiveUp: () => void
+  }
 
   roots: string[]
   /** What the current roots turned up, so "it worked" is visible here. */
@@ -444,7 +449,7 @@ export function SettingsPane({
   onLocateAgent,
   onClearAgentOverride,
   onShowWalkthrough,
-  panelKey,
+  keys,
   roots,
   projectCount,
   scanning,
@@ -571,7 +576,16 @@ export function SettingsPane({
       {section === 'general' && (
         <>
           <Group name="keyboard" title="Keyboard">
-            <PanelKeySetting {...panelKey} />
+            {KEY_SETTINGS.map((setting) => (
+              <PanelKeySetting
+                key={setting}
+                setting={setting}
+                value={keys.values[setting]}
+                onChange={(next) => keys.onChange(setting, next)}
+                record={(onHeard) => keys.record(setting, onHeard)}
+                onGiveUp={keys.onGiveUp}
+              />
+            ))}
           </Group>
           <Group name="walkthrough" title="Walkthrough">
             <Actions>

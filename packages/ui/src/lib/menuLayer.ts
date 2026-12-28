@@ -71,7 +71,7 @@ export interface MenuLayerPort {
 export interface LayerKeys {
   kind: 'keys'
   panelKey: string
-  panel: string
+  panel: string | null
   inWindow?: boolean
   tabs?: boolean
 }

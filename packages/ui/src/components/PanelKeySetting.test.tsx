@@ -1,9 +1,9 @@
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
-import { PanelKeySetting, type PressHeard } from './PanelKeySetting'
+import { PanelKeySetting, type KeySetting, type PressHeard } from './PanelKeySetting'
 
-function show(value: string | null = null) {
+function show(value: string | null = null, setting: KeySetting = 'panelKey') {
   let answer: (key: string | null) => void = () => undefined
   const did = { onChange: vi.fn(), onGiveUp: vi.fn(() => answer(null)) }
   let hear: (heard: PressHeard) => void = () => undefined
@@ -11,7 +11,7 @@ function show(value: string | null = null) {
     hear = onHeard
     return new Promise<string | null>((resolve) => (answer = resolve))
   })
-  return { ...did, record, hear: (held: string, refused: string | null = null) => act(() => hear({ held, refused })), press: (key: string | null) => answer(key), ...render(<PanelKeySetting value={value} record={record} {...did} />) }
+  return { ...did, record, hear: (held: string, refused: string | null = null) => act(() => hear({ held, refused })), press: (key: string | null) => answer(key), ...render(<PanelKeySetting setting={setting} value={value} record={record} {...did} />) }
 }
 
 it('takes the next key pressed', async () => {
@@ -56,6 +56,15 @@ it('shows the modifiers that are down, and says which key it refuses while it wa
   await screen.findByRole('button', { name: 'Ctrl+Space' })
   expect(onChange).toHaveBeenCalledExactlyOnceWith('Ctrl+KeyB')
   expect(screen.queryByText('Ctrl+C can’t be used')).toBeNull()
+})
+
+it.each([
+  ['nextSessionKey', 'Next session', 'Ctrl+Shift+↓'],
+  ['previousSessionKey', 'Previous session', 'Ctrl+Shift+↑']
+] as const)('is each key that goes to a session too: %s', (setting, label, key) => {
+  show(null, setting)
+  screen.getByText(label)
+  screen.getByRole('button', { name: key })
 })
 
 it('goes back to the default', async () => {

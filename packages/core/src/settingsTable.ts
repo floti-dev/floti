@@ -1,5 +1,5 @@
 import { BROWSER_SEARCH_ENGINES, browserSearchName, type BrowserSearch } from './browser/reach'
-import { DEFAULT_PANEL_KEY, isPanelKey, MAC_PANEL_KEY } from './panelKey'
+import { DEFAULT_NEXT_SESSION_KEY, DEFAULT_PANEL_KEY, DEFAULT_PREVIOUS_SESSION_KEY, isPanelKey, isSessionKey, MAC_PANEL_KEY } from './panelKey'
 import { GREY_MESSAGES, THEME_ID_MAX_LENGTH, THEME_ID_PATTERN } from './theme/themes'
 import {
   AGENT_CHILDREN_PER_PARENT,
@@ -98,6 +98,8 @@ export type SettingValues =
   | { kind: 'pushRelay' }
   /** Null for the OS's standard key, or a key with its modifiers, as `panelKey.ts` writes it. */
   | { kind: 'key' }
+  /** As a key, and an arrow too. Null for `standard`. */
+  | { kind: 'sessionKey'; standard: string }
   /** A list of absolute paths, at most `most` of them, and each once where `unique` says so. */
   | { kind: 'folders'; most: number | null; unique: boolean }
 
@@ -192,6 +194,22 @@ function build(): readonly SettingEntry[] {
         'Press it, then another key: an arrow goes to a panel, and the rest are listed if you wait. Press it twice to send it to the program.',
       section: 'general',
       values: { kind: 'key' }
+    }),
+    plain({
+      key: 'nextSessionKey',
+      label: 'Next session',
+      description: 'Goes to the next group or session in the order of the sidebar.',
+      hint: null,
+      section: 'general',
+      values: { kind: 'sessionKey', standard: DEFAULT_NEXT_SESSION_KEY }
+    }),
+    plain({
+      key: 'previousSessionKey',
+      label: 'Previous session',
+      description: 'Goes to the group or session before this one in the order of the sidebar.',
+      hint: null,
+      section: 'general',
+      values: { kind: 'sessionKey', standard: DEFAULT_PREVIOUS_SESSION_KEY }
     }),
 
     plain({
@@ -739,6 +757,8 @@ export function describeSettingValues(values: SettingValues): string {
       return 'a relay’s https:// address'
     case 'key':
       return `null for the standard key (${DEFAULT_PANEL_KEY}, on a Mac ${MAC_PANEL_KEY}), or Ctrl, Alt, Shift and Meta in that order and then the key by its place on a US keyboard, such as Ctrl+Shift+KeyB, or a function key; no arrow, and none terminals need, such as Ctrl+KeyC`
+    case 'sessionKey':
+      return `null for the standard key (${values.standard}), or Ctrl, Alt, Shift and Meta in that order and then the key by its place on a US keyboard, such as Ctrl+Shift+KeyB or Alt+ArrowDown, or a function key; none terminals need, such as Ctrl+KeyC`
     case 'folders':
       return `a list of ${values.most === null ? '' : `at most ${String(values.most)} `}absolute folder paths${values.unique ? ', each once' : ''}`
   }
@@ -790,6 +810,8 @@ export function settingValueProblem(values: SettingValues, value: unknown): stri
         return typeof value === 'string' && isPushRelay(value)
       case 'key':
         return value === null || (typeof value === 'string' && isPanelKey(value))
+      case 'sessionKey':
+        return value === null || (typeof value === 'string' && isSessionKey(value))
       case 'folders': {
         if (!Array.isArray(value)) return false
         if (values.most !== null && value.length > values.most) return false
@@ -818,7 +840,7 @@ export function settingValueWords(values: SettingValues, value: unknown): string
     if (values.kind === 'accent' || values.kind === 'message') return 'the theme’s own'
     if (values.kind === 'font') return 'the default fonts'
     if (values.kind === 'program') return 'found by Floti'
-    if (values.kind === 'key') return 'the standard key'
+    if (values.kind === 'key' || values.kind === 'sessionKey') return 'the standard key'
   }
   if (Array.isArray(value)) return value.length === 0 ? 'none' : value.join(', ')
   if (values.kind === 'programs' && typeof value === 'object' && value !== null) {

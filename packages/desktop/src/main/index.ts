@@ -18,6 +18,8 @@ import { appCommandBrowserCommand, browserKeyCommand } from '../shared/browserKe
 import {
   addPluginFolder,
   openBrowserHistory,
+  DEFAULT_NEXT_SESSION_KEY,
+  DEFAULT_PREVIOUS_SESSION_KEY,
   panelKeyIn,
   pluginThemeOf,
   quitEndsSessions,
@@ -710,6 +712,10 @@ function startApp(options: AppOptions = {}): void {
   /** The panels' key and the ones after it, taken before what has the keyboard sees them. */
   const panelKeys = createPanelKeys({
     panelKey: () => panelKeyIn(services.settings.panelKey, process.platform === 'darwin'),
+    sessionKeys: () => ({
+      next: services.settings.nextSessionKey ?? DEFAULT_NEXT_SESSION_KEY,
+      previous: services.settings.previousSessionKey ?? DEFAULT_PREVIOUS_SESSION_KEY
+    }),
     window: () => (win === null || win.isDestroyed() ? null : win.webContents),
     panelWindow: (contents) => panelWindows.nameOf(contents),
     zoom: (name) => panelWindows.zoom(name),

@@ -97,6 +97,8 @@ export interface ArrangementsState {
   groups: ReadonlyMap<string, { host: string; group: string; arrangement: Arrangement }>
   /** What a group was left as here, by the last run or this one, or undefined. */
   groupLeft: (host: string, group: string) => Arrangement | undefined
+  /** When a group's or a session's arrangement was last used before this run, by its owner (`ownerOf`, `groupOwner`), or null where that is not known. */
+  usedBefore: (host: string, owner: string) => number | null
   /** The tabs an earlier build left with no session, by their host, until they are opened: a group (`OPEN_BEFORE`). */
   openBefore: ReadonlyMap<string, Arrangement>
   /** What is open with no session, by its host: held by this window, or as the last run left it. */
@@ -575,6 +577,7 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       group: onShow?.group ?? null,
       groups,
       groupLeft,
+      usedBefore: kept.usedAt,
       openBefore,
       loose,
       terminalsOfSessions,
@@ -606,6 +609,6 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       showLast,
       reveal
     }),
-    [window, out, now, left, ownOf, onShow, groups, groupLeft, openBefore, loose, terminalsOfSessions, wantsLast, change, commit, commitHeld, commitAt, showGroupHere, makeGroup, showLooseHere, closeLooseHere, closeAt, removeLoose, show, showPanel, showBeside, open, openForSession, replace, showLast, reveal]
+    [window, kept, out, now, left, ownOf, onShow, groups, groupLeft, openBefore, loose, terminalsOfSessions, wantsLast, change, commit, commitHeld, commitAt, showGroupHere, makeGroup, showLooseHere, closeLooseHere, closeAt, removeLoose, show, showPanel, showBeside, open, openForSession, replace, showLast, reveal]
   )
 }

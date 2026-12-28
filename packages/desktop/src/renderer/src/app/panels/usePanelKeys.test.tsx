@@ -86,7 +86,7 @@ it('closes the panel in focus, and asks what a split shows', () => {
   expect(onSplit).toHaveBeenCalledExactlyOnceWith('bottom')
 })
 
-it('is on until main says it is not, and main hears that there is nothing to act on under a page over the panels', () => {
+it('is on until main says it is not, and has no panel to act on under a page over the panels, which main hears', () => {
   const { press, keys } = show(two)
   press(null, true)
   expect(keys().on).toBe(true)
@@ -96,7 +96,7 @@ it('is on until main says it is not, and main hears that there is nothing to act
   bridge.clearRecords()
   const covered = show(two, true)
   covered.press(null, true)
-  expect(covered.keys().on).toBe(false)
+  expect(covered.keys()).toEqual({ on: true, hasPanel: false })
   covered.press({ do: 'close' })
   expect(covered.close).not.toHaveBeenCalled()
   expect(bridge.sent('panelKeys:usable')).toEqual([{ isUsable: false, why: 'page' }])

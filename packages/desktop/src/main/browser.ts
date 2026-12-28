@@ -550,7 +550,7 @@ export interface BrowserHostOptions {
   onPagePress?: (id: number) => void
   /** A person's input of type `type` reached a page; never an agent's (`lastUse.ts`). */
   onPageInput?: (type: string) => void
-  /** A key a person pressed in a page, before the page and the browser's own keys. True when it was taken. */
+  /** A key a person pressed or let go in a page, before the page and the browser's own keys. True when it was taken. */
   onPageKey?: (contents: WebContents, event: { preventDefault: () => void }, input: Input) => boolean
 }
 
@@ -1660,8 +1660,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
      */
     wc.on('before-input-event', (event, input) => {
       if (entry.agentInput === 0) options.onPageInput?.(input.type)
-      if (input.type !== 'keyDown' || entry.agentInput > 0) return
-      if (options.onPageKey?.(wc, event, input) === true) return
+      if (entry.agentInput > 0 || options.onPageKey?.(wc, event, input) === true || input.type !== 'keyDown') return
       const command = browserKeyCommand(input, platform)
       if (command === null) return
       // Escape is the browser's only while there is a load to stop. Otherwise

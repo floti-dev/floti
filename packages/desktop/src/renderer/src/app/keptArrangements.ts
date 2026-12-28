@@ -46,6 +46,8 @@ export interface EarlierTabs extends TabFacts {
 export interface KeptArrangements {
   /** What the last run left for this owner, or this one since. */
   get: (host: string, owner: string) => Arrangement | undefined
+  /** When what is kept for this owner was last changed or shown, as it was read, or null where that is not known. */
+  usedAt: (host: string, owner: string) => number | null
   /** What is kept for this owner on each host, by the host. */
   onHosts: (owner: string) => Map<string, Arrangement>
   /** Everything kept, whoever's it is, but what is under these names (`keptName`). */
@@ -80,6 +82,7 @@ export function createKeptArrangements(bridge: Pick<DesktopBridge, 'invoke'>): K
   /** The one changed last is last. */
   let kept: KeptMap = new Map()
   let order: Array<{ host: string; owner: string }> = []
+  const usedAt = new Map<string, number>()
   /** What is written, as JSON, by name. */
   const written = new Map<string, string>()
   /** The owner each arrangement of the window was last written for, by its key. */
@@ -108,6 +111,7 @@ export function createKeptArrangements(bridge: Pick<DesktopBridge, 'invoke'>): K
   return {
     get: (host, owner) => kept.get(keptName(host, owner)),
     owners: () => order,
+    usedAt: (host, owner) => usedAt.get(keptName(host, owner)) ?? null,
     onHosts: (owner) =>
       new Map(
         [...kept].flatMap(([name, arrangement]) => {
@@ -145,7 +149,8 @@ export function createKeptArrangements(bridge: Pick<DesktopBridge, 'invoke'>): K
     read: async () => {
       const read = await bridge.invoke('ownArrangements:read')
       order = read.kept.map(({ host, owner }) => ({ host, owner }))
-      for (const { host, owner, layout } of [...read.kept].reverse()) {
+      for (const { host, owner, layout, usedAt: at } of [...read.kept].reverse()) {
+        if (at !== undefined) usedAt.set(keptName(host, owner), at)
         kept.set(keptName(host, owner), fromSavedArrangement(layout))
         written.set(keptName(host, owner), JSON.stringify(layout))
       }

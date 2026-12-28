@@ -1892,6 +1892,9 @@ export interface AppSettings {
 
   /** The key Floti takes for its panels, as `panelKey.ts` writes it. Null for this OS's standard one. */
   panelKey: string | null
+  /** The key that goes to the next group or session in the sidebar's order, and the one that goes to the one before. Null for the standard one. */
+  nextSessionKey: string | null
+  previousSessionKey: string | null
 
   /**
    * Destinations taken off the rail, by a right-click on it.
@@ -2374,6 +2377,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // Off, following the config editor rather than the prose one - see the field.
   filesWrap: false,
   panelKey: null,
+  nextSessionKey: null,
+  previousSessionKey: null,
   railHidden: [],
   transcriptArchiveMaxBytes: TRANSCRIPT_ARCHIVE_BYTES.default,
   updateCheck: true,

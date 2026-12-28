@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type JSX } from 'react'
-import { panelKeyIn, panelKeyLabel, settingEntry, settingHint } from '@floti/core/types'
+import { DEFAULT_NEXT_SESSION_KEY, DEFAULT_PREVIOUS_SESSION_KEY, panelKeyIn, panelKeyLabel, settingEntry, settingHint } from '@floti/core/types'
 import { isElement, useOwnWindow } from '../lib/ownWindow'
 import { isMac } from '../lib/platform'
 import { Action, Row } from './SettingsKit'
@@ -12,7 +12,15 @@ export interface PressHeard {
   refused: string | null
 }
 
+/** The settings that are a key pressed to choose it. */
+export const KEY_SETTINGS = ['panelKey', 'nextSessionKey', 'previousSessionKey'] as const
+export type KeySetting = (typeof KEY_SETTINGS)[number]
+
+const standardKey = (setting: KeySetting): string =>
+  setting === 'panelKey' ? panelKeyIn(null, isMac()) : setting === 'nextSessionKey' ? DEFAULT_NEXT_SESSION_KEY : DEFAULT_PREVIOUS_SESSION_KEY
+
 export interface PanelKeySettingProps {
+  setting: KeySetting
   /** Null for the standard key. */
   value: string | null
   onChange: (next: string | null) => void
@@ -22,8 +30,10 @@ export interface PanelKeySettingProps {
   onGiveUp: () => void
 }
 
-/** The panels' key, changed by pressing another. */
-export function PanelKeySetting({ value, onChange, record, onGiveUp }: PanelKeySettingProps): JSX.Element {
+/** One of Floti's own keys, changed by pressing another. */
+export function PanelKeySetting({ setting, value, onChange, record, onGiveUp }: PanelKeySettingProps): JSX.Element {
+  const standard = standardKey(setting)
+  const now = value ?? standard
   const [isRecording, setIsRecording] = useState(false)
   const [held, setHeld] = useState('')
   /** The last key pressed that cannot be it. */
@@ -66,14 +76,14 @@ export function PanelKeySetting({ value, onChange, record, onGiveUp }: PanelKeyS
       (key) => {
         end()
         if (key === null) return
-        const next = key === panelKeyIn(null, isMac()) ? null : key
+        const next = key === standard ? null : key
         if (next !== value) onChange(next)
       },
       () => end()
     )
   }
   return (
-    <Row label={settingEntry('panelKey').label} hint={settingHint('panelKey')}>
+    <Row label={settingEntry(setting).label} hint={settingHint(setting)}>
       <div className="flex items-center gap-2" aria-live="polite">
         {refused !== null && <span className="text-secondary text-fg-muted">{panelKeyLabel(refused, isMac())} can’t be used</span>}
         {value !== null && !isRecording && (
@@ -81,8 +91,8 @@ export function PanelKeySetting({ value, onChange, record, onGiveUp }: PanelKeyS
             Reset
           </Action>
         )}
-        <Action data-settings-panel-key={panelKeyIn(value, isMac())} title={isRecording ? undefined : 'Change'} onClick={start}>
-          {isRecording ? (held === '' ? 'Press a key…' : `${panelKeyLabel(held, isMac())}…`) : panelKeyLabel(panelKeyIn(value, isMac()), isMac())}
+        <Action data-settings-panel-key={now} title={isRecording ? undefined : 'Change'} onClick={start}>
+          {isRecording ? (held === '' ? 'Press a key…' : `${panelKeyLabel(held, isMac())}…`) : panelKeyLabel(now, isMac())}
         </Action>
       </div>
     </Row>

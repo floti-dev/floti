@@ -13,13 +13,19 @@ export type PanelCommand =
   | { do: 'close' }
   /** Gives the panels their places back while one is zoomed. */
   | { do: 'restore' }
+  /** Opens the switcher, whatever is on show. */
+  | { do: 'switch' }
+  /** Goes to the next group or session, or the one before. It follows no other key. */
+  | { do: 'cycle'; step: 1 | -1 }
 
 /** Main to the window: whether the next key is the panels', and what the one just pressed asks for. */
 export interface PanelKeysState {
   on: boolean
   command: PanelCommand | null
-  /** The panel window it was pressed in, by its name. Absent for Floti's. */
+  /** The panel window that is to act on it, by its name. Absent for Floti's. */
   window?: string
+  /** The panel window it was pressed in, where Floti's acts on it. */
+  from?: string
 }
 
 /** Main to the window, while a new key is asked for. */
@@ -30,7 +36,7 @@ export interface PanelKeyHeard {
   refused: string | null
 }
 
-/** The window to main: whether the keys after the panels' key have something to act on there, and what keeps them from it while they have not. */
+/** The window to main: whether the keys after the panels' key have a panel to act on there, and what keeps them from it while they have not. The switcher and the keys that go to the next session need none, and only an `overlay` keeps them. */
 export interface PanelKeysUsable {
   isUsable: boolean
   why?: 'page' | 'overlay' | 'no-panel'
@@ -50,7 +56,8 @@ const LETTERS: Readonly<Record<string, PanelCommand>> = {
   h: { do: 'split', edge: 'bottom' },
   z: { do: 'zoom' },
   f: { do: 'float' },
-  x: { do: 'close' }
+  x: { do: 'close' },
+  s: { do: 'switch' }
 }
 
 /** The letter on the key: what it types, or, where an input method or another script has it, its place on the keyboard. */
