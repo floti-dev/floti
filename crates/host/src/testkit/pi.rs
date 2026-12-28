@@ -108,6 +108,12 @@ impl FakePi {
         self.write("fake-models.txt", &table);
     }
 
+    /// Signs it in to `providers` and to nothing else.
+    pub fn sign_in_to(&self, providers: &[&str]) {
+        let ready = serde_json::to_string(providers).expect("a list");
+        self.write("fake-ready.json", &ready);
+    }
+
     /// Leaves it with no provider set up, and so no model.
     pub fn sign_out(&self) {
         self.write("fake-signed-out", "");

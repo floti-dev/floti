@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 40 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 41 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -3302,6 +3302,31 @@ export type PanelShows = { "kind": "file", path: string, } | { "kind": "page", a
 export type PermissionMode = "acceptEdits" | "auto" | "bypassPermissions" | "manual" | "dontAsk" | "plan";
 
 /**
+ * One of Pi's files.
+ */
+export type PiFile = { path: string, 
+/**
+ * Why Pi ignores it, or null where it does not. Nothing is written to it
+ * meanwhile, and what it holds is not listed.
+ */
+problem: PiFileProblem | null, };
+
+export type PiFileProblem = { 
+/**
+ * The line it is on, from 1, or null for the whole file.
+ */
+line: number | null, 
+/**
+ * What is wrong, as a sentence. It quotes nothing of the file but names.
+ */
+message: string, };
+
+/**
+ * A server's key, as far as anybody is told it.
+ */
+export type PiKey = { "kind": "none" } | { "kind": "variable", name: string, } | { "kind": "command" } | { "kind": "set" };
+
+/**
  * Options of Pi's own for one launch, kept in a profile or a role (protocol
  * 4.40). They go with the launch alone and change none of Pi's settings;
  * another backend's launch takes none of them.
@@ -3323,6 +3348,214 @@ tools: Array<string>,
  * a model's id or a pattern. Empty leaves them to Pi's own settings.
  */
 models: Array<string>, };
+
+/**
+ * What a form for a server starts from.
+ */
+export type PiPreset = { id: string, name: string, 
+/**
+ * Where it listens unless it was told otherwise; empty for none.
+ */
+baseUrl: string, api: string, developerRole: boolean, reasoningEffort: boolean, };
+
+export type PiProbeRequest = { 
+/**
+ * The server being changed, whose key is used where `key` is null and
+ * the address is still on its host; null for a new one.
+ */
+id: string | null, baseUrl: string, api: string, 
+/**
+ * As in [`PiServerDraft`].
+ */
+key: string | null, };
+
+/**
+ * What a server answered.
+ */
+export type PiProbed = { 
+/**
+ * The address as Pi takes it.
+ */
+baseUrl: string, 
+/**
+ * Its models, each with the context window where the server says it.
+ */
+models: Array<PiServerModel>, };
+
+/**
+ * A provider Pi knows by itself.
+ */
+export type PiProvider = { id: string, name: string, 
+/**
+ * Whether it is signed in, by an account or a key; null where Pi could
+ * not say.
+ */
+signedIn: boolean | null, 
+/**
+ * Whether a list shows it before the rest.
+ */
+common: boolean, };
+
+export type PiRan = { 
+/**
+ * The plain terminal it runs in, or null where it has ended.
+ */
+terminal: PiTerminal | null, 
+/**
+ * What `piSetup:undo` takes, or null where it cannot be undone.
+ */
+undo: number | null, };
+
+/**
+ * One of Pi's own commands.
+ */
+export type PiRun = { "command": "signIn", provider: string, } | { "command": "install", source: string, } | { "command": "remove", source: string, } | { "command": "updatePackages" } | { "command": "refreshModels" };
+
+export type PiRunRequest = { run: PiRun, 
+/**
+ * The size of the terminal it may run in.
+ */
+cols: number, rows: number, };
+
+/**
+ * A server of the user's own in `models.json`.
+ */
+export type PiServer = { 
+/**
+ * Its key in the file, which its models' names begin with.
+ */
+id: string, name: string, 
+/**
+ * Its address, without a password one may hold.
+ */
+baseUrl: string, 
+/**
+ * How it is spoken to, as Pi names it: `openai-completions`,
+ * `anthropic-messages`. Empty where the file does not say.
+ */
+api: string, key: PiKey, 
+/**
+ * Whether it takes system messages in OpenAI's `developer` role.
+ */
+developerRole: boolean, 
+/**
+ * Whether it takes OpenAI's `reasoning_effort`.
+ */
+reasoningEffort: boolean, 
+/**
+ * Its chat models.
+ */
+models: Array<PiServerModel>, };
+
+/**
+ * A server to add or change.
+ */
+export type PiServerDraft = { 
+/**
+ * The one it changes, or null for a new one, whose id is made of its
+ * name.
+ */
+id: string | null, name: string, baseUrl: string, api: string, 
+/**
+ * `$NAME` for a variable, `!command` for a command, or empty for none;
+ * null keeps the one it has. Anything else is refused: Floti takes no
+ * key.
+ */
+key: string | null, developerRole: boolean, reasoningEffort: boolean, 
+/**
+ * All its chat models: one left out is taken away.
+ */
+models: Array<PiServerModel>, };
+
+/**
+ * One model of a server.
+ */
+export type PiServerModel = { id: string, 
+/**
+ * In tokens; null leaves it to Pi, which takes 128000.
+ */
+contextWindow: number | null, 
+/**
+ * The longest answer, in tokens; null leaves it to Pi, which takes 16384.
+ */
+maxTokens: number | null, 
+/**
+ * Whether it thinks.
+ */
+reasoning: boolean, };
+
+export type PiServerNamed = { id: string, };
+
+/**
+ * A change to `settings.json`: what is null stays.
+ */
+export type PiSettingsPatch = { 
+/**
+ * The models Pi switches between, whole; empty for all of them.
+ */
+favorites: Array<string> | null, tools: Array<PiSwitch> | null, extensions: Array<PiSwitch> | null, };
+
+/**
+ * Pi's configuration as its files have it.
+ */
+export type PiSetup = { 
+/**
+ * `models.json`, which holds the servers.
+ */
+modelsFile: PiFile, 
+/**
+ * `settings.json`, which holds the rest.
+ */
+settingsFile: PiFile, 
+/**
+ * The servers of the user's own, in the file's order.
+ */
+servers: Array<PiServer>, 
+/**
+ * The kinds of server a form starts from.
+ */
+presets: Array<PiPreset>, 
+/**
+ * The models Pi switches between, as written: ids or patterns.
+ */
+favorites: Array<string>, 
+/**
+ * Pi's built-in tools, each on or off for a new session.
+ */
+tools: Array<PiSwitch>, 
+/**
+ * Pi's built-in extensions.
+ */
+extensions: Array<PiSwitch>, 
+/**
+ * The packages installed for the user, as written.
+ */
+packages: Array<string>, };
+
+/**
+ * What a change came to.
+ */
+export type PiSetupWrote = { setup: PiSetup, 
+/**
+ * What `piSetup:undo` takes, or null where nothing changed.
+ */
+undo: number | null, };
+
+/**
+ * Something that is on or off.
+ */
+export type PiSwitch = { id: string, on: boolean, };
+
+/**
+ * A plain terminal, as `pterm:list` names it.
+ */
+export type PiTerminal = { id: number, startedAtMs: number, 
+/**
+ * The folder it is in.
+ */
+folder: string, };
+
+export type PiUndo = { undo: number, };
 
 /**
  * A picture, or the part of it from an offset. A client reads from
@@ -6314,6 +6547,14 @@ export interface RequestChannels {
   "phones:code": { request: null; response: ShownCode; capability: null };
   "phones:codeEnd": { request: null; response: null; capability: null };
   "phones:remove": { request: RemovePhone; response: null; capability: null };
+  "piSetup:change": { request: PiSettingsPatch; response: PiSetupWrote; capability: null };
+  "piSetup:get": { request: null; response: PiSetup; capability: null };
+  "piSetup:probe": { request: PiProbeRequest; response: PiProbed; capability: null };
+  "piSetup:providers": { request: null; response: Array<PiProvider>; capability: null };
+  "piSetup:removeServer": { request: PiServerNamed; response: PiSetupWrote; capability: null };
+  "piSetup:run": { request: PiRunRequest; response: PiRan; capability: null };
+  "piSetup:saveServer": { request: PiServerDraft; response: PiSetupWrote; capability: null };
+  "piSetup:undo": { request: PiUndo; response: PiSetup; capability: null };
   "plugins:add": { request: PluginAddRequest; response: PluginAddResult; capability: null };
   "plugins:answer": { request: PluginAnswerRequest; response: null; capability: "pluginPages" };
   "plugins:call": { request: PluginCallRequest; response: PluginCallOutcome; capability: "pluginPages" };
@@ -6427,6 +6668,7 @@ export interface EventChannels {
   "notices:changed": { event: Array<StandingNotice>; snapshot: Array<StandingNotice>; capability: null };
   "panels:list": { event: KeptPanels; snapshot: KeptPanels; capability: null };
   "phones:state": { event: Array<AddedPhone>; snapshot: Array<AddedPhone>; capability: null };
+  "piSetup:changed": { event: null; snapshot: null; capability: null };
   "plugins:changed": { event: Array<PluginInfo>; snapshot: Array<PluginInfo>; capability: null };
   "plugins:deliver": { event: PluginDelivery; snapshot: null; capability: "pluginPages" };
   "plugins:ui": { event: PluginUiRequest; snapshot: null; capability: "pluginPages" };
@@ -6554,6 +6796,15 @@ export const CHANNELS = [
   { name: "phones:codeEnd", kind: "request", capability: null },
   { name: "phones:remove", kind: "request", capability: null },
   { name: "phones:state", kind: "event", capability: null },
+  { name: "piSetup:change", kind: "request", capability: null },
+  { name: "piSetup:changed", kind: "event", capability: null },
+  { name: "piSetup:get", kind: "request", capability: null },
+  { name: "piSetup:probe", kind: "request", capability: null },
+  { name: "piSetup:providers", kind: "request", capability: null },
+  { name: "piSetup:removeServer", kind: "request", capability: null },
+  { name: "piSetup:run", kind: "request", capability: null },
+  { name: "piSetup:saveServer", kind: "request", capability: null },
+  { name: "piSetup:undo", kind: "request", capability: null },
   { name: "plugins:add", kind: "request", capability: null },
   { name: "plugins:answer", kind: "request", capability: "pluginPages" },
   { name: "plugins:call", kind: "request", capability: "pluginPages" },

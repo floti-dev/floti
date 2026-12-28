@@ -48,6 +48,15 @@ impl Identity {
     }
 }
 
+/// `source`, as an entry of the settings in `folder` names it, in a form that
+/// names the same package from any folder.
+pub fn from_anywhere(source: &str, folder: &Path) -> String {
+    match Identity::of(source, folder) {
+        Identity::Local(path) => path.to_string_lossy().into_owned(),
+        _ => source.trim().to_owned(),
+    }
+}
+
 /// The host and path of the repository at `url`, in any form Pi takes one:
 /// without who signs in, the port, the ref or `.git`.
 fn repository(url: &str) -> String {

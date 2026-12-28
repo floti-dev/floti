@@ -47,6 +47,7 @@
 //! - [`route`]: how the host is reached from anywhere (`route:state`,
 //!   `route:newAddress`).
 //! - [`phones`]: the phones added by a code (`phones:*`).
+//! - [`pi_setup`]: Pi's own configuration (`piSetup:*`).
 //! - [`push`]: the phones told of their sessions while they are not connected
 //!   (`push:register`, `push:unregister`).
 //! - [`shares`]: the web pages sessions serve, shared on the user's tailnet
@@ -76,6 +77,7 @@ mod history;
 mod notices;
 mod panels;
 mod phones;
+mod pi_setup;
 mod plugins;
 mod profiles;
 mod push;
@@ -433,6 +435,7 @@ impl Features {
         let phones = added.phones().clone();
         features.push(Box::new(added));
         features.push(Box::new(push));
+        features.push(Box::new(pi_setup::PiSetupFeature::new(&context)));
         let kept = artifacts::Artifacts::new(&context, &data)?;
         let artifacts = Arc::clone(kept.book());
         features.push(Box::new(kept));

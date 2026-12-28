@@ -216,6 +216,12 @@ pub trait AgentBackend: Send + Sync {
         None
     }
 
+    /// Pi, where this is it: what its page and its tools set up
+    /// ([`pi::setup`]).
+    fn as_pi(&self) -> Option<&PiBackend> {
+        None
+    }
+
     /// The agent's executable as setup sees it: where the host finds it, the
     /// version it reports, and one the user chose instead.
     fn executable(&self) -> Option<&dyn ExecutableSetup> {

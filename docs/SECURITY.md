@@ -52,9 +52,16 @@ together. The agent tools listener's token and origin rules are in
   `/login` for Pi). Pi has no status command: it is signed in where
   `pi --offline --list-models` lists a model. Its credentials are `auth.json`
   and `mcp-auth.json` in its folder (`~/.pi/agent`), never opened; only the
-  time `auth.json` last changed is looked at. Its `models.json` may hold a key
-  beside the models: Floti reads the models' thinking levels there and
-  nothing else, and keeps and logs none of the rest.
+  time `auth.json` last changed is looked at. Whether a provider is signed in
+  is `pi auth check --no-refresh`, never with `--credentials`, and signing in
+  is `pi auth login` in a terminal of the user's.
+- A launch never writes under `~/.pi/agent`. An action of the user or of an
+  agent of theirs may write Pi's `models.json` and `settings.json` and run
+  Pi's own commands (`agent/pi/setup`). `models.json` may hold a key: Floti
+  takes one only as a variable's name or a command, tells one that is written
+  there as "set", and sends it only to the server it is for, when that server
+  is asked for its models. What undoes a change holds the file's text, so it
+  stays in the host's memory and a client gets a number for it.
 - `~/.claude/sessions` keeps a `<pid>.<sha256>.key` credential beside every
   `<pid>.json`. The host's Claude Code status reader
   (`agent/claude_code/status.rs`) reads `.json` files only; never widen it.

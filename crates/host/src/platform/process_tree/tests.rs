@@ -282,7 +282,11 @@ const NO_WINDOW_MARKS: [&str; 6] = [
 ];
 
 /// The starts that need none of them, by file, and why.
-const OPENS_NO_CONSOLE: [(&str, &str); 3] = [
+const OPENS_NO_CONSOLE: [(&str, &str); 4] = [
+    (
+        "shown_command.rs",
+        "a command in the terminal its caller runs in, whose console it takes",
+    ),
     (
         "platform/installs/windows.rs",
         "the desktop app's installer, a GUI program, which has no console",

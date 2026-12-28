@@ -766,7 +766,10 @@ fn create_file(path: &Path, text: &str) -> io::Result<()> {
 }
 
 /// [`create_file`], with the text written beside the file by `write`.
-fn create_with(path: &Path, write: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
+pub(crate) fn create_with(
+    path: &Path,
+    write: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -786,7 +789,10 @@ fn replace_file(path: &Path, text: &str) -> io::Result<()> {
 }
 
 /// [`replace_file`], with the text written beside the file by `write`.
-fn replace_with(path: &Path, write: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
+pub(crate) fn replace_with(
+    path: &Path,
+    write: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
     let target = if is_link(path) {
         std::fs::canonicalize(path)?
     } else {

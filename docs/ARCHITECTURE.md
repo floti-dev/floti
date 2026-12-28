@@ -1482,7 +1482,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     give, and the prompt behind `--`. A profile's and a role's extensions are
     an `-e` each, less those of a package Pi has installed (`packages.rs`):
     it loads that itself, and does not start with a tool registered twice.
-    Its folder, `~/.pi/agent`, is read-only to Floti.
+    A launch writes nothing in its folder, `~/.pi/agent`.
   - Modes: Floti's table through the hook. Pi has nothing that judges a call
     for Auto, so Auto is not offered, and a child nobody attends runs in
     Don't ask.
@@ -1500,6 +1500,17 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   - Version: `pi --version` against `TESTED_VERSIONS` (1.11.0 up to 1.13.0).
   - Status is its own OSC 7501 reports, which it writes because the launch
     sets `PI_PROGRAM_STATUS=1`.
+  - Setup (`agent/pi/setup`, `piSetup:*`): the servers in `models.json`, the
+    choices in `settings.json` and Pi's packages, changed only when the user
+    or an agent of theirs asks. A change reads the file afresh, edits only the
+    bytes of what it changes, is checked whole by Pi's own rules and replaces
+    the file in one step, `settings.json` under the lock Pi takes for it. A
+    file Pi would ignore is told by its line and never written. A server is
+    asked for its models from the host. A command a person has to watch or
+    answer (`auth login`, `install`, `update --extensions`) runs in a plain
+    terminal through `floti shown-command`, which keeps one that failed open;
+    the rest run windowless. Each change is answered with a number that
+    undoes it while the host runs and the file has not changed since.
   - Turns: a bracketed paste, a 250 ms pause and Enter; one Escape stops.
     Ctrl+C is never sent.
   - No session inherits what Pi sets for the programs it runs
@@ -1807,7 +1818,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
 ## Agent config
 
 - Every agent's config directory (`~/.claude` for Claude Code) is read-only to
-  Floti; the agent's own commands (`/config`, `/mcp`, `/hooks`, `/agents` for
+  Floti, but for the two files of Pi's that its page and tools change; the
+  agent's own commands (`/config`, `/mcp`, `/hooks`, `/agents` for
   Claude Code) edit it. What composition reads of it - the scopes and trees a
   template imports from, and the view of what a profile composes - is
   `config:scopes`, `config:tree` and `config:effective`
@@ -1840,7 +1852,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   (and the settings and hooks in it), `CLAUDE.md` and `.mcp.json`; Codex's
   `AGENTS.md`, `.agents/` and `.codex/`; Antigravity's `AGENTS.md`,
   `GEMINI.md` and `.agents/` (and `.agent/` and `_agents/`, which agy reads
-  as the same folder); Pi's `AGENTS.md`, `.agents/` and `.pi/`. Discovery takes a folder as a project
+  as the same folder); Pi's `AGENTS.md`, `.agents/` and `.pi/` (and what is in
+  it). Discovery takes a folder as a project
   for `.git` or any of those at its top level, from every backend the host
   runs (`discovery/inventory.rs`, `AgentProjects`), and never lists inside a
   marker. The inventory carries one `BackendInventory` for each backend with

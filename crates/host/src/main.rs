@@ -138,6 +138,16 @@ fn main() -> ExitCode {
             _ => usage(),
         };
     }
+    // What a plain terminal runs a command of Pi's through.
+    if args
+        .first()
+        .is_some_and(|first| first == floti_host::shown_command::SUBCOMMAND)
+    {
+        return match &args[1..] {
+            [program, args @ ..] => ExitCode::from(floti_host::shown_command::run(program, args)),
+            _ => usage(),
+        };
+    }
     if args.first().is_some_and(|first| first == "keeper") {
         return match &args[1..] {
             [data, runtime] if !data.is_empty() && !runtime.is_empty() => {

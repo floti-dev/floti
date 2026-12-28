@@ -97,6 +97,7 @@ pub mod devices;
 pub mod host;
 pub mod panels;
 pub mod phones;
+pub mod pi_setup;
 pub mod plugins;
 pub mod push;
 pub mod route;
@@ -129,4 +130,5 @@ pub fn declare(catalogue: &mut Catalogue) {
     panels::declare(catalogue);
     push::declare(catalogue);
     phones::declare(catalogue);
+    pi_setup::declare(catalogue);
 }
