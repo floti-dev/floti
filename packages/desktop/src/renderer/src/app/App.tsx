@@ -1278,9 +1278,9 @@ export function App(): JSX.Element {
             : pluginsOn(host).get(plugin)?.tabs[tab] !== undefined,
       });
       if (remote !== undefined) return remote;
-      // One drawn here stays, ended or not, and while a new shell opens in
-      // place of a lost one; one from the last run is there
-      // while its host still has its terminal.
+      // One drawn here stays until its shell exits (`useClosing`), a lost one
+      // too, and while a new shell opens in place of that; one from the last
+      // run is there while its host still has its terminal.
       if (ref.kind === "terminal")
         return (
           holdsShell(terminalShellKey(ref.id), hostOf(ref)) ||

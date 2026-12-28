@@ -6,8 +6,10 @@ use std::path::Path;
 
 use floti_protocol::channels::pi_setup::PiRun;
 
+use crate::agent::pi::extension::llama;
+
 /// Pi's own server, llama.cpp's router: a provider, never an entry of
-/// `models.json`.
+/// `models.json`, and one `pi auth` does not know (`extension::llama`).
 pub const LLAMA_CPP: &str = "llama.cpp";
 
 /// The providers a list shows before the rest.
@@ -74,10 +76,12 @@ pub const PROVIDERS: [(&str, &str); 45] = [
     ("zai-coding-cn", "Z.AI Coding CN"),
 ];
 
-/// The arguments of `run`, or why it is not run.
-pub fn arguments(run: &PiRun) -> Result<Vec<OsString>, String> {
+/// The arguments of `run`, or why it is not run. llama.cpp is set up with the
+/// extension at `llama`.
+pub fn arguments(run: &PiRun, llama: &Path) -> Result<Vec<OsString>, String> {
     let words = |words: &[&str]| Ok(words.iter().map(OsString::from).collect());
     match run {
+        PiRun::SignIn { provider } if provider == LLAMA_CPP => Ok(llama::set_up_args(llama)),
         PiRun::SignIn { provider } => {
             let known = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_');
             if provider.is_empty() || provider.starts_with('-') || !provider.chars().all(known) {
@@ -168,21 +172,26 @@ mod tests {
 
     #[test]
     fn a_command_takes_no_flag_for_a_name() {
+        let extension = Path::new("/a b/llama.ts");
         let sign_in = |provider: &str| {
-            arguments(&PiRun::SignIn {
-                provider: provider.to_owned(),
-            })
+            let provider = provider.to_owned();
+            arguments(&PiRun::SignIn { provider }, extension)
         };
         assert_eq!(
             sign_in("openai-codex").unwrap(),
             ["auth", "login", "openai-codex"]
         );
+        // `pi auth login` refuses this one.
+        assert_eq!(sign_in(LLAMA_CPP).unwrap(), llama::set_up_args(extension));
         for wrong in ["", "--api-key", "a b", "a;b"] {
             assert!(sign_in(wrong).is_err(), "{wrong}");
         }
         for wrong in [" ", "-l", "npm:a\nb"] {
             let source = wrong.to_owned();
-            assert!(arguments(&PiRun::Install { source }).is_err(), "{wrong}");
+            assert!(
+                arguments(&PiRun::Install { source }, extension).is_err(),
+                "{wrong}"
+            );
         }
     }
 

@@ -6,6 +6,8 @@
 //! change may hold a key, so a client gets a number for it and nothing more.
 
 use std::collections::VecDeque;
+use std::ffi::OsString;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
@@ -23,6 +25,7 @@ use super::blocking::{BlockingRoutes, Ordered};
 use super::{Caller, Feature, FeatureContext};
 use crate::agent::PiBackend;
 use crate::agent::ask::Asked;
+use crate::agent::pi::extension::llama;
 use crate::agent::pi::setup::own::Beside;
 use crate::agent::pi::setup::{PackageEntry, Written, commands, given_key, probe, resolved_key};
 use crate::plugins::net::transport::Transport;
@@ -54,6 +57,8 @@ struct Shared {
     events: Arc<Events>,
     runtime: Handle,
     transport: Transport,
+    /// Floti's data folder, which holds the extension that sets up llama.cpp.
+    data: PathBuf,
     /// Held while one of Pi's files is changed.
     writing: Mutex<()>,
     undos: Mutex<Undos>,
@@ -91,6 +96,7 @@ impl PiSetupFeature {
                 events: Arc::clone(&context.events),
                 runtime: Handle::current(),
                 transport: Transport::new(),
+                data: context.workspace.folders.data.clone(),
                 writing: Mutex::new(()),
                 undos: Mutex::default(),
                 providers: Mutex::new(None),
@@ -133,7 +139,8 @@ impl PiSetupHandle {
             {
                 return Ok(providers);
             }
-            let providers = pi.providers();
+            let llama = llama::write(&self.0.data).ok();
+            let providers = pi.providers(llama.as_deref());
             // What Pi could not say is asked again.
             if providers
                 .iter()
@@ -224,12 +231,12 @@ impl PiSetupHandle {
                 pi.setup_files().undo(&written)
             })?,
             Undo::Package { source, before } if before.is_empty() => {
-                self.with(|_, pi| run_to_its_end(pi, &PiRun::Remove { source }))?;
+                self.with(|_, pi| self.run_to_its_end(pi, &PiRun::Remove { source }))?;
             }
             Undo::Package { before, .. } => self.with(|_, pi| {
                 for entry in &before {
                     let source = pi.package_from_anywhere(&entry.source);
-                    run_to_its_end(pi, &PiRun::Install { source })?;
+                    self.run_to_its_end(pi, &PiRun::Install { source })?;
                 }
                 let _writing = lock(&self.0.writing);
                 pi.setup_files().put_back(&before)
@@ -252,7 +259,7 @@ impl PiSetupHandle {
                 _ => Ok(Vec::new()),
             };
             let before = entries()?;
-            run_to_its_end(pi, &run)?;
+            self.run_to_its_end(pi, &run)?;
             if run == PiRun::RefreshModels {
                 pi.forget_models();
             }
@@ -273,11 +280,28 @@ impl PiSetupHandle {
         })
     }
 
+    fn arguments(&self, run: &PiRun) -> Result<Vec<OsString>, String> {
+        let llama = llama::write(&self.0.data).map_err(|err| err.to_string())?;
+        commands::arguments(run, &llama)
+    }
+
+    fn run_to_its_end(&self, pi: &PiBackend, run: &PiRun) -> Result<(), String> {
+        let asked = pi
+            .ask_own(&self.arguments(run)?, COMMAND_WITHIN)
+            .map_err(|err| err.to_string())?;
+        match asked {
+            Asked::Answered(answer) if answer.succeeded => Ok(()),
+            Asked::Answered(answer) => Err(commands::failure(&answer.stdout, &answer.stderr)),
+            Asked::TimedOut => Err("Pi did not finish in 10 minutes and was stopped.".to_owned()),
+            Asked::NotStarted => Err("Pi did not start.".to_owned()),
+        }
+    }
+
     /// Runs one in a plain terminal for `client`, and has everything read
     /// again once it ends.
     fn show(&self, client: ClientId, run: &PiRun, size: TermSize) -> Result<PiTerminal, String> {
         self.with(|hosted, pi| {
-            let args = commands::arguments(run)?;
+            let args = self.arguments(run)?;
             let command = pi.own_command(&args).map_err(|err| err.to_string())?;
             let mut shown = ShownCommand {
                 name: "pi".to_owned(),
@@ -337,19 +361,6 @@ fn named_anywhere(pi: &PiBackend, run: &PiRun) -> Result<PiRun, String> {
         },
         run => run.clone(),
     })
-}
-
-fn run_to_its_end(pi: &PiBackend, run: &PiRun) -> Result<(), String> {
-    let args = commands::arguments(run)?;
-    let asked = pi
-        .ask_own(&args, COMMAND_WITHIN)
-        .map_err(|err| err.to_string())?;
-    match asked {
-        Asked::Answered(answer) if answer.succeeded => Ok(()),
-        Asked::Answered(answer) => Err(commands::failure(&answer.stdout, &answer.stderr)),
-        Asked::TimedOut => Err("Pi did not finish in 10 minutes and was stopped.".to_owned()),
-        Asked::NotStarted => Err("Pi did not start.".to_owned()),
-    }
 }
 
 impl Shared {

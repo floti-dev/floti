@@ -982,7 +982,7 @@ impl SignInCheck for PiBackend {
             }
             Some(_)
                 if self
-                    .providers()
+                    .providers(None)
                     .iter()
                     .any(|one| one.signed_in == Some(true)) =>
             {

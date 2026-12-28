@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bridge, tellGrid } from './bridge.testkit'
 import { FakeResizeObserver, layout, type Terminal } from './terminal.testkit'
 import { followTerminals } from '../terminal'
-import { disposeShell, getShell, holdsShell, mountShell, openedByWindow, reopenShell, terminalShellKey } from './pterms'
+import { disposeShell, getShell, holdsShell, mountShell, onShellExit, openedByWindow, reopenShell, terminalShellKey } from './pterms'
 
 vi.mock('@xterm/xterm', () => import('./terminal.testkit'))
 vi.mock('@xterm/addon-fit', () => import('./terminal.testkit'))
@@ -162,6 +162,20 @@ describe('terminal panels', () => {
     bridge.emit('pterm:data', { id: 31, data: 'still here' })
     expect((getShell(terminalShellKey(6))!.term as unknown as Terminal).written).toContain('still here')
     await disposeShell(terminalShellKey(6))
+  })
+
+  it('say that their shell exited, and not that it was lost', async () => {
+    const heard: string[][] = []
+    const stop = onShellExit((key, host) => heard.push([key, host]))
+    await mountShell(ALPHA, box(), { ...OPTS, key: terminalShellKey(8) })
+    await mountShell(BETA, box(), { ...OPTS, key: terminalShellKey(9) })
+    bridge.emit('pterm:exit', { id: 11, exitCode: null, lost: true })
+    bridge.emit('pterm:exit', { id: 12, exitCode: 1 })
+    bridge.emit('pterm:exit', { id: 12, exitCode: 1 })
+    expect(heard).toEqual([['terminal:9', 'local']])
+    stop()
+    await disposeShell(terminalShellKey(8))
+    await disposeShell(terminalShellKey(9))
   })
 
   it('hold their place from the press of New shell until it is open, and after one that failed', async () => {

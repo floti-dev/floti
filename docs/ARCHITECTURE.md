@@ -114,8 +114,7 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   a shell is carried on once the host's list has it, and is lost otherwise, as
   on a host that cannot list its terminals (`app/host/terminals.ts`). A
   project's page opens its terminal in a panel, so closing the page ends nothing.
-  Closing its panel ends a terminal this device opened and leaves any other, and
-  one nobody is known to have opened, running.
+  Closing its panel leaves it running, whoever opened it.
   Floti's setting is `quitSessions`, kept in `desktop.db` keyed by host
   (this PC's is `local`, End when absent; a remote host's is its id, Keep when
   absent). Quitting with sessions it would end asks first: End sessions and quit, Quit and
@@ -828,7 +827,7 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   their rows in the sidebar, which bring the panel back. What only the panel had
   goes once no arrangement holds it (`useClosing.ts`): an ended session's row, a
   web page no running session drives. A terminal ends by End terminal in its
-  header's menu. A session ends by End session in its header's menu, by its
+  header's menu, or as its shell exits, and its panel goes with it. A session ends by End session in its header's menu, by its
   row's, or by what it runs, and the window asks first, naming its host and the
   children that end with it and any started to outlive it; the button counts
   what it ends (End 4 sessions).
@@ -1531,8 +1530,12 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     asked for its models from the host. A command a person has to watch or
     answer (`auth login`, `install`, `update --extensions`) runs in a plain
     terminal through `floti shown-command`, which keeps one that failed open;
-    the rest run windowless. Each change is answered with a number that
-    undoes it while the host runs and the file has not changed since.
+    the rest run windowless. llama.cpp is a provider of an extension Pi has
+    built in, which `pi auth` does not know: Pi itself is opened at its
+    `/login llama.cpp`, and asked whether it is set up, with an extension of
+    Floti's (`extension/llama.ts`, written to the data folder). Each change is
+    answered with a number that undoes it while the host runs and the file has
+    not changed since.
   - Turns: a bracketed paste, a 250 ms pause and Enter; one Escape stops.
     Ctrl+C is never sent.
   - Conversations are its session files, `<time>_<id>.jsonl`, which are there

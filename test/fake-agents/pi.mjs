@@ -14,10 +14,17 @@
 //   answers, and starts a process that holds its output open; it writes its
 //   own pid and that one's to `fake-models-hang.pids`. Each question put to it
 //   is a line of `fake-asks.log`.
+// - `auth login <provider>` asks for a code and signs it in, noted in
+//   `fake-ready.json`. `llama.cpp` it refuses, and `auth check` does not know
+//   it: that one is set up by `/login llama.cpp`, with the built-in extension
+//   loaded, which asks for the server's address and a key.
+// - `--print` with no message tells the extensions the session has started and
+//   ends.
 // - A flag Pi does not have is refused: `Error: Unknown option: <it>`, exit 1.
 //
 // It loads each `-e` extension as Pi does, the TypeScript as it is, and gives
-// it Pi's API: `on`, `registerMcpServer` and `getCommands`. So Floti's own
+// it Pi's API: `on`, `registerMcpServer` and `getCommands`, and of its editor and
+// its providers what `llama.ts` uses. So Floti's own
 // extension runs here, and through it the real `floti hook pi`. Every run of
 // that hook is logged in `hooks` as `{ event, answer, runs }`, read from the
 // process the extension starts. A `hook-delay-ms` file makes each run take
@@ -63,6 +70,8 @@
 // Commands typed at its prompt, as the other fakes have them:
 //   /exit, /crash [code], /busy <ms>|hold, /idle [text], /flood <n>,
 //   /shell <cmd>, /report <state> [text], /reload
+//   /login llama.cpp  asks for the server's address, then a key; an address with
+//                `missing` in it is a server that does not answer
 //   /new         begins another conversation in the same process
 //   /compact     puts a summary in place of what was said, or fails with nothing said
 //   /tree        goes back to before the last prompt: what is said next is on
@@ -114,6 +123,9 @@ const DEFAULT_VERSION = '1.12.0'
 const CONTEXT_FILES = ['AGENTS.override.md', 'AGENTS.md', 'AGENTS.MD', 'CLAUDE.md', 'CLAUDE.MD']
 const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 const SESSION_ID = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/
+/** The provider of an extension Pi has built in. */
+const LLAMA_CPP = 'llama.cpp'
+const BUILTIN_LLAMA = `builtin:${LLAMA_CPP}`
 /** The parameter names every provider takes. */
 const PARAMETER_NAME = /^[A-Za-z0-9_.-]+$/
 const QUIT_WITHIN_MS = 500
@@ -146,6 +158,7 @@ const OPTION_SPEC = (() => {
     ['noContextFiles', '--no-context-files', '-nc'],
     ['approve', '--approve', '-a'],
     ['noApprove', '--no-approve', '-na'],
+    ['print', '--print', '-p'],
     ['verbose', '--verbose']
   )
   add(
@@ -253,6 +266,11 @@ function signedIn() {
   return holds('fake-signed-out') ? [] : [...new Set(CATALOG.map(([provider]) => provider))]
 }
 
+function signIn(provider) {
+  writeFileSync(own('fake-ready.json'), JSON.stringify([...new Set([...signedIn(), provider])]))
+  writeFileSync(own('auth.json'), '{}')
+}
+
 function changeSettings(change) {
   const settings = holds('settings.json') ? JSON.parse(readFileSync(own('settings.json'), 'utf8')) : {}
   change(settings)
@@ -311,9 +329,17 @@ async function runCommand([command, ...rest]) {
     if (!rest.includes('--no-refresh') || rest.includes('--credentials')) {
       fail('Error: Floti asks only with --no-refresh, and never for a credential')
     }
+    if (provider === LLAMA_CPP) {
+      out(`${JSON.stringify({ status: 'not_ready', provider, reason: 'provider_not_found' })}\n`)
+      return 1
+    }
     const isReady = signedIn().includes(provider)
     out(`${JSON.stringify({ status: isReady ? 'ready' : 'not_ready', provider })}\n`)
     return isReady ? 0 : 1
+  }
+  if (rest[1] === LLAMA_CPP) {
+    process.stderr.write(`Unknown provider "${LLAMA_CPP}".\nProviders: anthropic, openai\n`)
+    return 1
   }
   out(`Sign in to ${rest[1]}.\nPaste the code: `)
   const code = await new Promise((answer) => {
@@ -328,8 +354,7 @@ async function runCommand([command, ...rest]) {
     process.stderr.write('Error: No code was given\n')
     return 1
   }
-  writeFileSync(own('fake-ready.json'), JSON.stringify([...new Set([...signedIn(), rest[1]])]))
-  writeFileSync(own('auth.json'), '{}')
+  signIn(rest[1])
   return 0
 }
 
@@ -692,14 +717,27 @@ let aborting = new AbortController()
 
 const ctx = {
   cwd,
-  hasUI: true,
+  hasUI: !opts.print,
   get signal() {
     return aborting.signal
   },
   sessionManager: { getSessionId: () => session.id, getSessionFile: () => session.file },
   getContextUsage: () => ({ tokens: compacted ? null : 1000 * log.prompts.length, contextWindow: 272000, percent: null }),
+  modelRegistry: {
+    getProviderAuthStatus: (provider) => ({ configured: signedIn().includes(provider) }),
+    refresh: async () => ({ aborted: false, errors: new Map() })
+  },
+  shutdown: () => void exit(0),
   ui: {
     confirm,
+    // Pi gives an editor what its own does on Enter. None is ever drawn here.
+    setEditorComponent(factory) {
+      if (factory !== undefined) factory().onSubmit = (line) => run(line)
+    },
+    setEditorText(text) {
+      buffer = text
+      drawPrompt()
+    },
     notify(message) {
       log.notices.push(message)
       saveLog()
@@ -735,6 +773,7 @@ async function loadExtensions() {
   servers = {}
   loads += 1
   for (const file of opts.extension ?? []) {
+    if (file === BUILTIN_LLAMA) continue
     const path = resolve(file)
     if (!existsSync(path)) fail(`Error: Failed to load extension "${path}": it does not exist`)
     const loaded = await import(`${pathToFileURL(path).href}?load=${String(loads)}`)
@@ -778,6 +817,25 @@ function choose(title, message) {
         saveLog()
         out('\r\n')
         chosen(key === 'y' || (key === '\r' && yes))
+      }
+    }
+  })
+}
+
+/** Asks for a line of text, and answers it, or `null` on Escape. */
+function askLine(title) {
+  out(`\r\n${title}\r\n> `)
+  return new Promise((answered) => {
+    let typed = ''
+    const under = dialog
+    dialog = (key) => {
+      if (key === '\r' || key === 'escape') {
+        dialog = under
+        out('\r\n')
+        answered(key === '\r' ? typed : null)
+      } else if (key >= ' ' && key.length === 1) {
+        typed += key
+        out(key)
       }
     }
   })
@@ -1192,6 +1250,18 @@ async function another() {
   return done('New session started')
 }
 
+/** `/login <provider>`, for the one of the built-in extension. */
+async function login(provider) {
+  if (provider !== LLAMA_CPP || !opts.extension?.includes(BUILTIN_LLAMA)) return done(`Unknown provider "${provider}"`)
+  const address = await askLine('llama.cpp server URL')
+  const key = address === null ? null : await askLine('API key (optional)')
+  const failed = `Error: Failed to save API key for ${LLAMA_CPP}:`
+  if (key === null) return done(`${failed} This operation was aborted`)
+  if (address.includes('missing')) return done(`${failed} Could not reach llama.cpp server at ${address}`)
+  signIn(LLAMA_CPP)
+  return done(`Saved API key for ${LLAMA_CPP}`)
+}
+
 /** `text` as the answer of a command that takes no turn. The turn it was entered in goes on. */
 function done(text) {
   answer(text)
@@ -1215,6 +1285,8 @@ async function run(line) {
       return turnBegan(line)
     case '/idle':
       return busy === null ? answer('no turn is held') : idle(rest || 'Done.')
+    case '/login':
+      return login(arg)
     case '/new':
       return another()
     case '/compact':
@@ -1359,8 +1431,10 @@ watchOwner(agentDir, () => process.exit(0))
 if (process.stdin.isTTY) process.stdin.setRawMode(true)
 process.stdin.setEncoding('utf8')
 const input = new InputReader({ submitKey: '\r', stopKey: '\x1b', onKey, onPaste, onStop, onSequence })
-process.stdin.on('data', (chunk) => input.feed(chunk))
-process.stdin.on('end', () => void exit(0))
+if (!opts.print) {
+  process.stdin.on('data', (chunk) => input.feed(chunk))
+  process.stdin.on('end', () => void exit(0))
+}
 
 out(`pi ${VERSION} (fake)\r\n  ${cwd}\r\n\r\n`)
 out(ENABLE_BRACKETED_PASTE)
@@ -1377,6 +1451,7 @@ const [opening, ...more] = parsed.positionals.filter((given) => !given.startsWit
 log.openingPrompt = opening ?? null
 saveLog()
 await emit('session_start', { reason: 'startup' })
+if (opts.print && opening === undefined) process.exit(0)
 await listTools()
 ready = true
 log.listening = true

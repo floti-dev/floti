@@ -18,6 +18,7 @@
     "../../vitest.speed.config.ts",
     "../../crates/floti-protocol/generated/floti-protocol.generated.ts",
     "../../crates/host/src/agent/pi/extension/floti.ts",
+    "../../crates/host/src/agent/pi/extension/llama.ts",
     "../../crates/host/src/server/browser_tools.json",
     "../../crates/host/src/server/session_tools.json",
     "electron.vite.config.ts",
