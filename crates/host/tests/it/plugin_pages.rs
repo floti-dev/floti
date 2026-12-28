@@ -138,9 +138,7 @@ impl World {
             &[("panel.html", "<p>Board</p>")],
         );
         let added = client
-            .request::<PluginsAdd>(&PluginAddRequest {
-                path: text(&folder),
-            })
+            .request::<PluginsAdd>(&PluginAddRequest::on(text(&folder)))
             .await
             .expect("the plugin is added");
         assert_eq!(added.error, None, "{added:?}");

@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 36 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 37 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -3318,7 +3318,17 @@ export type PluginAddRequest = {
 /**
  * An absolute path on the host.
  */
-path: string, };
+path: string, 
+/**
+ * Whether it starts switched on, as it does when this is left out. New
+ * in 4.37.
+ */
+enabled?: boolean, 
+/**
+ * Whether its tools start switched on, as they do when this is left out.
+ * New in 4.37.
+ */
+toolsEnabled?: boolean, };
 
 export type PluginAddResult = { 
 /**

@@ -5,7 +5,7 @@ use std::sync::Mutex;
 
 use floti_protocol::BackendId;
 use floti_protocol::channels::sessions::{
-    ArchiveMessage, ArchiveRole, HistoryMatchLine, SessionActivity,
+    ArchiveMessage, ArchiveRole, BackgroundSession, HistoryMatchLine, SessionActivity,
 };
 use serde_json::json;
 
@@ -212,6 +212,44 @@ impl SessionsWorld for World {
         Ok(name.to_owned())
     }
 
+    fn rename_running(&self, me: u64, session: u64, name: &str) -> Result<String, String> {
+        self.make(me, format!("rename {session} {name}"))?;
+        Ok(name.to_owned())
+    }
+
+    fn end(&self, me: u64, session: u64) -> Result<(String, bool), String> {
+        self.make(me, format!("end {session}"))?;
+        Ok(("alpha".to_owned(), session == 7))
+    }
+
+    fn stop_turn(&self, me: u64, session: u64) -> Result<(String, bool), String> {
+        self.make(me, format!("stop the turn of {session}"))?;
+        Ok(("alpha".to_owned(), session == 7))
+    }
+
+    fn stop_background(
+        &self,
+        me: u64,
+        _: &str,
+        request: &BackgroundSessionRequest,
+    ) -> Result<(), String> {
+        self.make(me, format!("end job {}", request.job_id))
+    }
+
+    fn level(&self, _: u64) -> Result<(String, SessionNotifyLevel), String> {
+        Ok(("alpha".to_owned(), notified_at(None)))
+    }
+
+    fn set_level(
+        &self,
+        me: u64,
+        session: u64,
+        level: Option<NotifyLevel>,
+    ) -> Result<(String, SessionNotifyLevel), String> {
+        self.make(me, format!("level {session} {level:?}"))?;
+        Ok(("alpha".to_owned(), notified_at(level)))
+    }
+
     fn projects(&self, rescan: bool) -> Result<Vec<CachedProject>, String> {
         lock(&self.done).push((0, format!("projects {rescan}")));
         Ok(Vec::new())
@@ -293,6 +331,15 @@ impl World {
     fn make(&self, me: u64, what: String) -> Result<(), String> {
         lock(&self.done).push((me, what));
         self.refused.map_or(Ok(()), |why| Err(why.to_owned()))
+    }
+}
+
+/// `level` as somebody chose it, or the default, every response.
+fn notified_at(level: Option<NotifyLevel>) -> SessionNotifyLevel {
+    SessionNotifyLevel {
+        level: level.unwrap_or(NotifyLevel::Every),
+        is_default: level.is_none(),
+        default_level: NotifyLevel::Every,
     }
 }
 
@@ -581,6 +628,8 @@ fn the_family_is_todays_floti_sessions_at_its_route_from_the_shared_table_and_of
             SESSIONS_HISTORY,
             SESSIONS_RESUME,
             SESSIONS_RENAME,
+            SESSION_STOP,
+            SESSION_LEVEL,
             PROJECTS_LIST,
             PROFILES,
             WORKSPACE_CREATE
@@ -598,6 +647,8 @@ fn the_family_is_todays_floti_sessions_at_its_route_from_the_shared_table_and_of
             "floti session history",
             "floti session resume",
             "floti session rename",
+            "floti session stop",
+            "floti session level",
             "floti session projects",
             "floti session profiles",
             "floti session workspace"
@@ -739,7 +790,7 @@ async fn past_sessions_are_listed_by_handle_with_what_was_found_in_each() {
     );
     assert!(text.contains("runs now, session number 12"), "{text}");
     assert!(
-        text.contains("another session's agent\n    1970-01-01T00:00:01.000Z  count the seconds\n    and 2 more"),
+        text.contains("another session's agent, can be resumed\n    1970-01-01T00:00:01.000Z  count the seconds\n    and 2 more"),
         "{text}"
     );
     assert!(!text.contains("conversation-"), "{text}");
@@ -820,32 +871,38 @@ async fn a_past_session_is_resumed_and_renamed_by_its_handle_for_the_tokens_sess
     )
     .await;
     assert!(!failed && text.contains("Renamed to Billing"), "{text}");
+    // One that runs is named where it runs, and an agent's child is resumed as
+    // any other.
+    let running = json!({ "past": live, "name": "Find" });
+    let (failed, text) = ask(&tools, Some(9), SESSIONS_RENAME, running).await;
+    assert!(
+        !failed && text.contains("Renamed session 12 to Find"),
+        "{text}"
+    );
+    // A handle alone names a past session where none that runs has it.
+    let alone = json!({ "session": ended, "name": "Exports" });
+    let (failed, text) = ask(&tools, Some(9), SESSIONS_RENAME, alone).await;
+    assert!(!failed && text.contains("Renamed to Exports"), "{text}");
+    let child = json!({ "past": HANDLES.of_past("conversation-child") });
+    let (failed, text) = ask(&tools, Some(9), SESSIONS_RESUME, child).await;
+    assert!(!failed && text.contains("session number 40"), "{text}");
     let done = || lock(&world.done).clone();
     let made = [
         (9, "resume conversation-ended".to_owned()),
         (9, "resume conversation-live".to_owned()),
         (9, "rename conversation-ended Billing".to_owned()),
+        (9, "rename 12 Find".to_owned()),
+        (9, "rename conversation-ended Exports".to_owned()),
+        (9, "resume conversation-child".to_owned()),
     ];
     assert_eq!(done(), made);
 
     for (caller, tool, arguments, says) in [
         (
             Some(9),
-            SESSIONS_RENAME,
-            json!({ "past": live, "name": "x" }),
-            "runs now, as session number 12",
-        ),
-        (
-            Some(9),
             SESSIONS_RESUME,
             json!({ "past": "0123456789" }),
             "No past session has that handle",
-        ),
-        (
-            Some(9),
-            SESSIONS_RESUME,
-            json!({ "past": HANDLES.of_past("conversation-child") }),
-            "started by another as its agent",
         ),
         (Some(9), SESSIONS_RESUME, json!({}), "Give the past session"),
         (
@@ -860,6 +917,135 @@ async fn a_past_session_is_resumed_and_renamed_by_its_handle_for_the_tokens_sess
         assert!(failed && text.contains(says), "{text}");
     }
     assert_eq!(done(), made);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn any_session_is_renamed_stopped_and_given_a_notification_level_for_the_tokens_session() {
+    let tools = SessionTools::new();
+    let outside = LiveSession {
+        host_session_id: None,
+        key: Some("elsewhere".to_owned()),
+        ..World::session()
+    };
+    let job = LiveSession {
+        background: Some(BackgroundSession {
+            job_id: "j1".to_owned(),
+            attached: false,
+        }),
+        key: Some("job".to_owned()),
+        name: Some("nightly".to_owned()),
+        ..outside.clone()
+    };
+    let world = Arc::new(World {
+        outside: vec![outside.clone(), job.clone()],
+        ..World::new(true)
+    });
+    tools.answer_from(Arc::clone(&world) as Arc<dyn SessionsWorld>);
+    let (alpha, outside, job) = (
+        HANDLES.of(&World::session()),
+        HANDLES.of(&outside),
+        HANDLES.of(&job),
+    );
+    for (tool, arguments, says, did) in [
+        (
+            SESSIONS_RENAME,
+            json!({ "session": 7, "name": "Billing" }),
+            "Renamed session 7 to Billing.",
+            Some("rename 7 Billing"),
+        ),
+        (
+            SESSIONS_RENAME,
+            json!({ "session": alpha, "name": "Exports" }),
+            "Renamed session 7 to Exports.",
+            Some("rename 7 Exports"),
+        ),
+        (
+            SESSION_STOP,
+            json!({ "session": alpha }),
+            "Ended alpha (session 7).",
+            Some("end 7"),
+        ),
+        (
+            SESSION_STOP,
+            json!({ "session": 12, "what": "session" }),
+            "alpha (session 12) had ended already.",
+            Some("end 12"),
+        ),
+        (
+            SESSION_STOP,
+            json!({ "session": 7, "what": "turn" }),
+            "Stopped the turn of alpha (session 7).",
+            Some("stop the turn of 7"),
+        ),
+        (
+            SESSION_STOP,
+            json!({ "session": 12, "what": "turn" }),
+            "Nothing was stopped: alpha (session 12) is in no turn, or waits on a prompt that the user answers.",
+            Some("stop the turn of 12"),
+        ),
+        (
+            SESSION_STOP,
+            json!({ "session": job, "what": "background" }),
+            "Ended nightly, which ran in the background.",
+            Some("end job j1"),
+        ),
+        (
+            SESSION_LEVEL,
+            json!({}),
+            "alpha (session 9): every, the default.",
+            None,
+        ),
+        (
+            SESSION_LEVEL,
+            json!({ "session": 7, "level": "needsMe" }),
+            "alpha (session 7): needsMe.",
+            Some("level 7 Some(NeedsMe)"),
+        ),
+        (
+            SESSION_LEVEL,
+            json!({ "session": 7, "level": "default" }),
+            "alpha (session 7): every, the default.",
+            Some("level 7 None"),
+        ),
+    ] {
+        let (failed, text) = ask(&tools, Some(9), tool, arguments).await;
+        assert_eq!((failed, text.as_str()), (false, says));
+        let done = lock(&world.done).pop();
+        assert_eq!(done, did.map(|did| (9, did.to_owned())));
+    }
+    for (caller, tool, arguments, says) in [
+        (Some(9), SESSION_STOP, json!({}), "Give session"),
+        (
+            Some(9),
+            SESSION_STOP,
+            json!({ "session": 7, "what": "all" }),
+            "what is session, turn or background",
+        ),
+        (
+            Some(9),
+            SESSION_STOP,
+            json!({ "session": outside }),
+            "Floti did not start that session",
+        ),
+        (
+            Some(9),
+            SESSION_STOP,
+            json!({ "session": 7, "what": "background" }),
+            "does not run that session in the background",
+        ),
+        (
+            Some(9),
+            SESSION_LEVEL,
+            json!({ "session": 7, "level": "loud" }),
+            "level is every, needsMe, off or default",
+        ),
+        (None, SESSION_STOP, json!({ "session": 7 }), NO_LIVE_SESSION),
+        (None, SESSION_LEVEL, json!({}), NO_LIVE_SESSION),
+    ] {
+        let (failed, text) = ask(&tools, caller, tool, arguments).await;
+        assert!(failed && text.contains(says), "{text}");
+    }
+    assert!(lock(&world.done).is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -997,7 +1183,7 @@ async fn a_share_is_asked_for_as_the_tokens_session_and_answers_the_link_or_what
             SHARE_LINK,
             ShareLink::Off,
             true,
-            "only the user can turn it on",
+            "turn it on with desktop_set",
         ),
         (
             SHARE_LINK,
@@ -1073,7 +1259,7 @@ async fn a_share_is_asked_for_as_the_tokens_session_and_answers_the_link_or_what
         (known(SharePhase::Refused), true, "its allowed hosts"),
         (known(SharePhase::Failed), true, "Ask again to try"),
         (known(SharePhase::Debugger), true, "never shared"),
-        (ShareLink::Off, true, "only the user can turn it on"),
+        (ShareLink::Off, true, "turn it on with desktop_set"),
         (
             ShareLink::CalledOff,
             true,
@@ -1151,7 +1337,7 @@ async fn an_artifact_is_shared_by_its_id_in_place_of_a_port() {
             ShareLink::Off,
             LinkWish::Tailnet,
             true,
-            "only the user can turn it on",
+            "turn it on with desktop_set",
         ),
         (
             SHARE_LINK,
@@ -1242,7 +1428,7 @@ async fn notify_user_sends_the_callers_text_or_says_why_not_and_what_to_do() {
     }
     for (why, says) in [
         (Unsent::NoSession, NO_LIVE_SESSION),
-        (Unsent::Off, "notifications off for this session"),
+        (Unsent::Off, "notifications are off for this session"),
         (Unsent::NoPhone, "no phone is set up"),
         (Unsent::AtComputer, "send it again with asked"),
         (Unsent::TooMany(59_001), "Try again in 60 seconds"),
@@ -1321,7 +1507,7 @@ async fn profiles_are_listed_with_what_they_set_and_saved_or_deleted_for_the_tok
 
     for (arguments, says) in [
         (json!({ "save": { "name": " " } }), "name"),
-        (json!({ "save": { "name": "A", "agent": "x" } }), "agent"),
+        (json!({ "save": { "name": "A", "color": "x" } }), "color"),
         (
             json!({ "save": { "name": "A" }, "delete": "A" }),
             "not both",

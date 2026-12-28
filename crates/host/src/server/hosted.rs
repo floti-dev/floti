@@ -84,7 +84,7 @@ pub(crate) use children::{
     ChildrenListed, Closing, ConversationSource, Holding, OwnResumed, PeerSent, PeerState,
     ProfileWish, ReadChild, RunCommand, SendChild, SendPeer, StartChild, Starter, TakeBack,
     WaitCut, WaitEnd, WaitFor, WaitRequest, Waited, after_each_launch, deliver_at_each_moment,
-    end_children_at_exit, judged, may_delete, off_runtime,
+    end_children_at_exit, judged, off_runtime,
 };
 #[cfg(test)]
 pub(crate) use children::{BackendState, EventKind, Facts, Hold, News};
@@ -1747,12 +1747,12 @@ impl Hosted {
     }
 
     /// Ends session `id` as a person's Stop does: its tree is asked
-    /// politely, then ended. A session that has ended is closed already.
-    pub fn end(&self, request: &CloseSessionRequest) {
+    /// politely, then ended, for the agent of session `agent` where one asked:
+    /// a child's parent is told who stopped it. A session that has ended is
+    /// closed already.
+    pub fn end(&self, request: &CloseSessionRequest, agent: Option<SessionId>) {
         if let Ok(session) = self.running(request.id) {
-            // A child ended here is stopped by a person, as its parent will
-            // be told.
-            self.note_person_stop(session.id());
+            self.note_asked_stop(session.id(), agent);
             session.close();
         }
     }

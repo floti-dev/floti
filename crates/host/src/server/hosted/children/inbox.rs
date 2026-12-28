@@ -257,11 +257,12 @@ impl News {
             EventKind::TurnEnded => format!("{child} ended its turn without reporting."),
             EventKind::Ended => match facts.state.as_deref() {
                 Some("stopped") => {
-                    let by = facts
-                        .detail
-                        .as_deref()
-                        .and_then(StoppedBy::from_word)
-                        .map_or("someone", StoppedBy::said);
+                    // A word for who, or the name of the session that did.
+                    let by = match StoppedBy::from_word(detail) {
+                        Some(by) => by.said(),
+                        None if detail.is_empty() => "someone".into(),
+                        None => detail.into(),
+                    };
                     format!("{child} was stopped by {by}.")
                 }
                 Some(LOST) => format!(

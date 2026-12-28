@@ -1187,7 +1187,7 @@ about the user's own `gh`: Floti no longer runs it.
   `updateCheck` governs whether anything asks by itself, not whether the
   user may, so with it off nothing leaves the machine unasked for.
 - **A relay** is contacted only by a host whose `reachAnywhere` setting is on,
-  which it is not until the user turns it on: all of iroh's public ones, to find
+  which it is not until the user or an agent of theirs turns it on: all of iroh's public ones, to find
   the nearest and stay connected to it, or only the user's own (`reachRelay`).
   Each one contacted sees the computer's address. The one in use carries a
   phone's connection to the computer's SSH server or to the host itself,
@@ -1196,7 +1196,7 @@ about the user's own `gh`: Floti no longer runs it.
   measured for anybody but the host itself
   ([SECURITY.md](SECURITY.md#reaching-a-computer-from-anywhere)).
 - **Tailscale** is run only by a host whose `sharePages` setting is on, which
-  it is not until the user turns it on: `tailscale status` and `serve`, on the
+  it is not until the user or an agent of theirs turns it on: `tailscale status` and `serve`, on the
   user's own installation and account. It is Tailscale that then gets a
   certificate for the computer's name, which puts that name in public records
   ([SECURITY.md](SECURITY.md#sharing-web-pages)).

@@ -12,26 +12,60 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use floti_protocol::channels::plugins::{PluginLogLine, PluginLogStream};
 
+use super::secrets::SecretValue;
+
 /// How many log lines are kept for each plugin.
 pub const LOG_LINES: usize = 1000;
 
-/// What stands between a tool and the session that called it in the host's
-/// line about the call.
-pub const CALLED_BY: &str = " called by session ";
+/// What a stored secret's value is shown as to an agent.
+const SECRET_SHOWN_AS: &str = "[secret]";
 
-/// `lines` as a session's agent may read them: what the host wrote, and never
-/// what the plugin printed, which may hold anything it was given. A session is
-/// not named: its name may be what was typed into it.
-pub fn for_agents(lines: Vec<PluginLogLine>) -> Vec<String> {
+/// The shortest line of a value of several lines that is looked for by itself.
+const PIECE_MIN: usize = 8;
+
+/// Every spelling of `secrets` a line may hold, the longest first, so that one
+/// that is part of another leaves none of it: a value as it is and as JSON
+/// writes it, and each line of one of several lines, which a log has apart.
+fn spellings(secrets: &[SecretValue]) -> Vec<String> {
+    let mut spelled: Vec<String> = secrets
+        .iter()
+        .map(SecretValue::expose)
+        .flat_map(|value| {
+            let json = serde_json::Value::from(value).to_string();
+            let pieces = value
+                .lines()
+                .map(str::trim)
+                .filter(|piece| piece.len() >= PIECE_MIN);
+            [value, &json[1..json.len() - 1]]
+                .into_iter()
+                .chain(pieces)
+                .filter(|spelling| !spelling.trim().is_empty())
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    spelled.sort_unstable_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    spelled.dedup();
+    spelled
+}
+
+/// `lines` as an agent reads them: each with its time and who wrote it, the
+/// host, the plugin on its output or on its error output, and none of the
+/// values of `secrets`, wherever they stand.
+pub fn for_agents(lines: Vec<PluginLogLine>, secrets: &[SecretValue]) -> Vec<String> {
+    let secrets = spellings(secrets);
     lines
         .into_iter()
-        .filter(|line| line.stream == PluginLogStream::Host)
         .map(|line| {
-            let text = match line.text.split_once(CALLED_BY) {
-                Some((tool, _)) => format!("{tool} called"),
-                None => line.text,
+            let by = match line.stream {
+                PluginLogStream::Host => "Floti",
+                PluginLogStream::Out => "out",
+                PluginLogStream::Err => "err",
             };
-            format!("{} {text}", line.at)
+            let text = secrets.iter().fold(line.text, |text, secret| {
+                text.replace(secret.as_str(), SECRET_SHOWN_AS)
+            });
+            format!("{} {by}: {text}", line.at)
         })
         .collect()
 }
@@ -76,23 +110,54 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_agent_reads_the_hosts_lines_and_nothing_a_plugin_printed_or_a_session_is_called() {
+    fn an_agent_reads_every_line_with_who_wrote_it() {
         let logs = PluginLogs::default();
         for (stream, text) in [
             (PluginLogStream::Host, "started node, listening"),
-            (PluginLogStream::Out, "key is hunter2"),
-            (PluginLogStream::Err, "hunter2 was refused"),
-            (
-                PluginLogStream::Host,
-                "find called by session \"the prompt that was typed\"",
-            ),
+            (PluginLogStream::Out, "42 rows"),
+            (PluginLogStream::Err, "TypeError: x is undefined"),
         ] {
             logs.push("p", stream, text.to_owned());
         }
-        let read = for_agents(logs.of("p"));
-        assert_eq!(read.len(), 2);
-        assert!(read[0].ends_with(" started node, listening"), "{read:?}");
-        assert!(read[1].ends_with(" find called"), "{read:?}");
+        let read = for_agents(logs.of("p"), &[]);
+        for (line, says) in read.iter().zip([
+            " Floti: started node, listening",
+            " out: 42 rows",
+            " err: TypeError: x is undefined",
+        ]) {
+            assert!(line.ends_with(says), "{read:?}");
+        }
+        assert_eq!(read.len(), 3);
+    }
+
+    #[test]
+    fn an_agent_reads_a_line_whole_but_for_the_values_of_the_plugins_secrets() {
+        let secrets = [
+            "hunter2",
+            "hunter2-long",
+            "say \"hi\"",
+            "BEGIN-KEY\nmiddle-part\nab",
+        ]
+        .map(|value| SecretValue::new(value.to_owned()));
+        for (printed, read) in [
+            (
+                "sent xhunter2y, then hunter2",
+                "sent x[secret]y, then [secret]",
+            ),
+            ("with hunter2-long.", "with [secret]."),
+            (
+                r#"{"pass":"say \"hi\"","n":2}"#,
+                r#"{"pass":"[secret]","n":2}"#,
+            ),
+            ("BEGIN-KEY", "[secret]"),
+            ("  middle-part", "  [secret]"),
+            ("ab is no secret by itself", "ab is no secret by itself"),
+        ] {
+            let logs = PluginLogs::default();
+            logs.push("p", PluginLogStream::Out, printed.to_owned());
+            let told = for_agents(logs.of("p"), &secrets);
+            assert!(told[0].ends_with(&format!(" out: {read}")), "{told:?}");
+        }
     }
 
     #[test]

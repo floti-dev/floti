@@ -212,6 +212,27 @@ event_channel! {
 pub struct PluginAddRequest {
     /// An absolute path on the host.
     pub path: String,
+    /// Whether it starts switched on, as it does when this is left out. New
+    /// in 4.37.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub enabled: Option<bool>,
+    /// Whether its tools start switched on, as they do when this is left out.
+    /// New in 4.37.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tools_enabled: Option<bool>,
+}
+
+impl PluginAddRequest {
+    /// The plugin in `path`, switched on.
+    pub fn on(path: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            enabled: None,
+            tools_enabled: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]

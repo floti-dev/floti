@@ -339,6 +339,7 @@ What was done without asking has a toast with **Undo** (`UndoToast`). Each has
 its own, one over the other with the newest at the bottom, so a change never
 takes away the Undo of the one before it. Only a toast about the same settings
 takes the place of the last, and one with **Show** that of the last with Show.
+A session that was ended has **Resume**, and what cannot be undone no button.
 A stack taller than the window scrolls.
 
 **Floti draws its own dialogs, including the ones the main process asks for.**

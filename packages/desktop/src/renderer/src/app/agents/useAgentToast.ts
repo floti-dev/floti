@@ -2,15 +2,15 @@ import { useCallback, useRef, useState } from 'react'
 import { bridgeFor } from '../bridge'
 import { readable } from '../errors'
 
-/** What a toast's one button says: Undo, or Show for what leads to what was done. */
-export type ToastAction = 'Undo' | 'Show'
+/** What a toast's one button says: Undo, Resume for a session that was ended, or Show for what leads to what was done. */
+export type ToastAction = 'Undo' | 'Resume' | 'Show'
 
-/** A change made without asking, with its Undo: null once Undo put it back, else why not. */
+/** A change made without asking, with its Undo: null once Undo put it back, else why not. A null `undo` is no button. */
 export interface AgentToast {
   key: number
   title: string
   detail: string | null
-  undo: () => Promise<string | null>
+  undo: (() => Promise<string | null>) | null
   action: ToastAction
   undoing: boolean
   error: string | null
@@ -31,7 +31,7 @@ export interface AgentToastState {
   raise: (
     title: string,
     detail: string | null,
-    undo: () => Promise<string | null>,
+    undo: (() => Promise<string | null>) | null,
     gone?: () => void,
     action?: ToastAction,
     about?: string
@@ -78,7 +78,7 @@ export function useAgentToast(): AgentToastState {
       const change = (to: Partial<AgentToast>): void =>
         stand(standing.current.map((each) => (each.key === key ? { ...each, ...to } : each)))
       const toast = standing.current.find((each) => each.key === key)
-      if (toast === undefined || toast.undoing) return
+      if (toast === undefined || toast.undo === null || toast.undoing) return
       change({ undoing: true, error: null })
       const problem = await toast.undo()
       if (problem === null) close(key)

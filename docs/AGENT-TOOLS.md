@@ -105,21 +105,21 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
 - `desktop_open` (`crates/host/src/server/desktop_tools.rs`) opens one of
   Floti's views for the user: `file` (a path and an optional line: the file
   beside the caller, scrolled to the line), `folder` (Files, beside the caller, on
-  the known folder holding it, that folder opened, its changed files marked),
-  `project` (the page of the workspace or project holding it, beside the
-  caller), `history` (a notice whose Show opens the History palette with a search
+  the known folder holding it or else on the folder itself, that folder opened,
+  its changed files marked), `project` (the page of the workspace or project
+  holding it, beside the caller, or Files on its repository where Floti has not
+  found that project), `history` (a notice whose Show opens the History palette with a search
   typed in, or with `past`, a handle from `sessions_history`, that session's
   conversation to read; it takes the user there, so it is only offered) or
   `settings` (Settings on a section, beside the caller). The
   family's instructions say in a sentence what each view is for.
 - Paths are the host's to judge. A relative path is resolved against the
-  caller's folder and folded. A file may be anywhere on the computer, but
-  for one that holds a credential or a key (`workspace/reading.rs`). A folder or a
-  project must sit under a folder the host knows (`KnownRoots::holding` in
-  `workspace/roots.rs`, judged before and after links). Anything else is
-  refused with the sentence saying why, and no window is asked: nothing opens.
+  caller's folder and folded. A file or a folder may be anywhere on the
+  computer, but for what holds a credential or a key (`workspace/reading.rs`).
+  Such a one, and one that is not there, is refused with the sentence saying
+  why, and no window is asked: nothing opens.
   The window is told the known folder holding the path, or else the file's
-  own, and the path (`DesktopOpen`).
+  own or the folder itself, and the path (`DesktopOpen`).
 - The host has no window, so each call goes over `agentDesktop:call` to one
   attached client that declared `desktop` and listens there, naming the
   caller's session, and that client's answer is the tool's
@@ -157,8 +157,8 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
 - `desktop_settings` lists every setting the Settings page shows and
   `desktop_set` changes one or several by name (`changes`, and `host` for a
   setting kept per host). What a setting is called, what it does, its
-  section, the values it takes, its default, whether it is kept per host and
-  what a session may do to it come from one table in core
+  section, the values it takes, its default and whether it is kept per host
+  come from one table in core
   (`packages/core/src/settingsTable.ts`, exported through
   `@floti/core/types`), which Settings draws its labels and hints from too; a
   core test fails when a validated setting has no entry or the values it
@@ -169,35 +169,27 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   `plugin.<id>.on` and `plugin.<id>.tools`, and what a plugin's own page in
   Settings sets as `plugin.<id>.settings.<key>`, set through
   `plugins:setSetting`. A plugin's secret is in no list and no session sets one.
+  `session.<number>.moreStarts`, set to true, is Allow more under a session
+  whose starts a limit holds, and is listed while it does.
 - The host checks only a call's shape and passes both on as they are; the
   window judges and applies them (`app/desktopSettings.ts`) through the save
   the Settings page makes: this device's settings into desktop.db, a host's
   settings on the host they are for, over that host's own connection, as a
   click in Settings does, and plugins' switches through that host's
   `plugins:setEnabled` and `plugins:setTools`. A set is judged whole before
-  anything is written. A setting that decides what agents may reach or do
-  (the tool families' switches, Let sessions start other agents, the browser's
-  reach and local-only rule, the five agent limits, plugins' switches and the
-  folders Floti scans, each kept folder compared exactly) or what Floti or
-  its sessions do on their own (`updateCheck`, `browserSearch`,
-  `quitSessions`, which a session may only move to end, and
-  `restoreWithoutAsking`) may be
-  narrowed and never widened from a session; a set that would widen one is
-  refused saying the user changes it in Settings. The `claude` executable, the shell and the archive's
-  ceiling (lowering it drops conversations an undo cannot bring back) only the
-  user changes. A value a setting does not take is refused naming the ones it
+  anything is written, and may give any setting any value it takes. A value a setting does not take is refused naming the ones it
   does. One refusal and nothing in the call changes.
 - Every change shows a toast in the window naming the session and what it
   changed, with Undo, which puts back every value the call changed. A set is
   written in steps that land whole or not at all (this device's settings, the
   host's own, then each plugin's switch); when one fails, what was already
-  written still gets the toast and its Undo, and the answer says what changed,
+  written still gets the toast and its Undo (starts that were allowed have
+  none), and the answer says what changed,
   where each change landed, and what failed. A host setting and a plugin's
   switch are read and changed on the caller's own host, the one whose
   connection delivered the call, unless `host` names another the window is
   connected to. Every answer, a list, a set or a refusal, names the host it
-  read or changed by its name and id, and the narrow-only rule judges a
-  change against that host's current value. Every window attached to that
+  read or changed by its name and id. Every window attached to that
   host hears the change (`settings:changed`).
 - `desktop_status` says how Floti stands, for an agent asked why something
   does not work. The host answers its own part with no window
@@ -224,13 +216,16 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   the access of that folder, which is in the user's own data folder. With
   no window attached, the answer is the host's
   lines and says main's log is read through a window. With `plugin` it answers
-  what the host wrote in that plugin's log and nothing the plugin printed,
-  which may hold its secrets, and names no session that called it
-  (`plugins/log.rs`, `for_agents`).
+  that plugin's whole log, what it printed and threw with what the host noted,
+  each line saying which (`plugins/log.rs`, `for_agents`).
 - `desktop_retry` does again what Floti does by itself: `plugin` has the host
   read that plugin's folder again, as Reload does, and `host` has the window
   connect again to a host that is not connected, as Reconnect does. Either
   tells the user in a toast.
+- `desktop_plugin` adds a plugin from its folder (`add`) or removes one
+  (`remove`), as Add and Remove in Settings do, on the caller's host. Removing
+  one leaves its folder and its secrets. The toast's Undo removes it, or adds
+  it again with the settings and switches it had.
 - Neither answer holds a token, key or credential. The logs hold none by
   design (a key is named by its fingerprint), and every line and string in
   both answers, the window's part included, also has what is shaped like a
@@ -283,20 +278,22 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   `floti desktop set <name> <value> [<name> <value>...] [--host <id>]`,
   `floti desktop status`, `floti desktop log [<word>] [--lines <n>] [--plugin <id>]`,
   `floti desktop retry --plugin <id>|--host <id>`,
+  `floti desktop plugin add <folder>|remove <plugin>`,
   `floti desktop panels [--session <n> | --group <id>]` and
   `floti desktop arrange <steps>` (their JSON list, or `-` for one on standard
   input), each with `--json`. A value is read as JSON where it is JSON and as text
   otherwise. Each reaches the family at `FLOTI_AGENT_DESKTOP_URL` with the
   session's token; `open` and `arrange` make a relative path absolute against
   the shell's own folder. Each prints the tool's sentence and exits 1 on a
-  refusal. All eight tools and all eight commands are allowed at launch, each
+  refusal. All nine tools and all nine commands are allowed at launch, each
   named on its own (`mcp__floti-desktop__desktop_open`, `..._desktop_settings`,
   `..._desktop_set`, `..._desktop_status`, `..._desktop_log`,
-  `..._desktop_panels`, `..._desktop_arrange`, `..._desktop_retry`,
+  `..._desktop_panels`, `..._desktop_arrange`, `..._desktop_retry`, `..._desktop_plugin`,
   `Bash(floti desktop open:*)`, `Bash(floti desktop settings:*)`,
   `Bash(floti desktop set:*)`, `Bash(floti desktop status:*)`,
   `Bash(floti desktop log:*)`, `Bash(floti desktop panels:*)`,
-  `Bash(floti desktop arrange:*)`, `Bash(floti desktop retry:*)`); `desktop_settings`, `desktop_status`,
+  `Bash(floti desktop arrange:*)`, `Bash(floti desktop retry:*)`,
+  `Bash(floti desktop plugin:*)`); `desktop_settings`, `desktop_status`,
   `desktop_log` and `desktop_panels` are marked `readOnlyHint`, and a user's deny rule still wins.
 
 ## floti-sessions
@@ -337,8 +334,8 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   what `sessions_send` takes as the recipient.
 - `floti-sessions` is awareness, reading any session's conversation, the
   caller's own title, peer messages, notifications to the user, links to the
-  caller's own servers, the past sessions and the projects: it waits on no
-  session, and stops or interrupts none. One write is `session_title`, which
+  caller's own servers, the past sessions, the projects, and stopping, renaming
+  and quieting a session: it waits on none. One write is `session_title`, which
   titles the caller's own row (resolved from its token, never from an argument) with one
   line of at most 60 characters, and refuses anything else; from a session's
   shell it is `floti session title <text>`, which reaches the family at
@@ -396,39 +393,48 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   shows.
 - `sessions_resume` (`floti session resume`) does what Resume in History does,
   and a past session that runs already is only named. `sessions_rename`
-  (`floti session rename`) is History's Rename; it refuses one that runs.
+  (`floti session rename`) is History's Rename for a past session and the
+  sidebar's for a running one: a handle alone is looked for among the running
+  ones first. Both take an agent's child too.
   `projects_list` (`floti session projects [--rescan]`) lists the projects
   and workspaces, once new ones have been looked for with `rescan`. Each is
   allowed at launch, a rule of its own.
+- `session_stop` (`floti session stop [--turn|--background] <session>`,
+  `session_tools/changing.rs`) does to any session on the host what the user's
+  End session does, or with `what` `turn` what Stop does, or with `background`
+  what ends a session its agent runs in the background. A stop key is not
+  pressed into a prompt: the answer says that nothing was stopped.
+- `session_level` (`floti session level [<session>] [<level>]`) answers what
+  phones are told of a session, the caller's own when none is named, and sets
+  it as the menu in its header does: `every`, `needsMe`, `off` or `default`.
+  The host's default is the setting `notifyDefault`.
 - A session resumed this way, or started with `agents_start`'s `standalone`,
   is the user's own (`hosted/children/own.rs`): it has no parent, no agent
   tool but `sessions_send` reaches it, it opens on the caller's device and it
   outlives the caller. It runs in no wider a permission mode than its
   caller's: a caller launched in none may give any but bypass-permissions.
-  Only a session that may start agents starts or resumes one, and it counts
+  A child that was not given `can_start` starts and resumes none, and one counts
   among the caller's starts and the host's agent sessions, by the
   `started_by` of its row.
 - `profiles` (`floti session profiles`) lists the saved profiles, and saves or
   deletes one by its name through what the profile editor calls
-  (`hosted/children/own_profiles.rs`). None it saves gives more than the caller
-  has: its mode is one the caller could start a session in, judged by the same
-  function, and its sessions may start agents only where the caller's may. One
-  that names no mode is judged as the user's own settings. The folders are ones
-  Floti knows. The agent a profile starts as, its MCP servers and Remote
-  Control are only the user's to set and stay as they are, and so does a
-  profile's own no to starting agents, with which it is not deleted either.
+  (`hosted/children/own_profiles.rs`). None it saves has a wider mode than the caller:
+  its mode is one the caller could start a session in, judged by the same
+  function. One that names no mode is judged as the user's own settings. Every
+  other choice of a profile can be set: its agent, MCP servers, Remote Control
+  and whether its sessions start agents too.
 - `workspace_create` (`floti session workspace <folder> [--template <name>]`)
-  makes a new workspace as the user's New workspace does, only in a folder Floti
-  scans already and where the caller's mode and rules let it write.
-- What an agent did for the user (started, resumed or renamed a session, saved
-  or deleted a profile, made a workspace, deleted an artifact) is told to their
+  makes a new workspace as the user's New workspace does, where the caller's
+  mode and rules let it write, and adds its folder to those Floti scans.
+- What an agent did for the user (to a session, a profile, a plugin, a
+  workspace or an artifact) is told to their
   window through the desktop relay, as a call named `agent_did` that no
-  family lists, and the window shows a toast with Show or Undo
-  (`app/agentDid.ts`). A changed or deleted profile and a deleted artifact
-  stand only once a window has shown that: with none, the call is refused and
-  nothing is changed. A deleted profile comes back under its own id
+  family lists, and the window shows a toast with Undo, Resume or
+  Show (`app/agentDid.ts`). With no window open it is done all the same, and the
+  host holds what to tell, with what was there, for the next window that opens,
+  until it stops. A deleted profile comes back under its own id
   (`profile:restore`), so that its sessions find it, and the Undo of a changed
-  one leaves its pin. For the rest, no window, or an older one, is no error.
+  one leaves its pin. What the user changed since stays as it is.
 - `notify_user` (`floti session notify [--asked] <text>` from the shell) sends
   the user's phones a notification from the caller, of at most 300 characters.
   The shell takes `--asked` before the text or after it. Any session may call
@@ -439,8 +445,7 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   is at a computer and did not ask, while they have notifications off for the
   session, while no phone is set up, and past ten in a minute or a hundred in
   an hour (`push/rules.rs`), which stops a runaway loop. The answer never says
-  which phone it went to or whether it was read, and no tool reads or sets a
-  session's level. It is allowed at launch by rules of its own
+  which phone it went to or whether it was read. It is allowed at launch by rules of its own
   (`mcp__floti-sessions__notify_user`, `Bash(floti session notify:*)`).
   [ARCHITECTURE.md](ARCHITECTURE.md#notifications-sent-to-a-phone) says what
   becomes of it.
@@ -460,8 +465,7 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   that was there before the ask is not called off. A stop of an artifact says
   whether it was stopped, was not shared, is not there or could not be stopped,
   and holds with the setting off too; one of a port does not. While
-  the user's **Share web pages** is off both say so and where it is turned on,
-  which no tool can do. When there is no link the answer says why and what to
+  the user's **Share web pages** is off both say so and how it is turned on. When there is no link the answer says why and what to
   change. Each is allowed at launch by rules of its own
   (`mcp__floti-sessions__share_link`, `Bash(floti session share:*)`, and the
   same for the stop).
@@ -479,7 +483,9 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   or its source in parts; `artifact_publish` the id, the version and what is
   wrong with the page; `artifact_edit` the path and version of a copy.
 - A publish with `from` is refused when there is a newer version, naming it.
-- A publish is refused, naming the file, when a rule of the session's denies
+- A publish takes a page from any folder on the computer, but for what holds an
+  agent's or GitHub's sign-in or a key (`workspace/reading.rs`) and an agent's or
+  Floti's own folders. It is refused, naming the file, when a rule of the session's denies
   reading the page or a file it takes, by its path or by where a link leads.
 - `artifact_edit` copies into `.floti/artifacts/<id>` of the session's folder.
   It, and a publish from under `.floti/`, add `.floti/` to the repository's

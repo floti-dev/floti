@@ -405,6 +405,24 @@ impl SecretsAccess for SecretStore {
             .map_err(|_| cannot())
     }
 
+    fn values_of(&self, plugin: &str, declared: &[String]) -> Vec<SecretValue> {
+        if self.seal.standing() != SealStanding::Ready {
+            return Vec::new();
+        }
+        let store = lock(&self.store);
+        read_list(store.connection())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|secret| {
+                secret.plugins.iter().any(|id| id == plugin) || declared.contains(&secret.key)
+            })
+            .filter_map(|secret| read_row(store.connection(), &secret.key).ok().flatten())
+            .filter_map(|row| self.seal.unseal(&row.sealed).ok())
+            .filter_map(|plain| String::from_utf8(plain).ok())
+            .map(SecretValue::new)
+            .collect()
+    }
+
     fn waiting_on_store(&self) -> bool {
         matches!(self.seal.standing(), SealStanding::Waiting(_))
     }

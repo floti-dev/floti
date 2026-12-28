@@ -80,7 +80,7 @@ use inbox::StoppedBy;
 pub(crate) use inbox::{EventKind, Facts, News};
 use notices::StartLimit;
 pub(crate) use own::{AgentDid, OwnResumed};
-pub(crate) use own_profiles::{ProfileWish, judged, may_delete};
+pub(crate) use own_profiles::{ProfileWish, judged};
 pub(crate) use peer::{PeerSent, PeerState, SendPeer, WaitCut};
 #[cfg(test)]
 pub(crate) use queue::Hold;
@@ -1540,11 +1540,23 @@ impl Hosted {
         }
     }
 
-    /// A person is stopping session `id` from a client, on any device: its
-    /// record says so, and when it is an agent's child, its parent is told
-    /// and it is kept, so the person sees it stopped under its parent.
-    pub(super) fn note_person_stop(&self, id: SessionId) {
-        self.note_stopped(id, StoppedBy::Person, true);
+    /// Session `id` is being stopped for a person: from a client on any
+    /// device, or by the agent of session `agent`. Its record says who, and
+    /// when it is an agent's child, its parent is told and it is kept, so the
+    /// person sees it stopped under its parent.
+    pub(super) fn note_asked_stop(&self, id: SessionId, agent: Option<SessionId>) {
+        let by = match agent {
+            None => StoppedBy::Person,
+            Some(agent) => {
+                let link = rows::link_of(&self.ledger.store(), id).ok().flatten();
+                if link.is_some_and(|link| link.parent == agent) {
+                    StoppedBy::Parent
+                } else {
+                    StoppedBy::Session(agent)
+                }
+            }
+        };
+        self.note_stopped(id, by, true);
     }
 
     /// `session` has reopened `conversation_id`, and goes on from the sessions

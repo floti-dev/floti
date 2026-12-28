@@ -2,8 +2,9 @@ import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type * as P from '../../../shared/host/protocol'
 import { profileFromHost } from '../../../shared/host/records'
-import { type AgentDidWindow, showAgentDid } from './agentDid'
+import { type AgentDidWindow, restorePlugin, showAgentDid } from './agentDid'
 import { useAgentToast } from './agents/useAgentToast'
+import { bridge } from './bridge.testkit'
 
 vi.mock('./bridge', () => import('./bridge.testkit'))
 
@@ -34,6 +35,12 @@ function shown(): AgentDidWindow & { raise: ReturnType<typeof vi.fn<AgentDidWind
     show: vi.fn(),
     isNamed: vi.fn(() => Promise.resolve(true)),
     rename: vi.fn(() => Promise.resolve(null)),
+    choices: vi.fn(() => Promise.resolve({ label: 'Exports', notify: 'off' as const })),
+    renameRunning: vi.fn(() => Promise.resolve(null)),
+    setNotify: vi.fn(() => Promise.resolve(null)),
+    resume: vi.fn(() => Promise.resolve(null)),
+    removePlugin: vi.fn(() => Promise.resolve(null)),
+    restorePlugin: vi.fn(() => Promise.resolve(null)),
     profiles: vi.fn(() => Promise.resolve([])),
     saveProfile: vi.fn(() => Promise.resolve(null)),
     restoreProfile: vi.fn(() => Promise.resolve(null)),
@@ -58,7 +65,7 @@ describe('what an agent did for the user', () => {
     const [title, , act, , action] = window.raise.mock.calls[0]!
     expect(title).toBe(`buildbox 7 ${did} a session`)
     expect(action).toBe('Show')
-    expect(await act()).toBeNull()
+    expect(await act!()).toBeNull()
     expect(window.show).toHaveBeenCalledWith(HOST, 12)
   })
 
@@ -68,7 +75,7 @@ describe('what an agent did for the user', () => {
       await showAgentDid(told({ did: 'renamed', conversation: 'c', name: 'Exports', before }), window)
       const [title, detail, act, , action] = window.raise.mock.calls[0]!
       expect([title, detail, action]).toEqual(['buildbox 7 renamed a session', 'It is now "Exports".', undefined])
-      expect(await act()).toBeNull()
+      expect(await act!()).toBeNull()
       expect(window.isNamed).toHaveBeenCalledWith(HOST, 'c', 'Exports')
       expect(window.rename).toHaveBeenCalledWith(HOST, 'c', before)
     }
@@ -78,7 +85,7 @@ describe('what an agent did for the user', () => {
     const undone = async (isNamed: AgentDidWindow['isNamed']): Promise<string | null> => {
       const window = { ...shown(), isNamed }
       await showAgentDid(told({ did: 'renamed', conversation: 'c', name: 'Exports', before: 'Billing' }), window)
-      const why = await window.raise.mock.calls[0]![2]()
+      const why = await window.raise.mock.calls[0]![2]!()
       expect(window.rename).not.toHaveBeenCalled()
       return why
     }
@@ -96,15 +103,92 @@ describe('what an agent did for the user', () => {
       await showAgentDid(told({ did: 'profileSaved', profile: saved, before }), window)
       const [says, detail, undo] = window.raise.mock.calls[0]!
       expect([says, detail]).toEqual([`buildbox 7 ${title} a profile`, 'Review'])
-      expect(await undo()).toBeNull()
+      expect(await undo!()).toBeNull()
       if (before === null) expect(window.deleteProfile).toHaveBeenCalledWith(HOST, 4)
       else expect(window.saveProfile).toHaveBeenCalledWith(HOST, 4, expect.objectContaining({ name: 'Old', pinnedOrder: 5 }))
     }
 
     const window = { ...shown(), profiles: () => Promise.resolve([profileFromHost(profile({ updatedAt: '3' }))]) }
     await showAgentDid(told({ did: 'profileSaved', profile: saved, before: null }), window)
-    expect(await window.raise.mock.calls[0]![2]()).toContain('changed since')
+    expect(await window.raise.mock.calls[0]![2]!()).toContain('changed since')
     expect(window.deleteProfile).not.toHaveBeenCalled()
+  })
+
+  it('says what was done to a running session, names both, and its button undoes it or leads there', async () => {
+    const window = shown()
+    for (const did of [
+      { did: 'renamedRunning', session: 12, name: 'Exports', before: 'Billing' },
+      { did: 'notifySet', session: 12, name: 'Billing', level: 'off', before: null },
+      { did: 'ended', session: 12, name: 'Billing', conversation: 'c', agent: 'codex' },
+      { did: 'turnStopped', session: 12, name: 'Billing' },
+      { did: 'ended', session: 13, name: 'Script', conversation: null, agent: null },
+      { did: 'backgroundEnded', name: 'Nightly' }
+    ])
+      await showAgentDid(told(did), window)
+    expect(window.raise.mock.calls.map(([title, detail, act, , action]) => [title, detail, act === null ? null : action])).toEqual([
+      ['buildbox 7 renamed a session', 'It is now "Exports".', undefined],
+      ['buildbox 7 set notifications', 'Billing: Off', undefined],
+      ['buildbox 7 ended a session', 'Billing', 'Resume'],
+      ['buildbox 7 stopped a session’s turn', 'Billing', 'Show'],
+      ['buildbox 7 ended a session', 'Script', null],
+      ['buildbox 7 ended a background session', 'Nightly', null]
+    ])
+    for (const [, , act] of window.raise.mock.calls) if (act !== null) expect(await act()).toBeNull()
+    expect(window.renameRunning).toHaveBeenCalledWith(HOST, 12, 'Billing')
+    expect(window.setNotify).toHaveBeenCalledWith(HOST, 12, null)
+    expect(window.resume).toHaveBeenCalledWith(HOST, 12, 'c', 'codex')
+    expect(window.show).toHaveBeenCalledWith(HOST, 12)
+  })
+
+  it('leaves what the user chose for a running session since', async () => {
+    const window = { ...shown(), choices: () => Promise.resolve({ label: 'Mine', notify: 'every' as const }) }
+    await showAgentDid(told({ did: 'renamedRunning', session: 12, name: 'Exports', before: null }), window)
+    await showAgentDid(told({ did: 'notifySet', session: 12, name: 'Billing', level: 'off', before: null }), window)
+    for (const [, , act] of window.raise.mock.calls) expect(await act!()).toContain('since')
+    expect(window.renameRunning).not.toHaveBeenCalled()
+    expect(window.setNotify).not.toHaveBeenCalled()
+  })
+
+  it('says a plugin was added or removed, and Undo removes it or adds it again', async () => {
+    const window = shown()
+    const plugin = { path: '/p', name: 'Trackr' }
+    await showAgentDid(told({ did: 'pluginAdded', ...plugin }), window)
+    await showAgentDid(told({ did: 'pluginRemoved', plugin, tools: false }), window)
+    expect(window.raise.mock.calls.map(([title, detail]) => [title, detail])).toEqual([
+      ['buildbox 7 added a plugin', 'Trackr'],
+      ['buildbox 7 removed a plugin', 'Trackr']
+    ])
+    for (const [, , act] of window.raise.mock.calls) expect(await act!()).toBeNull()
+    expect(window.removePlugin).toHaveBeenCalledWith(HOST, '/p')
+    expect(window.restorePlugin).toHaveBeenCalledWith(HOST, plugin, false)
+  })
+
+  it.each([true, false])('adds a removed plugin again switched off, with its settings and tools, and on last where it was on: %s', async (enabled) => {
+    bridge.reset()
+    bridge.answer('plugins:add', () => ({ path: '/p', error: null, plugins: [] }))
+    const done: string[] = []
+    for (const channel of ['plugins:setSetting', 'plugins:setEnabled'] as const)
+      bridge.answer(channel, () => {
+        done.push(channel)
+        return []
+      })
+    const plugin = {
+      path: '/p',
+      id: 'trackr',
+      enabled,
+      // One that did not load has no tools of its own to say.
+      agent: null,
+      settings: [
+        { type: 'number', key: 'days', default: 7 },
+        { type: 'toggle', key: 'wide', default: true }
+      ],
+      settingValues: { days: 14, wide: true }
+    } as unknown as P.PluginInfo
+    expect(await restorePlugin(bridge, plugin, false)).toBeNull()
+    expect(bridge.invoked('plugins:add')).toEqual([{ path: '/p', enabled: false, toolsEnabled: false }])
+    expect(bridge.invoked('plugins:setSetting')).toEqual([{ plugin: 'trackr', key: 'days', value: 14 }])
+    expect(done).toEqual(enabled ? ['plugins:setSetting', 'plugins:setEnabled'] : ['plugins:setSetting'])
+    expect(bridge.invoked('plugins:setEnabled')).toEqual(enabled ? [{ path: '/p', enabled: true }] : [])
   })
 
   it('says what was deleted and Undo brings it back, and leads to a workspace that was made', async () => {
@@ -117,7 +201,7 @@ describe('what an agent did for the user', () => {
       ['buildbox 7 deleted an artifact', 'Plan', undefined],
       ['buildbox 7 made a workspace', '/work/new', 'Show']
     ])
-    for (const [, , act] of window.raise.mock.calls) expect(await act()).toBeNull()
+    for (const [, , act] of window.raise.mock.calls) expect(await act!()).toBeNull()
     expect(window.restoreProfile).toHaveBeenCalledWith(HOST, profileFromHost(profile({ pinnedOrder: 1 })))
     expect(window.restoreArtifact).toHaveBeenCalledWith(HOST, 'a1')
     expect(window.openProject).toHaveBeenCalledWith(HOST, '/work/new')

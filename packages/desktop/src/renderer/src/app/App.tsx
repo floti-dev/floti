@@ -330,7 +330,7 @@ import {
   statusForAgent,
   type DesktopDiagnosisWindow,
 } from "./desktopDiagnosis";
-import { showAgentDid } from "./agentDid";
+import { restorePlugin, showAgentDid } from "./agentDid";
 import { HOST_WORKSPACE_KEYS } from "../../../shared/host/records";
 import { focusByHost, stillTold } from "./focusByHost";
 import { useHistoryPalette } from "./useHistoryPalette";
@@ -3676,11 +3676,26 @@ export function App(): JSX.Element {
         if (Object.keys(kept).length > 0)
           await bridgeFor(host).invoke("settings:write", kept);
       },
+      locateProgram: async (host, backend, path) => {
+        const { error } = await bridgeFor(host).invoke("setup:locateBackend", {
+          backend,
+          path,
+        });
+        if (error !== null) throw new Error(error);
+      },
       setPlugin: async (host, path, which, on) => {
         await bridgeFor(host).invoke(
           which === "on" ? "plugins:setEnabled" : "plugins:setTools",
           { path, enabled: on },
         );
+      },
+      heldStarts: (host) =>
+        (hostNoticesSource.get().get(host)?.notices ?? [])
+          .filter((notice) => notice.limit === "starts")
+          .map((notice) => notice.parentId),
+      allowMore: async (host, session) => {
+        if ((await hostNoticesSource.allowMore(host, session)) === 0)
+          throw new Error("no limit on its starts holds it now");
       },
       setPluginSetting: async (host, plugin, key, value) => {
         await bridgeFor(host).invoke("plugins:setSetting", { plugin, key, value });
@@ -3731,6 +3746,40 @@ export function App(): JSX.Element {
                     : null,
                 readable,
               ),
+          choices: async (host, id) => {
+            const record = (await bridgeFor(host).invoke("session:list")).find(
+              (each) => each.id === id,
+            );
+            return record === undefined
+              ? null
+              : { label: record.label ?? null, notify: record.notify?.isDefault === false ? record.notify.level : null };
+          },
+          renameRunning: (host, id, name) =>
+            bridgeFor(host)
+              .invoke("session:rename", { id, label: name })
+              .then(() => null, readable),
+          setNotify: (host, session, level) =>
+            bridgeFor(host)
+              .invoke("session:setNotify", { session, level })
+              .then(() => null, readable),
+          resume: async (host, ended, conversation, agent) => {
+            const asLaunched = await resumeConversation(host, conversation, agent, {
+              ended,
+              warn: (warnings) => setResumeWarning(warnings.join(" ")),
+              grid: historyGrid,
+              adopt: adoptResumed,
+            });
+            // Its profile or its record may be gone: History still has it.
+            return asLaunched === null
+              ? null
+              : resumeConversation(host, conversation, agent);
+          },
+          removePlugin: (host, path) =>
+            bridgeFor(host)
+              .invoke("plugins:remove", { path, deleteSecrets: [] })
+              .then(() => null, readable),
+          restorePlugin: (host, plugin, tools) =>
+            restorePlugin(bridgeFor(host), plugin, tools),
           profiles: (host) => bridgeFor(host).invoke("profile:list"),
           saveProfile: (host, id, draft) =>
             bridgeFor(host)
@@ -3762,7 +3811,7 @@ export function App(): JSX.Element {
           raise: raiseAgentToast,
         }),
     }),
-    [sessionNameOn, raiseAgentToast, openPane],
+    [sessionNameOn, raiseAgentToast, openPane, resumeConversation, historyGrid, adoptResumed],
   );
 
   /**
@@ -4322,7 +4371,7 @@ export function App(): JSX.Element {
             detail={toast.detail}
             undoing={toast.undoing}
             error={toast.error}
-            action={toast.action}
+            action={toast.undo === null ? null : toast.action}
             onUndo={() => void agentToasts.runUndo(toast.key)}
             onClose={() => agentToasts.close(toast.key)}
           />

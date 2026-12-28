@@ -21,8 +21,8 @@ use crate::plugins::loader::{Inside, resolve_inside};
 use crate::sha256::hex_digest;
 use crate::workspace::content::guard::segments_below;
 use crate::workspace::files::paths::real_path;
+use crate::workspace::reading::Readable;
 use crate::workspace::render::render_page;
-use crate::workspace::roots::KnownRoots;
 
 /// The most bytes one version has.
 const BYTES_MAX: u64 = 64 * 1024 * 1024;
@@ -45,7 +45,7 @@ type Protected = Box<dyn Fn() -> Vec<PathBuf> + Send + Sync>;
 
 /// What decides whether a path may be published.
 pub struct Reach {
-    roots: Arc<KnownRoots>,
+    reading: Arc<Readable>,
     protected: Protected,
 }
 
@@ -61,14 +61,14 @@ impl Kept {
 }
 
 impl Reach {
-    /// Pages under a folder `roots` knows, but at or under none of the paths
+    /// Pages anywhere `reading` opens files, but at or under none of the paths
     /// `protected` answers: configs, credentials and Floti's own data.
     pub fn new(
-        roots: Arc<KnownRoots>,
+        reading: Arc<Readable>,
         protected: impl Fn() -> Vec<PathBuf> + Send + Sync + 'static,
     ) -> Self {
         Self {
-            roots,
+            reading,
             protected: Box::new(protected),
         }
     }
@@ -78,8 +78,7 @@ impl Reach {
         if !path.is_absolute() {
             return Err(format!("{} is not a full path.", path.display()));
         }
-        let path = normalize(path);
-        self.roots.holding(&path)?;
+        let path = self.reading.allowed(path)?;
         let kept = Kept(
             (self.protected)()
                 .into_iter()
@@ -207,6 +206,7 @@ pub fn take(
     let opened = reach.open(path, refuses)?;
     let mut taking = Taking {
         opened: &opened,
+        reading: &reach.reading,
         refuses,
         into,
         files: BTreeMap::new(),
@@ -251,6 +251,7 @@ struct Named {
 
 struct Taking<'a> {
     opened: &'a Opened,
+    reading: &'a Readable,
     refuses: &'a Refuses<'a>,
     into: &'a Path,
     files: BTreeMap<String, ArtifactFileEntry>,
@@ -455,7 +456,8 @@ impl Taking<'_> {
         }
         let left = BYTES_MAX - self.bytes;
         let mut content = Vec::new();
-        std::fs::File::open(&real)
+        self.reading
+            .open(&real)?
             .and_then(|file| file.take(left + 1).read_to_end(&mut content))
             .map_err(|err| format!("{rel} could not be read: {err}"))?;
         self.write(rel, &content)?;

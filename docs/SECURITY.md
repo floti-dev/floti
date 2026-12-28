@@ -259,7 +259,7 @@ together. The agent tools listener's token and origin rules are in
 ## Reaching a computer from anywhere
 
 - A host whose **Reach this computer from anywhere** is on, which it is not
-  until the user turns it on, can be connected to through a relay
+  until the user or an agent of theirs turns it on, can be connected to through a relay
   (`crates/host/src/route`). Off, it opens no socket, contacts no relay and
   looks nothing up.
 - It leads to two places: `127.0.0.1` at the port in the host's own settings,
@@ -303,8 +303,8 @@ together. The agent tools listener's token and origin rules are in
 
 ## Sharing web pages
 
-A host whose **Share web pages** is on, which it is not until the user turns it
-on (a session may only turn it off), shares servers its sessions run through
+A host whose **Share web pages** is on, which it is not until the user or an
+agent of theirs turns it on, shares servers its sessions run through
 the Tailscale on that computer (`crates/host/src/server/features/shares`).
 
 - **Who can open one.** Everyone on the user's tailnet that its access rules let
@@ -395,8 +395,8 @@ rules of its own:
 A page an agent publishes (`server/features/artifacts`) is untrusted: an agent
 wrote it, from whatever it read.
 
-- What may be published is decided on the resolved path: under a folder the host
-  knows, at or under no agent's config folder or credential path, GitHub's
+- What may be published is decided on the resolved path: in any folder, but
+  at or under no agent's config folder or credential path, GitHub's
   `hosts.yml` or Floti's own data, log and config folders, and with no link out of
   the page's folder. A file the session's rules deny reading is refused by its path
   and by where that leads. A dotfile is left out, whatever link or short name leads

@@ -5009,7 +5009,7 @@
         },
         {
           "const": "person",
-          "description": "A person stopped it, from any device: its End or Stop, or a quit\nthat ends what the device started.",
+          "description": "A person stopped it, from any device: its End or Stop, or a quit\nthat ends what the device started; or another session's agent did for\nthem (`session_stop`).",
           "type": "string"
         },
         {
@@ -8421,9 +8421,23 @@
     "PluginAddRequest": {
       "description": "The folder a client's picker produced.",
       "properties": {
+        "enabled": {
+          "description": "Whether it starts switched on, as it does when this is left out. New\nin 4.37.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "path": {
           "description": "An absolute path on the host.",
           "type": "string"
+        },
+        "toolsEnabled": {
+          "description": "Whether its tools start switched on, as they do when this is left out.\nNew in 4.37.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "required": [
@@ -17784,5 +17798,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.36"
+  "x-protocolVersion": "4.37"
 }

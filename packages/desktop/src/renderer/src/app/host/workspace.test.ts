@@ -374,6 +374,11 @@ describe('the window’s workspace over its own connection', () => {
     expect(told.at(-1)?.backendPaths).toEqual({ 'claude-code': PICKED })
     expect(own.writes).toEqual([])
 
+    // One that is given is checked by the host the same way, with no picker.
+    await ask(adapter, 'setup:locateBackend', { backend: 'claude-code', path: PI })
+    expect(connection.payloads('setup:locateBackend').at(-1)).toEqual({ backend: 'claude-code', path: PI })
+    expect(own.pickerTitles).toHaveLength(2)
+
     connection.answer('setup:locateBackend', () => backend({ installed: false, error: 'not a program' }))
     own.picks.push('/tools dir/notes.txt')
     await ask(adapter, 'setup:locateBackend', { backend: 'claude-code' })

@@ -477,9 +477,7 @@ fn plugin_page_deliveries_and_ui_requests_are_events_only_a_plugin_pages_client_
 fn plugin_management_requests_round_trip() {
     exchange::<PluginsList>((), plugins());
     exchange::<PluginsAdd>(
-        PluginAddRequest {
-            path: "C:\\plugins\\factory plugin".into(),
-        },
+        PluginAddRequest::on("C:\\plugins\\factory plugin"),
         PluginAddResult {
             path: "C:\\plugins\\factory plugin".into(),
             error: None,
@@ -487,9 +485,7 @@ fn plugin_management_requests_round_trip() {
         },
     );
     exchange::<PluginsAdd>(
-        PluginAddRequest {
-            path: "C:\\empty".into(),
-        },
+        PluginAddRequest::on("C:\\empty"),
         PluginAddResult {
             path: "C:\\empty".into(),
             error: Some("There is no plugin manifest in C:\\empty.".into()),

@@ -593,11 +593,10 @@ view and have nothing to do with it.
   client that has drawn it sends.
 - A publish takes an `.html` or `.md` file and the files it loads, followed through
   its style sheets, or a folder with an `index.html` without its dotfiles and
-  `node_modules`: at most 2,000 files and 64 MB. It refuses a path under no folder the
-  host knows, an agent's config and credentials, GitHub's sign-in, Floti's own data
+  `node_modules`: at most 2,000 files and 64 MB. The page may be
+  in any folder. It refuses an agent's config and credentials, GitHub's sign-in, Floti's own data
   and config folders, what the session's rules deny reading, a link out of the page's
-  folder
-  and a folder with a `.git`. What the page names and does not have, loads from
+  folder and a folder with a `.git`. What the page names and does not have, loads from
   outside or is not given is answered with the version, which is kept all the same.
 - Markdown is made into a page when it is published, with its source beside it, so
   a viewer shows HTML alone. Its cleaning lets a `<floti-chart>` through.
@@ -2015,8 +2014,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   session's working directory): what its path is told from and git compares
   it with. One in none of them is read as part of the folder it stands in: it
   shows its full path, has no git marks and no Edit, and that folder is
-  watched for the files in it and not below. A folder is listed
-  and searched only where the host knows it. Changed lines are the working tree against `HEAD`, said
+  watched for the files in it and not below. A folder the host does not know is
+  listed too, and searched by the names of its files only. Changed lines are the working tree against `HEAD`, said
   as that and never attributed to a session: git does not know who made a
   change. Only what is on screen is watched, and the window tells each host
   the whole set (`files:watch`).

@@ -47,7 +47,6 @@ use super::features::{
 };
 use super::hosted::{AgentDid, Hosted, session_id};
 use crate::agent::hook::Rules;
-use crate::agent::launch_folder::read_status;
 use crate::agent::live::{ARTIFACT_PUBLISH, published};
 use crate::agent::rules::{Action, Cause, Decision, LaunchRules, RULES_FILE};
 use crate::agent::transcript::parse_instant;
@@ -112,8 +111,8 @@ pub(crate) trait ArtifactWorld: Send + Sync + 'static {
     /// or not. Blocking: it reads the session's launch folder.
     fn may_write(&self, id: u64, path: &Path) -> bool;
 
-    /// Deletes the artifact `artifact` for the agent of session `id`, once the
-    /// user's window shows it with its Undo, and answers its title. Blocking.
+    /// Deletes the artifact `artifact` for the agent of session `id`, held for
+    /// the Undo the user's window shows, and answers its title. Blocking.
     fn delete(&self, id: u64, artifact: &str) -> Result<String, String>;
 
     /// What the rules of session `id`, which runs in `folder`, keep it from
@@ -416,7 +415,7 @@ impl ToolFamily for ArtifactTools {
     /// changes only what Floti keeps, where every version stays, and takes
     /// nothing a rule denies reading; an edit writes only its own folder in
     /// the session's, and not where the mode or a rule forbids it; a deletion
-    /// stands only once the user is shown its Undo.
+    /// is held for the Undo the user is shown.
     fn allowed_tools(&self) -> Vec<String> {
         [
             ARTIFACT_FIND,
@@ -651,16 +650,12 @@ impl ArtifactWorld for HostArtifactWorld {
     fn delete(&self, id: u64, artifact: &str) -> Result<String, String> {
         let (hosted, book) = (self.hosted()?, self.book()?);
         let me = session_id(id).ok_or(NO_RECORD)?;
-        hosted.has_window()?;
         let title = book.delete_held(artifact)?;
         let did = AgentDid::ArtifactDeleted {
             artifact: artifact.to_owned(),
             title: title.clone(),
         };
-        if let Err(why) = hosted.show_user(me, &did) {
-            book.restore(artifact)?;
-            return Err(why);
-        }
+        hosted.tell_user(me, did);
         Ok(title)
     }
 
@@ -690,7 +685,7 @@ pub(super) fn session_may_write(hosted: &Hosted, id: u64, path: &Path) -> bool {
     };
     let session = hosted.sessions().get(id);
     let folder = session.as_ref().and_then(|session| session.launch_folder());
-    let now = folder.and_then(read_status).and_then(|status| status.mode);
+    let now = hosted.mode_now(id);
     let launched = || hosted.record(id).ok()?.permission_mode;
     writes(Rules::read(folder), now, launched, path)
 }

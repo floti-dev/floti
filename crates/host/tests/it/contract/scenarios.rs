@@ -1786,9 +1786,7 @@ pub async fn every_tool_family<S: Subject>() {
         &[("bg.js", PLUGIN_TOOLS)],
     );
     let added = window
-        .request::<PluginsAdd>(&PluginAddRequest {
-            path: text(&plugin),
-        })
+        .request::<PluginsAdd>(&PluginAddRequest::on(text(&plugin)))
         .await
         .expect("the plugin is added");
     assert_eq!(added.error, None, "{:#?}", added.plugins);

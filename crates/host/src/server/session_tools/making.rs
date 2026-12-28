@@ -1,17 +1,17 @@
 //! What an agent sets up for its user: `profiles` and `workspace_create`.
 //!
-//! Each does what the user's own Save, Delete and New workspace do. A profile
-//! never gives more than its writer has (`hosted/children/own_profiles.rs`),
-//! and a change or a deletion stands only once the user's window shows it with
-//! its Undo. A workspace is made only in a folder Floti scans already: another
-//! would widen what it scans.
+//! Each does what the user's own Save, Delete and New workspace do, and the
+//! user's window shows it with its Undo. A profile gives no wider a permission
+//! mode than its writer has (`hosted/children/own_profiles.rs`). A workspace is
+//! made wherever the session may write files itself.
 
 use std::sync::Arc;
 
 use floti_protocol::channels::sessions::Profile;
 use serde_json::Value;
 
-use super::{NO_LIVE_SESSION, STILL_STARTING, SessionsWorld, problem, text};
+use super::changing::answer;
+use super::{NO_LIVE_SESSION, SessionsWorld, problem};
 use crate::agent_tools::{CallToolResult, JsonObject};
 use crate::server::hosted::ProfileWish;
 use crate::server::records::permission_mode_name;
@@ -79,14 +79,6 @@ pub(super) async fn workspace(
         })
     });
     answer(made.await)
-}
-
-fn answer(done: Result<Result<String, String>, tokio::task::JoinError>) -> CallToolResult {
-    match done {
-        Ok(Ok(said)) => text(said),
-        Ok(Err(why)) => problem(&why),
-        Err(_) => problem(STILL_STARTING),
-    }
 }
 
 #[derive(Debug)]

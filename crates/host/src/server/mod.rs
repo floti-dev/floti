@@ -901,7 +901,7 @@ fn start_agent_tools(
         projects: features.projects().clone(),
         profiles: features.profiles().clone(),
         workspaces: features.workspaces().clone(),
-        roots: Arc::downgrade(features.roots()),
+        changes: features.changes().clone(),
     }));
     hosted.use_desktop(Arc::downgrade(features.desktop()));
     let listening = Arc::downgrade(&tools);

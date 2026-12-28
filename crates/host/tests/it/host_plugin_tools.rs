@@ -240,9 +240,7 @@ impl World {
 
 async fn add(client: &mut TestClient, folder: &Path) -> Vec<PluginInfo> {
     let added = client
-        .request::<PluginsAdd>(&PluginAddRequest {
-            path: folder.to_string_lossy().into_owned(),
-        })
+        .request::<PluginsAdd>(&PluginAddRequest::on(folder.to_string_lossy().into_owned()))
         .await
         .expect("the plugin is added");
     assert_eq!(added.error, None, "{:#?}", added.plugins);

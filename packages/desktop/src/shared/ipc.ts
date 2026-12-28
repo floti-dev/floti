@@ -1193,9 +1193,10 @@ export interface IpcRequests {
    * Pick an agent's executable by hand, for the machine where it is neither
    * on PATH nor in the usual place. The host runs the picked file for its
    * version before it keeps it, so a mis-click is a sentence rather than a pty
-   * that opens and closes. Answers what setup finds of that agent after.
+   * that opens and closes. Answers what setup finds of that agent after. With
+   * `path` that program is checked and kept, and nothing is picked.
    */
-  'setup:locateBackend': { request: { backend: string }; response: AgentSetup }
+  'setup:locateBackend': { request: { backend: string; path?: string }; response: AgentSetup }
   /** Stamps `firstRunCompletedAt`. The pane closing is a consequence of this. */
   'setup:complete': { request: void; response: AppSettings }
 
@@ -2089,7 +2090,7 @@ export interface IpcRequests {
    * picker: a folder on a host on another computer is typed, as the picker
    * browses this PC only.
    */
-  'plugins:add': { request: { path?: string }; response: PluginAddResult }
+  'plugins:add': { request: { path?: string; enabled?: boolean; toolsEnabled?: boolean }; response: PluginAddResult }
   /** `deleteSecrets`: keys only this plugin could use, which the user chose to delete with it. */
   'plugins:remove': { request: { path: string; deleteSecrets: string[] }; response: PluginInfo[] }
   'plugins:setEnabled': { request: { path: string; enabled: boolean }; response: PluginInfo[] }

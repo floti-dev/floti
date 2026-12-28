@@ -59,22 +59,27 @@ pub fn find_folder(conn: &Connection, path: &str) -> Result<Option<PluginFolder>
     .map_err(sql("find a plugin folder"))
 }
 
-/// Registers a folder, enabled and with its tools offered. One already
-/// registered is answered as it is.
-pub fn add_folder(conn: &Connection, path: &str) -> Result<PluginFolder> {
+/// Registers the folder `path`, its plugin and its tools switched on or off as
+/// said. One registered already stays as it is.
+pub fn add_folder(
+    conn: &Connection,
+    path: &str,
+    enabled: bool,
+    tools_enabled: bool,
+) -> Result<PluginFolder> {
     if let Some(existing) = find_folder(conn, path)? {
         return Ok(existing);
     }
     let added_at = now_iso();
     conn.execute(
-        "INSERT INTO plugins (path, enabled, tools_enabled, added_at) VALUES (?1, 1, 1, ?2)",
-        params![path, added_at],
+        "INSERT INTO plugins (path, enabled, tools_enabled, added_at) VALUES (?1, ?2, ?3, ?4)",
+        params![path, enabled, tools_enabled, added_at],
     )
     .map_err(sql("register a plugin folder"))?;
     Ok(PluginFolder {
         path: path.to_owned(),
-        enabled: true,
-        tools_enabled: true,
+        enabled,
+        tools_enabled,
         added_at,
     })
 }

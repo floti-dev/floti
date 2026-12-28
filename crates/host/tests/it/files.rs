@@ -28,9 +28,7 @@ use floti_protocol::Message;
 use floti_protocol::channel::{EventChannel, from_payload};
 use floti_protocol::channels::common::SessionRecord;
 use floti_protocol::channels::host::HostStopReason;
-use floti_protocol::channels::sessions::{
-    CloseSessionRequest, SessionClose, SessionStart, StartSessionRequest,
-};
+use floti_protocol::channels::sessions::{SessionStart, StartSessionRequest};
 use floti_protocol::channels::workspace::{
     ContentDirListing, ContentIgnoreReason, FileChangeState, FileListSource, FileListing, FileView,
     FilesChange, FilesChanged, FilesDirRequest, FilesPathRequest, FilesRoot, FilesStatus,
@@ -202,10 +200,6 @@ fn tracked(
 
 fn unchanged() -> FileChangeState {
     tracked(&[], &[], 0, 0)
-}
-
-fn refused_as_unknown(said: &str, root: &Path) {
-    assert_eq!(said, format!("{} is not a folder Floti knows.", text(root)));
 }
 
 /// The next change on `client`'s Files subscription within `timeout`.
@@ -887,7 +881,8 @@ async fn a_folder_in_a_repository_marks_what_git_ignores() {
 // ---------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_files_view_lists_reads_and_reports_status_only_under_a_folder_the_host_knows() {
+async fn the_files_view_lists_reads_and_reports_status_in_a_folder_the_host_knows_and_in_any_other()
+{
     let mut world = World::start().await;
     let repo = GitRepo::init(world.folder("floti files-ipc"));
     repo.write("src/a.ts", "one\ntwo\nthree\n");
@@ -915,47 +910,16 @@ async fn the_files_view_lists_reads_and_reports_status_only_under_a_folder_the_h
     assert_eq!(view.changes, tracked(&[(2, 2)], &[], 1, 0));
     assert_eq!(world.list(&root).await.unwrap().files, ["src/a.ts"]);
 
+    // A folder Floti does not know is listed as well, and not one that is no
+    // full path.
     let stranger = world.folder("floti stranger");
-    let parent = world.dirs.root().to_path_buf();
-    let climbing = root.join("..");
-    for unknown in [&stranger, &parent, &climbing] {
-        refused_as_unknown(&world.dir(unknown, "").await.unwrap_err(), unknown);
-        refused_as_unknown(&world.status(unknown).await.unwrap_err(), unknown);
-        refused_as_unknown(&world.list(unknown).await.unwrap_err(), unknown);
-    }
-    world.stop().await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_folder_is_known_once_a_session_starts_in_it_and_not_once_the_session_is_gone() {
-    let mut world = World::start().await;
-    let root = world.folder("floti session folder");
-    write(&root.join("a.txt"), "one\n");
-    refused_as_unknown(&world.list(&root).await.unwrap_err(), &root);
-
-    let session = world.know(&root).await;
-    assert_eq!(world.list(&root).await.unwrap().files, ["a.txt"]);
-
-    world
-        .client
-        .request::<SessionClose>(&CloseSessionRequest {
-            id: session.id,
-            force: true,
-        })
-        .await
-        .unwrap();
-    // The session is gone once its process has ended.
-    let deadline = Instant::now() + PATIENCE;
-    let refused = loop {
-        match world.list(&root).await {
-            Err(said) => break said,
-            Ok(_) if Instant::now() < deadline => {
-                tokio::time::sleep(Duration::from_millis(50)).await
-            }
-            Ok(listing) => panic!("still listed once the session closed: {listing:?}"),
-        }
-    };
-    refused_as_unknown(&refused, &root);
+    write(&stranger.join("b.txt"), "one\n");
+    let listing = world.dir(&stranger, "").await.unwrap();
+    assert_eq!(listing.entries[0].name, "b.txt");
+    assert!(world.status(&stranger).await.is_ok());
+    assert_eq!(world.list(&stranger).await.unwrap().files, ["b.txt"]);
+    let refused = world.dir(Path::new("floti stranger"), "").await;
+    assert!(refused.unwrap_err().contains("not an absolute path"));
     world.stop().await;
 }
 

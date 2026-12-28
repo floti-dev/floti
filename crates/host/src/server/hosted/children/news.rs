@@ -815,6 +815,21 @@ impl Hosted {
         self.children.news.report_revision()
     }
 
+    /// Who `by` is, as news keeps it: a word, or the name and number of the
+    /// session that stopped it.
+    fn stopper(&self, by: StoppedBy) -> String {
+        let StoppedBy::Session(id) = by else {
+            return by.word().into_owned();
+        };
+        rows::name_shown(&self.ledger.store(), id)
+            .ok()
+            .flatten()
+            .map_or_else(
+                || by.said().into_owned(),
+                |name| format!("{name} (session {})", id.0),
+            )
+    }
+
     /// Child `child`'s session has ended: the parent is told how, from the
     /// row the ledger wrote.
     pub(crate) fn child_ended(&self, child: SessionId) {
@@ -832,7 +847,7 @@ impl Hosted {
                 } else if let Some(by) = ended.stopped_by {
                     Facts {
                         state: Some("stopped".to_owned()),
-                        detail: Some(by.word().to_owned()),
+                        detail: Some(self.stopper(by)),
                         exit_code: None,
                     }
                 } else {

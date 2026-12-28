@@ -2,13 +2,13 @@
 //!
 //! **No profile gives more than its writer has** ([`judged`]). A session
 //! started with it runs in its mode, so an agent saves only one whose mode it
-//! could start a session in itself, by the same function ([`capped_mode`]),
-//! and one whose sessions may start agents only where its own may. A choice a
-//! profile leaves out is judged as what it leaves out: with no mode its
-//! sessions run in what the user's settings give, which may be more.
-//!
-//! What only the user sets is not taken here and stays as it is: the agent the
-//! profile starts as, its MCP servers and Remote Control.
+//! could start a session in itself, by the same function ([`capped_mode`]). A
+//! mode a profile leaves out is judged as what it leaves out: its sessions run
+//! in what the user's settings give, which may be more. One that starts an
+//! agent runs in the mode that agent's file names when the profile names none,
+//! so a writer launched in no mode saves such a profile in the mode it is in
+//! itself. Everything else a profile holds is saved as the user's own Save
+//! would.
 
 use std::path::{Path, PathBuf};
 
@@ -19,12 +19,10 @@ use serde::Deserialize;
 
 use super::own::capped_mode;
 use super::rows;
-use crate::server::floti_agents::FAMILY;
 use crate::server::hosted::Hosted;
 use crate::server::records;
 use crate::session::SessionId;
 use crate::workspace::profiles::profile_draft;
-use crate::workspace::settings;
 
 /// A profile as an agent gives it: what it leaves out stays, or is not set in
 /// a new one.
@@ -41,6 +39,11 @@ pub(crate) struct ProfileWish {
     pub overlays: Option<Vec<String>>,
     pub access: Option<Vec<String>>,
     pub agents: Option<bool>,
+    /// The agent its sessions start as, or an empty name for none.
+    pub agent: Option<String>,
+    /// The MCP servers its sessions get, by name.
+    pub mcp: Option<Vec<String>>,
+    pub remote_control: Option<bool>,
 }
 
 /// What the agent that writes a profile has itself.
@@ -48,11 +51,17 @@ pub(crate) struct ProfileWish {
 pub(crate) struct Writer {
     /// The mode it was launched in, or `None` for the user's own settings.
     pub mode: Option<PermissionMode>,
-    /// Its session may start agents.
-    pub agents: bool,
+    /// The mode it is in now, where its agent said.
+    pub now: Option<PermissionMode>,
 }
 
 impl Writer {
+    /// The mode a session as wide as it is starts in: manual where nothing
+    /// says what it is in.
+    fn own_mode(self) -> PermissionMode {
+        capped_mode(self.now, self.mode, |_| true).unwrap_or(PermissionMode::Manual)
+    }
+
     /// Whether a session it starts could run in `mode`, or in what the user's
     /// settings give for none.
     fn may_give(self, mode: Option<PermissionMode>) -> bool {
@@ -71,7 +80,7 @@ pub(crate) fn judged(
     wish: &ProfileWish,
     stored: Option<&Profile>,
     writer: Writer,
-    folder: impl Fn(&str) -> Result<PathBuf, String>,
+    folder: impl Fn(&str) -> PathBuf,
 ) -> Result<ProfileDraft, String> {
     let mut draft = match (stored, &wish.folder) {
         (Some(stored), _) => profile_draft(stored),
@@ -93,22 +102,34 @@ pub(crate) fn judged(
             mcp: Vec::new(),
             opening_prompt: None,
             pinned_order: None,
-            session_agents: (!writer.agents).then_some(false),
+            session_agents: None,
             remote_control: None,
             backend: None,
             models: None,
             efforts: None,
         },
     };
-    let whole = |path: &String| folder(path).map(|path| path.display().to_string());
+    let whole = |path: &String| folder(path).display().to_string();
     if let Some(root) = &wish.folder {
-        draft.root = whole(root)?;
+        draft.root = whole(root);
     }
     if let Some(overlays) = &wish.overlays {
-        draft.overlays = overlays.iter().map(whole).collect::<Result<_, _>>()?;
+        draft.overlays = overlays.iter().map(whole).collect();
     }
     if let Some(access) = &wish.access {
-        draft.access = access.iter().map(whole).collect::<Result<_, _>>()?;
+        draft.access = access.iter().map(whole).collect();
+    }
+    if let Some(mcp) = &wish.mcp {
+        draft.mcp = mcp.iter().map(|name| name.trim().to_owned()).collect();
+    }
+    if let Some(agent) = &wish.agent {
+        draft.agent = Some(agent.trim().to_owned()).filter(|agent| !agent.is_empty());
+    }
+    if wish.remote_control.is_some() {
+        draft.remote_control = wish.remote_control;
+    }
+    if let Some(agents) = wish.agents {
+        draft.session_agents = (!agents).then_some(false);
     }
     if let Some(backend) = &wish.backend {
         draft.backend = Some(BackendId::new(backend.trim()));
@@ -134,21 +155,14 @@ pub(crate) fn judged(
             ),
         });
     }
-    match wish.agents {
-        Some(false) => draft.session_agents = Some(false),
-        Some(true) if draft.session_agents == Some(false) => {
-            return Err(format!(
-                "Only the user lets {}'s sessions start agents again.",
-                draft.name
-            ));
-        }
-        Some(true) | None => {}
-    }
-    if !writer.agents && draft.session_agents != Some(false) {
-        return Err(format!(
-            "{}'s sessions could start agents, and yours may not. Give agents: false.",
-            draft.name
-        ));
+    // What a stored profile starts as is the user's until the wish changes it.
+    let starts_anew = stored.is_none()
+        || wish.agent.is_some()
+        || wish.folder.is_some()
+        || wish.overlays.is_some()
+        || wish.backend.is_some();
+    if starts_anew && draft.agent.is_some() && draft.permission_mode.is_none() {
+        draft.permission_mode = Some(writer.own_mode());
     }
     Ok(draft)
 }
@@ -174,38 +188,14 @@ fn choose_model(draft: &mut ProfileDraft, wish: &ProfileWish) -> Result<(), Stri
     Ok(())
 }
 
-/// Whether an agent may delete `profile`, or the sentence saying why not: one
-/// that keeps its sessions from starting agents is a limit the user set.
-pub(crate) fn may_delete(profile: &Profile) -> Result<(), String> {
-    if profile.session_agents == Some(false) {
-        return Err(format!(
-            "{} keeps its sessions from starting agents, so only the user deletes it.",
-            profile.name
-        ));
-    }
-    Ok(())
-}
-
 impl Hosted {
     /// What the agent of session `me` has, for a profile it writes. Blocking.
     pub(crate) fn writer_of(&self, me: SessionId) -> Result<Writer, String> {
         let facts = self.may_start_for_user(me)?;
         Ok(Writer {
             mode: facts.permission_mode,
-            agents: self.has_agents(me)?,
+            now: self.mode_now(me),
         })
-    }
-
-    /// Whether session `me` was given the agents tools, and they are on.
-    pub(super) fn has_agents(&self, me: SessionId) -> Result<bool, String> {
-        let store = self.ledger.store();
-        let on = settings::read(store.connection())
-            .map_err(|err| err.to_string())?
-            .session_agents;
-        Ok(on
-            && records::kept_agent_tools(&store, me)
-                .map_err(|err| err.to_string())?
-                .is_some_and(|kept| kept.families.iter().any(|family| family == FAMILY)))
     }
 
     /// Session `me`'s own folder, which the paths it gives are from.
@@ -225,7 +215,7 @@ mod tests {
         [Plan, DontAsk, Manual, AcceptEdits, Auto, BypassPermissions];
 
     fn writer(mode: Option<PermissionMode>) -> Writer {
-        Writer { mode, agents: true }
+        Writer { mode, now: None }
     }
 
     fn wish(name: &str) -> ProfileWish {
@@ -240,7 +230,7 @@ mod tests {
         stored: Option<&Profile>,
         writer: Writer,
     ) -> Result<ProfileDraft, String> {
-        judged(wish, stored, writer, |path| Ok(PathBuf::from(path)))
+        judged(wish, stored, writer, |path| PathBuf::from(path))
     }
 
     fn stored(mode: Option<PermissionMode>, agents: Option<bool>) -> Profile {
@@ -254,7 +244,7 @@ mod tests {
             effort: None,
             permission_mode: mode,
             agent: Some("reviewer".to_owned()),
-            mcp: vec!["/work/mcp.json".to_owned()],
+            mcp: vec!["billing".to_owned()],
             opening_prompt: None,
             pinned_order: Some(1),
             created_at: String::new(),
@@ -315,35 +305,77 @@ mod tests {
     }
 
     #[test]
-    fn a_profile_starts_agents_only_where_its_writer_may_and_a_users_no_stays() {
-        let none = Writer {
-            mode: None,
-            agents: false,
-        };
-        let new = ProfileWish {
-            folder: Some("/work".to_owned()),
-            ..wish("New")
-        };
-        assert_eq!(asked(&new, None, none).unwrap().session_agents, Some(false));
-        assert!(asked(&wish("Release"), Some(&stored(None, None)), none).is_err());
-        let off = stored(None, Some(false));
-        let on = ProfileWish {
-            agents: Some(true),
-            ..wish("Release")
-        };
-        assert!(asked(&on, Some(&off), writer(None)).is_err());
-        assert_eq!(
-            asked(&wish("Release"), Some(&off), writer(None))
-                .unwrap()
-                .session_agents,
-            Some(false)
-        );
-        assert!(may_delete(&off).is_err());
-        assert!(may_delete(&stored(None, None)).is_ok());
+    fn a_profile_that_starts_an_agent_names_the_mode_its_writer_is_in() {
+        let given = |save: serde_json::Value| serde_json::from_value::<ProfileWish>(save).unwrap();
+        let new = given(serde_json::json!({
+            "name": "New", "folder": "/work", "agent": "deployer",
+        }));
+        let taken = given(serde_json::json!({ "name": "Release", "agent": "deployer" }));
+        let kept = stored(None, None);
+        for (now, mode) in [
+            (Some(Plan), Plan),
+            (Some(AcceptEdits), AcceptEdits),
+            // Bypass is given by none that was not launched in it.
+            (Some(BypassPermissions), Manual),
+            (None, Manual),
+        ] {
+            let writer = Writer { mode: None, now };
+            for (wish, stored) in [(&new, None), (&taken, Some(&kept))] {
+                let draft = asked(wish, stored, writer).unwrap();
+                assert_eq!(draft.permission_mode, Some(mode), "{now:?}");
+            }
+            // Its own mode asked for by name is what it gets.
+            let named = ProfileWish {
+                mode: Some(Auto),
+                ..new.clone()
+            };
+            let draft = asked(&named, None, writer).unwrap();
+            assert_eq!(draft.permission_mode, Some(Auto));
+            // What the user's own profile starts as stays, and one that
+            // starts no agent runs in the user's settings.
+            let prompt = given(serde_json::json!({ "name": "Release", "prompt": "Go" }));
+            let draft = asked(&prompt, Some(&kept), writer).unwrap();
+            assert_eq!(draft.permission_mode, None);
+            let plain = given(serde_json::json!({ "name": "New", "folder": "/work" }));
+            assert_eq!(asked(&plain, None, writer).unwrap().permission_mode, None);
+        }
     }
 
     #[test]
-    fn a_change_leaves_what_it_does_not_name_and_what_only_the_user_sets() {
+    fn an_agent_sets_and_clears_every_choice_a_profile_has() {
+        let given = |save: serde_json::Value| {
+            serde_json::from_value::<ProfileWish>(save).expect("what a profile takes")
+        };
+        let off = stored(None, Some(false));
+        let set = given(serde_json::json!({
+            "name": "Release",
+            "agents": true,
+            "agent": "triage",
+            "mcp": ["tickets"],
+            "remote_control": false,
+        }));
+        let draft = asked(&set, Some(&off), writer(None)).unwrap();
+        assert_eq!(draft.session_agents, None);
+        assert_eq!(draft.agent.as_deref(), Some("triage"));
+        assert_eq!(draft.mcp, ["tickets"]);
+        assert_eq!(draft.remote_control, Some(false));
+
+        let cleared = given(serde_json::json!({
+            "name": "Release",
+            "agents": false,
+            "agent": "",
+            "mcp": [],
+        }));
+        let draft = asked(&cleared, Some(&stored(None, None)), writer(None)).unwrap();
+        assert_eq!(draft.session_agents, Some(false));
+        assert_eq!((draft.agent, draft.mcp), (None, Vec::new()));
+        // Left out, each stays.
+        let same = asked(&wish("Release"), Some(&off), writer(None)).unwrap();
+        assert_eq!(same.session_agents, Some(false));
+    }
+
+    #[test]
+    fn a_change_leaves_what_it_does_not_name() {
         let kept = stored(None, None);
         let change = ProfileWish {
             model: Some("opus".to_owned()),
@@ -362,13 +394,5 @@ mod tests {
         assert_eq!(models["codex"], "gpt");
         assert_eq!(models["claude-code"], "opus");
         assert!(asked(&wish("New"), None, writer(None)).is_err());
-        // What only the user sets is no choice here.
-        for key in ["agent", "mcp", "remoteControl"] {
-            let given = serde_json::json!({ "name": "Release", key: "x" });
-            assert!(
-                serde_json::from_value::<ProfileWish>(given).is_err(),
-                "{key}"
-            );
-        }
     }
 }

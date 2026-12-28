@@ -230,7 +230,12 @@ export function createPluginsAdapter(deps: PluginsAdapterDeps): HostAdapter {
         if (path === null) {
           return { path: null, error: null, plugins: await listed((await reach()).request('plugins:list', null)) }
         }
-        const added = await (await reach()).request('plugins:add', { path })
+        const { enabled, toolsEnabled } = request ?? {}
+        const added = await (await reach()).request('plugins:add', {
+          path,
+          ...(enabled === undefined ? {} : { enabled }),
+          ...(toolsEnabled === undefined ? {} : { toolsEnabled })
+        })
         return { path: added.path, error: added.error, plugins: await listed(Promise.resolve(added.plugins)) }
       },
       'plugins:remove': async ({ path, deleteSecrets }) =>

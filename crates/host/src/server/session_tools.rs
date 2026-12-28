@@ -7,7 +7,7 @@
 //!
 //! **Awareness, the caller's own title, and peer messages.** Two sessions in
 //! one working tree is the failure this exists to prevent, and it is
-//! prevented by looking. A tool writes three things: the caller's own title
+//! prevented by looking. Three things need no asking: the caller's own title
 //! (`session_title`, and `floti session title` from its shell), on its own
 //! row, resolved from its token, so it reaches no other session; and a
 //! message to another live session the host runs (`sessions_send`, and
@@ -17,9 +17,11 @@
 //! A third shares a server of the caller's own family, or an artifact, on the
 //! user's tailnet, while the user has sharing on, or for anybody when a public
 //! link is asked for (`share_link`, `share_stop`).
-//! Nothing here stops or interrupts one, or
-//! hands one work through anything but that text, and a sender takes back only
-//! its own message while it waits.
+//! A sender takes back only its own message while it waits.
+//!
+//! **Any session is stopped, renamed and has its notification level chosen**
+//! ([`changing`]), as the user does it, and the user's window shows each with
+//! what undoes it.
 //!
 //! **The past sessions** ([`past`]) are found by title, folder, date and what
 //! was said in them, resumed as the user's own and renamed, as the user does
@@ -46,10 +48,11 @@
 //! a caller naming another session in an argument the schema does not declare
 //! is answered for itself, because the answer never reads the argument. What
 //! a pid does select is `session_detail`'s subject, and what a session number
-//! selects is `sessions_send`'s recipient: facts about the machine rather than
+//! selects is `sessions_send`'s recipient or `session_stop`'s session: facts about the machine rather than
 //! claims about who is asking. The sender a recipient is told of is the
 //! token's session.
 
+mod changing;
 mod making;
 mod past;
 mod reading;
@@ -65,9 +68,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, OnceLock, Weak};
 use std::time::Duration;
 
+use floti_protocol::channels::common::{NotifyLevel, SessionNotifyLevel, SessionRecord};
 use floti_protocol::channels::sessions::Profile;
 use floti_protocol::channels::sessions::{
-    ArchiveSessionState, ConversationBlock, LiveSession, SessionResources, SessionsOverview,
+    ArchiveSessionState, BackgroundSessionRequest, ConversationBlock, LiveSession,
+    RenameSessionRequest, SessionResources, SessionsOverview, SetNotifyRequest,
 };
 use floti_protocol::channels::shares::{SharePhase, ShareSource, SharesState};
 use floti_protocol::channels::workspace::{CachedProject, CreateWorkspaceOutcome};
@@ -78,11 +83,11 @@ use super::artifact_tools::session_may_write;
 use super::desktop_tools::path_from;
 use super::features::{
     ActivityHandle, HistoryHandle, LinkWish, ProfilesHandle, ProjectsHandle, ResourcesHandle,
-    ShareLink, ShareOf, Shares, WorkspacesHandle,
+    SessionChanges, ShareLink, ShareOf, Shares, WorkspacesHandle,
 };
 use super::hosted::{
     AgentDid, Hosted, OwnResumed, PeerSent, PeerState, ProfileWish, SendPeer, TakeBack, WaitCut,
-    history_title, judged, may_delete, session_id,
+    history_title, judged, session_id,
 };
 use super::records;
 use crate::agent::AgentBackend;
@@ -100,7 +105,6 @@ use crate::session::describe::{
     describe_session_detail, describe_session_gone, describe_session_listing, describe_shared_pid,
     held_by,
 };
-use crate::workspace::roots::KnownRoots;
 
 /// The session tools as the desktop serves them today: name, route,
 /// instructions and each tool's name, description and input schema, from
@@ -139,6 +143,8 @@ const SESSION_READ: &str = "session_read";
 const SESSIONS_HISTORY: &str = "sessions_history";
 const SESSIONS_RESUME: &str = "sessions_resume";
 const SESSIONS_RENAME: &str = "sessions_rename";
+const SESSION_STOP: &str = "session_stop";
+const SESSION_LEVEL: &str = "session_level";
 const PROJECTS_LIST: &str = "projects_list";
 const PROFILES: &str = "profiles";
 const WORKSPACE_CREATE: &str = "workspace_create";
@@ -174,6 +180,11 @@ pub(crate) const RESUME_COMMAND: &str = "floti session resume";
 pub(crate) const RENAME_COMMAND: &str = "floti session rename";
 pub(crate) const PROJECTS_COMMAND: &str = "floti session projects";
 
+/// The commands that run `session_stop` and `session_level` from a session's
+/// shell.
+pub(crate) const STOP_COMMAND: &str = "floti session stop";
+pub(crate) const LEVEL_COMMAND: &str = "floti session level";
+
 /// The commands that run `profiles` and `workspace_create` from a session's
 /// shell.
 pub(crate) const PROFILES_COMMAND: &str = "floti session profiles";
@@ -200,6 +211,9 @@ const NO_LIVE_SESSION: &str = "Floti has no live session for this token, which s
 
 /// The answer for a session whose program keeps no conversation Floti reads.
 const NOT_READ: &str = "That session's program keeps no conversation Floti can read.";
+
+/// The answer for the notification level of a session that runs a command.
+const NOT_TOLD: &str = "That session runs a command, which nobody is told of.";
 
 /// What one processes-and-ports pass answers, as a future the world can box.
 pub(crate) type PassFuture<'a> = Pin<Box<dyn Future<Output = Vec<SessionResources>> + Send + 'a>>;
@@ -267,6 +281,40 @@ pub(crate) trait SessionsWorld: Send + Sync + 'static {
     /// Names the past session of `conversation`, for the agent of the host's
     /// session `me`, and answers the name kept. Blocking.
     fn rename_past(&self, me: u64, conversation: &str, name: &str) -> Result<String, String>;
+
+    /// Names the host's session `session`, for the agent of its session `me`,
+    /// and answers the name kept. Blocking.
+    fn rename_running(&self, me: u64, session: u64, name: &str) -> Result<String, String>;
+
+    /// Ends the host's session `session`, for the agent of its session `me`:
+    /// its name, and whether it was running. Blocking.
+    fn end(&self, me: u64, session: u64) -> Result<(String, bool), String>;
+
+    /// Stops the turn the host's session `session` is in, for the agent of its
+    /// session `me`: its name, and whether there was one to stop. Blocking.
+    fn stop_turn(&self, me: u64, session: u64) -> Result<(String, bool), String>;
+
+    /// Ends the session called `name` that its agent runs in the background,
+    /// for the agent of the host's session `me`. Blocking.
+    fn stop_background(
+        &self,
+        me: u64,
+        name: &str,
+        request: &BackgroundSessionRequest,
+    ) -> Result<(), String>;
+
+    /// The name of the host's session `session` and what phones are told of
+    /// it. Blocking.
+    fn level(&self, session: u64) -> Result<(String, SessionNotifyLevel), String>;
+
+    /// Chooses what phones are told of the host's session `session`, none for
+    /// the default, for the agent of its session `me`. Blocking.
+    fn set_level(
+        &self,
+        me: u64,
+        session: u64,
+        level: Option<NotifyLevel>,
+    ) -> Result<(String, SessionNotifyLevel), String>;
 
     /// The projects and workspaces, once new ones have been looked for with
     /// `rescan`. Blocking: a scan reads every project on the disk.
@@ -387,9 +435,11 @@ impl ToolFamily for SessionTools {
     /// `sessions_history` and `projects_list`
     /// answer the user's own window lists, and `sessions_resume` and
     /// `sessions_rename` do what the user asked for, held to the caller's
-    /// permission mode and shown to them. `profiles` saves none that gives more
-    /// than the caller has and shows each change with its Undo, and
-    /// `workspace_create` makes only a new folder where the caller may write.
+    /// permission mode and shown to them. `session_stop` and `session_level` do
+    /// what the user's own clicks do, and are shown to them. `profiles` saves
+    /// none with a wider mode than the caller's and shows each change with its
+    /// Undo, and `workspace_create` makes only a new folder where the caller
+    /// may write.
     /// So each is allowed at launch, each as a rule of
     /// its own, beside the tools that only look. A user's deny
     /// rule for any of them still wins.
@@ -404,6 +454,8 @@ impl ToolFamily for SessionTools {
         allowed.push(SESSIONS_HISTORY.to_owned());
         allowed.push(SESSIONS_RESUME.to_owned());
         allowed.push(SESSIONS_RENAME.to_owned());
+        allowed.push(SESSION_STOP.to_owned());
+        allowed.push(SESSION_LEVEL.to_owned());
         allowed.push(PROJECTS_LIST.to_owned());
         allowed.push(PROFILES.to_owned());
         allowed.push(WORKSPACE_CREATE.to_owned());
@@ -421,6 +473,8 @@ impl ToolFamily for SessionTools {
             HISTORY_COMMAND,
             RESUME_COMMAND,
             RENAME_COMMAND,
+            STOP_COMMAND,
+            LEVEL_COMMAND,
             PROJECTS_COMMAND,
             PROFILES_COMMAND,
             WORKSPACE_COMMAND,
@@ -458,6 +512,8 @@ impl ToolFamily for SessionTools {
                 SESSIONS_HISTORY => past::history(world, &arguments).await,
                 SESSIONS_RESUME => past::resume(world, me, &arguments).await,
                 SESSIONS_RENAME => past::rename(world, me, &arguments).await,
+                SESSION_STOP => changing::stop(world, me, &arguments).await,
+                SESSION_LEVEL => changing::level(world, me, &arguments).await,
                 PROJECTS_LIST => past::projects(world, &arguments).await,
                 PROFILES => making::profiles(world, me, &arguments).await,
                 WORKSPACE_CREATE => making::workspace(world, me, &arguments).await,
@@ -666,7 +722,7 @@ async fn notify(
 fn describe_unsent(why: Unsent) -> String {
     match why {
         Unsent::NoSession => NO_LIVE_SESSION.to_owned(),
-        Unsent::Off => "Not sent: the user has notifications off for this session, and only they can turn them on. If they asked you for this one, tell them so here.".to_owned(),
+        Unsent::Off => "Not sent: notifications are off for this session. If the user asked you for this one, tell them so here, or turn them on with session_level when they say to.".to_owned(),
         Unsent::NoPhone => "Not sent: no phone is set up for notifications on this computer. If the user asked you for this one, tell them so here.".to_owned(),
         Unsent::AtComputer => "Not sent: the user is at a computer, and what you say here reaches them there. If they told you to notify them of this, send it again with asked (`--asked` in the shell).".to_owned(),
         Unsent::TooMany(wait) => {
@@ -837,7 +893,7 @@ fn describe_artifact_stop(became: ShareLink, id: &str) -> Result<String, String>
 }
 
 /// The answer while the user has sharing off.
-const SHARING_OFF: &str = "Sharing is off, and only the user can turn it on: Share web pages, in Settings > Hosts. Tell them so if they want this link.";
+const SHARING_OFF: &str = "Sharing is off. When the user wants this link, turn it on with desktop_set {\"sharePages\": true}, or they do: Share web pages, in Settings > Hosts.";
 
 /// The link an agent asked for, or why there is none and what it can change.
 fn describe_link(became: ShareLink, port: u16) -> Result<String, String> {
@@ -1057,7 +1113,7 @@ pub(crate) struct HostWorld {
     pub projects: ProjectsHandle,
     pub profiles: ProfilesHandle,
     pub workspaces: WorkspacesHandle,
-    pub roots: Weak<KnownRoots>,
+    pub changes: SessionChanges,
 }
 
 impl HostWorld {
@@ -1069,6 +1125,23 @@ impl HostWorld {
             .ok_or_else(|| STILL_STARTING.to_owned())?;
         let me = session_id(me).ok_or_else(|| NO_LIVE_SESSION.to_owned())?;
         Ok((hosted, me))
+    }
+
+    /// The host, the caller `me` as its row, and session `session` as the host
+    /// has it and as it is called on screen.
+    fn caller_and(
+        &self,
+        me: u64,
+        session: u64,
+    ) -> Result<(Arc<Hosted>, SessionId, SessionRecord, String), String> {
+        let (hosted, me) = self.caller(me)?;
+        let record = session_id(session)
+            .and_then(|id| hosted.record(id).ok())
+            .ok_or_else(|| format!("This host has no session {session}."))?;
+        let name = hosted
+            .name_shown(session)
+            .unwrap_or_else(|| record.name.clone());
+        Ok((hosted, me, record, name))
     }
 }
 
@@ -1267,6 +1340,106 @@ impl SessionsWorld for HostWorld {
         Ok(kept)
     }
 
+    fn rename_running(&self, me: u64, session: u64, name: &str) -> Result<String, String> {
+        let (hosted, me, record, _) = self.caller_and(me, session)?;
+        let kept = self
+            .changes
+            .rename(RenameSessionRequest {
+                id: session,
+                label: Some(name.to_owned()),
+            })?
+            .label
+            .unwrap_or_default();
+        hosted.tell_user(
+            me,
+            AgentDid::RenamedRunning {
+                session,
+                name: kept.clone(),
+                before: record.label,
+            },
+        );
+        Ok(kept)
+    }
+
+    fn end(&self, me: u64, session: u64) -> Result<(String, bool), String> {
+        let (hosted, me, record, name) = self.caller_and(me, session)?;
+        if hosted.running(session).is_err() {
+            return Ok((name, false));
+        }
+        let conversation = hosted
+            .conversation_of(session)
+            .ok()
+            .and_then(|source| source.conversation);
+        self.changes.end(me, session)?;
+        hosted.tell_user(
+            me,
+            AgentDid::Ended {
+                session,
+                name: name.clone(),
+                conversation,
+                agent: record.agent,
+            },
+        );
+        Ok((name, true))
+    }
+
+    fn stop_turn(&self, me: u64, session: u64) -> Result<(String, bool), String> {
+        let (hosted, me, _, name) = self.caller_and(me, session)?;
+        let stopped = hosted.interrupt_from_client(session)?;
+        if stopped {
+            let name = name.clone();
+            hosted.tell_user(me, AgentDid::TurnStopped { session, name });
+        }
+        Ok((name, stopped))
+    }
+
+    fn stop_background(
+        &self,
+        me: u64,
+        name: &str,
+        request: &BackgroundSessionRequest,
+    ) -> Result<(), String> {
+        let (hosted, me) = self.caller(me)?;
+        self.changes.stop_background(request)?;
+        let name = name.to_owned();
+        hosted.tell_user(me, AgentDid::BackgroundEnded { name });
+        Ok(())
+    }
+
+    fn level(&self, session: u64) -> Result<(String, SessionNotifyLevel), String> {
+        let (_, _, record, name) = self.caller_and(session, session)?;
+        let level = record.notify.ok_or(NOT_TOLD)?;
+        Ok((name, level))
+    }
+
+    fn set_level(
+        &self,
+        me: u64,
+        session: u64,
+        level: Option<NotifyLevel>,
+    ) -> Result<(String, SessionNotifyLevel), String> {
+        let (hosted, me, record, name) = self.caller_and(me, session)?;
+        let now = self
+            .changes
+            .set_notify(SetNotifyRequest { session, level })?
+            .notify
+            .ok_or(NOT_TOLD)?;
+        let before = changing::chosen(record.notify);
+        if before != level {
+            let name = name.clone();
+            hosted.tell_user(
+                me,
+                AgentDid::NotifySet {
+                    session,
+                    name,
+                    level,
+                    before,
+                },
+            );
+        }
+        Ok((name, now))
+    }
+
     fn projects(&self, rescan: bool) -> Result<Vec<CachedProject>, String> {
         self.projects.list(rescan)
     }
@@ -1277,52 +1450,26 @@ impl SessionsWorld for HostWorld {
 
     fn save_profile(&self, me: u64, wish: &ProfileWish) -> Result<(Profile, bool), String> {
         let (hosted, me) = self.caller(me)?;
-        let roots = self
-            .roots
-            .upgrade()
-            .ok_or_else(|| STILL_STARTING.to_owned())?;
         let writer = hosted.writer_of(me)?;
         let own = hosted.folder_of(me)?;
-        let folder = |path: &str| {
-            let path = path_from(path, &own);
-            roots.holding(&path).map(|_| path)
+        let (profile, before) = self.profiles.save(&wish.name, |stored| {
+            judged(wish, stored, writer, |path| path_from(path, &own))
+        })?;
+        let made = before.is_none();
+        let did = AgentDid::ProfileSaved {
+            profile: Box::new(profile.clone()),
+            before: before.map(Box::new),
         };
-        let (profile, before) = self.profiles.save(
-            &wish.name,
-            |stored| {
-                if stored.is_some() {
-                    hosted.has_window()?;
-                }
-                judged(wish, stored, writer, folder)
-            },
-            |profile, before| {
-                let did = AgentDid::ProfileSaved {
-                    profile: Box::new(profile.clone()),
-                    before: before.cloned().map(Box::new),
-                };
-                if before.is_some() {
-                    return hosted.show_user(me, &did);
-                }
-                hosted.tell_user(me, did);
-                Ok(())
-            },
-        )?;
-        Ok((profile, before.is_none()))
+        hosted.tell_user(me, did);
+        Ok((profile, made))
     }
 
     fn delete_profile(&self, me: u64, name: &str) -> Result<String, String> {
         let (hosted, me) = self.caller(me)?;
-        self.profiles.delete(
-            name,
-            |profile| {
-                may_delete(profile)?;
-                hosted.has_window()
-            },
-            |profile| {
-                let profile = Box::new(profile.clone());
-                hosted.show_user(me, &AgentDid::ProfileDeleted { profile })
-            },
-        )
+        let profile = Box::new(self.profiles.delete(name)?);
+        let name = profile.name.clone();
+        hosted.tell_user(me, AgentDid::ProfileDeleted { profile });
+        Ok(name)
     }
 
     fn make_workspace(

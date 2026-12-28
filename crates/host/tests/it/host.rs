@@ -1665,9 +1665,7 @@ async fn a_killed_floti_host_takes_a_plugins_service_run_on_the_node_floti_node_
         ],
     );
     client
-        .request::<PluginsAdd>(&PluginAddRequest {
-            path: folder.to_string_lossy().into_owned(),
-        })
+        .request::<PluginsAdd>(&PluginAddRequest::on(folder.to_string_lossy().into_owned()))
         .await
         .unwrap();
 

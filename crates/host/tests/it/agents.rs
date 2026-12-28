@@ -7010,18 +7010,18 @@ async fn desktop_open_goes_to_the_window_showing_the_callers_tab_with_its_path_r
         "Opened notes.md beside your session, at line 3."
     );
 
-    // A folder outside every one Floti knows: refused naming the rule, and no
-    // window is asked. The next call is the next either window hears.
-    let elsewhere = world.outside("not tracked");
+    // A folder that is not there: refused, and no window is asked. The next
+    // call is the next either window hears.
+    let gone = folder.join("gone");
     let refused = called(
         &url,
         &token,
         "desktop_open",
-        json!({ "view": "folder", "path": text(&elsewhere) }),
+        json!({ "view": "folder", "path": text(&gone) }),
     )
     .await;
     assert!(
-        refused.refused().contains("not in a folder Floti knows"),
+        refused.refused().contains("There is no folder at"),
         "{refused:?}"
     );
     let calling = tokio::spawn({
@@ -7068,14 +7068,11 @@ async fn desktop_open_goes_to_the_window_showing_the_callers_tab_with_its_path_r
     let ran = world
         .shell(
             &alpha,
-            &format!("floti desktop open folder \"{}\"", text(&elsewhere)),
+            &format!("floti desktop open folder \"{}\"", text(&gone)),
         )
         .await;
     assert_eq!(ran.code, Some(1), "{ran:?}");
-    assert!(
-        ran.stderr.contains("not in a folder Floti knows"),
-        "{ran:?}"
-    );
+    assert!(ran.stderr.contains("There is no folder at"), "{ran:?}");
     assert!(!ran.stderr.contains(&token), "{ran:?}");
 
     // Shown nowhere now: the window in front last takes the call.
@@ -7191,42 +7188,146 @@ async fn desktop_settings_and_desktop_set_reach_the_window_as_asked_from_the_age
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_profile_an_agent_changes_stays_changed_once_a_window_shows_it_and_is_left_alone_with_none()
- {
+async fn what_an_agent_changes_with_no_window_open_is_done_and_shown_by_the_next_that_opens() {
     let world = World::new();
     let host = world.host().await;
     let folder = world.project("profiled project");
     let alpha = world.session(CLAUDE, &folder, "alpha").await;
     let save = |save: Value| alpha.sessions_tool("profiles", json!({ "save": save }));
-
-    // No window has to see a new one.
-    let made = save(json!({ "name": "Night", "folder": ".", "mode": "plan" })).await;
-    assert!(!made.failed, "{:?}", made.blocks);
-    let refused = save(json!({ "name": "Night", "prompt": "/recap" })).await;
-    assert!(refused.failed, "{:?}", refused.blocks);
-    assert!(refused.blocks[0].contains("window"), "{:?}", refused.blocks);
+    for saved in [
+        save(json!({ "name": "Night", "folder": ".", "mode": "plan" })).await,
+        save(json!({ "name": "Night", "prompt": "/recap" })).await,
+        alpha
+            .sessions_tool("profiles", json!({ "delete": "Night" }))
+            .await,
+    ] {
+        assert!(!saved.failed, "{:?}", saved.blocks);
+    }
+    let listed = alpha.sessions_tool("profiles", json!({})).await;
+    assert!(!listed.blocks[0].contains("Night"), "{:?}", listed.blocks);
 
     let mut window = world.window().await;
-    shows(&mut window, &[alpha.id()], true).await;
-    let (changed, ()) = tokio::join!(
-        save(json!({ "name": "Night", "prompt": "/recap" })),
-        async {
-            let call = desktop_call(&mut window).await;
-            assert_eq!(call.tool, "agent_did");
-            let did: Value = from_payload(&call.arguments).expect("what was done");
-            assert_eq!(did["did"], "profileSaved");
-            assert_eq!(did["before"]["openingPrompt"], Value::Null);
-            assert_eq!(did["profile"]["openingPrompt"], "/recap");
-            opened(&mut window, &call, "Shown.").await;
-        }
-    );
-    assert!(!changed.failed, "{:?}", changed.blocks);
-    let listed = alpha.sessions_tool("profiles", json!({})).await;
+    let told = told_to(&mut window, 3).await;
+    assert_eq!(told["profileDeleted"]["profile"]["openingPrompt"], "/recap");
+    assert!(told.contains_key("profileSaved"), "{told:?}");
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// The next `most` things `window` is told an agent did, by what each was.
+async fn told_to(window: &mut TestClient, most: usize) -> BTreeMap<String, Value> {
+    let mut told = BTreeMap::new();
+    for _ in 0..most {
+        let call = desktop_call(window).await;
+        assert_eq!(call.tool, "agent_did");
+        opened(window, &call, "Shown.").await;
+        let did: Value = from_payload(&call.arguments).expect("what was done");
+        let which = did["did"].as_str().expect("what it was").to_owned();
+        told.insert(which, did);
+    }
+    told
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_renames_quiets_and_stops_a_session_it_did_not_start_and_the_user_is_told() {
+    let world = World::new();
+    let host = world.host().await;
+    let folder = world.project("shared project");
+    let parent = world.session(CLAUDE, &folder, "parent").await;
+    parent
+        .start(json!({ "task": "/busy hold", "name": "worker", "backend": OTHER }))
+        .await
+        .done();
+    let worker = world.child_of(&parent, "worker").await;
+    world.until_busy(&worker).await;
+    let other = world.session(CLAUDE, &folder, "other").await;
+    let id = worker.id();
+    for (tool, arguments, says) in [
+        (
+            "sessions_rename",
+            json!({ "session": id, "name": "tests" }),
+            "Renamed",
+        ),
+        (
+            "session_level",
+            json!({ "session": id, "level": "off" }),
+            "): off.",
+        ),
+        (
+            "session_stop",
+            json!({ "session": id, "what": "turn" }),
+            "Stopped the turn of tests",
+        ),
+        ("session_stop", json!({ "session": id }), "Ended tests"),
+    ] {
+        let done = other.sessions_tool(tool, arguments).await;
+        assert!(!done.failed && done.text().contains(says), "{done:?}");
+    }
+    world.ended("the worker to end", &[id]).await;
+    assert_eq!(world.reread(&worker).interrupts, 1);
+    // Its parent hears who stopped it.
+    let stopper = format!("other (session {})", other.id());
+    eventually("the parent to hear who stopped its child", async || {
+        let heard = parent.call("agents_wait", json!({})).await.done();
+        heard["news"]
+            .as_array()?
+            .iter()
+            .any(|news| news["event"] == "ended" && news.to_string().contains(&stopper))
+            .then_some(())
+    })
+    .await;
+
+    let mut window = world.window().await;
+    let told = told_to(&mut window, 4).await;
+    assert_eq!(told["renamedRunning"]["name"], "tests");
+    assert_eq!(told["notifySet"]["level"], "off");
+    assert_eq!(told["notifySet"]["before"], Value::Null);
+    assert_eq!(told["turnStopped"]["session"], id);
+    assert_eq!(told["ended"]["name"], "tests");
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_adds_a_plugin_from_its_folder_and_removes_it_and_the_user_is_told() {
+    let world = World::new();
+    let host = world.host().await;
+    let folder = world.project("extended project");
+    let plugin = folder.join("my plugin");
+    std::fs::create_dir_all(&plugin).unwrap();
+    std::fs::write(
+        plugin.join("floti-plugin.json"),
+        json!({ "apiVersion": 2, "id": "mine", "name": "Mine" }).to_string(),
+    )
+    .unwrap();
+    let mut window = world.window().await;
+    let alpha = world.session(CLAUDE, &folder, "alpha").await;
+    let (url, token) = alpha.run.servers[DESKTOP].clone();
+    let plugins = async |arguments: Value| called(&url, &token, "desktop_plugin", arguments).await;
+
+    let none = plugins(json!({ "add": "nothing here" })).await;
     assert!(
-        listed.blocks[0].contains("prompt \"/recap\""),
-        "{:?}",
-        listed.blocks
+        none.failed && none.text().contains("not a folder"),
+        "{none:?}"
     );
+    let added = plugins(json!({ "add": "my plugin" })).await;
+    assert!(
+        !added.failed && added.text().contains("Added Mine."),
+        "{added:?}"
+    );
+    let again = plugins(json!({ "add": "my plugin" })).await;
+    assert!(again.text().contains("there already"), "{again:?}");
+    let removed = plugins(json!({ "remove": "mine" })).await;
+    assert!(
+        !removed.failed && removed.text().contains("Removed Mine."),
+        "{removed:?}"
+    );
+    let gone = plugins(json!({ "remove": "mine" })).await;
+    assert!(gone.failed, "{gone:?}");
+    assert!(plugin.join("floti-plugin.json").is_file());
+
+    let told = told_to(&mut window, 2).await;
+    assert_eq!(told["pluginAdded"]["name"], "Mine");
+    assert_eq!(told["pluginRemoved"]["plugin"]["id"], "mine");
+    assert_eq!(told["pluginRemoved"]["tools"], true);
     host.stop(HostStopReason::Stop).await;
 }
 
@@ -7271,11 +7372,10 @@ async fn a_profile_an_agent_deleted_and_the_user_brought_back_is_the_one_its_ses
     let (deleted, profile) = tokio::join!(
         alpha.sessions_tool("profiles", json!({ "delete": "Release" })),
         async {
-            let call = desktop_call(&mut window).await;
-            let did: Value = from_payload(&call.arguments).expect("what was done");
-            assert_eq!(did["did"], "profileDeleted");
-            opened(&mut window, &call, "Shown.").await;
-            serde_json::from_value::<Profile>(did["profile"].clone()).expect("the profile")
+            // What it saved with no window open is told first.
+            let told = told_to(&mut window, 2).await;
+            serde_json::from_value::<Profile>(told["profileDeleted"]["profile"].clone())
+                .expect("the profile")
         }
     );
     assert!(!deleted.failed, "{:?}", deleted.blocks);
@@ -8032,17 +8132,18 @@ async fn the_limits_of_an_agents_starts_hold_the_sessions_it_starts_and_resumes_
         .await;
     refused(&["limit of 1 agent sessions running on this host"]).await;
 
-    // With agents off, the resume is refused too, whose tool is still there.
+    // With the tools that start agents off, a past session is still resumed.
     world
         .settings(HostSettingsPatch {
             session_agents: Some(false),
+            agent_sessions_per_host: Some(8),
             ..HostSettingsPatch::default()
         })
         .await;
-    let off = asker
+    let resumed = asker
         .sessions_tool("sessions_resume", json!({ "past": past }))
         .await;
-    assert!(off.refused().contains("agents are off"), "{off:?}");
+    assert!(!resumed.failed, "{resumed:?}");
     host.stop(HostStopReason::Stop).await;
 }
 
@@ -8115,7 +8216,10 @@ async fn a_parent_takes_back_a_queued_message_stops_a_turn_with_nothing_said_and
         "{late:?}"
     );
 
-    // Once a person has typed there, no stop key is pressed over them.
+    // Once a person has typed there, no stop key is pressed over them. The turn
+    // they type in is held: the end of one would spend what they typed.
+    world.give_a_held_turn(&parent, &worker, "tests").await;
+    world.until_busy(&worker).await;
     let mut person = world.client().await;
     person.attach(1, worker.id()).await;
     person.type_into(1, b"half a line").await;

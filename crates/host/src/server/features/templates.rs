@@ -91,12 +91,13 @@ pub(crate) struct WorkspacesHandle(Weak<Shared>);
 
 impl WorkspacesHandle {
     /// Makes the workspace `folder`, which is not there yet, from `template`
-    /// or Starter, as the user's own New workspace does. Blocking.
+    /// or Starter, as the user's own New workspace does: one in no folder Floti
+    /// scans is scanned from then on. Blocking.
     ///
     /// # Errors
     ///
-    /// It is outside every folder Floti scans, or `may_write` lets the caller
-    /// write nothing there, or it could not be made.
+    /// `may_write` lets the caller write nothing there, or it could not be
+    /// made.
     pub fn make(
         &self,
         folder: &Path,
@@ -110,18 +111,6 @@ impl WorkspacesHandle {
         let (Some(dir), Some(name)) = (folder.parent(), folder.file_name()) else {
             return Err(format!("{} is not a new folder.", folder.display()));
         };
-        let roots = shared
-            .settings
-            .read()
-            .map_err(|err| err.to_string())?
-            .scan_roots;
-        if !roots.iter().any(|root| covers(Path::new(root), dir)) {
-            return Err(format!(
-                "{} is in none of the folders Floti scans ({}), and only the user adds one.",
-                folder.display(),
-                roots.join(", ")
-            ));
-        }
         if !may_write(&folder.join("AGENTS.md")) {
             return Err(
                 "This session's mode or rules do not let it write files there, so nothing was made."

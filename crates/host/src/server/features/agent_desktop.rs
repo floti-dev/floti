@@ -17,7 +17,8 @@
 //! **No timers.** A call ends with its answer, with the client it was sent to
 //! leaving or no longer listening (it fails at once, saying no window is
 //! attached), or with the agent hanging up, which forgets it. A call made
-//! while no window is attached fails at once the same way.
+//! while no window is attached fails at once the same way. What the user is to
+//! be told ([`DesktopRelay::tell`]) waits for the next window instead.
 //!
 //! **Only the client a call was sent to answers it.** An answer naming a call
 //! sent to another client is refused, and the call goes on waiting for its
@@ -32,7 +33,7 @@ use floti_protocol::channels::agent_desktop::{
     AgentDesktopToolCall, listens_for_desktop_calls,
 };
 use floti_protocol::{ClientChannels, Payload};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 
 use super::sessions::Focus;
 use super::{Caller, Feature};
@@ -66,6 +67,8 @@ pub(crate) struct DesktopRelay {
     focus: Arc<Mutex<Focus>>,
     device_of: DeviceOf,
     state: Mutex<Relay>,
+    /// Moves each time a window begins to take calls.
+    opened: watch::Sender<()>,
 }
 
 #[derive(Default)]
@@ -98,6 +101,7 @@ impl DesktopRelay {
             focus,
             device_of: Box::new(device_of),
             state: Mutex::new(Relay::default()),
+            opened: watch::Sender::new(()),
         }
     }
 
@@ -147,6 +151,27 @@ impl DesktopRelay {
             .unwrap_or_else(|_| AgentDesktopOutcome::no_window());
         drop(forget);
         outcome
+    }
+
+    /// Carries `arguments` to the window [`Self::call`] would choose, and with
+    /// none, or one that leaves or fails before it has shown it, to the next
+    /// that opens. It ends once a window says it was shown, or with the relay,
+    /// which it does not keep while it waits.
+    pub async fn tell(relay: Arc<Self>, caller: &DesktopCaller, tool: &str, arguments: Payload) {
+        let mut opened = relay.opened.subscribe();
+        let kept = Arc::downgrade(&relay);
+        drop(relay);
+        loop {
+            opened.borrow_and_update();
+            let Some(relay) = kept.upgrade() else {
+                return;
+            };
+            let outcome = relay.call(caller, tool, arguments.clone()).await;
+            drop(relay);
+            if was_shown(&outcome) || opened.changed().await.is_err() {
+                return;
+            }
+        }
     }
 
     /// The window a call from `caller` goes to, of `windows`: the one
@@ -202,7 +227,9 @@ impl DesktopRelay {
     fn listening(&self, client: ClientId, listening: bool) {
         let mut state = self.state();
         if listening {
-            state.windows.insert(client);
+            if state.windows.insert(client) {
+                self.opened.send_replace(());
+            }
             return;
         }
         state.windows.remove(&client);
@@ -222,6 +249,18 @@ impl DesktopRelay {
     fn state(&self) -> MutexGuard<'_, Relay> {
         lock(&self.state)
     }
+}
+
+/// Whether a window did what it was asked: it answered with a tool's result
+/// that is no error.
+fn was_shown(outcome: &AgentDesktopOutcome) -> bool {
+    let AgentDesktopOutcome::Done { value } = outcome else {
+        return false;
+    };
+    let failed = serde_json::to_value(value)
+        .ok()
+        .and_then(|result| result.get("isError").and_then(serde_json::Value::as_bool));
+    failed != Some(true)
 }
 
 /// Forgets a call when its caller stops waiting, answered or not.
@@ -257,7 +296,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use floti_protocol::EventChannel as _;
-    use floti_protocol::channel::from_payload;
+    use floti_protocol::channel::{from_payload, to_payload};
 
     use super::*;
 
@@ -470,6 +509,59 @@ mod tests {
             assert!(!world.relay.has_window());
             assert!(world.relay.state().pending.is_empty());
         }
+    }
+
+    #[tokio::test]
+    async fn what_the_user_is_told_waits_for_a_window_and_goes_to_the_next_when_one_leaves() {
+        let world = world(&[]);
+        let mut first = world.events.listen(FIRST);
+        let mut second = world.events.listen(SECOND);
+        let telling = tokio::spawn({
+            let relay = Arc::clone(&world.relay);
+            async move {
+                let told = Payload::Text("told".into());
+                DesktopRelay::tell(relay, &caller(&[1], None), "agent_did", told).await;
+            }
+        });
+        world.relay.listening(FIRST, true);
+        let _unanswered = sent(&mut first, FIRST).await;
+        world.relay.client_left(FIRST);
+        // One that could not show it leaves it for the next.
+        let mut failing = world.events.listen(THIRD);
+        for outcome in [
+            AgentDesktopOutcome::Failed {
+                message: "still starting".into(),
+            },
+            AgentDesktopOutcome::Done {
+                value: to_payload(&serde_json::json!({ "content": [], "isError": true })).unwrap(),
+            },
+        ] {
+            world.relay.listening(THIRD, true);
+            let call_id = sent(&mut failing, THIRD).await.call_id;
+            let answer = AgentDesktopToolAnswer { call_id, outcome };
+            world.relay.answered(THIRD, answer).unwrap();
+            world.relay.client_left(THIRD);
+        }
+        world.relay.listening(SECOND, true);
+        let call = sent(&mut second, SECOND).await;
+        assert_eq!(call.arguments, Payload::Text("told".into()));
+        let answer = AgentDesktopToolAnswer {
+            call_id: call.call_id,
+            outcome: done("shown"),
+        };
+        world.relay.answered(SECOND, answer).unwrap();
+        telling.await.unwrap();
+
+        // The host going takes what waits with it.
+        let waiting = tokio::spawn({
+            let relay = Arc::clone(&world.relay);
+            async move {
+                DesktopRelay::tell(relay, &caller(&[1], None), "agent_did", Payload::Null).await;
+            }
+        });
+        world.relay.client_left(SECOND);
+        drop(world);
+        waiting.await.unwrap();
     }
 
     #[tokio::test]

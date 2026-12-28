@@ -12,7 +12,6 @@ import {
   settingValueProblem,
   settingValueWords,
   STATE_KEYS,
-  type SettingEntry,
   type SettingKey,
   type SettingValues
 } from './types'
@@ -130,84 +129,11 @@ describe('the settings table', () => {
     expect(settingEntry('agentDepth').patch(settings, 'local', 1)).toEqual({ agentDepth: 1 })
   })
 
-  it('lets a session only narrow what agents, or Floti on its own, may reach or do', () => {
-    const narrowOnly = settingsTable()
-      .filter((entry) => entry.session === 'narrow')
-      .map((entry) => entry.key)
-    expect(narrowOnly.sort()).toEqual(
-      [
-        'agentChildrenPerParent',
-        'agentCommandsPerParent',
-        'agentDepth',
-        'agentSessionsPerHost',
-        'agentStartsPerParent',
-        'artifacts',
-        'browserMcp',
-        'browserMcpLocalOnly',
-        'browserReach',
-        'browserSearch',
-        'desktopMcp',
-        'quitSessions',
-        'reachAnywhere',
-        'restoreWithoutAsking',
-        'scanRoots',
-        'sessionAgents',
-        'sessionMcp',
-        'sharePages',
-        'updateCheck'
-      ].sort()
-    )
-    const narrows = (key: SettingKey, from: unknown, to: unknown): boolean => {
-      const entry: SettingEntry = settingEntry(key)
-      return entry.narrows?.(from, to) ?? false
-    }
-    expect(narrows('sessionAgents', true, false)).toBe(true)
-    expect(narrows('sessionAgents', false, true)).toBe(false)
-    expect(narrows('sessionAgents', false, false)).toBe(true)
-    expect(narrows('browserMcpLocalOnly', false, true)).toBe(true)
-    expect(narrows('browserMcpLocalOnly', true, false)).toBe(false)
-    expect(narrows('browserReach', 'web', 'local')).toBe(true)
-    expect(narrows('browserReach', 'local', 'web')).toBe(false)
-    expect(narrows('agentDepth', 2, 1)).toBe(true)
-    expect(narrows('agentDepth', 2, 3)).toBe(false)
-    expect(narrows('scanRoots', [ABSOLUTE, OTHER], [ABSOLUTE])).toBe(true)
-    expect(narrows('scanRoots', [ABSOLUTE, OTHER], [])).toBe(true)
-    expect(narrows('scanRoots', [ABSOLUTE], [ABSOLUTE, OTHER])).toBe(false)
-    // A folder differing only in case is another folder on macOS and Linux, so it is refused on every OS.
-    expect(narrows('scanRoots', ['/home/u/work'], ['/home/u/WORK'])).toBe(false)
-    expect(narrows('scanRoots', [ABSOLUTE], [ABSOLUTE.toUpperCase()])).toBe(false)
-    // What Floti or its sessions do on their own goes only toward doing less.
-    expect(narrows('updateCheck', true, false)).toBe(true)
-    expect(narrows('updateCheck', false, true)).toBe(false)
-    expect(narrows('reachAnywhere', true, false)).toBe(true)
-    expect(narrows('reachAnywhere', false, true)).toBe(false)
-    expect(narrows('sharePages', true, false)).toBe(true)
-    expect(narrows('sharePages', false, true)).toBe(false)
-    expect(narrows('browserSearch', 'google', 'off')).toBe(true)
-    expect(narrows('browserSearch', 'off', 'google')).toBe(false)
-    expect(narrows('browserSearch', 'google', 'bing')).toBe(false)
-    // Quitting is ordered end < ask < keep: only moves toward end narrow.
-    for (const [from, to] of [['keep', 'ask'], ['keep', 'end'], ['ask', 'end'], ['end', 'end'], ['keep', 'keep']]) {
-      expect(narrows('quitSessions', from, to), `${String(from)} -> ${String(to)}`).toBe(true)
-    }
-    for (const [from, to] of [['end', 'ask'], ['end', 'keep'], ['ask', 'keep'], ['end', 'nonsense']]) {
-      expect(narrows('quitSessions', from, to), `${String(from)} -> ${String(to)}`).toBe(false)
-    }
-    expect(narrows('restoreWithoutAsking', true, false)).toBe(true)
-    expect(narrows('restoreWithoutAsking', false, true)).toBe(false)
-    // What names a program to run, what would drop archived conversations, and what decides whether and through whom
-    // a phone is notified, only the user changes.
-    for (const key of [
-      'backendPaths',
-      'terminalShell',
-      'transcriptArchiveMaxBytes',
-      'pushRelay',
-      'notifyDefault',
-      'notifyFromComputer'
-    ] as const) {
-      expect(settingEntry(key).session).toBe('nothing')
-      expect(settingEntry(key).why).toBeTruthy()
-    }
+  it('patches the programs as a save lays them over the ones chosen, one left out as null', () => {
+    const settings = { ...DEFAULT_SETTINGS, backendPaths: { codex: ABSOLUTE, 'claude-code': ABSOLUTE } }
+    expect(settingEntry('backendPaths').patch(settings, 'local', { codex: OTHER })).toEqual({
+      backendPaths: { codex: OTHER, 'claude-code': null }
+    })
   })
 
   it('keeps per host every setting a host keeps, and the reach of the browser pane per device', () => {

@@ -100,7 +100,7 @@ pub(super) async fn read(world: Arc<dyn SessionsWorld>, arguments: &JsonObject) 
 
 /// Which session, as it was asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Which {
+pub(super) enum Which {
     Number(u64),
     /// As sessions_list prints it after "session".
     Listed(String),
@@ -145,6 +145,14 @@ impl Asked {
             search: words("search")?,
         })
     }
+}
+
+/// The session in `session`.
+pub(super) fn session_given(arguments: &JsonObject) -> Result<Which, String> {
+    arguments
+        .get("session")
+        .and_then(numbered)
+        .ok_or_else(|| "Give session: a number or handle from sessions_list.".to_owned())
 }
 
 /// The session `given` names: its number, or ten hex digits for the handle.

@@ -123,7 +123,7 @@ pub(crate) use discovery::ProjectsHandle;
 pub(crate) use history::HistoryHandle;
 pub(crate) use profiles::ProfilesHandle;
 pub use resources::ResourcesHandle;
-pub(crate) use sessions::{ACTIVITY_POLL, ActivityHandle};
+pub(crate) use sessions::{ACTIVITY_POLL, ActivityHandle, SessionChanges};
 #[cfg(test)]
 pub(crate) use shares::Reach as Audience;
 pub(crate) use shares::{LinkWish, ShareLink, ShareOf, Shares};
@@ -318,6 +318,7 @@ pub(crate) struct Features {
     attached: Arc<Attached>,
     resources: ResourcesHandle,
     activity: ActivityHandle,
+    changes: SessionChanges,
     settings: Arc<SettingsService>,
     browser: Arc<BrowserRelay>,
     desktop: Arc<DesktopRelay>,
@@ -368,6 +369,7 @@ impl Features {
         let push = push::PushChannels::new(&context, &data, Arc::clone(&focus))?;
         let sessions = sessions::Sessions::new(&context, Arc::clone(&focus), push.push().clone())?;
         let activity = sessions.activity();
+        let changes = sessions.changes();
         let browser = Arc::new(BrowserRelay::new(&context.events));
         // Weakly: the host's sessions hold the agent tools, which hold this.
         let devices = Arc::downgrade(&context.hosted);
@@ -443,6 +445,7 @@ impl Features {
             attached,
             resources: handle,
             activity,
+            changes,
             settings: Arc::clone(&context.workspace.settings),
             browser,
             desktop,
@@ -479,6 +482,11 @@ impl Features {
     /// The activity pass, for what inside the host reads the listing now.
     pub fn activity(&self) -> &ActivityHandle {
         &self.activity
+    }
+
+    /// What a user does to a session, for the tools that do it.
+    pub fn changes(&self) -> &SessionChanges {
+        &self.changes
     }
 
     /// The host's settings, for what inside the host follows them.
