@@ -6,6 +6,7 @@ import {
   WebContentsView,
   type BrowserWindow,
   type Input,
+  type MouseInputEvent,
   type NavigationEntry,
   type Session,
   type WebContents,
@@ -457,6 +458,8 @@ export interface BrowserHost {
    * taken back, and the pages it opened stop saying it can drive them.
    */
   revoke(key: string): void
+  /** A panel divider of Floti's window is held: the mouse over a page there is the divider's until it is let go. */
+  dividerHeld(held: boolean): void
   /** The view's rectangle and page-side size, for aiming input at it. */
   viewport(id: number): { width: number; height: number; zoom: number } | null
   /** The view's own frame as PNG bytes. What `browser_screenshot` returns. */
@@ -1190,6 +1193,44 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
   /** The window a page is in. */
   const windowOf = (entry: View): BrowserWindow | null => windowNamed(entry.window)
 
+  /** Whether a panel divider of Floti's window is held (`dividerHeld`). */
+  let holdsDivider = false
+
+  /**
+   * A mouse event over a page while a divider is held: kept from the page, and
+   * handed to the window, whose divider has captured the pointer. A native view
+   * takes the mouse before the window's page can, so without this a drag
+   * stopped where the pointer reached the page.
+   *
+   * Placed by its position on the screen, in the DIPs `sendInputEvent` takes:
+   * `x` and `y` are of the frame under the pointer, which is a page's iframe as
+   * often as the page. The event names a held button in `button` alone, with no
+   * `modifiers` (both measured on Electron 43.8.10), and without the button the
+   * divider reads a move as a release.
+   *
+   * The drag is over for the page at the release, or at the first move without
+   * the button, which was let go outside the window.
+   */
+  const passToDivider = (event: { preventDefault: () => void }, mouse: MouseInputEvent, win: BrowserWindow): void => {
+    event.preventDefault()
+    const isLeft = mouse.button === 'left'
+    if (mouse.type !== 'mouseMove' && !(mouse.type === 'mouseUp' && isLeft)) return
+    const isHeld = mouse.type === 'mouseMove' && isLeft
+    if (!isHeld) holdsDivider = false
+    const { globalX = 0, globalY = 0 } = mouse
+    const { x, y } = win.getContentBounds()
+    win.webContents.sendInputEvent({
+      type: mouse.type,
+      x: globalX - x,
+      y: globalY - y,
+      globalX,
+      globalY,
+      ...(isLeft && { button: 'left' as const }),
+      ...(mouse.type === 'mouseUp' && { clickCount: 1 }),
+      ...(isHeld && { modifiers: ['leftbuttondown' as const] })
+    })
+  }
+
   /** Puts a page in another window. It runs on: the view is hidden and drawn again, never made again. */
   const moveTo = (entry: View, name: string | null, win: BrowserWindow): void => {
     leaveFullscreen(entry)
@@ -1636,9 +1677,14 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
     })
 
     // A person's press in the page; an agent's click (`agentInput`) is not one.
-    wc.on('before-mouse-event', (_event, mouse) => {
+    wc.on('before-mouse-event', (event, mouse) => {
       if (entry.agentInput > 0) return
       options.onPageInput?.(mouse.type)
+      const win = holdsDivider && entry.window === null ? windowOf(entry) : null
+      if (win !== null) {
+        passToDivider(event, mouse, win)
+        return
+      }
       if (mouse.type === 'mouseDown') options.onPagePress?.(entry.id)
     })
 
@@ -2444,6 +2490,10 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
        * does not, so it is the one of the two that is actually a *hide*.
        */
       entry.view.setVisible(payload.visible)
+    },
+
+    dividerHeld(held) {
+      holdsDivider = held
     },
 
     leaveWindow(name) {

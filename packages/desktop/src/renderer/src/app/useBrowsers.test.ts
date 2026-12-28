@@ -152,8 +152,8 @@ describe('useBrowsers - whether the native view paints', () => {
       const { result } = renderHook(() => useBrowsers())
       act(() => result.current.sendBounds(3, RECT, true))
       bridge.clearRecords()
-      act(() => result.current.setSuppressed('pane-resize', true))
-      act(() => result.current.setSuppressed('pane-resize', false))
+      act(() => result.current.setSuppressed('notice', true))
+      act(() => result.current.setSuppressed('notice', false))
       await act(async () => {
         answer(still(3))
         // The still's whole chain, and every timer either cover set.
@@ -206,19 +206,31 @@ describe('useBrowsers - whether the native view paints', () => {
     ])
   })
 
-  it('holds each reason on its own, so a divider drag ending does not end a tab drag', async () => {
+  it('holds each reason on its own, so a notice going does not end a panel drag', async () => {
     const { result } = renderHook(() => useBrowsers())
     act(() => result.current.sendBounds(3, RECT, true))
     act(() => result.current.setSuppressed('panel-drag', true))
     await waitFor(() => expect(bounds().at(-1)?.visible).toBe(false))
-    act(() => result.current.setSuppressed('pane-resize', true))
+    act(() => result.current.setSuppressed('notice', true))
     bridge.clearRecords()
 
-    // The divider let go: the tab drag still holds the view down.
-    act(() => result.current.setSuppressed('pane-resize', false))
+    // The notice gone: the panel drag still holds the view down.
+    act(() => result.current.setSuppressed('notice', false))
     expect(bounds()).toEqual([])
     act(() => result.current.setSuppressed('panel-drag', false))
     expect(bounds().map((sent) => sent['visible'])).toEqual([true])
+  })
+
+  it('keeps a page up at each size a divider drag gives it, and tells main the divider is held', () => {
+    const { result } = renderHook(() => useBrowsers())
+    act(() => result.current.sendBounds(3, RECT, true))
+    bridge.clearRecords()
+    act(() => result.current.setDividerHeld(true))
+    act(() => result.current.sendBounds(3, { ...RECT, width: 500 }, true))
+    act(() => result.current.setDividerHeld(false))
+    expect(bounds()).toEqual([{ id: 3, ...RECT, width: 500, visible: true }])
+    expect(bridge.sent('browser:dividerHeld')).toEqual([{ held: true }, { held: false }])
+    expect(bridge.invoked('browser:snapshot')).toEqual([])
   })
 })
 

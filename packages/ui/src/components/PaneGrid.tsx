@@ -202,10 +202,13 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
     view.addEventListener('pointermove', onMove)
     view.addEventListener('pointerup', release)
     view.addEventListener('pointercancel', release)
+    // Another window took the keyboard, and may take the release with it.
+    view.addEventListener('blur', release)
     return () => {
       view.removeEventListener('pointermove', onMove)
       view.removeEventListener('pointerup', release)
       view.removeEventListener('pointercancel', release)
+      view.removeEventListener('blur', release)
     }
   }, [place, release, view])
 
@@ -217,8 +220,8 @@ export function PaneGrid(props: PaneGridProps): JSX.Element {
       event.preventDefault()
       // Captured, so the moves over a plugin page - a frame in another process -
       // still come here; without it a divider dragged toward one stopped a step
-      // in. A browser page is a native view that capture cannot reach, so it is
-      // stood down instead, by whoever `onResizing` tells.
+      // in. A browser page is a native view that capture cannot reach: whoever
+      // `onResizing` tells passes the mouse over one on to this window.
       event.currentTarget.setPointerCapture(event.pointerId)
       const geometry = gridGeometry(drawn.current, box.clientWidth, box.clientHeight, gap)
       drag.current = {

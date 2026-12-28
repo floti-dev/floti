@@ -2014,3 +2014,78 @@ describe('browser host - a page in a panel’s window', () => {
     expect(h.window.children.includes(view)).toBe(true)
   })
 })
+
+describe('browser host - a panel divider dragged over a page', () => {
+  const at = { x: 400, y: 80, width: 800, height: 500, radius: 0, visible: true }
+  /**
+   * What Electron raises for a person's mouse at a point of the screen: the
+   * point in the frame it is over, and a held button in `button` alone.
+   */
+  const mouse = (wc: FakeWebContents, type: string, global: [number, number], button = 'left'): boolean => {
+    let isKept = false
+    const event = { preventDefault: () => (isKept = true) }
+    wc.emit('before-mouse-event', event, { type, button, x: 5, y: 6, globalX: global[0], globalY: global[1], clickCount: 0 })
+    return isKept
+  }
+  /** A page on show in Floti's window, which stands at 100, 50 on the screen at 125%. */
+  const shown = (panel: FakeBrowserWindow | null = null): { h: Workspace; id: number; wc: FakeWebContents } => {
+    const h = workspace({}, 'win32', () => panel)
+    h.window.contentBounds = { ...h.window.contentBounds, x: 100, y: 50 }
+    h.window.webContents.zoomFactor = 1.25
+    const { id, wc } = openTab(h, 'http://localhost:3000/')
+    h.host.bounds({ id, ...at, ...(panel !== null && { window: 'panel' }) })
+    return { h, id, wc }
+  }
+
+  it('keeps the mouse from the page and gives it to the window where it is, whatever frame of the page it is over', () => {
+    const { h, wc } = shown()
+    h.host.dividerHeld(true)
+    expect([mouse(wc, 'mouseMove', [700, 250]), mouse(wc, 'mouseLeave', [900, 900]), mouse(wc, 'mouseUp', [710, 250])]).toEqual([true, true, true])
+    expect(h.window.webContents.inputs).toEqual([
+      { type: 'mouseMove', x: 600, y: 200, globalX: 700, globalY: 250, button: 'left', modifiers: ['leftbuttondown'] },
+      { type: 'mouseUp', x: 610, y: 200, globalX: 710, globalY: 250, button: 'left', clickCount: 1 }
+    ])
+  })
+
+  it('gives the page its mouse back at the release over it, before the window has said the drag is over', () => {
+    const { h, wc } = shown()
+    h.host.dividerHeld(true)
+    mouse(wc, 'mouseUp', [700, 250])
+    expect([mouse(wc, 'mouseMove', [700, 250], 'none'), mouse(wc, 'mouseDown', [700, 250])]).toEqual([false, false])
+    expect(h.window.webContents.inputs).toHaveLength(1)
+  })
+
+  it('ends the drag at the first move without the button, let go outside the window', () => {
+    const { h, wc } = shown()
+    h.host.dividerHeld(true)
+    expect(mouse(wc, 'mouseMove', [700, 250], 'none')).toBe(true)
+    expect(h.window.webContents.inputs).toEqual([{ type: 'mouseMove', x: 600, y: 200, globalX: 700, globalY: 250 }])
+    expect(mouse(wc, 'mouseMove', [701, 250], 'none')).toBe(false)
+  })
+
+  it('leaves the page its mouse with no divider held, once one is let go elsewhere, and in a panel’s window', () => {
+    const { h, wc } = shown()
+    expect(mouse(wc, 'mouseMove', [700, 250])).toBe(false)
+    h.host.dividerHeld(true)
+    h.host.dividerHeld(false)
+    expect(mouse(wc, 'mouseMove', [700, 250])).toBe(false)
+    expect(h.window.webContents.inputs).toEqual([])
+    h.host.shutdown()
+    h.store.close()
+
+    const apart = shown(new FakeBrowserWindow())
+    apart.h.host.dividerHeld(true)
+    expect(mouse(apart.wc, 'mouseMove', [700, 250])).toBe(false)
+  })
+
+  it('leaves an agent’s click to the page', async () => {
+    vi.useFakeTimers()
+    const { h, id, wc } = shown()
+    h.host.dividerHeld(true)
+    const done = h.host.pointer(id, 5, 5)
+    await vi.advanceTimersByTimeAsync(1000)
+    await done
+    expect(wc.inputs.map((input) => input.type)).toEqual(['mouseMove', 'mouseDown', 'mouseUp'])
+    expect(h.window.webContents.inputs).toEqual([])
+  })
+})

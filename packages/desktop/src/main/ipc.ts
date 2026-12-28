@@ -566,6 +566,7 @@ export function registerIpc(ctx: IpcContext): void {
     },
 
     'browser:bounds': (payload) => ctx.browsers.bounds(payload),
+    'browser:dividerHeld': ({ held }) => ctx.browsers.dividerHeld(held),
     // The window asks for the menu layer, and only the window; the layer page answers, and only it.
     'browser:layer': (payload, event) => {
       const win = ctx.window()

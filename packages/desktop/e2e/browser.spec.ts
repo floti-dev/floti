@@ -501,7 +501,7 @@ test('permissions: a page may write the clipboard and take the whole screen, and
   await expect.poll(async () => (await screen()).view.y).toBeGreaterThan(36)
 })
 
-test('resizing: the page stands down while a divider is held, so the drag toward it keeps going, and comes back at its new size', async ({
+test('resizing: the page stays up while a divider is dragged toward it, at its new size at every step', async ({
   desktop
 }) => {
   const ui = desktop.window
@@ -520,15 +520,16 @@ test('resizing: the page stands down while a divider is held, so the drag toward
   const y = divider.y + divider.height / 2
   await ui.mouse.move(divider.x + divider.width / 2, y)
   await ui.mouse.down()
-  await expect.poll(() => viewsShown(desktop)).toEqual([false])
-  await ui.mouse.move(divider.x + divider.width / 2 + 100, y, { steps: 10 })
+  for (const step of [50, 100]) {
+    await ui.mouse.move(divider.x + divider.width / 2 + step, y, { steps: 5 })
+    const hole = (await ui.locator('[data-browser-hole]').boundingBox())!
+    await expect.poll(async () => (await pageViews(desktop)).map(({ width }) => width)).toEqual([Math.round(hole.width)])
+    expect(await viewsShown(desktop)).toEqual([true])
+  }
   await ui.mouse.up()
 
   const after = (await shown.boundingBox())!
   expect(Math.round(before.width - after.width)).toBe(100)
-  await expect.poll(() => viewsShown(desktop)).toEqual([true])
-  const hole = (await ui.locator('[data-browser-hole]').boundingBox())!
-  await expect.poll(async () => (await pageViews(desktop)).map(({ width }) => width)).toEqual([Math.round(hole.width)])
 })
 
 test('dragging: the page stands down while its panel is dragged, and is drawn where the panel lands', async ({
