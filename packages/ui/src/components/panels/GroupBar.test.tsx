@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { GroupBar, KeepGroupBar, type GroupBarProps } from './GroupBar'
 
 function bar(more: Partial<GroupBarProps> = {}): GroupBarProps {
@@ -36,7 +36,13 @@ it('asks for a name, and makes the group with it', async () => {
   expect(screen.queryByRole('textbox')).toBeNull()
 })
 
+afterEach(() => {
+  vi.useRealTimers()
+})
+
 it('has the keyboard in the name after a new panel’s terminal took it', async () => {
+  // The test steps the frames: a real one can run before the terminal takes the keyboard.
+  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] })
   render(
     <>
       <Keep onKeep={() => Promise.resolve(true)} />
@@ -45,7 +51,8 @@ it('has the keyboard in the name after a new panel’s terminal took it', async 
   )
   await userEvent.click(screen.getByRole('button', { name: 'Keep as group' }))
   screen.getByRole('textbox', { name: 'Terminal' }).focus()
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Group name' })))
+  vi.advanceTimersToNextFrame()
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Group name' }))
 })
 
 it('keeps the name when the group was not made, and leaves on Escape', async () => {
