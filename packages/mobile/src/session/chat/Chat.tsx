@@ -24,14 +24,14 @@ import { AuthorContext, useAuthor } from './author'
 import { type Conversation, DRAWN } from '../../../../core/src/chat/conversation'
 import { type OpenRows, OpenRowsContext } from './Expandable'
 import { gapOver, isNamed, type Row } from '../../../../core/src/chat/rows'
+import { clock } from '../clock'
+import { BACK, Filling } from './filling'
 import { RowView } from './RowView'
 
 /** This near the end, it follows what comes. */
 const NEAR = 40
 /** This far from it, there is a way back. */
 const FAR = 120
-/** This many screens from its start, it goes further back. */
-const BACK = 1.5
 /** How often it tries again to get to the end. */
 const TRIES = 5
 /** The widest a line of text runs. */
@@ -154,7 +154,9 @@ export function Chat({ conversation, place, foot, sends }: ChatProps) {
     const where = at.current
     if (back.current !== null) return
     // Its sizes in here can be older than the ones it was told of below.
+    const goesUp = nativeEvent.contentOffset.y < where.offset
     where.offset = nativeEvent.contentOffset.y
+    if (placed && goesUp && where.offset < BACK * where.height) goBack()
     const near = where.content - where.height - where.offset < NEAR
     // Growing under the last row moves the end away too, and that is no scroll.
     if (where.touched || where.moving > 0) where.pinned = near
@@ -164,10 +166,12 @@ export function Chat({ conversation, place, foot, sends }: ChatProps) {
   const grown = (_width: number, content: number) => {
     at.current.content = content
     follow()
+    fill()
   }
   const laidOut = ({ nativeEvent }: LayoutChangeEvent) => {
     at.current.height = nativeEvent.layout.height
     follow()
+    fill()
   }
   // A row stays drawn well past the screen's edges, so this is how it knows it is on it.
   const [seenRows] = useState(() => new Cell<ReadonlySet<string>>(new Set()))
@@ -205,15 +209,20 @@ export function Chat({ conversation, place, foot, sends }: ChatProps) {
   const goBack = () => {
     if (earlier === 'more') conversation.showEarlier()
   }
-  // It passes its start on the way to its end, which asks for nothing. Once
-  // there, one that is short has its start in reach and says so no more.
-  const goBackNow = useRef(goBack)
+  const [filling] = useState(() => new Filling(clock))
+  const fill = () => {
+    if (placed && earlier === 'more') filling.changed(() => at.current, () => conversation.showEarlier())
+    else filling.stop()
+  }
+  const fillNow = useRef(fill)
   useEffect(() => {
-    goBackNow.current = goBack
+    fillNow.current = fill
   })
+  // Rows can come and change no height, as calls that join a run do.
   useEffect(() => {
-    if (placed && at.current.offset < BACK * at.current.height) goBackNow.current()
-  }, [placed])
+    fillNow.current()
+    return () => filling.stop()
+  }, [placed, earlier, rows, conversation, filling])
   const jump = () => {
     const where = at.current
     const near = where.content - where.height - where.offset < 2 * where.height
@@ -258,10 +267,6 @@ export function Chat({ conversation, place, foot, sends }: ChatProps) {
               keyboardShouldPersistTaps="handled"
               removeClippedSubviews={false}
               maintainVisibleContentPosition={KEEP_PLACE}
-              onStartReached={() => {
-                if (placed) goBack()
-              }}
-              onStartReachedThreshold={BACK}
               onScroll={scrolled}
               scrollEventThrottle={16}
               onScrollBeginDrag={() => {

@@ -290,7 +290,10 @@ async fn bridge_through(client_folder: &Path, transport: &Transport) -> BridgeEx
         .connect_learning_over(stream, &running.described, &learned)
         .await
     {
-        Ok(connection) => {
+        Ok(mut connection) => {
+            // The way to another computer may be slow; the one from here to
+            // the program that runs the bridge is not.
+            connection.ask_to_compress();
             let exit = relay(connection).await;
             running.finish().await;
             exit

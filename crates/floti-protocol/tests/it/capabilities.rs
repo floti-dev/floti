@@ -62,7 +62,14 @@ fn capability_wire_names_are_the_ones_clients_write() {
         .collect();
     assert_eq!(
         names,
-        ["terminal", "files", "pluginPages", "browser", "desktop"]
+        [
+            "terminal",
+            "files",
+            "pluginPages",
+            "browser",
+            "desktop",
+            "compressed"
+        ]
     );
     for capability in Capability::ALL {
         let encoded = ciborium::Value::serialized(&capability).unwrap();

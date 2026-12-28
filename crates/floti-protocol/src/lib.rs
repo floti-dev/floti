@@ -65,7 +65,7 @@ pub use channel::{
 pub use delivery::ClientChannels;
 pub use error::ProtocolError;
 pub use flow::{CreditReceiver, CreditSender, DEFAULT_INITIAL_CREDIT, Outbox};
-pub use frame::{FrameDecoder, MAX_FRAME_LEN, encode_frame};
+pub use frame::{FrameDecoder, Framing, MAX_FRAME_LEN, encode_frame};
 pub use handshake::HostIdentity;
 pub use message::{Message, Payload};
 pub use subscription::{Delivery, EventCursor, Topic};

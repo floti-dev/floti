@@ -41,7 +41,9 @@ use floti_protocol::message::{ClientInfo, ClientKind, ErrorReply, Hello, Request
 use floti_protocol::noise::{
     Initiator, InitiatorStep, KeyPair, NoiseError, Opener, PublicKey, Sealer,
 };
-use floti_protocol::{FrameDecoder, Message, PROTOCOL_VERSION, ProtocolError, encode_frame};
+use floti_protocol::{
+    Capability, FrameDecoder, Framing, Message, PROTOCOL_VERSION, ProtocolError, encode_frame,
+};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 
 use crate::keys::{load_or_create_key_pair, read_key_pair};
@@ -419,6 +421,7 @@ async fn connect_over(
     let mut decoder = FrameDecoder::new();
     decoder.push(&opener.open(&rest)?);
     Ok(Connection {
+        compressing: Compressing::No,
         stream,
         sealer,
         opener,
@@ -470,6 +473,7 @@ async fn handshake(
 /// A connection the host has proven its key on: every frame sealed on the
 /// way out and opened on the way in.
 pub struct Connection {
+    compressing: Compressing,
     stream: LocalStream,
     sealer: Sealer,
     opener: Opener,
@@ -479,7 +483,22 @@ pub struct Connection {
     ended: bool,
 }
 
+/// Whether a connection's frames are compressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Compressing {
+    No,
+    /// Where the host agrees to it, once it says so.
+    Asked,
+    Agreed,
+}
+
 impl Connection {
+    /// Asks the host to compress the connection, by the `hello` sent next and
+    /// for whoever says it: they are told nothing of it.
+    pub fn ask_to_compress(&mut self) {
+        self.compressing = Compressing::Asked;
+    }
+
     /// The key the host proved.
     pub fn host_key(&self) -> PublicKey {
         self.host
@@ -487,10 +506,38 @@ impl Connection {
 
     /// Sends one message, sealed.
     pub async fn send(&mut self, message: &Message) -> Result<(), ClientError> {
-        let frame = encode_frame(message)?;
+        let frame = match (self.compressing, message) {
+            (Compressing::No, _) => encode_frame(message)?,
+            (Compressing::Asked, Message::Hello(hello)) => {
+                let mut hello = hello.clone();
+                hello
+                    .capabilities
+                    .push(Capability::Compressed.name().to_owned());
+                encode_frame(&Message::Hello(hello))?
+            }
+            (Compressing::Asked, _) => encode_frame(message)?,
+            (Compressing::Agreed, _) => Framing::Compressed.encode(message)?,
+        };
         let sealed = self.sealer.seal(&frame)?;
         self.stream.write_all(&sealed).await?;
         Ok(())
+    }
+
+    /// Compresses from here on where `message` is the `welcome` that agrees to
+    /// it.
+    fn welcomed(&mut self, message: &mut Message) {
+        if self.compressing != Compressing::Asked {
+            return;
+        }
+        if let Message::Welcome(welcome) = message
+            && Framing::agreed(&welcome.capabilities) == Framing::Compressed
+        {
+            welcome
+                .capabilities
+                .retain(|capability| *capability != Capability::Compressed);
+            self.compressing = Compressing::Agreed;
+            self.decoder.reads(Framing::Compressed);
+        }
     }
 
     /// The next message from the host, or `None` once it has closed the
@@ -498,7 +545,8 @@ impl Connection {
     /// read is lost.
     pub async fn next(&mut self) -> Result<Option<Message>, ClientError> {
         loop {
-            if let Some(message) = self.decoder.next_message()? {
+            if let Some(mut message) = self.decoder.next_message()? {
+                self.welcomed(&mut message);
                 return Ok(Some(message));
             }
             if self.ended {

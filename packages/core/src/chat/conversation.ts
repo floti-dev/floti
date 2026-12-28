@@ -16,8 +16,8 @@ import { type ConversationWork, hasChanged, NO_WORK, sameWork, workOf } from './
 
 /** How many more blocks are drawn at a time. */
 export const DRAWN = 40
-/** How many earlier blocks are asked for at a time: the most the host answers. */
-export const PAGE = 200
+/** How many earlier blocks the phone asks for at a time: a few screens, as its connection may be slow. */
+export const PAGE = 60
 
 export interface ConversationView {
   /**

@@ -18,7 +18,7 @@ import { Away } from './Away'
 import { Chat, type ChatPlace, newPlace } from './chat/Chat'
 import { doingOf } from './agents'
 import { Composer } from './chat/Composer'
-import { Conversation } from '../../../core/src/chat/conversation'
+import { Conversation, PAGE } from '../../../core/src/chat/conversation'
 import { FolderContext } from './chat/folder'
 import { lastOf, type Outbox, pending } from '../../../core/src/chat/outbox'
 import { outboxOf } from './chat/outboxes'
@@ -52,7 +52,7 @@ export function keptOf(all: Map<string, Kept>, host: HostRuntime, session: numbe
   if (kept) return kept
   const conversation = new Conversation({
     clock,
-    before: (before) => host.request('conversation:before', { hostSessionId: session, before, limit: 200 })
+    before: (before) => host.request('conversation:before', { hostSessionId: session, before, limit: PAGE })
   })
   const begun: Kept = { conversation, chat: newPlace(), view: 'chat' }
   all.set(key, begun)

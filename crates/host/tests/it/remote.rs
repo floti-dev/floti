@@ -691,6 +691,53 @@ async fn s1_floti_connect_carries_every_byte_unchanged_and_the_client_across_it_
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_client_on_another_computer_that_asks_has_long_messages_compressed_both_ways() {
+    let world = World::start();
+    let dirs = &world.dirs;
+    let keys = ClientKeys::open(&world.pinned_folder("a laptop")).unwrap();
+    for (asks, few) in [(false, false), (true, true)] {
+        let mut connect = Connect::spawn(floti_command(dirs, &dirs.runtime));
+        let mut connection = keys
+            .connect_over(connect.stream(), "floti connect")
+            .await
+            .expect("the client is let in across floti connect");
+        if asks {
+            connection.ask_to_compress();
+        }
+        let welcome = connection
+            .say_hello("a laptop", ClientKind::Desktop)
+            .await
+            .expect("welcomed");
+        assert_eq!(welcome.capabilities, [], "who says hello did not ask");
+        let count = |bytes: &Arc<Mutex<Vec<u8>>>| bytes.lock().unwrap().len();
+        let before = (count(&connect.wrote), count(&connect.read));
+        // The host names the channel it does not know.
+        let channel = "x".repeat(100_000);
+        connection
+            .send(&Message::Request(Request {
+                id: 1,
+                channel: channel.clone(),
+                payload: to_payload(&()).unwrap(),
+            }))
+            .await
+            .unwrap();
+        match connection.next().await.unwrap() {
+            Some(Message::Error(reply)) => assert_eq!(reply.channel, channel),
+            other => panic!("expected an error reply, got {other:?}"),
+        }
+        let crossed = (
+            count(&connect.wrote) - before.0,
+            count(&connect.read) - before.1,
+        );
+        assert_eq!(crossed.0 < 10_000, few, "{crossed:?}");
+        assert_eq!(crossed.1 < 10_000, few, "{crossed:?}");
+        connection.close().await;
+        assert_eq!(connect.ended().await.0, Some(0));
+    }
+    world.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn s1_a_host_that_does_not_prove_the_pinned_key_across_floti_connect_gets_only_the_first_message()
  {
     let world = World::start();

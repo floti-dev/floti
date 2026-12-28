@@ -17,6 +17,7 @@ path = "src/bin/generate.rs"
 [dependencies]
 base64.workspace = true
 ciborium.workspace = true
+flate2.workspace = true
 getrandom.workspace = true
 schemars.workspace = true
 serde.workspace = true
