@@ -23,6 +23,7 @@ const page = (url: string): BrowserState => ({
   problem: null,
   retryingUntil: null,
   zoomLevel: 0,
+  width: 'full',
   errors: 0,
   devtoolsOpen: false,
   find: null,

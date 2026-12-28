@@ -974,3 +974,31 @@ async fn a_workspace_made_from_a_template_in_the_hosts_folder_carries_its_tree()
     assert!(claude_md.starts_with("# work\n"), "{claude_md}");
     assert!(parent.join("work").join(".claude").join("skills").is_dir());
 }
+
+#[tokio::test]
+async fn an_agents_workspace_is_a_new_folder_floti_scans_where_the_agent_may_write() {
+    let world = World::new();
+    let work = world.dirs.folder("my work");
+    let outside = world.dirs.folder("elsewhere");
+    world.set_roots(&[&work]);
+    let workspaces = world.features.workspaces();
+
+    let refused = workspaces
+        .make(&outside.join("new"), None, |_| true)
+        .unwrap_err();
+    assert!(refused.contains("only the user adds one"), "{refused}");
+    assert!(workspaces.make(&work.join("new"), None, |_| false).is_err());
+    assert!(!work.join("new").exists() && !outside.join("new").exists());
+
+    let made = workspaces
+        .make(&work.join("new"), None, |path| {
+            path.starts_with(work.join("new"))
+        })
+        .unwrap();
+    assert_eq!(made.path, Some(text(&work.join("new"))));
+    assert!(made.problems.is_empty(), "{:?}", made.problems);
+    assert_eq!(made.roots, [text(&work)], "what is scanned stays");
+    // One that is there is the user's to change.
+    let again = workspaces.make(&work.join("new"), None, |_| true).unwrap();
+    assert_eq!(again.path, None, "{again:?}");
+}

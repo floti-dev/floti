@@ -37,6 +37,7 @@ import {
   type Arrangement,
   type BrowserReach,
   type PanelRef,
+  type PluginInfo,
   type SessionRef
 } from '@floti/core/types'
 import {
@@ -74,6 +75,26 @@ export interface GroupHere {
   threads: readonly string[]
 }
 
+/** What opening one of a plugin's pages takes of it. */
+export type OpenablePlugin = Pick<PluginInfo, 'name' | 'tabs' | 'pageStrip'>
+
+/** The page of a plugin that `named` is, `id` or `id/page`: the one it names, or a plugin's only one. */
+export function pluginPage(host: string, named: string, pluginOf: (id: string) => OpenablePlugin | undefined): ReturnType<Here['pluginPage']> {
+  const at = named.indexOf('/')
+  const id = (at < 0 ? named : named.slice(0, at)).trim()
+  const plugin = pluginOf(id)
+  if (plugin === undefined) return `there is no plugin ${id} that is on: desktop_status lists them by id`
+  const pages = Object.keys(plugin.tabs)
+  const page = at < 0 ? (pages.length === 1 ? pages[0] : undefined) : named.slice(at + 1).trim()
+  if (pages.length === 0) return `${plugin.name} has no page to open`
+  if (page === undefined || !Object.hasOwn(plugin.tabs, page)) return `say which page of ${plugin.name}: ${pages.map((each) => `${id}/${each}`).join(', ')}`
+  return {
+    ref: { kind: 'plugin', plugin: id, tab: page, params: {}, title: null, ...(host === LOCAL_HOST_KEY ? {} : { host }) },
+    // One panel for its pages is this PC's plugins' only.
+    strip: host === LOCAL_HOST_KEY && plugin.pageStrip
+  }
+}
+
 /** What the steps are checked against and done to. */
 export interface Here {
   /** The caller's host: what a step names is there. */
@@ -87,6 +108,10 @@ export interface Here {
   /** What the last run left of a session's arrangement. */
   leftOf: (session: SessionRef) => Arrangement | undefined
   hasArtifact: (id: string) => boolean
+  /** A number for the terminal a step opens: the same one each time that step is asked about. */
+  terminalFor: (step: Step) => number
+  /** The page a plugin opens for `id` or `id/page`, or why there is none. */
+  pluginPage: (named: string) => { ref: PanelRef; strip: boolean } | string
   /** Whether a web page is open, by its number. */
   hasPage: (page: number) => boolean
   /** The panel in whose own window somebody is, by its `paneId`, or null. */
@@ -264,10 +289,16 @@ export function planned(steps: readonly Step[], here: Here, made: Made = NOTHING
     const key = keyIn(step.panel === undefined ? step : { ...step, panel: undefined })
     const on = here.host === LOCAL_HOST_KEY ? {} : { host: here.host }
     let ref: PanelRef
+    let strip = false
     if (step.file !== undefined) ref = { kind: 'file', root: step.root!, path: step.file, ...on }
     else if (step.artifact !== undefined) {
       if (!here.hasArtifact(step.artifact)) refuse(`there is no artifact ${step.artifact}`)
       ref = { kind: 'artifact', artifact: step.artifact, ...on }
+    } else if (step.terminal !== undefined) ref = { kind: 'terminal', id: here.terminalFor(step), path: step.terminal, ...on }
+    else if (step.plugin !== undefined) {
+      const page = here.pluginPage(step.plugin)
+      if (typeof page === 'string') return refuse(page)
+      ;({ ref, strip } = page)
     } else if (step.address !== undefined) {
       const url = pageAddress(step.address, here)
       // Not made yet, it has a number that no page has.
@@ -289,7 +320,7 @@ export function planned(steps: readonly Step[], here: Here, made: Made = NOTHING
       const maker = inGroup && ref.kind === 'session' ? null : holdsPanel(now, paneId(here.line[0]!)) ? here.line[0]! : sessionInFocus(now)
       return quietly(now, (current) =>
         step.side === undefined
-          ? openPanel(current, ref, { maker, focus: false, keep: true, into })
+          ? openPanel(current, ref, { maker, focus: false, keep: true, into, strip })
           : placePanel(current, ref, beside, step.side, maker)
       )
     })

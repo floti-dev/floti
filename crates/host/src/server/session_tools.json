@@ -89,7 +89,7 @@
     },
     {
       "name": "share_link",
-      "description": "Makes a link to a server you run or to an artifact, and answers with it: https://…, which opens it on the user's other devices and for anyone else on their tailnet. Use it when the user wants to see or try something on another device, asks for a link, or would look at a page better than read about it. With public true the link opens for anyone on the internet who has it, no tailnet or sign-in needed: use that when the user wants somebody outside their tailnet to open the page, such as a client or a friend, and say in your answer that anyone with the link can open it. Never make a public link they did not ask for. For a server, give the port it listens on; a web page or an API, both work. If the port is shared already you get the link there is, so call it to look one up too: while the user has sharing on, Floti shares your web pages by itself. It covers servers of your own session and of your family (the session that started you, and your agents and commands), never another session's, and it never shares a debugger's port. A server's link lasts until the server ends or share_stop, so keep the server running. When there is no link the answer says why and what to change. For an artifact, give its id in artifact, only when the user asks for a link to it: the link opens its newest version whenever this computer is on, until share_stop. Only the user can turn sharing on. If the user stopped a link themselves, make it again only when they ask.",
+      "description": "Makes a link to a server you run or to an artifact, and answers with it: https://…, which opens it on the user's other devices and for anyone else on their tailnet. With no arguments it lists the links there are. Use it when the user wants to see or try something on another device, asks for a link, or would look at a page better than read about it. With public true the link opens for anyone on the internet who has it, no tailnet or sign-in needed: use that when the user wants somebody outside their tailnet to open the page, such as a client or a friend, and say in your answer that anyone with the link can open it. Never make a public link they did not ask for. For a server, give the port it listens on; a web page or an API, both work. While the user has sharing on, Floti shares your web pages by itself, and a port shared already answers the link there is. It covers servers of your own session and family (the session that started you, and your agents and commands), and never a debugger's port. A server's link lasts until the server ends or share_stop, so keep the server running. When there is no link the answer says why and what to change. For an artifact, give its id in artifact, only when the user asks for a link to it: the link opens its newest version whenever this computer is on, until share_stop. Only the user can turn sharing on. If the user stopped a link themselves, make it again only when they ask.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -175,6 +175,47 @@
         "properties": {
           "rescan": { "type": "boolean", "description": "Look for new ones first." }
         },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "profiles",
+      "description": "The user's profiles: saved choices to start sessions with. Lists them; save makes one, or changes what it names of the one with that name; delete removes one. When the user asks. None can give more than your own session has.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "save": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string" },
+              "folder": { "type": "string", "description": "Where it runs; needed for a new one." },
+              "mode": { "enum": ["plan", "dontAsk", "manual", "acceptEdits", "auto", "bypassPermissions"] },
+              "backend": { "type": "string" },
+              "model": { "type": "string" },
+              "effort": { "type": "string" },
+              "prompt": { "type": "string", "description": "Its sessions' first message." },
+              "overlays": { "type": "array", "items": { "type": "string" }, "description": "Projects whose skills and agents it adds." },
+              "access": { "type": "array", "items": { "type": "string" }, "description": "More folders it works in." },
+              "agents": { "type": "boolean", "description": "False: its sessions start no agents." }
+            },
+            "required": ["name"],
+            "additionalProperties": false
+          },
+          "delete": { "type": "string", "description": "A profile's name." }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "workspace_create",
+      "description": "Makes a new workspace, a folder to start sessions in, from Starter or a template of the user's, when they ask for one.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "folder": { "type": "string", "description": "A folder that is not there yet, in one Floti scans." },
+          "template": { "type": "string", "description": "Starter when left out." }
+        },
+        "required": ["folder"],
         "additionalProperties": false
       }
     }

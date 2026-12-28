@@ -2,7 +2,7 @@
 //!
 //! `floti desktop open <view> ...` opens one of Floti's views beside the
 //! session, as its `desktop_open` tool does: `file <path> [--line <n>]`,
-//! `folder <path>`, `project <path>`, `history [<search>...]` and
+//! `folder <path>`, `project <path>`, `history [<search>...] [--past <handle>]` and
 //! `settings [<section>]`. `floti desktop settings` lists Floti's settings, as
 //! `desktop_settings` does, and `floti desktop set <name> <value> ...` changes
 //! one or several, as `desktop_set` does: a value is read as JSON where it is
@@ -14,7 +14,9 @@
 //! `desktop_log` does. `floti desktop panels [--session <n> | --group <id>]`
 //! says which panels and groups there are, as `desktop_panels` does, and
 //! `floti desktop arrange <steps>` changes them, as `desktop_arrange` does: the
-//! steps are its JSON list, or `-` for one on standard input. Each subcommand is one tool of the family, called
+//! steps are its JSON list, or `-` for one on standard input. `floti desktop
+//! retry --plugin <id>|--host <id>` has one tried again, as `desktop_retry`
+//! does. Each subcommand is one tool of the family, called
 //! over the same endpoint the session's agent tools use, so the host answers
 //! one way whoever asks and the same folder rule applies. The session is
 //! known by the bearer token in `FLOTI_AGENT_TOKEN` and the address in
@@ -42,7 +44,7 @@ use crate::agent_cli::{Family, Outcome, TOKEN_VAR, address_and_token, call, prin
 pub const DESKTOP_URL_VAR: &str = "FLOTI_AGENT_DESKTOP_URL";
 
 /// What `floti desktop` accepts.
-pub const USAGE: &str = "usage: floti desktop open file <path> [--line <n>] [--json]\n       floti desktop open folder <path> [--json]\n       floti desktop open project <path> [--json]\n       floti desktop open history [<search>...] [--json]\n       floti desktop open settings [<section>] [--json]\n       floti desktop settings [--json]\n       floti desktop set <name> <value> [<name> <value>...] [--host <id>] [--json]\n       floti desktop status [--json]\n       floti desktop log [<word>] [--lines <n>] [--json]\n       floti desktop panels [--session <n> | --group <id>] [--json]\n       floti desktop arrange <steps as JSON, or - for standard input> [--json]";
+pub const USAGE: &str = "usage: floti desktop open file <path> [--line <n>] [--json]\n       floti desktop open folder <path> [--json]\n       floti desktop open project <path> [--json]\n       floti desktop open history [<search>...] [--past <handle>] [--json]\n       floti desktop open settings [<section>] [--json]\n       floti desktop settings [--json]\n       floti desktop set <name> <value> [<name> <value>...] [--host <id>] [--json]\n       floti desktop status [--json]\n       floti desktop log [<word>] [--lines <n>] [--plugin <id>] [--json]\n       floti desktop panels [--session <n> | --group <id>] [--json]\n       floti desktop arrange <steps as JSON, or - for standard input> [--json]\n       floti desktop retry --plugin <id>|--host <id> [--json]";
 
 const DESKTOP: Family = Family {
     url_var: DESKTOP_URL_VAR,
@@ -63,6 +65,8 @@ const LOG_TOOL: &str = "desktop_log";
 const PANELS_TOOL: &str = "desktop_panels";
 /// The tool `floti desktop arrange` calls.
 const ARRANGE_TOOL: &str = "desktop_arrange";
+/// The tool `floti desktop retry` calls.
+const RETRY_TOOL: &str = "desktop_retry";
 
 /// A subcommand, as parsed: the tool it calls and the arguments it passes.
 #[derive(Debug, Clone, PartialEq)]
@@ -81,7 +85,8 @@ pub struct Command {
 pub fn parse(args: &[String], here: &Path) -> Result<Command, String> {
     let Some((subcommand, rest)) = args.split_first() else {
         return Err(
-            "Say what to do: open, settings, set, status, log, panels or arrange.".to_owned(),
+            "Say what to do: open, settings, set, status, log, panels, arrange or retry."
+                .to_owned(),
         );
     };
     match subcommand.as_str() {
@@ -95,6 +100,7 @@ pub fn parse(args: &[String], here: &Path) -> Result<Command, String> {
             std::io::read_to_string(std::io::stdin())
                 .map_err(|err| format!("The steps could not be read from standard input: {err}."))
         }),
+        "retry" => parse_retry(rest),
         other => Err(format!("`{other}` is not a floti desktop command.")),
     }
 }
@@ -174,7 +180,7 @@ fn parse_panels(args: &[String]) -> Result<Command, String> {
     })
 }
 
-/// `arrange <steps>`, with every file they open made absolute against `here`.
+/// `arrange <steps>`, with every file and folder they open made absolute against `here`.
 /// `piped` reads standard input.
 fn parse_arrange(
     args: &[String],
@@ -194,10 +200,12 @@ fn parse_arrange(
     let mut steps: Vec<Value> = serde_json::from_str(&text)
         .map_err(|err| format!("The steps are not a JSON list of steps: {err}."))?;
     for step in &mut steps {
-        if let Some(Value::String(file)) = step.get_mut("file")
-            && !file.trim().is_empty()
-        {
-            *file = absolute(file, here);
+        for opens in ["file", "terminal"] {
+            if let Some(Value::String(path)) = step.get_mut(opens)
+                && !path.trim().is_empty()
+            {
+                *path = absolute(path, here);
+            }
         }
     }
     Ok(Command {
@@ -207,10 +215,31 @@ fn parse_arrange(
     })
 }
 
-/// `log [<word>] [--lines <n>]`.
+/// `retry --plugin <id>` or `retry --host <id>`.
+fn parse_retry(args: &[String]) -> Result<Command, String> {
+    let json = args.iter().any(|arg| arg == "--json");
+    let words: Vec<&str> = args
+        .iter()
+        .map(String::as_str)
+        .filter(|arg| *arg != "--json")
+        .collect();
+    let arguments = match words.as_slice() {
+        ["--plugin", plugin] => json!({ "plugin": plugin }),
+        ["--host", host] => json!({ "host": host }),
+        _ => return Err("Say what to try again: --plugin <id> or --host <id>.".to_owned()),
+    };
+    Ok(Command {
+        tool: RETRY_TOOL,
+        arguments,
+        json,
+    })
+}
+
+/// `log [<word>] [--lines <n>] [--plugin <id>]`.
 fn parse_log(args: &[String]) -> Result<Command, String> {
     let mut json = false;
     let mut lines: Option<String> = None;
+    let mut plugin: Option<String> = None;
     let mut words: Vec<&str> = Vec::new();
     let mut flags_done = false;
     let mut rest = args.iter();
@@ -219,6 +248,12 @@ fn parse_log(args: &[String]) -> Result<Command, String> {
             word if flags_done => words.push(word),
             "--" => flags_done = true,
             "--json" => json = true,
+            "--plugin" => {
+                let id = rest
+                    .next()
+                    .ok_or_else(|| "`--plugin` takes a plugin's id.".to_owned())?;
+                plugin = Some(id.clone());
+            }
             "--lines" => {
                 let value = rest
                     .next()
@@ -249,6 +284,9 @@ fn parse_log(args: &[String]) -> Result<Command, String> {
             .filter(|count| (1..=500).contains(count))
             .ok_or_else(|| format!("`--lines {lines}` is not a number of lines from 1 to 500."))?;
         arguments.insert("lines".to_owned(), json!(count));
+    }
+    if let Some(plugin) = plugin {
+        arguments.insert("plugin".to_owned(), json!(plugin));
     }
     Ok(Command {
         tool: LOG_TOOL,
@@ -325,6 +363,7 @@ fn parse_open(args: &[String], here: &Path) -> Result<Command, String> {
     };
     let mut json = false;
     let mut line: Option<String> = None;
+    let mut past: Option<String> = None;
     let mut words: Vec<&str> = Vec::new();
     let mut flags_done = false;
     let mut rest = rest.iter();
@@ -333,6 +372,12 @@ fn parse_open(args: &[String], here: &Path) -> Result<Command, String> {
             word if flags_done => words.push(word),
             "--" => flags_done = true,
             "--json" => json = true,
+            "--past" if view == "history" => {
+                let handle = rest
+                    .next()
+                    .ok_or_else(|| "`--past` takes a past session's handle.".to_owned())?;
+                past = Some(handle.clone());
+            }
             "--line" => {
                 let value = rest
                     .next()
@@ -368,6 +413,9 @@ fn parse_open(args: &[String], here: &Path) -> Result<Command, String> {
             }
         }
         "history" => {
+            if let Some(past) = past {
+                arguments.insert("past".to_owned(), json!(past));
+            }
             arguments.insert("search".to_owned(), json!(words.join(" ")));
         }
         "settings" => match words.as_slice() {
@@ -664,6 +712,38 @@ mod tests {
         ] {
             let refused = parse(&args(words), &here()).unwrap_err();
             assert!(refused.contains(says), "{words:?}: {refused}");
+        }
+    }
+
+    #[test]
+    fn retry_takes_one_thing_log_a_plugin_and_history_a_past_session() {
+        for (words, tool, arguments) in [
+            (
+                &["retry", "--plugin", "p"][..],
+                RETRY_TOOL,
+                json!({ "plugin": "p" }),
+            ),
+            (
+                &["retry", "--host", "h"],
+                RETRY_TOOL,
+                json!({ "host": "h" }),
+            ),
+            (
+                &["log", "--plugin", "p", "error"],
+                LOG_TOOL,
+                json!({ "plugin": "p", "word": "error" }),
+            ),
+            (
+                &["open", "history", "--past", "0123456789"],
+                OPEN_TOOL,
+                json!({ "view": "history", "past": "0123456789", "search": "" }),
+            ),
+        ] {
+            let parsed = parse(&args(words), &here()).unwrap();
+            assert_eq!((parsed.tool, parsed.arguments), (tool, arguments));
+        }
+        for bad in [&["retry"][..], &["retry", "p"], &["log", "--plugin"]] {
+            assert!(parse(&args(bad), &here()).is_err(), "{bad:?}");
         }
     }
 

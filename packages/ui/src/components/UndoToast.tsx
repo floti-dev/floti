@@ -21,8 +21,8 @@ export interface UndoToastProps {
 
 /**
  * A change that was made without asking, with Undo (the design's A14). It
- * stays until it is closed or the next one replaces it: no timer takes the
- * Undo away from somebody who looked away. Drawn in the window's one stack of
+ * stays until it is closed, and the next one stands under it: neither a timer
+ * nor another change takes the Undo away from somebody who looked away. Drawn in the window's one stack of
  * notices at its left edge, where no browser view reaches.
  */
 export function UndoToast({ title, detail, undoing, error, action = 'Undo', onUndo, onClose }: UndoToastProps): JSX.Element {

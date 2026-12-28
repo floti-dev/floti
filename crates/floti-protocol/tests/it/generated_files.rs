@@ -94,7 +94,7 @@ fn the_typescript_declares_every_channel_message_and_payload_type() {
         "\"stub:changed\": { event: StubChange; snapshot: StubState; capability: null };",
         "\"stub:data\": { open: StubOpen; capability: \"terminal\" };",
         "{ name: \"stub:data\", kind: \"stream\", capability: \"terminal\" },",
-        "export const PROTOCOL_VERSION = { major: 4, minor: 34 } as const;",
+        "export const PROTOCOL_VERSION = { major: 4, minor: 35 } as const;",
         "export const KEEPER_LINK_VERSION = 1;",
         "export type RestartAsk = ",
         "export type Restart = ",

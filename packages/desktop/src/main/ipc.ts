@@ -531,6 +531,7 @@ export function registerIpc(ctx: IpcContext): void {
     'browser:find': ({ id, query, forward }) => ctx.browsers.find(id, query, forward !== false),
     'browser:stopFind': ({ id }) => ctx.browsers.stopFind(id),
     'browser:zoom': ({ id, level }) => ctx.browsers.zoom(id, level),
+    'browser:width': ({ id, width }) => ctx.browsers.width(id, width),
     'browser:clearStorage': ({ id }) => ctx.browsers.clearStorage(id),
     'browser:console': ({ id }) => ctx.browsers.entries(id),
     'browser:snapshot': ({ id }) => ctx.browsers.snapshot(id),

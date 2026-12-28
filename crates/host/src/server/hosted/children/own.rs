@@ -18,10 +18,13 @@
 
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use floti_protocol::BackendId;
-use floti_protocol::channel::to_payload;
+use floti_protocol::channel::{from_payload, to_payload};
+use floti_protocol::channels::agent_desktop::AgentDesktopOutcome;
 use floti_protocol::channels::common::{LaunchedAs, PermissionMode};
+use floti_protocol::channels::sessions::Profile;
 use serde::Serialize;
 
 use super::{
@@ -31,8 +34,8 @@ use super::{
 use crate::agent::availability::Looking;
 use crate::agent::live::peer_message;
 use crate::agent::{AgentBackend, ToolRule};
+use crate::agent_tools::CallToolResult;
 use crate::server::features::{DesktopCaller, DesktopRelay};
-use crate::server::floti_agents::FAMILY;
 use crate::server::hosted::{
     Hosted, Plan, Reopening, Starting, composition_of, folder_name, lock, non_empty, session_id,
 };
@@ -84,7 +87,24 @@ pub(crate) enum AgentDid {
         name: String,
         before: Option<String>,
     },
+    /// It made `profile`, or changed it from what it was, `before`.
+    ProfileSaved {
+        profile: Box<Profile>,
+        before: Option<Box<Profile>>,
+    },
+    /// It deleted `profile`.
+    ProfileDeleted { profile: Box<Profile> },
+    /// It made the workspace at `path`.
+    WorkspaceMade { path: String },
+    /// It deleted the artifact `artifact`, called `title`.
+    ArtifactDeleted { artifact: String, title: String },
 }
+
+/// How long a window has to show what cannot be left unseen.
+const SHOWN_WITHIN: Duration = Duration::from_secs(10);
+
+/// The answer to what the user would not have seen, so it was taken back.
+const UNSEEN: &str = "No Floti window could show the user this with its Undo, so nothing was changed. Try again when one is open.";
 
 /// The mode a session an agent starts for its user runs in: `wanted` (its
 /// agent's or profile's, or the one a resumed conversation ran in), never more
@@ -94,7 +114,7 @@ pub(crate) enum AgentDid {
 /// bypass permissions, and that is given by none but a caller launched in it
 /// that asks for it. Where the backend cannot hold the start to the caller's
 /// mode (`holds`), it is held to the widest it can under that.
-fn capped_mode(
+pub(super) fn capped_mode(
     wanted: Option<PermissionMode>,
     caller: Option<PermissionMode>,
     holds: impl Fn(PermissionMode) -> bool,
@@ -289,16 +309,7 @@ impl Hosted {
         }
         let facts = self.may_start_for_user(me)?;
         // The tool is another family's, so what a start needs is asked here.
-        let given = {
-            let store = self.ledger.store();
-            let on = settings::read(store.connection())
-                .map_err(|err| err.to_string())?
-                .session_agents;
-            on && records::kept_agent_tools(&store, me)
-                .map_err(|err| err.to_string())?
-                .is_some_and(|kept| kept.families.iter().any(|family| family == FAMILY))
-        };
-        if !given {
+        if !self.has_agents(me)? {
             return Err(
                 "This session may not start sessions: agents are off for it. The user can resume it from History."
                     .to_owned(),
@@ -331,7 +342,7 @@ impl Hosted {
     }
 
     /// What is known of session `me`, whose agent may start sessions.
-    fn may_start_for_user(&self, me: SessionId) -> Result<rows::ParentFacts, String> {
+    pub(super) fn may_start_for_user(&self, me: SessionId) -> Result<rows::ParentFacts, String> {
         if self.sessions.get(me).is_none() {
             return Err("Your session has ended, so it starts nothing more.".to_owned());
         }
@@ -405,18 +416,66 @@ impl Hosted {
         };
         let hosted = Arc::clone(self);
         tokio::spawn(async move {
-            let found = tokio::task::spawn_blocking(move || DesktopCaller {
-                lineage: hosted
-                    .lineage_of(me)
-                    .into_iter()
-                    .filter_map(|id| u64::try_from(id.0).ok())
-                    .collect(),
-                starter: hosted.device_over(me),
-            });
+            let found = tokio::task::spawn_blocking(move || hosted.desktop_caller(me));
             if let Ok(caller) = found.await {
                 let _ = relay.call(&caller, AGENT_DID, told).await;
             }
         });
+    }
+
+    /// Session `me` as the relay to the user's window knows it.
+    fn desktop_caller(&self, me: SessionId) -> DesktopCaller {
+        DesktopCaller {
+            lineage: self
+                .lineage_of(me)
+                .into_iter()
+                .filter_map(|id| u64::try_from(id.0).ok())
+                .collect(),
+            starter: self.device_over(me),
+        }
+    }
+
+    /// Whether a window could show the user what an agent does.
+    ///
+    /// # Errors
+    ///
+    /// The sentence saying that none is open.
+    pub(crate) fn has_window(&self) -> Result<(), String> {
+        self.desktop
+            .get()
+            .and_then(Weak::upgrade)
+            .filter(|relay| relay.has_window())
+            .map(|_| ())
+            .ok_or_else(|| UNSEEN.to_owned())
+    }
+
+    /// Shows the user what session `me`'s agent did, and waits until their
+    /// window has it. Call it from a blocking thread of a Tokio runtime.
+    ///
+    /// # Errors
+    ///
+    /// No window showed it: what was done is then to be taken back.
+    pub(crate) fn show_user(&self, me: SessionId, did: &AgentDid) -> Result<(), String> {
+        let unseen = || UNSEEN.to_owned();
+        let relay = self
+            .desktop
+            .get()
+            .and_then(Weak::upgrade)
+            .ok_or_else(unseen)?;
+        let told = to_payload(did).map_err(|err| err.to_string())?;
+        let caller = self.desktop_caller(me);
+        let shown = tokio::runtime::Handle::current().block_on(async {
+            tokio::time::timeout(SHOWN_WITHIN, relay.call(&caller, AGENT_DID, told)).await
+        });
+        match shown {
+            Ok(AgentDesktopOutcome::Done { value })
+                if from_payload::<CallToolResult>(&value)
+                    .is_ok_and(|result| result.is_error != Some(true)) =>
+            {
+                Ok(())
+            }
+            _ => Err(unseen()),
+        }
     }
 
     /// Gives the host the way to the user's window. Only the first given is

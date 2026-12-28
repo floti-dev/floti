@@ -41,8 +41,9 @@
 //! a notification, as its `notify_user` tool does, and `floti session share
 //! <port>` and `floti session unshare <port>` make and end a link to a server
 //! of its own, as `share_link` and `share_stop` do. `floti session history`,
-//! `resume`, `rename` and `projects` are `sessions_history`,
-//! `sessions_resume`, `sessions_rename` and `projects_list`. All are the floti-sessions family at
+//! `resume`, `rename`, `projects`, `profiles` and `workspace` are
+//! `sessions_history`, `sessions_resume`, `sessions_rename`, `projects_list`,
+//! `profiles` and `workspace_create`. All are the floti-sessions family at
 //! `FLOTI_AGENT_SESSIONS_URL`, with the same token. Several words are one
 //! title or one text, so an unquoted one works as a quoted one does.
 //!
@@ -72,7 +73,7 @@ pub const TOKEN_VAR: &str = "FLOTI_AGENT_TOKEN";
 pub const SESSIONS_URL_VAR: &str = "FLOTI_AGENT_SESSIONS_URL";
 
 /// What `floti session` accepts.
-pub const SESSION_USAGE: &str = "usage: floti session title <text>\n       floti session send [--wait] <session number> [--] <text>\n       floti session send --cancel <message> <session number>\n       floti session notify [--asked] [--] <text>\n       floti session share [--public] <port>|--artifact <id>\n       floti session unshare <port>|--artifact <id>\n       floti session history [--folder <text>] [--since <day>] [--until <day>] [--limit <n>] [<title>]\n       floti session resume <past>\n       floti session rename <past> <name>\n       floti session projects [--rescan]";
+pub const SESSION_USAGE: &str = "usage: floti session title <text>\n       floti session send [--wait] <session number> [--] <text>\n       floti session send --cancel <message> <session number>\n       floti session notify [--asked] [--] <text>\n       floti session share [--public] <port>|--artifact <id>\n       floti session unshare <port>|--artifact <id>\n       floti session history [--folder <text>] [--since <day>] [--until <day>] [--limit <n>] [<title>]\n       floti session resume <past>\n       floti session rename <past> <name>\n       floti session projects [--rescan]\n       floti session profiles [save <name> [--<choice> <value>]... | delete <name>]\n       floti session workspace <folder> [--template <name>]";
 
 /// What `floti agent` accepts.
 pub const USAGE: &str = "usage: floti agent start --task <text> [--agent <name>] [--backend <id>] [--folder <path>] [--profile <name>] [--name <name>] [--worktree <name>] [--model <model>] [--effort <level>] [--outlive] [--can-start] [--wait] [--json]\n       floti agent start --resume <name> --task <text> [--model <model>] [--effort <level>] [--wait] [--json]\n       floti agent start --standalone --task <text> [the same choices but --outlive, --can-start and --wait] [--json]\n       floti agent send [--interrupt] [--wait] [--json] <name> [--] <text>\n       floti agent send --interrupt [--json] <name>\n       floti agent send --cancel <message> [--json] <name>\n       floti agent rename [--json] <name> <new name>\n       floti agent read [--lines <n>] [--json] <name>\n       floti agent run [--name <name>] [--wait] [--json] -- <command...>\n       floti agent wait [--all] [--background] [--json] [<name>...]\n       floti agent stop [--keep] [--json] <name>";
@@ -259,6 +260,13 @@ pub enum SessionCommand {
     /// with `rescan`.
     Projects {
         rescan: bool,
+    },
+    /// `floti session profiles`: the arguments of `profiles`.
+    Profiles(Value),
+    /// `floti session workspace`: a new one, from `template` or Starter.
+    Workspace {
+        folder: String,
+        template: Option<String>,
     },
 }
 
@@ -579,7 +587,7 @@ pub fn run(command: &Command) -> u8 {
 /// A sentence naming what is missing or not understood.
 pub fn parse_session(args: &[String]) -> Result<SessionCommand, String> {
     let Some((subcommand, rest)) = args.split_first() else {
-        return Err("Say what to do: title, send, notify, share, unshare, history, resume, rename or projects.".to_owned());
+        return Err("Say what to do: title, send, notify, share, unshare, history, resume, rename, projects, profiles or workspace.".to_owned());
     };
     match subcommand.as_str() {
         "title" => {
@@ -664,7 +672,60 @@ pub fn parse_session(args: &[String]) -> Result<SessionCommand, String> {
             [flag] if flag == "--rescan" => Ok(SessionCommand::Projects { rescan: true }),
             _ => Err("floti session projects takes --rescan or nothing.".to_owned()),
         },
+        "profiles" => parse_profiles(rest).map(SessionCommand::Profiles),
+        "workspace" => match rest {
+            [folder] if !folder.starts_with("--") => Ok(SessionCommand::Workspace {
+                folder: folder.clone(),
+                template: None,
+            }),
+            [folder, flag, template] if flag == "--template" => Ok(SessionCommand::Workspace {
+                folder: folder.clone(),
+                template: Some(template.clone()),
+            }),
+            _ => Err("Give the new workspace's folder, and --template <name> after it.".to_owned()),
+        },
         other => Err(format!("`{other}` is not a floti session command.")),
+    }
+}
+
+/// The arguments of `profiles`: none, `save <name>` with a `--<choice> <value>`
+/// for each, `--overlay` and `--access` once a folder, or `delete <name>`.
+fn parse_profiles(args: &[String]) -> Result<Value, String> {
+    match args {
+        [] => Ok(json!({})),
+        [first, name] if first == "delete" => Ok(json!({ "delete": name })),
+        [first, name, rest @ ..] if first == "save" => {
+            let mut save = serde_json::Map::from_iter([("name".to_owned(), json!(name))]);
+            for pair in rest.chunks(2) {
+                let [flag, value] = pair else {
+                    return Err(format!("`{}` needs a value.", pair[0]));
+                };
+                match flag.strip_prefix("--") {
+                    Some(
+                        choice @ ("folder" | "mode" | "backend" | "model" | "effort" | "prompt"),
+                    ) => {
+                        save.insert(choice.to_owned(), json!(value));
+                    }
+                    Some("agents") => {
+                        let agents: bool = value
+                            .parse()
+                            .map_err(|_| "--agents is true or false.".to_owned())?;
+                        save.insert("agents".to_owned(), json!(agents));
+                    }
+                    Some(list @ ("overlay" | "access")) => {
+                        let key = if list == "overlay" { "overlays" } else { list };
+                        if let Some(folders) =
+                            save.entry(key).or_insert_with(|| json!([])).as_array_mut()
+                        {
+                            folders.push(json!(value));
+                        }
+                    }
+                    _ => return Err(format!("`{flag}` is not a choice of a profile.")),
+                }
+            }
+            Ok(json!({ "save": save }))
+        }
+        _ => Err("floti session profiles takes nothing, save <name> or delete <name>.".to_owned()),
     }
 }
 
@@ -791,6 +852,13 @@ pub fn run_session(command: &SessionCommand) -> u8 {
             }
             SessionCommand::Projects { rescan } => {
                 execute_session("projects_list", json!({ "rescan": rescan }), &url, &token)
+            }
+            SessionCommand::Profiles(asked) => {
+                execute_session("profiles", asked.clone(), &url, &token)
+            }
+            SessionCommand::Workspace { folder, template } => {
+                let arguments = json!({ "folder": folder, "template": template });
+                execute_session("workspace_create", arguments, &url, &token)
             }
         },
         None => Outcome::refused(
@@ -1401,6 +1469,31 @@ pub(crate) mod tests {
             Ok(SessionCommand::Projects { rescan: true })
         );
         assert_eq!(
+            parse_session(&args(&[
+                "profiles",
+                "save",
+                "Release",
+                "--mode",
+                "plan",
+                "--overlay",
+                "a",
+                "--overlay",
+                "b",
+                "--agents",
+                "false"
+            ])),
+            Ok(SessionCommand::Profiles(json!({ "save": {
+                "name": "Release", "mode": "plan", "overlays": ["a", "b"], "agents": false
+            } })))
+        );
+        assert_eq!(
+            parse_session(&args(&["workspace", "new", "--template", "Docs"])),
+            Ok(SessionCommand::Workspace {
+                folder: "new".to_owned(),
+                template: Some("Docs".to_owned())
+            })
+        );
+        assert_eq!(
             parse_session(&args(&["send", "--cancel", "31", "12"])),
             Ok(SessionCommand::Send(PeerText {
                 session: 12,
@@ -1414,6 +1507,9 @@ pub(crate) mod tests {
             &["rename", "0123456789"],
             &["history", "--limit", "few"],
             &["projects", "all"],
+            &["profiles", "save", "Release", "--mode"],
+            &["profiles", "save", "Release", "--mcp", "x"],
+            &["workspace"],
             &["send", "--cancel", "31", "12", "text"],
         ] {
             assert!(parse_session(&args(bad)).is_err(), "{bad:?}");

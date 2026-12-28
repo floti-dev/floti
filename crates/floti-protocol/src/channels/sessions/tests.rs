@@ -89,6 +89,7 @@ const DECLARED: &[(&str, ChannelKind, Option<Capability>)] = &[
     ("profile:list", REQUEST, None),
     ("profile:save", REQUEST, None),
     ("profile:delete", REQUEST, None),
+    ("profile:restore", REQUEST, None),
     ("profile:pin", REQUEST, None),
     ("profile:export", REQUEST, None),
     ("profile:import", REQUEST, None),
@@ -1070,6 +1071,13 @@ fn profile_channels_round_trip_over_cbor_and_the_dialogs_stay_in_the_client() {
         },
     );
     exchange::<ProfileDelete>(ProfileRef { id: 4 }, ProfileDeleted { deleted: true });
+    exchange::<ProfileRestore>(
+        profile(),
+        SaveProfileResult {
+            profile: Some(profile()),
+            problems: Vec::new(),
+        },
+    );
     exchange::<ProfilePin>(PinProfilesRequest { ids: vec![4, 2] }, vec![profile()]);
 
     // Export hands back the document for the client's save dialog; import

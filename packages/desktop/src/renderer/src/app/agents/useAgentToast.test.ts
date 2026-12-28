@@ -30,12 +30,12 @@ describe('a deleted agent’s toast', () => {
 
     act(() => result.current.raise('Deleted triage', 'Undo puts it back.', restoreAgent('buildbox', 'triage')))
     await act(async () => void (await vi.advanceTimersByTimeAsync(60 * 60 * 1000)))
-    expect(result.current.toast?.title).toBe('Deleted triage')
+    expect(result.current.toasts.map(({ title }) => title)).toEqual(['Deleted triage'])
 
-    await act(() => result.current.runUndo())
+    await act(() => result.current.runUndo(result.current.toasts.at(-1)!.key))
     expect(there.invoked('agents:restore')).toEqual([{ name: 'triage' }])
     expect(bridge.invoked('agents:restore')).toEqual([])
-    expect(result.current.toast).toBeNull()
+    expect(result.current.toasts).toEqual([])
   })
 
   it('keeps the toast and says why when the host does not put it back', async () => {
@@ -43,37 +43,46 @@ describe('a deleted agent’s toast', () => {
     const { result } = renderHook(() => useAgentToast())
     act(() => result.current.raise('Deleted triage', null, restoreAgent(LOCAL_HOST_KEY, 'triage')))
 
-    await act(() => result.current.runUndo())
-    expect(result.current.toast).toMatchObject({ title: 'Deleted triage', undoing: false, error: 'triage.md changed since it was deleted.' })
+    await act(() => result.current.runUndo(result.current.toasts.at(-1)!.key))
+    expect(result.current.toasts[0]).toMatchObject({ title: 'Deleted triage', undoing: false, error: 'triage.md changed since it was deleted.' })
 
-    act(() => result.current.close())
-    expect(result.current.toast).toBeNull()
+    act(() => result.current.close(result.current.toasts.at(-1)!.key))
+    expect(result.current.toasts).toEqual([])
   })
 
-  it('is replaced by the next change, whose Undo is its own', async () => {
+  it('stands beside the next change’s, each with its own Undo', async () => {
     bridge.answer('agents:restore', () => restored(null))
     const { result } = renderHook(() => useAgentToast())
     act(() => result.current.raise('Deleted triage', null, restoreAgent(LOCAL_HOST_KEY, 'triage')))
     act(() => result.current.raise('Deleted lead', null, restoreAgent(LOCAL_HOST_KEY, 'lead')))
-    expect(result.current.toast?.title).toBe('Deleted lead')
+    act(() => result.current.raise('Started a session', null, () => Promise.resolve(null), undefined, 'Show'))
+    expect(result.current.toasts.map(({ title }) => title)).toEqual(['Deleted triage', 'Deleted lead', 'Started a session'])
 
-    await act(() => result.current.runUndo())
-    expect(bridge.invoked('agents:restore')).toEqual([{ name: 'lead' }])
+    await act(() => result.current.runUndo(result.current.toasts[0]!.key))
+    expect(bridge.invoked('agents:restore')).toEqual([{ name: 'triage' }])
+    expect(result.current.toasts.map(({ title }) => title)).toEqual(['Deleted lead', 'Started a session'])
   })
 })
 
-it('says once that there is no Undo any more: when it was done, and when the toast is closed or replaced', async () => {
+it('is replaced only by the next with Show, or the next about the same, and says once that its Undo is gone', async () => {
   const { result } = renderHook(() => useAgentToast())
-  const gone = [vi.fn(), vi.fn(), vi.fn()]
-  const raise = (at: number, undo: string | null): void => act(() => result.current.raise('A', null, () => Promise.resolve(undo), gone[at]))
-  raise(0, null)
-  raise(1, 'Not now.')
-  expect(gone.map((each) => each.mock.calls.length)).toEqual([1, 0, 0])
-  await act(() => result.current.runUndo())
-  expect(gone[1]).not.toHaveBeenCalled()
-  act(() => result.current.close())
-  raise(2, null)
-  await act(() => result.current.runUndo())
-  act(() => result.current.close())
-  expect(gone.map((each) => each.mock.calls.length)).toEqual([1, 1, 1])
+  const gone = new Map<string, number>()
+  const raise = (title: string, action: 'Undo' | 'Show', about?: string): void =>
+    act(() =>
+      result.current.raise(title, null, () => Promise.resolve(null), () => gone.set(title, (gone.get(title) ?? 0) + 1), action, about)
+    )
+  raise('font 1', 'Undo', 'font')
+  raise('other', 'Undo', 'colour')
+  raise('show 1', 'Show')
+  raise('plain', 'Undo')
+  raise('font 2', 'Undo', 'font')
+  raise('show 2', 'Show')
+  expect(result.current.toasts.map(({ title }) => title)).toEqual(['other', 'plain', 'font 2', 'show 2'])
+  expect([...gone]).toEqual([['font 1', 1], ['show 1', 1]])
+
+  const [other, plain] = result.current.toasts
+  await act(() => result.current.runUndo(other!.key))
+  act(() => result.current.close(plain!.key))
+  act(() => result.current.close(plain!.key))
+  expect([...gone]).toEqual([['font 1', 1], ['show 1', 1], ['other', 1], ['plain', 1]])
 })

@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 34 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 36 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -781,6 +781,8 @@ export type ArtifactPictureRequest = { artifact: string, version: number,
  */
 draw?: Uint8Array, };
 
+export type ArtifactRestoreRequest = { artifact: string, };
+
 /**
  * The links one artifact is shared by. Each is null when it has none.
  */
@@ -1181,7 +1183,7 @@ export type CancelledMessage = {
  */
 cancelled: boolean, };
 
-export type Capability = "terminal" | "files" | "pluginPages" | "browser" | "desktop";
+export type Capability = "terminal" | "files" | "pluginPages" | "browser" | "desktop" | "compressed";
 
 /**
  * An archived conversation's row as the client kept it.
@@ -1740,8 +1742,8 @@ export type ConversationSnapshot = { state: ConversationState,
  */
 conversationId: string | null, 
 /**
- * The latest blocks, oldest first: at most 200, and fewer when they
- * would not fit one frame.
+ * The latest blocks, oldest first: at most 200, or 30 for a phone, and
+ * fewer when they would not fit one frame.
  */
 blocks: Array<ConversationBlock>, 
 /**
@@ -1803,7 +1805,7 @@ expectedHash: string | null, };
  * What `desktop_open` asks the window to show, with every path already
  * resolved, made absolute and checked by the host.
  */
-export type DesktopOpen = { "view": "file", root: string, path: string, line?: number, } | { "view": "folder", root: string, path: string, } | { "view": "project", path: string, } | { "view": "history", search: string, } | { "view": "settings", section?: string, } | { "view": "artifact", id: string, version: number, };
+export type DesktopOpen = { "view": "file", root: string, path: string, line?: number, } | { "view": "folder", root: string, path: string, } | { "view": "project", path: string, } | { "view": "history", search: string, conversation?: string, } | { "view": "settings", section?: string, } | { "view": "artifact", id: string, version: number, };
 
 /**
  * A shell found on the host's machine.
@@ -4916,7 +4918,8 @@ projectPath: string | null,
 profileId: number | null, 
 /**
  * Arguments after the executable, as spawned. A command child's holds the
- * shell program it ran through first, then its arguments.
+ * shell program it ran through first, then its arguments. A phone is told
+ * none.
  */
 argv: Array<string>, 
 /**
@@ -6158,6 +6161,7 @@ export interface RequestChannels {
   "artifacts:file": { request: ArtifactFileRequest; response: ArtifactFile; capability: null };
   "artifacts:files": { request: ArtifactVersionRequest; response: ArtifactFiles; capability: null };
   "artifacts:picture": { request: ArtifactPictureRequest; response: ArtifactPictureAnswer; capability: null };
+  "artifacts:restore": { request: ArtifactRestoreRequest; response: null; capability: null };
   "artifacts:share": { request: ArtifactShareRequest; response: null; capability: null };
   "artifacts:versions": { request: ArtifactVersionsRequest; response: ArtifactVersions; capability: null };
   "carry:conversations": { request: CarriedConversations; response: CarriedConversationsMerged; capability: null };
@@ -6239,6 +6243,7 @@ export interface RequestChannels {
   "profile:launch": { request: LaunchProfileRequest; response: LaunchedProfile; capability: null };
   "profile:list": { request: null; response: Array<Profile>; capability: null };
   "profile:pin": { request: PinProfilesRequest; response: Array<Profile>; capability: null };
+  "profile:restore": { request: Profile; response: SaveProfileResult; capability: null };
   "profile:save": { request: SaveProfileRequest; response: SaveProfileResult; capability: null };
   "pterm:checkShell": { request: PtermCheckShellRequest; response: CheckedShell; capability: null };
   "pterm:close": { request: PtermCloseRequest; response: null; capability: "terminal" };
@@ -6387,6 +6392,7 @@ export const CHANNELS = [
   { name: "artifacts:files", kind: "request", capability: null },
   { name: "artifacts:list", kind: "event", capability: null },
   { name: "artifacts:picture", kind: "request", capability: null },
+  { name: "artifacts:restore", kind: "request", capability: null },
   { name: "artifacts:share", kind: "request", capability: null },
   { name: "artifacts:versions", kind: "request", capability: null },
   { name: "carry:conversations", kind: "request", capability: null },
@@ -6480,6 +6486,7 @@ export const CHANNELS = [
   { name: "profile:launch", kind: "request", capability: null },
   { name: "profile:list", kind: "request", capability: null },
   { name: "profile:pin", kind: "request", capability: null },
+  { name: "profile:restore", kind: "request", capability: null },
   { name: "profile:save", kind: "request", capability: null },
   { name: "profiles:changed", kind: "event", capability: null },
   { name: "pterm:checkShell", kind: "request", capability: null },

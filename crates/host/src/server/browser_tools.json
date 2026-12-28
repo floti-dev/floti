@@ -26,7 +26,7 @@
     },
     {
       "name": "browser_navigate",
-      "description": "Send a page you may drive to a URL, or go back, forward or reload it. Answers with where it landed and the page title. A new page is browser_open.",
+      "description": "Send a page you may drive to a URL, or go back, forward or reload it, and set how wide and how large it is shown. Answers with where it landed and the page title. A new page is browser_open.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -46,7 +46,9 @@
               "reload"
             ],
             "description": "Instead of a url."
-          }
+          },
+          "width": { "enum": ["full", "tablet", "phone"], "description": "How wide its panel shows it: alone, or with the rest." },
+          "zoom": { "type": "number", "minimum": 58, "maximum": 173, "description": "In percent." }
         },
         "additionalProperties": false
       }

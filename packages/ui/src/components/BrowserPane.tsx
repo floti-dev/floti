@@ -42,6 +42,7 @@ export interface BrowserPaneState {
   problem: string | null
   retryingUntil: number | null
   zoomLevel: number
+  width: BrowserPaneWidth
   errors: number
   devtoolsOpen: boolean
   find: { query: string; matches: number; active: number } | null
@@ -60,11 +61,13 @@ export interface BrowserShareTarget {
   name: string
 }
 
+export type BrowserPaneWidth = 'full' | 'tablet' | 'phone'
+
 /** The width presets, in CSS pixels. `null` is "whatever the pane is". */
-export const BROWSER_WIDTHS: Array<[string, number | null]> = [
-  ['Full', null],
-  ['Tablet', 820],
-  ['Phone', 390]
+export const BROWSER_WIDTHS: Array<{ id: BrowserPaneWidth; label: string; px: number | null }> = [
+  { id: 'full', label: 'Full', px: null },
+  { id: 'tablet', label: 'Tablet', px: 820 },
+  { id: 'phone', label: 'Phone', px: 390 }
 ]
 
 /**
@@ -119,6 +122,7 @@ export interface BrowserPaneProps {
   onFind: (query: string, forward: boolean) => void
   onStopFind: () => void
   onZoom: (level: number) => void
+  onWidth: (width: BrowserPaneWidth) => void
   onClearStorage: () => void
   onEvaluate: (source: string) => Promise<{ ok: boolean; value: string; error: string | null }>
   /**
@@ -222,6 +226,7 @@ export function BrowserPane({
   onFind,
   onStopFind,
   onZoom,
+  onWidth,
   onClearStorage,
   onEvaluate,
   consoleOpen,
@@ -351,7 +356,7 @@ export function BrowserPane({
   }
   const [finding, setFinding] = useState(false)
   const [findQuery, setFindQuery] = useState('')
-  const [width, setWidth] = useState<number | null>(null)
+  const width = BROWSER_WIDTHS.find(({ id }) => id === state.width)?.px ?? null
   /** The size the page was when its still was taken, in CSS pixels. */
   const [stillSize, setStillSize] = useState<{ width: number; height: number } | null>(null)
   const [menuAt, setMenuAt] = useState<DOMRect | null>(null)
@@ -526,12 +531,12 @@ export function BrowserPane({
     { kind: 'separator', id: 'after-zoom' },
     { kind: 'heading', id: 'width-heading', label: 'Width' },
     ...BROWSER_WIDTHS.map(
-      ([label, px]): MenuEntry => ({
+      ({ id, label, px }): MenuEntry => ({
         kind: 'item',
-        id: `width:${label}`,
+        id: `width:${id}`,
         label,
         hint: px === null ? undefined : `${String(px)} px`,
-        checked: width === px
+        checked: state.width === id
       })
     ),
     { kind: 'separator', id: 'after-width' },
@@ -646,7 +651,7 @@ export function BrowserPane({
       onClearHistory()
       setSuggestions(null)
     }
-    else if (id.startsWith('width:')) setWidth(BROWSER_WIDTHS.find(([label]) => `width:${label}` === id)?.[1] ?? null)
+    else if (id.startsWith('width:')) onWidth(BROWSER_WIDTHS.find((each) => `width:${each.id}` === id)?.id ?? 'full')
   }
 
   return (

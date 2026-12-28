@@ -25,6 +25,7 @@ const STATE: BrowserPaneState = {
   problem: null,
   retryingUntil: null,
   zoomLevel: 0,
+  width: 'full',
   errors: 0,
   devtoolsOpen: false,
   find: null,
@@ -106,6 +107,7 @@ function renderPane(overrides: Partial<BrowserPaneProps> = {}): BrowserPaneProps
     onFind: vi.fn(),
     onStopFind: vi.fn(),
     onZoom: vi.fn(),
+    onWidth: vi.fn(),
     onClearStorage: vi.fn(),
     onEvaluate: vi.fn(() => Promise.resolve({ ok: true, value: '', error: null })),
     consoleOpen: false,
@@ -970,15 +972,19 @@ describe('BrowserPane - where the view goes', () => {
     expect(lastCall<{ radius: number }>(props.onBounds).radius).toBe(9)
   })
 
-  it('narrows the view to a phone and back to the full pane', async () => {
+  it('shows the page at its width, and asks for another from the menu', async () => {
     const user = userEvent.setup()
     const props = renderPane()
     await user.click(within(await openMenu(user)).getByRole('menuitemcheckbox', { name: /Phone/ }))
+    expect(props.onWidth).toHaveBeenLastCalledWith('phone')
+    redraw(<BrowserPane {...props} state={{ ...STATE, width: 'phone' }} />)
     expect(lastCall<{ width: number }>(props.onBounds).width).toBe(390)
     const menu = await openMenu(user)
     expect(within(menu).getByRole('menuitemcheckbox', { name: /Phone/ }).getAttribute('aria-checked')).toBe('true')
 
     await user.click(within(menu).getByRole('menuitemcheckbox', { name: /Full/ }))
+    expect(props.onWidth).toHaveBeenLastCalledWith('full')
+    redraw(<BrowserPane {...props} />)
     expect(lastCall<{ width: number }>(props.onBounds).width).toBe(1200)
   })
 

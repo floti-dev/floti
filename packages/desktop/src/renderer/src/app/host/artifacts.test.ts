@@ -23,6 +23,7 @@ it('tells a host’s artifacts as they change, answers what is asked of one, and
     .answer('artifacts:versions', () => ({ versions: [] }))
     .answer('artifacts:picture', () => ({ picture }))
     .answer('artifacts:delete', () => null)
+    .answer('artifacts:restore', () => null)
     .answer('artifacts:share', () => null)
   const adapter = createArtifactsAdapter(fakeReach(connection, 'No host.'))
   const told: (readonly KeptArtifact[] | null)[] = []
@@ -37,6 +38,8 @@ it('tells a host’s artifacts as they change, answers what is asked of one, and
   expect(await adapter.requests?.['artifacts:picture']?.({ artifact: PAGE.id, version: 2 })).toEqual(picture)
   await adapter.requests?.['artifacts:delete']?.({ artifact: PAGE.id })
   expect(connection.payloads('artifacts:delete')).toEqual([{ artifact: PAGE.id }])
+  await adapter.requests?.['artifacts:restore']?.({ artifact: PAGE.id })
+  expect(connection.payloads('artifacts:restore')).toEqual([{ artifact: PAGE.id }])
   const share = { artifact: PAGE.id, share: true, public: true }
   await adapter.requests?.['artifacts:share']?.(share)
   expect(connection.payloads('artifacts:share')).toEqual([share])

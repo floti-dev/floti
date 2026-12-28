@@ -179,6 +179,12 @@ export function profileDraftToHost(draft: ProfileDraft): P.ProfileDraft {
   return { ...rest, model: own.model, effort: own.effort, models, efforts }
 }
 
+/** A whole profile as the host takes it back. */
+export function profileToHost({ id, createdAt, updatedAt, ...draft }: Profile): P.Profile {
+  const { models, efforts } = draft
+  return { ...profileDraftToHost(draft), id, models, efforts, createdAt, updatedAt }
+}
+
 export function launchedProfileFromHost(launched: P.LaunchedProfile): LaunchedProfile {
   return {
     session: sessionFromHost(launched.session),

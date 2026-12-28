@@ -76,6 +76,21 @@ class PlaceTest {
   }
 
   @Test
+  fun `it goes sideways only where there is more text that way`() {
+    assertFalse(place.goesSideways(10.0))
+    place.show(lines(100), false)
+    assertTrue(place.goesSideways(10.0))
+    assertFalse(place.goesSideways(-10.0))
+    place.move(50.0, 0.0)
+    assertTrue(place.goesSideways(10.0) && place.goesSideways(-10.0))
+    place.move(149.5, 0.0)
+    assertFalse(place.goesSideways(10.0))
+    assertTrue(place.goesSideways(-10.0))
+    place.show(lines(101, cols = 10), false)
+    assertFalse(place.goesSideways(10.0) || place.goesSideways(-10.0))
+  }
+
+  @Test
   fun `it goes nowhere under a finger, and says how far it was pulled past the end`() {
     place.show(lines(100), false)
     assertEquals(30.0, place.move(0.0, 30.0), 0.0)

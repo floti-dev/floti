@@ -36,7 +36,8 @@ import {
   type BrowserFavicon,
   type BrowserOpened,
   type BrowserShare,
-  type BrowserState
+  type BrowserState,
+  type BrowserWidth
 } from '../shared/ipc'
 
 /**
@@ -248,6 +249,7 @@ const ERR_ABORTED = -3
 
 interface View {
   id: number
+  width: BrowserWidth
   view: WebContentsView
   /**
    * The `webContents.id` this view was constructed with, kept rather than read.
@@ -378,6 +380,8 @@ export interface BrowserHost {
   find(id: number, query: string, forward: boolean): void
   stopFind(id: number): void
   zoom(id: number, level: number): BrowserState | null
+  /** How wide its panel shows it. The panel gives the page its bounds. */
+  width(id: number, width: BrowserWidth): BrowserState | null
   clearStorage(id: number): Promise<BrowserState | null>
   /** The address bar's suggestions for what is typed, ranked over the history in memory. */
   suggest(text: string): BrowserSuggestions
@@ -1030,6 +1034,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       problem: entry.problem,
       retryingUntil: entry.retry?.until ?? null,
       zoomLevel: alive ? wc.getZoomLevel() : 0,
+      width: entry.width,
       errors,
       devtoolsOpen: alive && wc.isDevToolsOpened(),
       find: entry.find,
@@ -1359,6 +1364,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       refused: null,
       pending: null,
       retry: null,
+      width: 'full',
       find: null,
       findRequest: null,
       openedBy,
@@ -2317,6 +2323,13 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       if (live === null) return null
       live.wc.setZoomLevel(Math.max(-3, Math.min(3, level)))
       return announce(live.entry)
+    },
+
+    width(id, width) {
+      const entry = viewFor(id)
+      if (entry === null) return null
+      entry.width = width
+      return announce(entry)
     },
 
     async clearStorage(id) {

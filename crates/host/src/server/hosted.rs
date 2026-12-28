@@ -82,9 +82,9 @@ use children::Children;
 pub(crate) use children::{
     AgentDid, AgentEntry, AgentsAvailable, ChildEntry, ChildRead, ChildSent, ChildStopped,
     ChildrenListed, Closing, ConversationSource, Holding, OwnResumed, PeerSent, PeerState,
-    ReadChild, RunCommand, SendChild, SendPeer, StartChild, Starter, TakeBack, WaitCut, WaitEnd,
-    WaitFor, WaitRequest, Waited, after_each_launch, deliver_at_each_moment, end_children_at_exit,
-    off_runtime,
+    ProfileWish, ReadChild, RunCommand, SendChild, SendPeer, StartChild, Starter, TakeBack,
+    WaitCut, WaitEnd, WaitFor, WaitRequest, Waited, after_each_launch, deliver_at_each_moment,
+    end_children_at_exit, judged, may_delete, off_runtime,
 };
 #[cfg(test)]
 pub(crate) use children::{BackendState, EventKind, Facts, Hold, News};

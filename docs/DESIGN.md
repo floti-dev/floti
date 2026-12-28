@@ -335,6 +335,12 @@ A toast that only tells something ("Resumed 5 sessions.") goes by itself after
 six seconds, and stays while the pointer is on it (`LineToast`). One that says
 something failed, or that offers a button, stays until it is closed.
 
+What was done without asking has a toast with **Undo** (`UndoToast`). Each has
+its own, one over the other with the newest at the bottom, so a change never
+takes away the Undo of the one before it. Only a toast about the same settings
+takes the place of the last, and one with **Show** that of the last with Show.
+A stack taller than the window scrolls.
+
 **Floti draws its own dialogs, including the ones the main process asks for.**
 A `dialog.showMessageBox` is a Win32 window - system typeface, system ground,
 a blue circled "i" - and nothing in this document can reach it. Where main owns
@@ -1704,7 +1710,9 @@ control is written; a component gets them through `makeStyles`.
   then the artifacts they made, the oldest first. Each is the page it is anywhere else, and a session's has
   its own chat, terminal, draft and place in the text. A swipe goes to the next: on
   the header, on the strip, and on a page wherever nothing scrolls sideways, as a
-  terminal, a wide table, a code block and an artifact do. The screen's edges are
+  wide table, a code block and an artifact do. A terminal keeps the finger only
+  where its text goes further that way, so a swipe from that side of the text, or
+  on one that fits, turns the page and sends its program nothing. The screen's edges are
   left to the system's back, which leaves the session. The page on show and one
   at each side are there, and no more. Header, strip and message box keep their
   place while the pages move under them, the box dimmed until one rests, and one

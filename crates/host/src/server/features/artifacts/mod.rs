@@ -9,6 +9,7 @@
 //! - [`source`]: what a publish may take from the disk, and the copy of it.
 //! - [`page`]: a page read as text by section, and what it names.
 //! - [`book`]: the artifacts and their versions.
+//! - [`deleted`]: what agents deleted, held for the user's Undo.
 //! - [`links`]: the links artifacts are shared by.
 //! - [`serve`]: the pages those links open.
 //!
@@ -16,6 +17,7 @@
 //! [`HEADERS`] wherever it is shown, so no viewer decides what a page may do.
 
 mod book;
+mod deleted;
 mod links;
 mod page;
 mod serve;
@@ -30,7 +32,7 @@ use std::sync::Arc;
 use floti_protocol::channel::Router;
 use floti_protocol::channels::artifacts::{
     ArtifactPictureAnswer, ArtifactVersions, ArtifactsDelete, ArtifactsFile, ArtifactsFiles,
-    ArtifactsList, ArtifactsPicture, ArtifactsVersions,
+    ArtifactsList, ArtifactsPicture, ArtifactsRestore, ArtifactsVersions,
 };
 
 pub use book::{
@@ -194,6 +196,10 @@ impl Feature for Artifacts {
             .handle_ordered::<ArtifactsDelete, _>(&self.changes, move |request| {
                 let book = book();
                 move || book.delete(&request.artifact)
+            })
+            .handle_ordered::<ArtifactsRestore, _>(&self.changes, move |request| {
+                let book = book();
+                move || book.restore(&request.artifact)
             });
     }
 }

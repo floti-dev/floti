@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { OwnLogTail } from '../../../shared/ipc'
-import { localHost, logForAgent, remoteHost, statusForAgent, type DesktopDiagnosisWindow } from './desktopDiagnosis'
+import { localHost, logForAgent, remoteHost, retryForAgent, statusForAgent, type DesktopDiagnosisWindow } from './desktopDiagnosis'
 import type { DesktopCall } from './host/desktopTools'
 
 const call = (tool: string, args: unknown = {}): DesktopCall => ({ host: 'local', session: 4, tool, arguments: args })
@@ -100,5 +100,27 @@ describe('desktop_log in the window', () => {
     const asking = window()
     await logForAgent(call('desktop_log', { lines: '9', word: 3 }), asking)
     expect(asking.asked).toEqual([[100, undefined]])
+  })
+})
+
+describe('desktop_retry in the window', () => {
+  it('connects again to a host that is not connected, and tells the user of that and of a plugin read again', async () => {
+    const reconnect = vi.fn()
+    const tell = vi.fn()
+    const retry = (args: unknown) =>
+      retryForAgent(call('desktop_retry', args), { hosts: window().hosts, reconnect, tell, sessionName: () => 'lead' })
+    expect(parts(await retry({ host: 'box' })).text).toBe('Connecting to build box again: desktop_status says how it went.')
+    expect(reconnect.mock.calls).toEqual([['box']])
+    expect((await retry({ plugin: 'Trackr' })).isError).toBeUndefined()
+    expect(tell.mock.calls).toEqual([
+      ['lead is connecting to a host again', 'build box', 'hosts'],
+      ['lead reloaded a plugin', 'Trackr', 'plugins']
+    ])
+    for (const [host, why] of [['local', 'connected already'], ['gone', 'no host gone']]) {
+      const refused = await retry({ host })
+      expect(refused.isError).toBe(true)
+      expect(refused.content[0]!.text).toContain(why)
+    }
+    expect(reconnect).toHaveBeenCalledTimes(1)
   })
 })

@@ -44,15 +44,8 @@ pub fn save(conn: &Connection, request: &SaveProfileRequest) -> Result<SaveProfi
     let mut draft = request.draft.clone();
     draft.name = draft.name.trim().to_owned();
 
-    let wanted = draft.name.to_lowercase();
-    if let Some(clash) = store::list(conn)?
-        .into_iter()
-        .find(|existing| existing.name.to_lowercase() == wanted && Some(existing.id) != request.id)
-    {
-        return Ok(refused(vec![format!(
-            "A profile named \u{201c}{}\u{201d} already exists.",
-            clash.name
-        )]));
+    if let Some(clash) = name_taken(conn, &draft.name, request.id)? {
+        return Ok(refused(vec![clash]));
     }
 
     // A draft that sends no choices by backend changes its own backend's
@@ -76,6 +69,44 @@ pub fn save(conn: &Connection, request: &SaveProfileRequest) -> Result<SaveProfi
         },
         None => refused(vec!["That profile no longer exists.".to_owned()]),
     })
+}
+
+/// Puts back `profile`, which was deleted, under its own id: the sessions
+/// started from it name that. It is judged as a save is, and one that is there
+/// is left as it is.
+pub fn restore(conn: &Connection, profile: &Profile) -> Result<SaveProfileResult> {
+    let mut problems = validate_profile(&profile_draft(profile));
+    if store::read(conn, profile.id)?.is_some() {
+        problems.push("That profile is there already.".to_owned());
+    } else {
+        problems.extend(name_taken(conn, &profile.name, None)?);
+    }
+    let back = if problems.is_empty() {
+        store::put_back(conn, profile)?
+    } else {
+        None
+    };
+    if back.is_none() && problems.is_empty() {
+        problems.push("There was no such profile.".to_owned());
+    }
+    Ok(SaveProfileResult {
+        profile: back,
+        problems,
+    })
+}
+
+/// The sentence for a profile other than `own` that is called `name`.
+fn name_taken(conn: &Connection, name: &str, own: Option<u64>) -> Result<Option<String>> {
+    let wanted = name.trim().to_lowercase();
+    Ok(store::list(conn)?
+        .into_iter()
+        .find(|existing| existing.name.to_lowercase() == wanted && Some(existing.id) != own)
+        .map(|clash| {
+            format!(
+                "A profile named \u{201c}{}\u{201d} already exists.",
+                clash.name
+            )
+        }))
 }
 
 /// Profile `id` as a document, with the file name a save dialog suggests.
