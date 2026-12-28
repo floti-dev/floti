@@ -1531,8 +1531,12 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     asked for its models from the host. A command a person has to watch or
     answer (`auth login`, `install`, `update --extensions`) runs in a plain
     terminal through `floti shown-command`, which keeps one that failed open;
-    the rest run windowless. Each change is answered with a number that
-    undoes it while the host runs and the file has not changed since.
+    the rest run windowless. llama.cpp is a provider of an extension Pi has
+    built in, which `pi auth` does not know: Pi itself is opened at its
+    `/login llama.cpp`, and asked whether it is set up, with an extension of
+    Floti's (`extension/llama.ts`, written to the data folder). Each change is
+    answered with a number that undoes it while the host runs and the file has
+    not changed since.
   - Turns: a bracketed paste, a 250 ms pause and Enter; one Escape stops.
     Ctrl+C is never sent.
   - Conversations are its session files, `<time>_<id>.jsonl`, which are there

@@ -7,10 +7,11 @@ use std::time::Duration;
 
 use floti_protocol::channels::pi_setup::PiProvider;
 
-use super::commands::{self, COMMON, PROVIDERS};
+use super::commands::{self, COMMON, LLAMA_CPP, PROVIDERS};
 use super::{Document, SetupFiles};
 use crate::Result;
 use crate::agent::ask::{self, Asked};
+use crate::agent::pi::extension::llama;
 use crate::agent::pi::{PiBackend, models, packages};
 use crate::platform::launcher::Program;
 
@@ -73,8 +74,9 @@ impl PiBackend {
 
     /// Every provider and whether it is signed in. One whose models Pi lists
     /// is; Pi is asked after the common ones it does not list; and any other
-    /// is not, as long as there was a list.
-    pub fn providers(&self) -> Vec<PiProvider> {
+    /// is not, as long as there was a list. llama.cpp is asked after with the
+    /// extension at `llama`, and unknown without it.
+    pub fn providers(&self, llama: Option<&Path>) -> Vec<PiProvider> {
         let listed = self.listed().map(|catalog| {
             let named = catalog.models.iter();
             let mut providers: Vec<String> = named
@@ -95,7 +97,7 @@ impl PiBackend {
             answers.extend(std::thread::scope(|scope| {
                 let runs: Vec<_> = some
                     .iter()
-                    .map(|id| (*id, scope.spawn(|| self.is_ready(id))))
+                    .map(|id| (*id, scope.spawn(|| self.is_ready(id, llama))))
                     .collect();
                 runs.into_iter()
                     .map(|(id, run)| (id, run.join().unwrap_or(None)))
@@ -143,7 +145,12 @@ impl PiBackend {
         providers
     }
 
-    fn is_ready(&self, provider: &str) -> Option<bool> {
+    fn is_ready(&self, provider: &str, llama: Option<&Path>) -> Option<bool> {
+        let within = self.settings.ask_within;
+        if provider == LLAMA_CPP {
+            let asked = self.ask_own(&llama::state_args(llama?), within).ok()?;
+            return llama::state(&asked.answer()?.stderr);
+        }
         // Without `--no-refresh` it would renew a token over the network.
         let args = [
             "auth",
@@ -153,9 +160,7 @@ impl PiBackend {
             "--no-refresh",
             "--json",
         ];
-        let asked = self
-            .ask_own(&args.map(OsString::from), self.settings.ask_within)
-            .ok()?;
+        let asked = self.ask_own(&args.map(OsString::from), within).ok()?;
         let answer = asked.answer()?;
         commands::readiness(answer.code, &answer.stdout)
     }

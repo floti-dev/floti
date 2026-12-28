@@ -169,6 +169,51 @@ async fn a_sign_in_runs_in_a_terminal_and_the_provider_is_signed_in_once_it_ends
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn llama_cpp_is_set_up_at_pis_own_question_for_its_address() {
+    let dirs = TestDirs::new();
+    let pi = FakePi::install(&dirs);
+    pi.sign_in_to(&["ollama"]);
+    let endpoint = dirs.endpoint();
+    let host = RunningHost::start(config(&dirs, &endpoint, &pi));
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    client.subscribe_quietly(1, PiSetupChanged::NAME).await;
+
+    let providers = client.request::<PiSetupProviders>(&()).await.unwrap();
+    assert_eq!(state(&providers, "llama.cpp"), Some(false));
+
+    let set_up = run(PiRun::SignIn {
+        provider: "llama.cpp".into(),
+    });
+    let ran = client.request::<PiSetupRun>(&set_up).await.unwrap();
+    let open = PtermStreamOpen {
+        id: ran.terminal.expect("a terminal").id,
+        watch: false,
+        follow: None,
+    };
+    let open = floti_protocol::channel::to_payload(&open).unwrap();
+    client.open_on(11, "pterm:data", open).await;
+    for (question, answer) in [
+        ("llama.cpp server URL", &b"http://127.0.0.1:9931\r"[..]),
+        ("API key (optional)", b"\r"),
+    ] {
+        client
+            .read_stream_until(11, |bytes| {
+                String::from_utf8_lossy(bytes).contains(question)
+            })
+            .await;
+        client.type_into(11, answer).await;
+    }
+    // Pi closes by itself.
+    client
+        .event_on::<()>(1, "the end of the set up", |()| true)
+        .await;
+
+    let providers = client.request::<PiSetupProviders>(&()).await.unwrap();
+    assert_eq!(state(&providers, "llama.cpp"), Some(true));
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_package_is_taken_out_and_put_back_and_a_failure_says_what_pi_said() {
     let dirs = TestDirs::new();
     let pi = FakePi::install(&dirs);

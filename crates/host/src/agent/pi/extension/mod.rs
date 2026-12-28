@@ -13,6 +13,8 @@
 //! `name`, its `source` (`extension`, `prompt` or `skill`) and its
 //! `description` where it has one. Pi's own built-in commands are not among
 //! them, as Pi does not list them.
+//!
+//! [`llama`] is another, for a Pi started only to set up llama.cpp.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -23,6 +25,8 @@ use crate::agent::AgentToolServer;
 use crate::agent::hook::HookCommand;
 use crate::agent_cli::TOKEN_VAR;
 use crate::{Error, Result};
+
+pub mod llama;
 
 /// The extension's file name in a launch folder.
 pub const EXTENSION_FILE: &str = "floti.ts";
