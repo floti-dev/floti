@@ -11,8 +11,11 @@ android {
 }
 
 dependencies {
+  // Whose a finger is, a page's or the pages' beside it, is one rule for both (`Axis.kt`).
+  implementation project(':floti-terminal')
   implementation 'androidx.appcompat:appcompat:1.7.0'
   implementation 'androidx.core:core-ktx:1.16.0'
   implementation 'androidx.webkit:webkit:1.14.0'
   implementation 'com.caverock:androidsvg-aar:1.4'
+  testImplementation 'junit:junit:4.13.2'
 }

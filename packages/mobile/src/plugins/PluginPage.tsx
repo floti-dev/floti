@@ -1,6 +1,6 @@
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react'
-import { AppState, Linking, StyleSheet } from 'react-native'
-import { type PluginPageHandle, PluginPageView } from '../../modules/plugin-page/src'
+import { AppState, Linking } from 'react-native'
+import type { PluginPageHandle } from '../../modules/plugin-page/src'
 import { useAppNavigation } from '../navigation/types'
 import { useStore } from '../hosts'
 import { clock } from '../session/clock'
@@ -13,6 +13,7 @@ import type { HostPlugins } from './plugins'
 import { BRIDGE, PRIMITIVES } from './runtime.generated'
 import { PLUGIN_HEADERS, refusal, serve } from './serve'
 import { pageTheme } from './theme'
+import { WebPage } from './WebPage'
 import { fromBuffer, toBuffer } from './wrapper/buffer'
 import type { FromWrapper, ToWrapper } from './wrapper/messages'
 
@@ -126,9 +127,8 @@ export function PluginPage(props: PluginPageProps) {
     await view.current?.answer(id, served.status, served.contentType, served.body)
   }
   return (
-    <PluginPageView
+    <WebPage
       ref={view}
-      style={StyleSheet.absoluteFill}
       page={page}
       onAsked={({ nativeEvent: { id, path: asked } }) => void answer(id, asked).catch(() => {})}
       onSaid={({ nativeEvent: { id, tapped } }) => hear(id, tapped)}

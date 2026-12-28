@@ -54,9 +54,6 @@ private const val LEAST = 6f
 private const val MOST = 28f
 private const val STEP = 0.25f
 
-/** How far up or down a finger goes, in dp, before a page lets go of it (`SLOP` in src/session/Pager.tsx). */
-private const val GIVEN = 14f
-
 /** Rows read before and after those in view, so that a fling reads now and then and not for every line. */
 private const val AROUND = 12L
 

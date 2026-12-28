@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
-import { Platform, StyleSheet } from 'react-native'
-import { type PluginPageHandle, PluginPageView } from '../../modules/plugin-page/src'
+import { Platform } from 'react-native'
+import type { PluginPageHandle } from '../../modules/plugin-page/src'
 import { fileOf } from '../plugins/serve'
+import { WebPage } from '../plugins/WebPage'
 import type { HostId } from '../runtime/types'
 import { addressOf, artifactOrigin } from './address'
 import type { KeptVersion } from './files'
@@ -32,9 +33,8 @@ export function ArtifactView({ hostId, artifact, files, load, onState }: Artifac
     await view.current?.answer(id, served.status, served.contentType, served.body)
   }
   return (
-    <PluginPageView
+    <WebPage
       ref={view}
-      style={StyleSheet.absoluteFill}
       page={page}
       onAsked={({ nativeEvent: { id, path } }) => void answer(id, path).catch(() => {})}
       onSaid={({ nativeEvent: { id } }) => {

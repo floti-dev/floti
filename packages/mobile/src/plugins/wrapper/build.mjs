@@ -1,5 +1,6 @@
 /**
- * Writes `../runtime.generated.ts`: the wrapper page, and the bridge and
+ * Writes `../runtime.generated.ts`: the wrapper page, what tells a drag of a
+ * page's own from one between pages (`sideways.ts`), and the bridge and
  * primitives every plugin page is given, which are the desktop's own
  * (`packages/desktop/src/renderer/plugin-runtime`). They are part of the app,
  * so a page opens with no connection. Run it after a change to any of them:
@@ -42,6 +43,7 @@ export async function build() {
   ].join('')
   const css = readFileSync(new URL('floti.css', DESKTOP), 'utf8').replaceAll('\r\n', '\n')
   const bridge = await script(new URL('bridge-entry.ts', DESKTOP))
+  const sideways = await script(new URL('sideways-entry.ts', import.meta.url))
   const text = (value) => JSON.stringify(value).replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029')
   return [
     '// Made by `wrapper/build.mjs`. Not edited by hand.',
@@ -49,6 +51,7 @@ export async function build() {
     // An iPhone runs the wrapper beside the page, not in it (`modules/plugin-page/ios`).
     `export const WRAPPER_PAGE = ${text(`<!doctype html><html><head><meta charset="utf-8">${head}</head><body></body></html>`)}`,
     `export const WRAPPER_SCRIPT = ${text(wrapper)}`,
+    `export const SIDEWAYS = ${text(sideways)}`,
     `export const BRIDGE = ${text(bridge)}`,
     `export const PRIMITIVES = ${text(css)}`,
     ''
