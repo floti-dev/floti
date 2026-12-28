@@ -425,4 +425,9 @@ describe('UndoToast', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Close notification' }))
     expect(onClose).toHaveBeenCalledOnce()
   })
+
+  it('has no button but its close for what has no Undo', () => {
+    render(<UndoToast title="Ended" detail={null} undoing={false} error={null} action={null} onUndo={vi.fn()} onClose={vi.fn()} />)
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+  })
 })

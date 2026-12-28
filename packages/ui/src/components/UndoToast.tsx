@@ -13,8 +13,8 @@ export interface UndoToastProps {
   undoing: boolean
   /** Why Undo did not work, as a sentence. */
   error: string | null
-  /** The button's word: Undo, or Show where it leads to what was done. */
-  action?: 'Undo' | 'Show'
+  /** The button's word: Undo, Resume for a session that was ended, or Show where it leads to what was done. Null for no button. */
+  action?: 'Undo' | 'Resume' | 'Show' | null
   onUndo: () => void
   onClose: () => void
 }
@@ -40,17 +40,19 @@ export function UndoToast({ title, detail, undoing, error, action = 'Undo', onUn
       </div>
       {detail !== null && <p className="m-0 text-secondary text-fg-muted">{detail}</p>}
       {error !== null && <p className="m-0 text-secondary text-danger">{error}</p>}
-      <div className="mt-1 flex gap-1.5">
-        <button
-          type="button"
-          data-toast-undo
-          disabled={undoing}
-          onClick={onUndo}
-          className={cn(NOTICE_BUTTON, NOTICE_PLAIN)}
-        >
-          {undoing && action === 'Undo' ? 'Undoing…' : action}
-        </button>
-      </div>
+      {action !== null && (
+        <div className="mt-1 flex gap-1.5">
+          <button
+            type="button"
+            data-toast-undo
+            disabled={undoing}
+            onClick={onUndo}
+            className={cn(NOTICE_BUTTON, NOTICE_PLAIN)}
+          >
+            {undoing && action === 'Undo' ? 'Undoing…' : action}
+          </button>
+        </div>
+      )}
     </div>
   )
 }

@@ -112,8 +112,8 @@ pub(crate) trait ArtifactWorld: Send + Sync + 'static {
     /// or not. Blocking: it reads the session's launch folder.
     fn may_write(&self, id: u64, path: &Path) -> bool;
 
-    /// Deletes the artifact `artifact` for the agent of session `id`, once the
-    /// user's window shows it with its Undo, and answers its title. Blocking.
+    /// Deletes the artifact `artifact` for the agent of session `id`, held for
+    /// the Undo the user's window shows, and answers its title. Blocking.
     fn delete(&self, id: u64, artifact: &str) -> Result<String, String>;
 
     /// What the rules of session `id`, which runs in `folder`, keep it from
@@ -416,7 +416,7 @@ impl ToolFamily for ArtifactTools {
     /// changes only what Floti keeps, where every version stays, and takes
     /// nothing a rule denies reading; an edit writes only its own folder in
     /// the session's, and not where the mode or a rule forbids it; a deletion
-    /// stands only once the user is shown its Undo.
+    /// is held for the Undo the user is shown.
     fn allowed_tools(&self) -> Vec<String> {
         [
             ARTIFACT_FIND,
@@ -651,16 +651,12 @@ impl ArtifactWorld for HostArtifactWorld {
     fn delete(&self, id: u64, artifact: &str) -> Result<String, String> {
         let (hosted, book) = (self.hosted()?, self.book()?);
         let me = session_id(id).ok_or(NO_RECORD)?;
-        hosted.has_window()?;
         let title = book.delete_held(artifact)?;
         let did = AgentDid::ArtifactDeleted {
             artifact: artifact.to_owned(),
             title: title.clone(),
         };
-        if let Err(why) = hosted.show_user(me, &did) {
-            book.restore(artifact)?;
-            return Err(why);
-        }
+        hosted.tell_user(me, did);
         Ok(title)
     }
 

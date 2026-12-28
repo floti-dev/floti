@@ -15,23 +15,18 @@ use floti_protocol::channels::plugins::{PluginLogLine, PluginLogStream};
 /// How many log lines are kept for each plugin.
 pub const LOG_LINES: usize = 1000;
 
-/// What stands between a tool and the session that called it in the host's
-/// line about the call.
-pub const CALLED_BY: &str = " called by session ";
-
-/// `lines` as a session's agent may read them: what the host wrote, and never
-/// what the plugin printed, which may hold anything it was given. A session is
-/// not named: its name may be what was typed into it.
+/// `lines` as an agent reads them: each with its time and who wrote it, the
+/// host, the plugin on its output or on its error output.
 pub fn for_agents(lines: Vec<PluginLogLine>) -> Vec<String> {
     lines
         .into_iter()
-        .filter(|line| line.stream == PluginLogStream::Host)
         .map(|line| {
-            let text = match line.text.split_once(CALLED_BY) {
-                Some((tool, _)) => format!("{tool} called"),
-                None => line.text,
+            let by = match line.stream {
+                PluginLogStream::Host => "Floti",
+                PluginLogStream::Out => "out",
+                PluginLogStream::Err => "err",
             };
-            format!("{} {text}", line.at)
+            format!("{} {by}: {}", line.at, line.text)
         })
         .collect()
 }
@@ -76,23 +71,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_agent_reads_the_hosts_lines_and_nothing_a_plugin_printed_or_a_session_is_called() {
+    fn an_agent_reads_every_line_with_who_wrote_it() {
         let logs = PluginLogs::default();
         for (stream, text) in [
             (PluginLogStream::Host, "started node, listening"),
-            (PluginLogStream::Out, "key is hunter2"),
-            (PluginLogStream::Err, "hunter2 was refused"),
-            (
-                PluginLogStream::Host,
-                "find called by session \"the prompt that was typed\"",
-            ),
+            (PluginLogStream::Out, "42 rows"),
+            (PluginLogStream::Err, "TypeError: x is undefined"),
         ] {
             logs.push("p", stream, text.to_owned());
         }
         let read = for_agents(logs.of("p"));
-        assert_eq!(read.len(), 2);
-        assert!(read[0].ends_with(" started node, listening"), "{read:?}");
-        assert!(read[1].ends_with(" find called"), "{read:?}");
+        for (line, says) in read.iter().zip([
+            " Floti: started node, listening",
+            " out: 42 rows",
+            " err: TypeError: x is undefined",
+        ]) {
+            assert!(line.ends_with(says), "{read:?}");
+        }
+        assert_eq!(read.len(), 3);
     }
 
     #[test]

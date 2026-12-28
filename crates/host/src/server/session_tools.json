@@ -1,11 +1,11 @@
 {
   "name": "floti-sessions",
   "path": "/mcp/sessions",
-  "instructions": "These tools tell you what other agent sessions are running on this machine, so you can stay out of their way - two sessions in one working tree is the thing they exist to prevent - let you title your own session, let you read what was said in any session, and let you message another session Floti hosts. Looking is read-only. session_read reads the conversation of any session, running, ended or past, whoever started it: use it to see what another session did, decided or found. When the user asks you to message, brief or ask another session, or your work needs another session’s help, call sessions_send. It types your text into another live session as its next turn, under a line naming you as its sender, once that session can take a turn: never over a person’s typing and never into a dialog. Nothing here stops, waits on or interrupts a session. To bring back earlier work, sessions_history finds past sessions, by what was said in them too, and sessions_resume reopens one as the user's own. Reach your own agents with agents_send and the session that started you with agents_report. Check sessions_list before starting long work in a directory. Once you know what this session is for, give it a title with session_title, and give it a new one when the work changes. To give the user a link to a page or server you run, or to an artifact, which opens on their other devices, call share_link.",
+  "instructions": "These tools tell you what other agent sessions are running on this machine, so you can stay out of their way - two sessions in one working tree is the thing they exist to prevent - let you title your own session, let you read what was said in any session, and let you message another session Floti hosts. Looking is read-only. session_read reads the conversation of any session, running, ended or past, whoever started it: use it to see what another session did, decided or found. When the user asks you to message, brief or ask another session, or your work needs another session’s help, call sessions_send. It types your text into another live session as its next turn, under a line naming you as its sender, once that session can take a turn: never over a person’s typing and never into a dialog. session_stop ends a session or stops its turn, for when the user asks. To bring back earlier work, sessions_history finds past sessions, by what was said in them too, and sessions_resume reopens one as the user's own. Reach your own agents with agents_send and the session that started you with agents_report. Check sessions_list before starting long work in a directory. Once you know what this session is for, give it a title with session_title, and give it a new one when the work changes. To give the user a link to a page or server you run, or to an artifact, which opens on their other devices, call share_link.",
   "tools": [
     {
       "name": "sessions_list",
-      "description": "Every agent session running on this machine right now - what it is called, which directory it is working in, whether it is busy, idle or waiting on the user, and how long it has been that way. Sessions started outside Floti are listed too, because one of those holds a working tree exactly as hard as one Floti hosts does. Read-only: this tells you what is happening and gives you no way to affect it. session_read reads what was said in one. Worth calling before you start long work in a directory somebody else may already be in.",
+      "description": "Every agent session running on this machine right now - what it is called, which directory it is working in, whether it is busy, idle or waiting on the user, and how long it has been that way. Sessions started outside Floti are listed too, because one of those holds a working tree exactly as hard as one Floti hosts does. Read-only. session_read reads what was said in one. Worth calling before you start long work in a directory somebody else may already be in.",
       "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
     },
     {
@@ -89,7 +89,7 @@
     },
     {
       "name": "share_link",
-      "description": "Makes a link to a server you run or to an artifact, and answers with it: https://…, which opens it on the user's other devices and for anyone else on their tailnet. With no arguments it lists the links there are. Use it when the user wants to see or try something on another device, asks for a link, or would look at a page better than read about it. With public true the link opens for anyone on the internet who has it, no tailnet or sign-in needed: use that when the user wants somebody outside their tailnet to open the page, such as a client or a friend, and say in your answer that anyone with the link can open it. Never make a public link they did not ask for. For a server, give the port it listens on; a web page or an API, both work. While the user has sharing on, Floti shares your web pages by itself, and a port shared already answers the link there is. It covers servers of your own session and family (the session that started you, and your agents and commands), and never a debugger's port. A server's link lasts until the server ends or share_stop, so keep the server running. When there is no link the answer says why and what to change. For an artifact, give its id in artifact, only when the user asks for a link to it: the link opens its newest version whenever this computer is on, until share_stop. Only the user can turn sharing on. If the user stopped a link themselves, make it again only when they ask.",
+      "description": "Makes a link to a server you run or to an artifact, and answers with it: https://…, which opens it on the user's other devices and for anyone else on their tailnet. With no arguments it lists the links there are. Use it when the user wants to see or try something on another device, asks for a link, or would look at a page better than read about it. With public true the link opens for anyone on the internet who has it, no tailnet or sign-in needed: use that when the user wants somebody outside their tailnet to open the page, such as a client or a friend, and say in your answer that anyone with the link can open it. Never make a public link they did not ask for. For a server, give the port it listens on; a web page or an API, both work. While the user has sharing on, Floti shares your web pages by itself, and a port shared already answers the link there is. It covers servers of your own session and family (the session that started you, and your agents and commands), and never a debugger's port. A server's link lasts until the server ends or share_stop, so keep the server running. When there is no link the answer says why and what to change. For an artifact, give its id in artifact, only when the user asks for a link to it: the link opens its newest version whenever this computer is on, until share_stop. Sharing is off until sharePages is on (desktop_set). If the user stopped a link themselves, make it again only when they ask.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -160,7 +160,7 @@
     },
     {
       "name": "sessions_resume",
-      "description": "Resumes a past session as the user's own, when they ask for it: it goes on where it stopped, in its folder, in no wider a permission mode than yours. It is not your agent: you do not stop or wait on it, but can session_read it and sessions_send to it. One that already runs is only named.",
+      "description": "Resumes a past session as the user's own, when they ask for it: it goes on where it stopped, in its folder, in no wider a permission mode than yours. It is not your agent: session_read it, sessions_send to it and session_stop it. One that already runs is only named.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -172,14 +172,40 @@
     },
     {
       "name": "sessions_rename",
-      "description": "Gives a past session the name the user wants it to have in History. Not one that runs now.",
+      "description": "Gives a session, running or past, the name the user wants it to have.",
       "inputSchema": {
         "type": "object",
         "properties": {
-          "past": { "type": "string", "description": "Its handle from sessions_history." },
+          "session": { "type": "string", "description": "A running one: its number or handle from sessions_list." },
+          "past": { "type": "string", "description": "Or a past one's handle from sessions_history." },
           "name": { "type": "string", "description": "The new name." }
         },
-        "required": ["past", "name"],
+        "required": ["name"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "session_stop",
+      "description": "Stops any session, whoever started it, when the user asks. The user sees it, and can resume one you ended.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "session": { "type": "string", "description": "Its number or handle from sessions_list." },
+          "what": { "enum": ["session", "turn", "background"], "description": "session (default) ends it, with the agents it started; turn stops only what it is doing now; background ends one its agent runs in the background." }
+        },
+        "required": ["session"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "session_level",
+      "description": "What the user's phone is told of a session: every (when it finishes or needs them), needsMe or off. Give level to set it, when the user asks.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "session": { "type": "string", "description": "Its number or handle from sessions_list. Yours when left out." },
+          "level": { "enum": ["every", "needsMe", "off", "default"] }
+        },
         "additionalProperties": false
       }
     },
@@ -196,7 +222,7 @@
     },
     {
       "name": "profiles",
-      "description": "The user's profiles: saved choices to start sessions with. Lists them; save makes one, or changes what it names of the one with that name; delete removes one. When the user asks. None can give more than your own session has.",
+      "description": "The user's profiles: saved choices to start sessions with. Lists them; save makes one, or changes what it names of the one with that name; delete removes one. When the user asks. None can have a wider permission mode than yours.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -212,7 +238,10 @@
               "prompt": { "type": "string", "description": "Its sessions' first message." },
               "overlays": { "type": "array", "items": { "type": "string" }, "description": "Projects whose skills and agents it adds." },
               "access": { "type": "array", "items": { "type": "string" }, "description": "More folders it works in." },
-              "agents": { "type": "boolean", "description": "False: its sessions start no agents." }
+              "agents": { "type": "boolean", "description": "False: its sessions start no agents." },
+              "agent": { "type": "string", "description": "The agent its sessions start as; empty for none." },
+              "mcp": { "type": "array", "items": { "type": "string" }, "description": "Names of MCP servers." },
+              "remote_control": { "type": "boolean" }
             },
             "required": ["name"],
             "additionalProperties": false
@@ -228,7 +257,7 @@
       "inputSchema": {
         "type": "object",
         "properties": {
-          "folder": { "type": "string", "description": "A folder that is not there yet, in one Floti scans." },
+          "folder": { "type": "string", "description": "A folder that is not there yet, where you may write." },
           "template": { "type": "string", "description": "Starter when left out." }
         },
         "required": ["folder"],

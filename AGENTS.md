@@ -254,14 +254,15 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   message sealed for that phone (`floti_protocol::push`). No push address,
   message text or prompt is logged, put in an error or printed by `Debug`.
 - Reaching a computer from anywhere (`crates/host/src/route`, `crates/route`)
-  is off until the user turns it on, and off means no endpoint, socket or
-  lookup. It leads to two places, and never to a port or place a caller names.
+  is off until the user, or an agent of theirs, turns it on, and off means no
+  endpoint, socket or lookup. It leads to two places, and never to a port or place a caller names.
   Whoever comes for SSH proves the address's secret before anything else is
   read or dialled, and is passed on to `127.0.0.1` at the host's own
   `reachSshPort`, where SSH decides who gets in. Whoever comes for the host
   itself is let in by the list of phones or a code, as above, and holds no more
   than a stranger's limits until then. The address is a secret: never logged,
-  shown or printed by `Debug`, and sent only over the protocol.
+  shown or printed by `Debug`, never given to an agent, and sent only over the
+  protocol.
 
 ## Browser pane
 
@@ -316,8 +317,14 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   Nothing an agent sends is typed into a parent, into a session waiting on a
   permission prompt or into a terminal a person has typed in since its last
   turn, and the user's own message from a client waits for a prompt and for
-  keys typed after it was sent. No tool interrupts or stops a session it did
-  not start, and no tool returns a session's argv.
+  keys typed after it was sent. No tool returns a session's argv.
+- An agent may stop, rename and set the notification level of any session
+  (`session_stop`, `sessions_rename`, `session_level`), change every setting,
+  and add and remove plugins and profiles. It acts through what the user's own
+  click calls, and a toast names it and undoes it (`agent_did`), shown by the
+  next window where none is open. No stop key is pressed into a permission
+  prompt, and no agent answers one, stops the host, disconnects a device, adds
+  or removes a phone or clears the browser's cookies.
 - A session an agent starts or resumes for the user (`agents_start` with
   `standalone`, `sessions_resume`) is the user's: no parent, reached only by
   `sessions_send`, never in a wider permission mode than the agent's own, and
@@ -336,8 +343,8 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   the app. Anything else is a 404: another reach's link, one that was stopped,
   the Markdown a page was made from, another `Host`.
 - What the user said about when to notify them comes before any rule in
-  `notify_user`'s description. No tool reads or sets a session's notification
-  level, and none says which phone was told or whether it was read.
+  `notify_user`'s description. No tool says which phone was told or whether it
+  was read.
 - Each tool and `floti agent` subcommand a launch may run without asking is
   one allow rule in Floti's grammar, never a wildcard over its siblings,
   and a user's deny rule still wins.

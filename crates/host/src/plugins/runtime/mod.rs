@@ -44,7 +44,7 @@ use super::background::{
     BackgroundEvent, BackgroundLaunch, BackgroundRuntime, ToolAnswer, ToolCall, ToolFuture,
 };
 use super::call::{CallResult, CancelToken, PluginCallError};
-use super::log::{CALLED_BY, PluginLogs as Logs};
+use super::log::PluginLogs as Logs;
 use super::registry::WeakRegistry;
 
 /// How much heap one isolate may use before it is ended as a crash.
@@ -478,7 +478,7 @@ impl Inner {
         self.logs.push(
             &call.plugin,
             PluginLogStream::Host,
-            format!("{}{CALLED_BY}\"{}\"", call.tool, call.session.name),
+            format!("{} called by session \"{}\"", call.tool, call.session.name),
         );
         let message = Inbound::Tool {
             id,

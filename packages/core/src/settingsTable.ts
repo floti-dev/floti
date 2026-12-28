@@ -29,8 +29,8 @@ import {
 
 /**
  * Every setting the Settings page shows, described once: its label, what it
- * does, the section it sits in, the values it takes, its default, whether it
- * is kept per host, and what a session may do to it.
+ * does, the section it sits in, the values it takes, its default, and whether
+ * it is kept per host.
  *
  * Settings draws its labels and hints from here, and a session reads and
  * changes settings by it (`desktop_settings`, `desktop_set`), so the page and
@@ -101,14 +101,6 @@ export type SettingValues =
   /** A list of absolute paths, at most `most` of them, and each once where `unique` says so. */
   | { kind: 'folders'; most: number | null; unique: boolean }
 
-/**
- * What a session may do to a setting: change it to any value it takes, only
- * narrow it (`narrows`) where it decides what agents may reach or do or what
- * Floti or its sessions do on their own, or nothing (only the user changes
- * it, in Settings).
- */
-export type SessionMay = 'change' | 'narrow' | 'nothing'
-
 /** Where a setting is kept: once on this device, or once for each host. */
 export type SettingScope = 'device' | 'host'
 
@@ -123,11 +115,6 @@ export interface SettingEntry {
   section: SettingSection
   values: SettingValues
   scope: SettingScope
-  session: SessionMay
-  /** For a narrow-only setting: whether going from `from` to `to` narrows it or leaves it as it was. */
-  narrows?: (from: unknown, to: unknown) => boolean
-  /** For one a session may not change: why only the user changes it. */
-  why?: string
   /** Its value on `host`, out of the settings read with that host's own keys laid over. */
   read: (settings: AppSettings, host: string) => unknown
   /** The patch that gives it `value` on `host`, from `settings` as they stand. */
@@ -155,32 +142,6 @@ export const STATE_KEYS: Readonly<Partial<Record<SettingKey, string>>> = {
   chatSideHidden: 'whether the side of a wide chat was hidden, with its own button'
 }
 
-const offOnly = (from: unknown, to: unknown): boolean => to === false || to === from
-const onOnly = (from: unknown, to: unknown): boolean => to === true || to === from
-const noHigher = (from: unknown, to: unknown): boolean =>
-  typeof from === 'number' && typeof to === 'number' && to <= from
-/**
- * Folders narrow when every one kept was already there, spelt exactly as it
- * was: a session may stop Floti scanning one, never add one. Exactly, on every
- * OS: on macOS and Linux a path that differs only in case is another folder,
- * and on Windows a change of case alone is refused, which costs nothing.
- */
-const fewerFolders = (from: unknown, to: unknown): boolean =>
-  Array.isArray(from) && Array.isArray(to) && to.every((folder) => typeof folder === 'string' && from.includes(folder))
-
-/**
- * What quitting leaves running, least first: end < ask < keep. A move narrows
- * when it goes toward end or stays; any move toward keep widens. `ask` is not
- * a value `quitSessions` takes yet (`QUIT_SESSIONS`); it has its place here so
- * the rule holds if it becomes one.
- */
-const QUIT_ORDER = ['end', 'ask', 'keep'] as const
-const quitNarrows = (from: unknown, to: unknown): boolean => {
-  const was = QUIT_ORDER.indexOf(from as (typeof QUIT_ORDER)[number])
-  const now = QUIT_ORDER.indexOf(to as (typeof QUIT_ORDER)[number])
-  return was !== -1 && now !== -1 && now <= was
-}
-
 const options = (values: readonly string[], label: (value: string) => string): SettingOption[] =>
   values.map((value) => ({ value, label: label(value) }))
 
@@ -192,22 +153,17 @@ const integer = (bounds: { min: number; max: number }): SettingValues => ({
 
 /** An entry kept as one value on the device or the host, the common case. */
 function plain(
-  entry: Omit<SettingEntry, 'read' | 'patch' | 'defaultOn' | 'scope' | 'session'> &
-    Partial<Pick<SettingEntry, 'scope' | 'session'>>
+  entry: Omit<SettingEntry, 'read' | 'patch' | 'defaultOn' | 'scope'> & Partial<Pick<SettingEntry, 'scope' | 'patch'>>
 ): SettingEntry {
   const key = entry.key
   return {
     scope: 'device',
-    session: entry.narrows === undefined ? 'change' : 'narrow',
+    patch: (_settings, _host, value) => ({ [key]: value }) as Partial<AppSettings>,
     ...entry,
     read: (settings) => settings[key],
-    patch: (_settings, _host, value) => ({ [key]: value }) as Partial<AppSettings>,
     defaultOn: () => DEFAULT_SETTINGS[key]
   }
 }
-
-/** A host's switch for what its sessions' agents may reach: a session may only turn it off. */
-const NARROW_AGENTS = { narrows: offOnly, scope: 'host' } as const
 
 export const SESSION_VIEW_LABELS: Readonly<Record<SessionView, string>> = { terminal: 'Terminal', chat: 'Chat' }
 
@@ -221,9 +177,12 @@ function build(): readonly SettingEntry[] {
       hint: null,
       section: 'programs',
       values: { kind: 'programs' },
-      session: 'nothing',
-      why: 'it names the programs sessions run, and Floti checks a program before it keeps it',
-      scope: 'host'
+      scope: 'host',
+      // A save lays its programs over the ones chosen, so one left out goes as null.
+      patch: (settings, _host, value) => {
+        const unset = Object.fromEntries(Object.keys(settings.backendPaths).map((backend) => [backend, null]))
+        return { backendPaths: { ...unset, ...(value as object) } } as unknown as Partial<AppSettings>
+      }
     }),
 
     plain({
@@ -242,8 +201,7 @@ function build(): readonly SettingEntry[] {
         'The folders Floti looks in for workspaces and projects. Removing a folder only stops Floti scanning it.',
       section: 'workspace',
       values: { kind: 'folders', most: null, unique: false },
-      scope: 'host',
-      narrows: fewerFolders
+      scope: 'host'
     }),
     plain({
       key: 'pinnedProjects',
@@ -400,8 +358,6 @@ function build(): readonly SettingEntry[] {
       hint: null,
       section: 'programs',
       values: { kind: 'program' },
-      session: 'nothing',
-      why: 'it names the program every terminal runs',
       scope: 'host'
     }),
 
@@ -409,14 +365,14 @@ function build(): readonly SettingEntry[] {
       key: 'sessionMcp',
       label: 'Let sessions see each other',
       description:
-        'Sessions Floti hosts can list every session running here - its name, its directory, whether it is busy or waiting on you - and, for the ones Floti started, what they are holding: child processes and listening ports. They can read the conversation of any session, past ones too.',
+        'Sessions Floti hosts can list every session running here - its name, its directory, whether it is busy or waiting on you - and, for the ones Floti started, what they are holding: child processes and listening ports. They can read the conversation of any session, past ones too, and stop, rename and resume one, with a toast on your screen.',
       hint: {
-        true: 'Sessions Floti hosts can list every session running here - its name, its directory, whether it is busy or waiting on you - and, for the ones Floti started, what they are holding: child processes and listening ports. Each can also give itself a title saying what it is doing, shown beside its name here and in History, and send another session Floti hosts a message, typed in as its next turn once it is free, never over your typing, and send your phone a notification. Each can read the conversation of any session, past ones too.',
+        true: 'Sessions Floti hosts can list every session running here - its name, its directory, whether it is busy or waiting on you - and, for the ones Floti started, what they are holding: child processes and listening ports. Each can also give itself a title saying what it is doing, shown beside its name here and in History, and send another session Floti hosts a message, typed in as its next turn once it is free, never over your typing, and send your phone a notification. Each can read the conversation of any session, past ones too, and stop, rename and resume one, with a toast on your screen.',
         false: 'Off. Floti serves the tools to nobody, sessions are started without them, give themselves no titles, send each other nothing and send your phone nothing themselves.'
       },
       section: 'tools',
       values: { kind: 'boolean' },
-      ...NARROW_AGENTS
+      scope: 'host'
     }),
     plain({
       key: 'defaultBackend',
@@ -448,9 +404,7 @@ function build(): readonly SettingEntry[] {
         kind: 'choice',
         options: options(NOTIFY_LEVELS, (level) => NOTIFY_LEVEL_LABELS[level as NotifyLevel])
       },
-      scope: 'host',
-      session: 'nothing',
-      why: 'it decides when your phone notifies you'
+      scope: 'host'
     }),
     plain({
       key: 'notifyFromComputer',
@@ -460,9 +414,7 @@ function build(): readonly SettingEntry[] {
       hint: 'Off, only while your phone is where you last used Floti.',
       section: 'sessions',
       values: { kind: 'boolean' },
-      scope: 'host',
-      session: 'nothing',
-      why: 'it decides when your phone notifies you'
+      scope: 'host'
     }),
     plain({
       key: 'restoreWithoutAsking',
@@ -471,9 +423,7 @@ function build(): readonly SettingEntry[] {
         'When Floti stops without shutting down, the next start reopens every session it was running, where it was. Off, it lists them and asks which to reopen.',
       hint: null,
       section: 'sessions',
-      values: { kind: 'boolean' },
-      // On relaunches agents with no person there: a session may only turn it off.
-      narrows: offOnly
+      values: { kind: 'boolean' }
     }),
     {
       key: 'quitSessions',
@@ -490,9 +440,6 @@ function build(): readonly SettingEntry[] {
         ]
       },
       scope: 'host',
-      // Ordered by how much keeps running after quit: a session may move it only toward end.
-      session: 'narrow',
-      narrows: quitNarrows,
       read: (settings, host) => quitChoice(settings, host),
       patch: (settings, host, value) =>
         ({ quitSessions: { ...settings.quitSessions, [host]: value } }) as Partial<AppSettings>,
@@ -506,16 +453,16 @@ function build(): readonly SettingEntry[] {
         'Every session you start gets the floti-agents tools and floti agent. A profile can turn it off for its own sessions.',
       section: 'tools',
       values: { kind: 'boolean' },
-      ...NARROW_AGENTS
+      scope: 'host'
     }),
     plain({
       key: 'desktopMcp',
       label: 'Let sessions open views and change settings',
       description:
-        "Every session you start gets the floti-desktop tools and floti desktop: asked to show you something, it opens a file, a project's page or Settings beside it, shows a folder in Files or offers History. The keyboard stays where it is, and a session you are not looking at changes nothing on show. It can read these settings, and change them or narrow what agents may do, with a toast you can undo.",
+        "Every session you start gets the floti-desktop tools and floti desktop: asked to show you something, it opens a file, a project's page or Settings beside it, shows a folder in Files or offers History. The keyboard stays where it is, and a session you are not looking at changes nothing on show. It can read and change these settings, and add and remove plugins, with a toast you can undo.",
       section: 'tools',
       values: { kind: 'boolean' },
-      ...NARROW_AGENTS
+      scope: 'host'
     }),
     plain({
       key: 'artifacts',
@@ -524,7 +471,7 @@ function build(): readonly SettingEntry[] {
         'Every session you start gets the floti-artifacts tools and their skill: it can publish a page Floti keeps, and find, read and change the ones kept there.',
       section: 'tools',
       values: { kind: 'boolean' },
-      ...NARROW_AGENTS
+      scope: 'host'
     }),
     plain({
       key: 'agentChildrenPerParent',
@@ -533,7 +480,6 @@ function build(): readonly SettingEntry[] {
       hint: null,
       section: 'agents',
       values: integer(AGENT_CHILDREN_PER_PARENT),
-      narrows: noHigher,
       scope: 'host'
     }),
     plain({
@@ -544,7 +490,6 @@ function build(): readonly SettingEntry[] {
       hint: 'Commands run with floti agent run.',
       section: 'agents',
       values: integer(AGENT_COMMANDS_PER_PARENT),
-      narrows: noHigher,
       scope: 'host'
     }),
     plain({
@@ -555,7 +500,6 @@ function build(): readonly SettingEntry[] {
       hint: null,
       section: 'agents',
       values: integer(AGENT_SESSIONS_PER_HOST),
-      narrows: noHigher,
       scope: 'host'
     }),
     plain({
@@ -566,7 +510,6 @@ function build(): readonly SettingEntry[] {
       hint: 'At 2, a session’s agents can start agents of their own.',
       section: 'agents',
       values: integer(AGENT_DEPTH),
-      narrows: noHigher,
       scope: 'host'
     }),
     plain({
@@ -576,7 +519,6 @@ function build(): readonly SettingEntry[] {
       hint: null,
       section: 'agents',
       values: integer(AGENT_STARTS_PER_PARENT),
-      narrows: noHigher,
       scope: 'host'
     }),
 
@@ -602,8 +544,7 @@ function build(): readonly SettingEntry[] {
           { value: 'web', label: 'All sites' },
           { value: 'local', label: 'Localhost only' }
         ]
-      },
-      narrows: (from, to) => to === 'local' || to === from
+      }
     }),
     plain({
       key: 'browserSearch',
@@ -615,9 +556,7 @@ function build(): readonly SettingEntry[] {
       values: {
         kind: 'choice',
         options: options(BROWSER_SEARCH_ENGINES, (search) => browserSearchName(search as BrowserSearch) ?? 'Off')
-      },
-      // An engine sends what is typed in the address bar to it: a session may only turn it off.
-      narrows: (from, to) => to === 'off' || to === from
+      }
     }),
     plain({
       key: 'browserMcp',
@@ -630,7 +569,7 @@ function build(): readonly SettingEntry[] {
       },
       section: 'tools',
       values: { kind: 'boolean' },
-      ...NARROW_AGENTS
+      scope: 'host'
     }),
     plain({
       key: 'browserMcpLocalOnly',
@@ -639,8 +578,7 @@ function build(): readonly SettingEntry[] {
         'Limits the browser tools of sessions on any host to localhost, even when the browser pane can open more. Off, sessions can open the same sites as the browser pane. Kept on this device.',
       hint: 'Off, sessions can open every site the browser can.',
       section: 'browser',
-      values: { kind: 'boolean' },
-      narrows: onOnly
+      values: { kind: 'boolean' }
     }),
 
     plain({
@@ -651,9 +589,7 @@ function build(): readonly SettingEntry[] {
       hint: 'Your phone can connect from any network. The relay cannot read the traffic.',
       section: 'hosts',
       values: { kind: 'boolean' },
-      scope: 'host',
-      // On, the host keeps a connection to a relay by itself.
-      narrows: offOnly
+      scope: 'host'
     }),
     plain({
       key: 'sharePages',
@@ -663,9 +599,7 @@ function build(): readonly SettingEntry[] {
       hint: 'Anyone on your tailnet can open them. You and agents can also make public links, which anyone can open. This computer’s name becomes public in certificate records.',
       section: 'hosts',
       values: { kind: 'boolean' },
-      scope: 'host',
-      // On, others on the tailnet can open what sessions serve.
-      narrows: offOnly
+      scope: 'host'
     }),
     plain({
       key: 'reachRelay',
@@ -674,9 +608,7 @@ function build(): readonly SettingEntry[] {
       hint: 'The https:// address of a relay you run.',
       section: 'hosts',
       values: { kind: 'relay' },
-      scope: 'host',
-      session: 'nothing',
-      why: 'it names the server this computer stays connected to'
+      scope: 'host'
     }),
     // On no page: a phone's notifications need no other than Floti's own.
     plain({
@@ -686,9 +618,7 @@ function build(): readonly SettingEntry[] {
         'The https:// address of the relay that hands notifications to your phone’s push service. It cannot read them. Nothing is sent to it until a phone has notifications on.',
       section: 'hosts',
       values: { kind: 'pushRelay' },
-      scope: 'host',
-      session: 'nothing',
-      why: 'it names the server your phone’s notifications go through'
+      scope: 'host'
     }),
     plain({
       key: 'reachSshPort',
@@ -697,9 +627,7 @@ function build(): readonly SettingEntry[] {
       hint: 'The only port a phone can reach this way.',
       section: 'hosts',
       values: integer(REACH_SSH_PORT),
-      scope: 'host',
-      session: 'nothing',
-      why: 'it names what can be reached on this computer from outside'
+      scope: 'host'
     }),
 
     plain({
@@ -709,8 +637,6 @@ function build(): readonly SettingEntry[] {
       hint: 'The oldest conversations are deleted first, at once if you lower it.',
       section: 'archive',
       values: integer(TRANSCRIPT_ARCHIVE_BYTES),
-      session: 'nothing',
-      why: 'lowering it drops archived conversations at once, and an undo cannot bring them back',
       scope: 'host'
     }),
 
@@ -722,9 +648,7 @@ function build(): readonly SettingEntry[] {
       hint: 'Checks floti.dev once a day.',
       section: 'updates',
       values: { kind: 'boolean' },
-      scope: 'host',
-      // On is a request Floti makes by itself: a session may only turn it off.
-      narrows: offOnly
+      scope: 'host'
     })
   ]
 }

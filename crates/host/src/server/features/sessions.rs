@@ -59,17 +59,17 @@ use floti_protocol::channel::{EventChannel as _, Router};
 use floti_protocol::channels::common::{EndedBy, SessionRecord};
 use floti_protocol::channels::host::{HostDeviceSessions, HostQuit};
 use floti_protocol::channels::sessions::{
-    CloseSessionRequest, CloseSessionResult, HistoryResume, ProfileLaunch, PtermCheckShell,
-    PtermClose, PtermExit, PtermExited, PtermGiveSize, PtermList, PtermOpen, PtermResize,
-    PtermShells, PtermStreamOpen, PtermTakeSize, PtermTerminal, RemovedSessions, SessionActivate,
-    SessionActivityChanged, SessionActivityState, SessionClose, SessionConfirm,
-    SessionConfirmAnswer, SessionConfirmKind, SessionConfirmRequest, SessionConfirmed,
-    SessionCrashed, SessionEndings, SessionExit, SessionFocus, SessionGiveSize, SessionLastLines,
-    SessionLastLinesResult, SessionLaunch, SessionList, SessionNotTaken, SessionNotify,
-    SessionOpenBackground, SessionRemove, SessionRename, SessionResize, SessionRestorable,
-    SessionRestore, SessionSetNotify, SessionSize, SessionSizeResult, SessionStart,
-    SessionStopBackground, SessionStreamOpen, SessionTakeSize, SessionTerminal, SessionsOverview,
-    SessionsOverviewChanged, TerminalFollow,
+    BackgroundSessionRequest, CloseSessionRequest, CloseSessionResult, HistoryResume,
+    ProfileLaunch, PtermCheckShell, PtermClose, PtermExit, PtermExited, PtermGiveSize, PtermList,
+    PtermOpen, PtermResize, PtermShells, PtermStreamOpen, PtermTakeSize, PtermTerminal,
+    RemovedSessions, RenameSessionRequest, SessionActivate, SessionActivityChanged,
+    SessionActivityState, SessionClose, SessionConfirm, SessionConfirmAnswer, SessionConfirmKind,
+    SessionConfirmRequest, SessionConfirmed, SessionCrashed, SessionEndings, SessionExit,
+    SessionFocus, SessionGiveSize, SessionLastLines, SessionLastLinesResult, SessionLaunch,
+    SessionList, SessionNotTaken, SessionNotify, SessionOpenBackground, SessionRemove,
+    SessionRename, SessionResize, SessionRestorable, SessionRestore, SessionSetNotify, SessionSize,
+    SessionSizeResult, SessionStart, SessionStopBackground, SessionStreamOpen, SessionTakeSize,
+    SessionTerminal, SessionsOverview, SessionsOverviewChanged, SetNotifyRequest, TerminalFollow,
 };
 use tokio::sync::broadcast::{self, error::RecvError};
 
@@ -305,6 +305,16 @@ impl Sessions {
         self.activity.clone()
     }
 
+    /// The user's own changes to a session, for an agent's tools.
+    pub fn changes(&self) -> SessionChanges {
+        SessionChanges {
+            hosted: Arc::downgrade(&self.changing.hosted),
+            focus: Arc::clone(&self.changing.focus),
+            nudge: self.changing.nudge.clone(),
+            push: self.activity.push().clone(),
+        }
+    }
+
     fn attach_session(
         &self,
         viewer: Viewer,
@@ -414,9 +424,7 @@ impl Changing {
     }
 
     fn end(&self, id: u64) {
-        // Before the session is ended, so its exit is judged as closed.
-        lock(&self.focus).closing(id);
-        self.hosted.end(&CloseSessionRequest { id, force: true });
+        end(&self.hosted, &self.focus, id);
     }
 }
 
@@ -786,6 +794,68 @@ impl ActivityReader {
         state.publish(next, &self.events);
         Some(overview)
     }
+}
+
+/// What a user does to a session, for the tools that do it. Holds the sessions
+/// weakly. Every call is blocking.
+#[derive(Clone)]
+pub(crate) struct SessionChanges {
+    hosted: Weak<Hosted>,
+    focus: Arc<Mutex<Focus>>,
+    nudge: mpsc::Sender<()>,
+    push: Push,
+}
+
+impl SessionChanges {
+    /// `change`, then the activity pass at once.
+    fn change<T>(&self, change: impl FnOnce(&Hosted) -> Result<T, String>) -> Result<T, String> {
+        let hosted = self
+            .hosted
+            .upgrade()
+            .ok_or_else(|| "The host is stopping.".to_owned())?;
+        let changed = change(&hosted);
+        // A reader that has stopped is a host that is stopping.
+        let _ = self.nudge.send(());
+        changed
+    }
+
+    /// Ends session `id` as the user's End session does, once they agreed.
+    ///
+    /// # Errors
+    ///
+    /// It is not running on this host.
+    pub fn end(&self, id: u64) -> Result<(), String> {
+        self.change(|hosted| {
+            hosted.running(id)?;
+            end(hosted, &self.focus, id);
+            Ok(())
+        })
+    }
+
+    /// Ends a session its agent runs in the background, as the user's Stop
+    /// does.
+    pub fn stop_background(&self, request: &BackgroundSessionRequest) -> Result<(), String> {
+        self.change(|hosted| hosted.stop_background(request))
+    }
+
+    /// Names a session as the user's Rename does.
+    pub fn rename(&self, request: RenameSessionRequest) -> Result<SessionRecord, String> {
+        self.change(|hosted| hosted.rename(request))
+    }
+
+    /// Chooses what phones are told of a session as the user's menu does.
+    pub fn set_notify(&self, request: SetNotifyRequest) -> Result<SessionRecord, String> {
+        let kept = self.change(|hosted| hosted.set_notify(request));
+        self.push.levels_changed();
+        kept
+    }
+}
+
+/// Ends session `id` of `hosted`, which someone asked for.
+fn end(hosted: &Hosted, focus: &Mutex<Focus>, id: u64) {
+    // Before the session is ended, so its exit is judged as closed.
+    lock(focus).closing(id);
+    hosted.end(&CloseSessionRequest { id, force: true });
 }
 
 /// The activity pass, for what inside the host asks for the listing as of

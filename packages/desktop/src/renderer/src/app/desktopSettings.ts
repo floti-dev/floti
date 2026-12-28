@@ -22,19 +22,19 @@ import type { DesktopCall, DesktopToolResult } from './host/desktopTools'
  * session reads Floti's settings and changes them, through the same save the
  * Settings page makes.
  *
- * What a setting is called, what it does, the values it takes and what a
- * session may do to it are the settings table's (`settingsTable` in core),
- * which the page draws its labels and hints from. Plugins' switches are not
+ * What a setting is called, what it does and the values it takes are the
+ * settings table's (`settingsTable` in core), which the page draws its labels
+ * and hints from. Plugins' switches are not
  * app settings but each host's plugin state, so they are listed beside them
  * as `plugin.<id>.on` and `plugin.<id>.tools` and changed through the host's
  * own `plugins:setEnabled` and `plugins:setTools`. What a plugin's own page in
  * Settings sets is `plugin.<id>.settings.<key>`, but for its secrets, which are
- * in no list and are only the user's to type.
+ * in no list and are only the user's to type. `session.<number>.moreStarts`,
+ * set to true, lets a session start more agents as Allow more under it does.
  *
  * A set is judged whole before anything is written: every name must be a
- * setting, every value one it takes, and a setting that decides what agents,
- * or Floti on its own, may reach or do may only be narrowed. One refusal and
- * nothing in the call changes. What it does change shows the user a toast
+ * setting and every value one it takes. One refusal and nothing in the call
+ * changes. What it does change shows the user a toast
  * naming the session, with Undo, which puts back every value the call
  * changed - also when a write fails partway, for whatever was already
  * written, and the answer then says what changed and what did not.
@@ -43,8 +43,7 @@ import type { DesktopCall, DesktopToolResult } from './host/desktopTools'
  * to the host the call names, or the caller's own host when it names none:
  * the host whose connection delivered the call. Every window attached to
  * that host hears the change, and the host's sessions follow it. Every
- * answer names the host it read or changed, by its name and id, and a
- * narrow-only setting is judged against that host's own value.
+ * answer names the host it read or changed, by its name and id.
  */
 
 /** A host the window reaches, as the tools name it. */
@@ -67,22 +66,25 @@ export interface DesktopSettingsWindow {
   setPlugin(host: string, path: string, which: PluginSwitch, on: boolean): Promise<void>
   /** Sets a value on a plugin's page in Settings, or with null goes back to its default. */
   setPluginSetting(host: string, plugin: string, key: string, value: PluginSettingValue): Promise<void>
+  /** The sessions of `host` that a limit on their starts holds now. */
+  heldStarts(host: string): readonly number[]
+  /** Lets a session start more agents, as Allow more does. */
+  allowMore(host: string, session: number): Promise<void>
   /** What the window calls session `session` of `host`. */
   sessionName(host: string, session: number): string
   /**
    * Shows the toast saying what changed, with its Undo: null once Undo put it
-   * back, else why not. The next toast `about` the same settings takes its place.
+   * back, else why not, or with no button for what has none. The next toast
+   * `about` the same settings takes its place.
    */
-  raise(title: string, detail: string | null, undo: () => Promise<string | null>, about: string): void
+  raise(title: string, detail: string | null, undo: (() => Promise<string | null>) | null, about: string): void
 }
 
 export type PluginSwitch = 'on' | 'tools'
 
-/** What a session may do to a listed switch: as the table says it. */
-type SessionMayWords = 'change' | 'narrow' | 'nothing'
-
 const PLUGIN_NAME = /^plugin\.(.+)\.(on|tools)$/
 const PLUGIN_SETTING = /^plugin\.(.+?)\.settings\.(.+)$/
+const MORE_STARTS = /^session\.([1-9]\d{0,14})\.moreStarts$/
 
 const BOOLEAN: SettingValues = { kind: 'boolean' }
 
@@ -222,7 +224,6 @@ interface Listed {
   values: string
   default: unknown
   scope: 'device' | 'host'
-  session: SessionMayWords
   /** For a setting kept on this device. */
   value?: unknown
   /** For one kept per host: each host's value, where it could be read. */
@@ -236,8 +237,7 @@ function listedEntry(entry: SettingEntry, reads: readonly HostRead[]): Listed {
     section: entry.section,
     description: entry.description,
     values: describeSettingValues(entry.values),
-    scope: entry.scope,
-    session: entry.session
+    scope: entry.scope
   }
   if (entry.scope === 'device') {
     const local = reads[0]?.settings ?? null
@@ -265,7 +265,6 @@ function listedPlugins(reads: readonly HostRead[]): Listed[] {
         values: describeSettingValues(BOOLEAN),
         default: true,
         scope: 'host' as const,
-        session: 'narrow' as const,
         byHost: {}
       }
       listed.byHost = { ...listed.byHost, [read.host.id]: each.value }
@@ -280,7 +279,6 @@ function listedPlugins(reads: readonly HostRead[]): Listed[] {
         values: `${pluginValues(each)}, or null for its default`,
         default: pluginDefault(each),
         scope: 'host' as const,
-        session: 'change' as const,
         byHost: {}
       }
       listed.byHost = { ...listed.byHost, [read.host.id]: each.value }
@@ -290,11 +288,23 @@ function listedPlugins(reads: readonly HostRead[]): Listed[] {
   return [...byName.values()]
 }
 
-const SESSION_WORDS: Record<SessionMayWords, string> = {
-  change: 'you may change it',
-  narrow: 'narrow only: you may narrow it, only the user widens it',
-  nothing: 'only the user changes it'
-}
+/** Allow more, for each session a limit on its starts holds. */
+const listedStarts = (window: DesktopSettingsWindow, reads: readonly HostRead[]): Listed[] =>
+  reads.flatMap(({ host }) =>
+    window.heldStarts(host.id).map((session) => ({
+      name: `session.${String(session)}.moreStarts`,
+      label: startsLabel(window, host.id, session),
+      section: 'agents',
+      description: 'It has made as many starts as it may. True allows it more.',
+      values: 'true',
+      default: false,
+      scope: 'host' as const,
+      byHost: { [host.id]: false }
+    }))
+  )
+
+const startsLabel = (window: DesktopSettingsWindow, host: string, session: number): string =>
+  `More agent starts for ${window.sessionName(host, session)}`
 
 function listingLine(listed: Listed): string {
   const value =
@@ -305,7 +315,7 @@ function listingLine(listed: Listed): string {
           .join(' · ') || '(no host could be read)'
   return [
     `${listed.name} ${value}`,
-    `  ${listed.label} (${sectionLabel(listed.section)}${listed.scope === 'host' ? ', kept per host' : ''}; ${SESSION_WORDS[listed.session]}). ${listed.description}`,
+    `  ${listed.label} (${sectionLabel(listed.section)}${listed.scope === 'host' ? ', kept per host' : ''}). ${listed.description}`,
     `  Takes ${listed.values}. Default ${JSON.stringify(listed.default)}.`
   ].join('\n')
 }
@@ -318,7 +328,7 @@ export async function listSettings(call: DesktopCall, window: DesktopSettingsWin
     const where = local === undefined ? `this PC’s host (${LOCAL_HOST_KEY})` : named(local.host)
     return refused(`Floti’s window could not read its settings on ${where}: ${local?.problem ?? 'it is not there'}.`)
   }
-  const settings = [...settingsTable().map((entry) => listedEntry(entry, reads)), ...listedPlugins(reads)]
+  const settings = [...settingsTable().map((entry) => listedEntry(entry, reads)), ...listedPlugins(reads), ...listedStarts(window, reads)]
   const hosts = reads.map((read) => ({
     id: read.host.id,
     name: read.host.name,
@@ -341,9 +351,11 @@ type Change =
   | { kind: 'setting'; entry: SettingEntry; from: unknown; to: unknown }
   | { kind: 'plugin'; name: string; each: PluginSwitchOn; to: boolean }
   | { kind: 'pluginSetting'; name: string; each: PluginSettingOn; from: PluginSettingValue; to: PluginSettingValue }
+  | { kind: 'starts'; name: string; label: string; session: number; to: true }
 
 function changeLabel(change: Change): string {
   if (change.kind === 'setting') return change.entry.label
+  if (change.kind === 'starts') return change.label
   return change.kind === 'plugin' ? pluginLabel(change.each) : pluginSettingLabel(change.each)
 }
 
@@ -351,12 +363,14 @@ const changeName = (change: Change): string => (change.kind === 'setting' ? chan
 
 function changeWords(change: Change): string {
   if (change.kind === 'setting') return settingValueWords(change.entry.values, change.to)
+  if (change.kind === 'starts') return 'allowed'
   if (change.kind === 'plugin' || typeof change.to === 'boolean') return change.to ? 'on' : 'off'
   return change.to === null || change.to === '' ? 'its default' : String(change.to)
 }
 
 /** What it was before. */
-const changeFrom = (change: Change): unknown => (change.kind === 'plugin' ? change.each.value : change.from)
+const changeFrom = (change: Change): unknown =>
+  change.kind === 'plugin' ? change.each.value : change.kind === 'starts' ? false : change.from
 
 /** Whether `value` reads as an object of names to values. */
 const isChanges = (value: unknown): value is Record<string, unknown> =>
@@ -368,8 +382,15 @@ function judge(
   to: unknown,
   settings: AppSettings,
   plugins: readonly PluginInfo[],
-  host: SettingsHost
+  host: SettingsHost,
+  window: DesktopSettingsWindow
 ): Change | string {
+  const starts = MORE_STARTS.exec(name)
+  if (starts !== null) {
+    const session = Number(starts[1])
+    const label = startsLabel(window, host.id, session)
+    return to === true ? { kind: 'starts', name, label, session, to } : `${name} (${label}) takes true; ${JSON.stringify(to)} is not it.`
+  }
   if (PLUGIN_SETTING.test(name)) {
     const settings = pluginSettings(plugins)
     const each = settings.get(name)
@@ -386,9 +407,6 @@ function judge(
       return `${name} is not a plugin switch on ${host.name}${named.length === 0 ? ', which has no plugins' : `: it has ${named.join(', ')}`}.`
     }
     if (typeof to !== 'boolean') return `${name} (${pluginLabel(each)}) takes true or false; ${JSON.stringify(to)} is not one.`
-    if (to && !each.value) {
-      return `${pluginLabel(each)} can only be turned off from a session: turning it on would widen what agents or Floti may do. The user turns it on in Settings > Plugins.`
-    }
     return { kind: 'plugin', name, each, to }
   }
   const entry = findSettingEntry(name)
@@ -398,17 +416,9 @@ function judge(
       ? `${name} is not one of Floti’s settings: desktop_settings lists them by name.`
       : `${name} is not a setting but something Floti remembers (${state}), so a session does not change it.`
   }
-  const where = `Settings > ${sectionLabel(entry.section)}`
   const problem = settingValueProblem(entry.values, to)
   if (problem !== null) return `${name} (${entry.label}) takes ${describeSettingValues(entry.values)}; ${JSON.stringify(to)} is not one.`
-  if (entry.session === 'nothing') {
-    return `${entry.label} (${name}) is changed only by the user, in ${where}: ${entry.why ?? 'a session does not change it'}.`
-  }
-  const from = entry.read(settings, host.id)
-  if (entry.session === 'narrow' && !(entry.narrows?.(from, to) ?? false)) {
-    return `${entry.label} (${name}) can only be narrowed from a session: ${settingValueWords(entry.values, to)} would widen what agents or Floti may do. The user changes it in ${where}.`
-  }
-  return { kind: 'setting', entry, from, to }
+  return { kind: 'setting', entry, from: entry.read(settings, host.id), to }
 }
 
 const hostKept = (key: string): boolean => (HOST_WORKSPACE_KEYS as readonly string[]).includes(key)
@@ -434,7 +444,7 @@ interface Written {
 /**
  * Writes `changes` on `host` as Settings writes them, in steps that land
  * whole or not at all: this device's settings in one save, the host's own in
- * another, then each plugin's switch. It stops at the first step that fails.
+ * another, then each of the rest. It stops at the first step that fails.
  */
 async function write(
   window: DesktopSettingsWindow,
@@ -457,6 +467,8 @@ async function write(
         await window.setPlugin(host, first.each.plugin.path, first.each.which, first.to)
       } else if (first?.kind === 'pluginSetting') {
         await window.setPluginSetting(host, first.each.plugin.id, first.each.spec.key, first.to)
+      } else if (first?.kind === 'starts') {
+        await window.allowMore(host, first.session)
       } else {
         let patch: Partial<AppSettings> = {}
         for (const change of step) {
@@ -473,11 +485,12 @@ async function write(
   return { done, failed: null, untried: [] }
 }
 
-/** The same changes, back to what each was. */
+/** The same changes, back to what each was. Starts that were allowed stay. */
 const reversed = (changes: readonly Change[]): Change[] =>
-  changes.map((change) =>
-    change.kind === 'plugin' ? { ...change, to: change.each.value } : ({ ...change, from: change.to, to: change.from } as Change)
-  )
+  changes.flatMap((change) => {
+    if (change.kind === 'starts') return []
+    return change.kind === 'plugin' ? { ...change, to: change.each.value } : ({ ...change, from: change.to, to: change.from } as Change)
+  })
 
 /**
  * Answers `desktop_set`: judges every change and refuses the call whole for
@@ -510,7 +523,7 @@ export async function setSettings(call: DesktopCall, window: DesktopSettingsWind
     return refused(`Floti’s window could not read the settings on ${named(host)}: ${readable(error)}. Nothing was changed.`)
   }
 
-  const judged = names.map((name) => judge(name, (args.changes as Record<string, unknown>)[name], settings, plugins, host))
+  const judged = names.map((name) => judge(name, (args.changes as Record<string, unknown>)[name], settings, plugins, host, window))
   const refusals = judged.filter((each): each is string => typeof each === 'string')
   if (refusals.length > 0) return refused(`${refusals.join(' ')} Nothing was changed on ${named(host)}.`)
   const changes = (judged as Change[]).filter((change) => !same(changeFrom(change), change.to))
@@ -531,19 +544,21 @@ export async function setSettings(call: DesktopCall, window: DesktopSettingsWind
   }
 
   const who = window.sessionName(call.host, call.session)
+  const undo = async (): Promise<string | null> => {
+    let now: AppSettings
+    try {
+      now = await window.settingsOn(host.id)
+    } catch (error) {
+      return readable(error)
+    }
+    const back = await write(window, host.id, reversed(done), now)
+    return back.failed === null ? null : back.failed.problem
+  }
+  const undoes = reversed(done).length > 0
   window.raise(
     done.length === 1 ? `${who} changed a setting` : `${who} changed ${String(done.length)} settings`,
     done.map((change) => `${changeLabel(change)}: ${changeWords(change)}`).join(' · '),
-    async () => {
-      let now: AppSettings
-      try {
-        now = await window.settingsOn(host.id)
-      } catch (error) {
-        return readable(error)
-      }
-      const back = await write(window, host.id, reversed(done), now)
-      return back.failed === null ? null : back.failed.problem
-    },
+    undoes ? undo : null,
     JSON.stringify([host.id, ...done.map(changeName).sort()])
   )
 
@@ -551,12 +566,13 @@ export async function setSettings(call: DesktopCall, window: DesktopSettingsWind
   const follows = done.some(governsSessions)
     ? ` ${host.name} follows at once: sessions it starts from now on get what it says.`
     : ''
+  const toast = `The user sees a toast naming your session${undoes ? ', with Undo' : ''}`
   if (failed !== null) {
     return refused(
-      `Changed for ${named(host)}: ${changed.join('; ')}, but Floti could not save ${listed(failed.changes)}: ${failed.problem}.${untried.length === 0 ? '' : ` ${listed(untried)} was not tried.`} The user sees a toast naming your session, with Undo, for what changed.${follows}`
+      `Changed for ${named(host)}: ${changed.join('; ')}, but Floti could not save ${listed(failed.changes)}: ${failed.problem}.${untried.length === 0 ? '' : ` ${listed(untried)} was not tried.`} ${toast}, for what changed.${follows}`
     )
   }
-  return answered(`Changed for ${named(host)}: ${changed.join('; ')}. The user sees a toast naming your session, with Undo.${follows}`, {
+  return answered(`Changed for ${named(host)}: ${changed.join('; ')}. ${toast}.${follows}`, {
     changed: done.map((change) => ({
       name: changeName(change),
       from: changeFrom(change),

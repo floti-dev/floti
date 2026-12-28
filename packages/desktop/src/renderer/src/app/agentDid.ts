@@ -1,20 +1,27 @@
-import type { Profile, ProfileDraft } from '@floti/core/types'
+import { NOTIFY_LEVEL_LABELS, NOTIFY_LEVELS, type NotifyLevel, type Profile, type ProfileDraft } from '@floti/core/types'
 import type * as P from '../../../shared/host/protocol'
 import { profileFromHost } from '../../../shared/host/records'
+import type { DesktopBridge } from '../../../shared/ipc'
 import { readable } from './errors'
 import type { DesktopCall, DesktopToolResult } from './host/desktopTools'
 
 /**
- * What a session's agent did for the user: it started, resumed or renamed a
- * session of theirs, saved or deleted a profile, made a workspace or deleted
- * an artifact. The host did it and says so here (`agent_did`,
- * hosted/children/own.rs), and the window shows a toast that leads to it or
- * undoes it. No tool of that name is listed to an agent. A profile's change
- * and a deletion wait for the answer: with no toast the host takes them back.
+ * What a session's agent did for the user, to a session, a profile, a plugin,
+ * a workspace or an artifact. The host did it and says so here (`agent_did`,
+ * hosted/children/own.rs), at once or when the next window opens, and the
+ * window shows a toast that leads to it or undoes it. No tool of that name is
+ * listed to an agent.
  */
 type AgentDid =
   | { did: 'started' | 'resumed'; session: number }
   | { did: 'renamed'; conversation: string; name: string; before: string | null }
+  | { did: 'renamedRunning'; session: number; name: string; before: string | null }
+  | { did: 'ended'; session: number; name: string; conversation: string | null; agent: string | undefined }
+  | { did: 'turnStopped'; session: number; name: string }
+  | { did: 'backgroundEnded'; name: string }
+  | { did: 'notifySet'; session: number; name: string; level: NotifyLevel | null; before: NotifyLevel | null }
+  | { did: 'pluginAdded'; path: string; name: string }
+  | { did: 'pluginRemoved'; plugin: P.PluginInfo }
   | { did: 'profileSaved'; profile: Profile; before: Profile | null }
   | { did: 'profileDeleted'; profile: Profile }
   | { did: 'workspaceMade'; path: string }
@@ -28,6 +35,18 @@ export interface AgentDidWindow {
   isNamed: (host: string, conversation: string, name: string) => Promise<boolean>
   /** Names a past session, or clears its name: null once it is, else why not. */
   rename: (host: string, conversation: string, name: string | null) => Promise<string | null>
+  /** What the user chose for a running session, as its host has it now. It rejects when the host cannot say. */
+  choices: (host: string, id: number) => Promise<{ label: string | null; notify: NotifyLevel | null } | null>
+  /** Names a running session, or clears its name. */
+  renameRunning: (host: string, id: number, name: string | null) => Promise<string | null>
+  /** Chooses what phones are told of a session: null for the host's default. */
+  setNotify: (host: string, id: number, level: NotifyLevel | null) => Promise<string | null>
+  /** Resumes a conversation in a panel: null once it is there, else why not. */
+  resume: (host: string, conversation: string, agent: string | undefined) => Promise<string | null>
+  /** Removes a plugin's folder from Floti, leaving its secrets. */
+  removePlugin: (host: string, path: string) => Promise<string | null>
+  /** Adds a removed plugin again, with the settings and switches it had. */
+  restorePlugin: (host: string, plugin: P.PluginInfo) => Promise<string | null>
   /** The profiles of a host, as it has them now. It rejects when the host cannot say. */
   profiles: (host: string) => Promise<readonly Profile[]>
   /** Saves over a profile as the profile editor does: null once it is, else why not. */
@@ -41,13 +60,15 @@ export interface AgentDidWindow {
   raise: (
     title: string,
     detail: string | null,
-    act: () => Promise<string | null>,
+    act: (() => Promise<string | null>) | null,
     gone?: () => void,
-    action?: 'Undo' | 'Show'
+    action?: 'Undo' | 'Resume' | 'Show'
   ) => void
 }
 
 const RENAMED_SINCE = 'That session was renamed since, so its name stays as it is.'
+
+const NOTIFY_CHANGED_SINCE = 'Its notifications were changed since, so they stay as they are.'
 
 const PROFILE_CHANGED_SINCE = 'That profile was changed since, so it stays as it is.'
 
@@ -72,6 +93,23 @@ async function undoSave(window: AgentDidWindow, host: string, saved: Profile, be
   return window.saveProfile(host, saved.id, { ...draftOf(before), pinnedOrder: now.pinnedOrder })
 }
 
+/** Undoes a choice made for a running session, unless the user has made another since. */
+async function undoChoice(
+  window: AgentDidWindow,
+  host: string,
+  id: number,
+  stands: (now: { label: string | null; notify: NotifyLevel | null }) => boolean,
+  since: string,
+  back: () => Promise<string | null>
+): Promise<string | null> {
+  try {
+    const now = await window.choices(host, id)
+    return now !== null && stands(now) ? await back() : since
+  } catch (error) {
+    return readable(error)
+  }
+}
+
 const said = (text: string, isError = false): Promise<DesktopToolResult> =>
   Promise.resolve({ content: [{ type: 'text', text }], isError })
 
@@ -82,6 +120,10 @@ const leadTo = (go: () => void): Promise<null> => {
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
+
+const textOrNull = (value: unknown): string | null => (typeof value === 'string' ? value : null)
+
+const levelOf = (value: unknown): NotifyLevel | null => NOTIFY_LEVELS.find((level) => level === value) ?? null
 
 /** The call's own words, or null for what a later host may send. */
 function read(given: unknown): AgentDid | null {
@@ -96,6 +138,19 @@ function read(given: unknown): AgentDid | null {
       name: told.name,
       before: typeof told.before === 'string' ? told.before : null
     }
+  const { did, session, name, path } = told
+  if (typeof name === 'string') {
+    if (typeof session === 'number') {
+      if (did === 'renamedRunning') return { did, session, name, before: textOrNull(told.before) }
+      if (did === 'ended')
+        return { did, session, name, conversation: textOrNull(told.conversation), agent: textOrNull(told.agent) ?? undefined }
+      if (did === 'turnStopped') return { did, session, name }
+      if (did === 'notifySet') return { did, session, name, level: levelOf(told.level), before: levelOf(told.before) }
+    }
+    if (did === 'backgroundEnded') return { did, name }
+    if (did === 'pluginAdded' && typeof path === 'string') return { did, path, name }
+  }
+  if (did === 'pluginRemoved' && isRecord(told.plugin)) return { did, plugin: told.plugin as unknown as P.PluginInfo }
   if (told.did === 'profileSaved' && isRecord(told.profile))
     return {
       did: 'profileSaved',
@@ -108,6 +163,27 @@ function read(given: unknown): AgentDid | null {
   if (told.did === 'artifactDeleted' && typeof told.artifact === 'string' && typeof told.title === 'string')
     return { did: 'artifactDeleted', artifact: told.artifact, title: told.title }
   return null
+}
+
+/** Adds `plugin` again on the host behind `bridge`, with the settings and switches it had: null once it is, else why not. */
+export async function restorePlugin(bridge: DesktopBridge, plugin: P.PluginInfo): Promise<string | null> {
+  const { path, id, enabled, agent, settings, settingValues } = plugin
+  try {
+    const added = await bridge.invoke('plugins:add', { path })
+    if (added.error !== null) return added.error
+    if (id !== null) {
+      for (const spec of settings) {
+        const value = settingValues[spec.key] ?? null
+        const byDefault = 'default' in spec ? (spec.default ?? null) : null
+        if (value !== null && value !== byDefault) await bridge.invoke('plugins:setSetting', { plugin: id, key: spec.key, value })
+      }
+    }
+    if (agent !== null) await bridge.invoke('plugins:setTools', { path, enabled: agent.enabled })
+    if (!enabled) await bridge.invoke('plugins:setEnabled', { path, enabled })
+    return null
+  } catch (error) {
+    return readable(error)
+  }
 }
 
 /** Shows the user what the agent of `call.session` did for them. */
@@ -125,6 +201,48 @@ export function showAgentDid(call: DesktopCall, window: AgentDidWindow): Promise
         }
         return window.rename(call.host, did.conversation, did.before)
       })
+      break
+    case 'renamedRunning':
+      window.raise(`${who} renamed a session`, `It is now "${did.name}".`, () =>
+        undoChoice(window, call.host, did.session, ({ label }) => label === did.name, RENAMED_SINCE, () =>
+          window.renameRunning(call.host, did.session, did.before)
+        )
+      )
+      break
+    case 'ended': {
+      const { conversation } = did
+      if (conversation === null) window.raise(`${who} ended a session`, did.name, null)
+      else
+        window.raise(
+          `${who} ended a session`,
+          did.name,
+          () => window.resume(call.host, conversation, did.agent),
+          undefined,
+          'Resume'
+        )
+      break
+    }
+    case 'turnStopped':
+      window.raise(`${who} stopped a session’s turn`, did.name, () => leadTo(() => window.show(call.host, did.session)), undefined, 'Show')
+      break
+    case 'backgroundEnded':
+      window.raise(`${who} ended a background session`, did.name, null)
+      break
+    case 'notifySet':
+      window.raise(
+        `${who} changed a session’s notifications`,
+        `${did.name}: ${did.level === null ? 'the default' : NOTIFY_LEVEL_LABELS[did.level]}`,
+        () =>
+          undoChoice(window, call.host, did.session, ({ notify }) => notify === did.level, NOTIFY_CHANGED_SINCE, () =>
+            window.setNotify(call.host, did.session, did.before)
+          )
+      )
+      break
+    case 'pluginAdded':
+      window.raise(`${who} added a plugin`, did.name, () => window.removePlugin(call.host, did.path))
+      break
+    case 'pluginRemoved':
+      window.raise(`${who} removed a plugin`, did.plugin.name, () => window.restorePlugin(call.host, did.plugin))
       break
     case 'profileSaved':
       window.raise(`${who} ${did.before === null ? 'made' : 'changed'} a profile`, did.profile.name, () =>

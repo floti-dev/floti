@@ -41,8 +41,9 @@
 //! a notification, as its `notify_user` tool does, and `floti session share
 //! <port>` and `floti session unshare <port>` make and end a link to a server
 //! of its own, as `share_link` and `share_stop` do. `floti session read`,
-//! `history`, `resume`, `rename`, `projects`, `profiles` and `workspace` are
-//! `session_read`, `sessions_history`, `sessions_resume`, `sessions_rename`, `projects_list`,
+//! `history`, `resume`, `rename`, `stop`, `level`, `projects`, `profiles` and `workspace` are
+//! `session_read`, `sessions_history`, `sessions_resume`, `sessions_rename`, `session_stop`,
+//! `session_level`, `projects_list`,
 //! `profiles` and `workspace_create`. All are the floti-sessions family at
 //! `FLOTI_AGENT_SESSIONS_URL`, with the same token. Several words are one
 //! title or one text, so an unquoted one works as a quoted one does.
@@ -73,7 +74,7 @@ pub const TOKEN_VAR: &str = "FLOTI_AGENT_TOKEN";
 pub const SESSIONS_URL_VAR: &str = "FLOTI_AGENT_SESSIONS_URL";
 
 /// What `floti session` accepts.
-pub const SESSION_USAGE: &str = "usage: floti session title <text>\n       floti session send [--wait] <session number> [--] <text>\n       floti session send --cancel <message> <session number>\n       floti session notify [--asked] [--] <text>\n       floti session share [--public] <port>|--artifact <id>\n       floti session unshare <port>|--artifact <id>\n       floti session read [--output] [--before <place>] [--search <text>] <session number>|past <past>\n       floti session history [--search <text>] [--folder <text>] [--since <day>] [--until <day>] [--limit <n>] [<title>]\n       floti session resume <past>\n       floti session rename <past> <name>\n       floti session projects [--rescan]\n       floti session profiles [save <name> [--<choice> <value>]... | delete <name>]\n       floti session workspace <folder> [--template <name>]";
+pub const SESSION_USAGE: &str = "usage: floti session title <text>\n       floti session send [--wait] <session number> [--] <text>\n       floti session send --cancel <message> <session number>\n       floti session notify [--asked] [--] <text>\n       floti session share [--public] <port>|--artifact <id>\n       floti session unshare <port>|--artifact <id>\n       floti session read [--output] [--before <place>] [--search <text>] <session number>|past <past>\n       floti session history [--search <text>] [--folder <text>] [--since <day>] [--until <day>] [--limit <n>] [<title>]\n       floti session resume <past>\n       floti session rename <session number>|past <past> <name>\n       floti session stop [--turn|--background] <session>\n       floti session level [<session>] [every|needsMe|off|default]\n       floti session projects [--rescan]\n       floti session profiles [save <name> [--<choice> <value>]... | delete <name>]\n       floti session workspace <folder> [--template <name>]";
 
 /// What `floti agent` accepts.
 pub const USAGE: &str = "usage: floti agent start --task <text> [--agent <name>] [--backend <id>] [--folder <path>] [--profile <name>] [--name <name>] [--worktree <name>] [--model <model>] [--effort <level>] [--outlive] [--can-start] [--wait] [--json]\n       floti agent start --resume <name> --task <text> [--model <model>] [--effort <level>] [--wait] [--json]\n       floti agent start --standalone --task <text> [the same choices but --outlive, --can-start and --wait] [--json]\n       floti agent send [--interrupt] [--wait] [--json] <name> [--] <text>\n       floti agent send --interrupt [--json] <name>\n       floti agent send --cancel <message> [--json] <name>\n       floti agent rename [--json] <name> <new name>\n       floti agent read [--lines <n>] [--json] <name>\n       floti agent run [--name <name>] [--wait] [--json] -- <command...>\n       floti agent wait [--all] [--background] [--json] [<name>...]\n       floti agent stop [--keep] [--json] <name>";
@@ -253,11 +254,12 @@ pub enum SessionCommand {
     Resume {
         past: String,
     },
-    /// `floti session rename`: a past session, by a new name.
-    Rename {
-        past: String,
-        name: String,
-    },
+    /// `floti session rename`: the arguments of `sessions_rename`.
+    Rename(Value),
+    /// `floti session stop`: the arguments of `session_stop`.
+    Stop(Value),
+    /// `floti session level`: the arguments of `session_level`.
+    Level(Value),
     /// `floti session projects`: the projects, new ones looked for first
     /// with `rescan`.
     Projects {
@@ -590,7 +592,7 @@ pub fn run(command: &Command) -> u8 {
 /// A sentence naming what is missing or not understood.
 pub fn parse_session(args: &[String]) -> Result<SessionCommand, String> {
     let Some((subcommand, rest)) = args.split_first() else {
-        return Err("Say what to do: title, send, notify, share, unshare, read, history, resume, rename, projects, profiles or workspace.".to_owned());
+        return Err("Say what to do: title, send, notify, share, unshare, read, history, resume, rename, stop, level, projects, profiles or workspace.".to_owned());
     };
     match subcommand.as_str() {
         "title" => {
@@ -656,21 +658,26 @@ pub fn parse_session(args: &[String]) -> Result<SessionCommand, String> {
             Ok(SessionCommand::Resume { past })
         }
         "rename" => {
-            // As the listing writes it, or its digits alone.
-            let rest = match rest.split_first() {
-                Some((first, rest)) if first == "past" => rest,
-                _ => rest,
+            // A handle's ten digits stand for a past session, as the listing
+            // writes it or alone; anything else for a running one.
+            let (past, rest) = match rest.split_first() {
+                Some((first, rest)) if first == "past" => (true, rest),
+                _ => (false, rest),
             };
-            let (past, name) = rest.split_first().ok_or(PAST_SHAPE)?;
+            let (which, name) = rest.split_first().ok_or(PAST_SHAPE)?;
+            let key = if past || which.len() == 10 {
+                "past"
+            } else {
+                "session"
+            };
             let name = words_of(name);
             if name.trim().is_empty() {
-                return Err("Give the new name after the handle.".to_owned());
+                return Err("Give the new name after the session.".to_owned());
             }
-            Ok(SessionCommand::Rename {
-                past: past.clone(),
-                name,
-            })
+            Ok(SessionCommand::Rename(json!({ key: which, "name": name })))
         }
+        "stop" => parse_session_stop(rest).map(SessionCommand::Stop),
+        "level" => parse_level(rest).map(SessionCommand::Level),
         "projects" => match rest {
             [] => Ok(SessionCommand::Projects { rescan: false }),
             [flag] if flag == "--rescan" => Ok(SessionCommand::Projects { rescan: true }),
@@ -693,7 +700,8 @@ pub fn parse_session(args: &[String]) -> Result<SessionCommand, String> {
 }
 
 /// The arguments of `profiles`: none, `save <name>` with a `--<choice> <value>`
-/// for each, `--overlay` and `--access` once a folder, or `delete <name>`.
+/// for each, `--overlay`, `--access` and `--mcp` once for each of theirs, or
+/// `delete <name>`.
 fn parse_profiles(args: &[String]) -> Result<Value, String> {
     match args {
         [] => Ok(json!({})),
@@ -706,22 +714,23 @@ fn parse_profiles(args: &[String]) -> Result<Value, String> {
                 };
                 match flag.strip_prefix("--") {
                     Some(
-                        choice @ ("folder" | "mode" | "backend" | "model" | "effort" | "prompt"),
+                        choice @ ("folder" | "mode" | "backend" | "model" | "effort" | "prompt"
+                        | "agent"),
                     ) => {
                         save.insert(choice.to_owned(), json!(value));
                     }
-                    Some("agents") => {
-                        let agents: bool = value
+                    Some(choice @ ("agents" | "remote-control")) => {
+                        let on: bool = value
                             .parse()
-                            .map_err(|_| "--agents is true or false.".to_owned())?;
-                        save.insert("agents".to_owned(), json!(agents));
+                            .map_err(|_| format!("--{choice} is true or false."))?;
+                        save.insert(choice.replace('-', "_"), json!(on));
                     }
-                    Some(list @ ("overlay" | "access")) => {
+                    Some(list @ ("overlay" | "access" | "mcp")) => {
                         let key = if list == "overlay" { "overlays" } else { list };
-                        if let Some(folders) =
+                        if let Some(listed) =
                             save.entry(key).or_insert_with(|| json!([])).as_array_mut()
                         {
-                            folders.push(json!(value));
+                            listed.push(json!(value));
                         }
                     }
                     _ => return Err(format!("`{flag}` is not a choice of a profile.")),
@@ -730,6 +739,45 @@ fn parse_profiles(args: &[String]) -> Result<Value, String> {
             Ok(json!({ "save": save }))
         }
         _ => Err("floti session profiles takes nothing, save <name> or delete <name>.".to_owned()),
+    }
+}
+
+/// The session, with `--turn` or `--background` for what of it is stopped.
+fn parse_session_stop(args: &[String]) -> Result<Value, String> {
+    let mut asked = serde_json::Map::new();
+    for arg in args {
+        let (key, value) = match arg.as_str() {
+            "--turn" => ("what", "turn"),
+            "--background" => ("what", "background"),
+            flag if flag.starts_with("--") => {
+                return Err(format!("`{flag}` is not a floti session stop option."));
+            }
+            which => ("session", which),
+        };
+        if asked.insert(key.to_owned(), json!(value)).is_some() {
+            return Err("Give one session, and at most one of --turn and --background.".to_owned());
+        }
+    }
+    if !asked.contains_key("session") {
+        return Err("Give the session to stop, as sessions_list shows it.".to_owned());
+    }
+    Ok(Value::Object(asked))
+}
+
+/// The session, this one when left out, and the level to give it, if any.
+fn parse_level(args: &[String]) -> Result<Value, String> {
+    let is_level = |word: &str| ["every", "needsMe", "off", "default"].contains(&word);
+    match args {
+        [] => Ok(json!({})),
+        [level] if is_level(level) => Ok(json!({ "level": level })),
+        [session] if !session.starts_with("--") => Ok(json!({ "session": session })),
+        [session, level] if is_level(level) && !session.starts_with("--") => {
+            Ok(json!({ "session": session, "level": level }))
+        }
+        _ => Err(
+            "Give a session, this one when left out, and every, needsMe, off or default to set it."
+                .to_owned(),
+        ),
     }
 }
 
@@ -895,9 +943,14 @@ pub fn run_session(command: &SessionCommand) -> u8 {
             SessionCommand::Resume { past } => {
                 execute_session("sessions_resume", json!({ "past": past }), &url, &token)
             }
-            SessionCommand::Rename { past, name } => {
-                let arguments = json!({ "past": past, "name": name });
-                execute_session("sessions_rename", arguments, &url, &token)
+            SessionCommand::Rename(asked) => {
+                execute_session("sessions_rename", asked.clone(), &url, &token)
+            }
+            SessionCommand::Stop(asked) => {
+                execute_session("session_stop", asked.clone(), &url, &token)
+            }
+            SessionCommand::Level(asked) => {
+                execute_session("session_level", asked.clone(), &url, &token)
             }
             SessionCommand::Projects { rescan } => {
                 execute_session("projects_list", json!({ "rescan": rescan }), &url, &token)
@@ -1512,11 +1565,35 @@ pub(crate) mod tests {
                 "Billing",
                 "export"
             ])),
-            Ok(SessionCommand::Rename {
-                past: "0123456789".to_owned(),
-                name: "Billing export".to_owned()
-            })
+            Ok(SessionCommand::Rename(json!({
+                "past": "0123456789", "name": "Billing export"
+            })))
         );
+        for (words, asked) in [
+            (
+                &["rename", "12", "Billing"][..],
+                SessionCommand::Rename(json!({ "session": "12", "name": "Billing" })),
+            ),
+            (
+                &["stop", "12"],
+                SessionCommand::Stop(json!({ "session": "12" })),
+            ),
+            (
+                &["stop", "--turn", "12"],
+                SessionCommand::Stop(json!({ "session": "12", "what": "turn" })),
+            ),
+            (&["level"], SessionCommand::Level(json!({}))),
+            (
+                &["level", "off"],
+                SessionCommand::Level(json!({ "level": "off" })),
+            ),
+            (
+                &["level", "12", "default"],
+                SessionCommand::Level(json!({ "session": "12", "level": "default" })),
+            ),
+        ] {
+            assert_eq!(parse_session(&args(words)), Ok(asked), "{words:?}");
+        }
         assert_eq!(
             parse_session(&args(&["projects", "--rescan"])),
             Ok(SessionCommand::Projects { rescan: true })
@@ -1533,10 +1610,15 @@ pub(crate) mod tests {
                 "--overlay",
                 "b",
                 "--agents",
-                "false"
+                "false",
+                "--mcp",
+                "docs",
+                "--remote-control",
+                "true"
             ])),
             Ok(SessionCommand::Profiles(json!({ "save": {
-                "name": "Release", "mode": "plan", "overlays": ["a", "b"], "agents": false
+                "name": "Release", "mode": "plan", "overlays": ["a", "b"], "agents": false,
+                "mcp": ["docs"], "remote_control": true
             } })))
         );
         assert_eq!(
@@ -1561,7 +1643,10 @@ pub(crate) mod tests {
             &["history", "--limit", "few"],
             &["projects", "all"],
             &["profiles", "save", "Release", "--mode"],
-            &["profiles", "save", "Release", "--mcp", "x"],
+            &["profiles", "save", "Release", "--color", "x"],
+            &["stop"],
+            &["stop", "--turn", "--background", "12"],
+            &["level", "12", "loud"],
             &["workspace"],
             &["send", "--cancel", "31", "12", "text"],
         ] {

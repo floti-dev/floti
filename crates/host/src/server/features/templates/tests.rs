@@ -983,10 +983,6 @@ async fn an_agents_workspace_is_a_new_folder_floti_scans_where_the_agent_may_wri
     world.set_roots(&[&work]);
     let workspaces = world.features.workspaces();
 
-    let refused = workspaces
-        .make(&outside.join("new"), None, |_| true)
-        .unwrap_err();
-    assert!(refused.contains("only the user adds one"), "{refused}");
     assert!(workspaces.make(&work.join("new"), None, |_| false).is_err());
     assert!(!work.join("new").exists() && !outside.join("new").exists());
 
@@ -1001,4 +997,10 @@ async fn an_agents_workspace_is_a_new_folder_floti_scans_where_the_agent_may_wri
     // One that is there is the user's to change.
     let again = workspaces.make(&work.join("new"), None, |_| true).unwrap();
     assert_eq!(again.path, None, "{again:?}");
+
+    // One elsewhere is itself scanned from then on.
+    let made = workspaces
+        .make(&outside.join("new"), None, |_| true)
+        .unwrap();
+    assert_eq!(made.roots, [text(&work), text(&outside.join("new"))]);
 }

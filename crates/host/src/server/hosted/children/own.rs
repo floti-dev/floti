@@ -8,22 +8,21 @@
 //! tool finds it: they look among the caller's children, and it is none.
 //!
 //! **No start gets past its caller's permission mode** ([`capped_mode`]), and
-//! none gets past the limits by being the user's: only a session that may
-//! start agents starts or resumes one, and its row's `started_by` counts it
-//! among the caller's starts and the host's agent sessions.
+//! none gets past the limits by being the user's: its row's `started_by` counts
+//! it among the caller's starts and the host's agent sessions.
 //!
 //! **The user is told.** What an agent did is shown in their window
-//! ([`Hosted::tell_user`]), with what undoes it or leads to it. No window is
-//! no error: the session stands in the sidebar as any other.
+//! ([`Hosted::tell_user`]), with what undoes it or leads to it. With no window
+//! open it is done all the same, and the host holds what to tell for the next
+//! window that opens.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
-use std::time::Duration;
 
 use floti_protocol::BackendId;
-use floti_protocol::channel::{from_payload, to_payload};
-use floti_protocol::channels::agent_desktop::AgentDesktopOutcome;
-use floti_protocol::channels::common::{LaunchedAs, PermissionMode};
+use floti_protocol::channel::to_payload;
+use floti_protocol::channels::common::{LaunchedAs, NotifyLevel, PermissionMode};
+use floti_protocol::channels::plugins::PluginInfo;
 use floti_protocol::channels::sessions::Profile;
 use serde::Serialize;
 
@@ -34,7 +33,6 @@ use super::{
 use crate::agent::availability::Looking;
 use crate::agent::live::peer_message;
 use crate::agent::{AgentBackend, ToolRule};
-use crate::agent_tools::CallToolResult;
 use crate::server::features::{DesktopCaller, DesktopRelay};
 use crate::server::hosted::{
     Hosted, Plan, Reopening, Starting, composition_of, folder_name, lock, non_empty, session_id,
@@ -73,7 +71,7 @@ pub(crate) struct OwnResumed {
 }
 
 /// What an agent did for its user, as their window is told it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "did", rename_all = "camelCase")]
 pub(crate) enum AgentDid {
     /// It started session `session`.
@@ -87,6 +85,38 @@ pub(crate) enum AgentDid {
         name: String,
         before: Option<String>,
     },
+    /// It gave running session `session` the name `name`, over the one the
+    /// user had given it, `before`.
+    RenamedRunning {
+        session: u64,
+        name: String,
+        before: Option<String>,
+    },
+    /// It ended session `session`, called `name`, whose `agent` was in
+    /// `conversation`, which can be resumed.
+    Ended {
+        session: u64,
+        name: String,
+        conversation: Option<String>,
+        agent: Option<String>,
+    },
+    /// It stopped the turn of session `session`, called `name`.
+    TurnStopped { session: u64, name: String },
+    /// It ended the session called `name`, which its agent ran in the
+    /// background.
+    BackgroundEnded { name: String },
+    /// It chose what phones are told of session `session`, called `name`:
+    /// `level`, over `before`, each none for the default.
+    NotifySet {
+        session: u64,
+        name: String,
+        level: Option<NotifyLevel>,
+        before: Option<NotifyLevel>,
+    },
+    /// It added the plugin called `name`, in `path`.
+    PluginAdded { path: String, name: String },
+    /// It removed `plugin`, as it stood.
+    PluginRemoved { plugin: Box<PluginInfo> },
     /// It made `profile`, or changed it from what it was, `before`.
     ProfileSaved {
         profile: Box<Profile>,
@@ -99,12 +129,6 @@ pub(crate) enum AgentDid {
     /// It deleted the artifact `artifact`, called `title`.
     ArtifactDeleted { artifact: String, title: String },
 }
-
-/// How long a window has to show what cannot be left unseen.
-const SHOWN_WITHIN: Duration = Duration::from_secs(10);
-
-/// The answer to what the user would not have seen, so it was taken back.
-const UNSEEN: &str = "No Floti window could show the user this with its Undo, so nothing was changed. Try again when one is open.";
 
 /// The mode a session an agent starts for its user runs in: `wanted` (its
 /// agent's or profile's, or the one a resumed conversation ran in), never more
@@ -308,13 +332,6 @@ impl Hosted {
             });
         }
         let facts = self.may_start_for_user(me)?;
-        // The tool is another family's, so what a start needs is asked here.
-        if !self.has_agents(me)? {
-            return Err(
-                "This session may not start sessions: agents are off for it. The user can resume it from History."
-                    .to_owned(),
-            );
-        }
         let agent = non_empty(history.agent.clone())
             .map(|name| self.person_agent(&name, Starting::AgentResume))
             .transpose()?;
@@ -404,9 +421,10 @@ impl Hosted {
             .find_map(|id| self.starter_of(id))
     }
 
-    /// Tells the user's window what session `me`'s agent did for them. It
-    /// waits for nothing: no window, or one that does not know the call, is no
-    /// error. Call it inside the host's runtime.
+    /// Tells the user's window what session `me`'s agent did for them. The
+    /// caller waits for nothing: with no window open, or one that closes before
+    /// it has shown it, the host holds it, as long as it runs, for the next
+    /// that opens. Call it inside the host's runtime.
     pub(crate) fn tell_user(self: &Arc<Self>, me: SessionId, did: AgentDid) {
         let Some(relay) = self.desktop.get().and_then(Weak::upgrade) else {
             return;
@@ -418,7 +436,7 @@ impl Hosted {
         tokio::spawn(async move {
             let found = tokio::task::spawn_blocking(move || hosted.desktop_caller(me));
             if let Ok(caller) = found.await {
-                let _ = relay.call(&caller, AGENT_DID, told).await;
+                DesktopRelay::tell(relay, &caller, AGENT_DID, told).await;
             }
         });
     }
@@ -432,49 +450,6 @@ impl Hosted {
                 .filter_map(|id| u64::try_from(id.0).ok())
                 .collect(),
             starter: self.device_over(me),
-        }
-    }
-
-    /// Whether a window could show the user what an agent does.
-    ///
-    /// # Errors
-    ///
-    /// The sentence saying that none is open.
-    pub(crate) fn has_window(&self) -> Result<(), String> {
-        self.desktop
-            .get()
-            .and_then(Weak::upgrade)
-            .filter(|relay| relay.has_window())
-            .map(|_| ())
-            .ok_or_else(|| UNSEEN.to_owned())
-    }
-
-    /// Shows the user what session `me`'s agent did, and waits until their
-    /// window has it. Call it from a blocking thread of a Tokio runtime.
-    ///
-    /// # Errors
-    ///
-    /// No window showed it: what was done is then to be taken back.
-    pub(crate) fn show_user(&self, me: SessionId, did: &AgentDid) -> Result<(), String> {
-        let unseen = || UNSEEN.to_owned();
-        let relay = self
-            .desktop
-            .get()
-            .and_then(Weak::upgrade)
-            .ok_or_else(unseen)?;
-        let told = to_payload(did).map_err(|err| err.to_string())?;
-        let caller = self.desktop_caller(me);
-        let shown = tokio::runtime::Handle::current().block_on(async {
-            tokio::time::timeout(SHOWN_WITHIN, relay.call(&caller, AGENT_DID, told)).await
-        });
-        match shown {
-            Ok(AgentDesktopOutcome::Done { value })
-                if from_payload::<CallToolResult>(&value)
-                    .is_ok_and(|result| result.is_error != Some(true)) =>
-            {
-                Ok(())
-            }
-            _ => Err(unseen()),
         }
     }
 

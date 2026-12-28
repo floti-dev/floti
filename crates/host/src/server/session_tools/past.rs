@@ -20,6 +20,8 @@ use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use serde_json::Value;
 
+use super::changing::{answer, numbered};
+use super::reading::session_given;
 use super::{HANDLES, NO_LIVE_SESSION, STILL_STARTING, SessionsWorld, problem, text};
 use crate::agent::transcript::parse_instant;
 use crate::agent_config::time::iso;
@@ -34,9 +36,6 @@ const LISTED_MOST: u32 = 100;
 
 /// The answer to a handle no past session has.
 const NO_SUCH_PAST: &str = "No past session has that handle: call sessions_history again and use the one it gives after \"past\".";
-
-/// The answer to a resume or a rename of an agent's child.
-const A_CHILDS: &str = "That past session was started by another as its agent: read it with session_read. It is not resumed or renamed here.";
 
 /// `sessions_history`: the past sessions the arguments ask for, newest first.
 pub(super) async fn history(
@@ -102,7 +101,7 @@ pub(super) async fn resume(
     }
 }
 
-/// `sessions_rename`: the past session of the handle given, by a new name.
+/// `sessions_rename`: the session given, running or past, by a new name.
 pub(super) async fn rename(
     world: Arc<dyn SessionsWorld>,
     me: Option<u64>,
@@ -111,28 +110,42 @@ pub(super) async fn rename(
     let Some(me) = me else {
         return problem(NO_LIVE_SESSION);
     };
-    let past = match handle(arguments) {
-        Ok(past) => past,
-        Err(why) => return problem(why),
+    let running = arguments
+        .get("session")
+        .is_some_and(|given| !given.is_null());
+    let asked = if running {
+        session_given(arguments).map(Err)
+    } else {
+        handle(arguments).map(Ok).map_err(str::to_owned)
+    };
+    let asked = match asked {
+        Ok(asked) => asked,
+        Err(why) => return problem(&why),
     };
     let name = arguments.get("name").and_then(Value::as_str).map(str::trim);
     let Some(name) = name.filter(|name| !name.is_empty()).map(str::to_owned) else {
         return problem("Give the new name in name.");
     };
     let renamed = tokio::task::spawn_blocking(move || {
-        let conversation = conversation_of(world.as_ref(), &past)?;
-        if let Some(running) = world.runs_as(&conversation)? {
-            return Err(format!(
-                "It runs now, as session number {running}, and the user names a running session. Nothing was renamed."
-            ));
-        }
-        world.rename_past(me, &conversation, &name)
+        let number = match asked {
+            Err(which) => numbered(world.as_ref(), &which)?,
+            Ok(past) => {
+                let conversation = conversation_of(world.as_ref(), &past)?;
+                match world.runs_as(&conversation)? {
+                    Some(number) => number,
+                    None => {
+                        return world
+                            .rename_past(me, &conversation, &name)
+                            .map(|name| format!("Renamed to {name}, in History."));
+                    }
+                }
+            }
+        };
+        world
+            .rename_running(me, number, &name)
+            .map(|name| format!("Renamed session {number} to {name}."))
     });
-    match renamed.await {
-        Ok(Ok(name)) => text(format!("Renamed to {name}, in History.")),
-        Ok(Err(why)) => problem(&why),
-        Err(_) => problem(STILL_STARTING),
-    }
+    answer(renamed.await)
 }
 
 /// `projects_list`: the projects and workspaces the host knows, once it has
@@ -163,18 +176,9 @@ pub(super) fn handle(arguments: &JsonObject) -> Result<String, &'static str> {
         .ok_or("Give the past session in past: the handle sessions_history shows after \"past\".")
 }
 
-/// The conversation of the past session with handle `past`, which is no
-/// agent's child.
+/// The conversation of the past session with handle `past`.
 fn conversation_of(world: &dyn SessionsWorld, past: &str) -> Result<String, String> {
-    past_named(world.past_conversations(false)?, past).or_else(|unknown| {
-        Err(
-            if past_named(world.past_conversations(true)?, past).is_ok() {
-                A_CHILDS.to_owned()
-            } else {
-                unknown
-            },
-        )
-    })
+    past_named(world.past_conversations(true)?, past)
 }
 
 /// The one of `conversations` whose handle is `past`.
@@ -241,9 +245,13 @@ fn moment(given: &str, zone: &TimeZone, ends: bool) -> Option<u64> {
 fn line(session: &PastSession, running: Option<u64>) -> String {
     let state = match running {
         Some(number) => format!("runs now, session number {number}"),
-        None if session.parent.is_some() => "another session's agent".to_owned(),
         None if session.resumable => "can be resumed".to_owned(),
         None => "cannot be resumed: its conversation or folder is gone".to_owned(),
+    };
+    let state = if session.parent.is_some() {
+        format!("another session's agent, {state}")
+    } else {
+        state
     };
     let agent = session
         .agent

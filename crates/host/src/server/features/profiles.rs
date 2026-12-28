@@ -25,7 +25,7 @@ use super::blocking::{BlockingRoutes, Ordered};
 use super::{Caller, Feature, FeatureContext};
 use crate::server::events::Events;
 use crate::server::hosted::Hosted;
-use crate::workspace::profiles::{self, profile_draft, store};
+use crate::workspace::profiles::{self, store};
 
 pub(crate) struct Profiles {
     state: Arc<ProfilesState>,
@@ -38,7 +38,7 @@ struct ProfilesState {
     hosted: Arc<Hosted>,
     events: Arc<Events>,
     home: Option<PathBuf>,
-    /// Held over an agent's change and the telling of it.
+    /// Held over an agent's change, which reads what it changes first.
     agents: Mutex<()>,
 }
 
@@ -60,12 +60,10 @@ impl ProfilesHandle {
 
     /// Saves the draft `judge` makes of the profile called `name`, or of none,
     /// as the user's own Save does, and answers what is there now and what was.
-    /// `seen` is told of it, and where that fails it is as it was.
     pub fn save(
         &self,
         name: &str,
         judge: impl FnOnce(Option<&Profile>) -> Result<ProfileDraft, String>,
-        seen: impl FnOnce(&Profile, Option<&Profile>) -> Result<(), String>,
     ) -> Result<(Profile, Option<Profile>), String> {
         let state = self.state()?;
         let _turn = state.agents.lock().unwrap_or_else(PoisonError::into_inner);
@@ -74,41 +72,19 @@ impl ProfilesHandle {
         let id = before.as_ref().map(|before| before.id);
         let saved = state.save(&SaveProfileRequest { id, draft })?;
         let profile = saved.profile.ok_or_else(|| saved.problems.join(" "))?;
-        if let Err(why) = seen(&profile, before.as_ref()) {
-            match &before {
-                Some(before) => state.take_back(&profile, before)?,
-                None => {
-                    state.delete(profile.id)?;
-                }
-            }
-            return Err(why);
-        }
         Ok((profile, before))
     }
 
-    /// Deletes the profile called `name`, once `may` lets it, as the user's own
-    /// Delete does. `seen` is told of it, and where that fails it is back.
-    pub fn delete(
-        &self,
-        name: &str,
-        may: impl FnOnce(&Profile) -> Result<(), String>,
-        seen: impl FnOnce(&Profile) -> Result<(), String>,
-    ) -> Result<String, String> {
+    /// Deletes the profile called `name`, as the user's own Delete does, and
+    /// answers it as it was.
+    pub fn delete(&self, name: &str) -> Result<Profile, String> {
         let state = self.state()?;
         let _turn = state.agents.lock().unwrap_or_else(PoisonError::into_inner);
         let profile = state
             .named(name)?
             .ok_or_else(|| format!("There is no profile named {}.", name.trim()))?;
-        may(&profile)?;
         state.delete(profile.id)?;
-        if let Err(why) = seen(&profile) {
-            let back = state.restore(&profile)?;
-            return Err(match back.profile {
-                Some(_) => why,
-                None => back.problems.join(" "),
-            });
-        }
-        Ok(profile.name)
+        Ok(profile)
     }
 }
 
@@ -168,22 +144,6 @@ impl ProfilesState {
             self.changed()?;
         }
         Ok(back)
-    }
-
-    /// Puts `saved` back to what it was `before`, but for its pin, which is
-    /// only the user's. One the user saved since stays as they saved it.
-    fn take_back(&self, saved: &Profile, before: &Profile) -> Result<(), String> {
-        let now = store::read(self.hosted.ledger().store().connection(), saved.id).map_err(text)?;
-        if let Some(now) = now.filter(|now| now.updated_at == saved.updated_at) {
-            self.save(&SaveProfileRequest {
-                id: Some(saved.id),
-                draft: ProfileDraft {
-                    pinned_order: now.pinned_order,
-                    ..profile_draft(before)
-                },
-            })?;
-        }
-        Ok(())
     }
 
     /// Sends every subscriber the whole list as it is now.

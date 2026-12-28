@@ -16,7 +16,8 @@
 //! `floti desktop arrange <steps>` changes them, as `desktop_arrange` does: the
 //! steps are its JSON list, or `-` for one on standard input. `floti desktop
 //! retry --plugin <id>|--host <id>` has one tried again, as `desktop_retry`
-//! does. Each subcommand is one tool of the family, called
+//! does, and `floti desktop plugin add <folder>` and `remove <plugin>` add and
+//! remove a plugin, as `desktop_plugin` does. Each subcommand is one tool of the family, called
 //! over the same endpoint the session's agent tools use, so the host answers
 //! one way whoever asks and the same folder rule applies. The session is
 //! known by the bearer token in `FLOTI_AGENT_TOKEN` and the address in
@@ -44,7 +45,7 @@ use crate::agent_cli::{Family, Outcome, TOKEN_VAR, address_and_token, call, prin
 pub const DESKTOP_URL_VAR: &str = "FLOTI_AGENT_DESKTOP_URL";
 
 /// What `floti desktop` accepts.
-pub const USAGE: &str = "usage: floti desktop open file <path> [--line <n>] [--json]\n       floti desktop open folder <path> [--json]\n       floti desktop open project <path> [--json]\n       floti desktop open history [<search>...] [--past <handle>] [--json]\n       floti desktop open settings [<section>] [--json]\n       floti desktop settings [--json]\n       floti desktop set <name> <value> [<name> <value>...] [--host <id>] [--json]\n       floti desktop status [--json]\n       floti desktop log [<word>] [--lines <n>] [--plugin <id>] [--json]\n       floti desktop panels [--session <n> | --group <id>] [--json]\n       floti desktop arrange <steps as JSON, or - for standard input> [--json]\n       floti desktop retry --plugin <id>|--host <id> [--json]";
+pub const USAGE: &str = "usage: floti desktop open file <path> [--line <n>] [--json]\n       floti desktop open folder <path> [--json]\n       floti desktop open project <path> [--json]\n       floti desktop open history [<search>...] [--past <handle>] [--json]\n       floti desktop open settings [<section>] [--json]\n       floti desktop settings [--json]\n       floti desktop set <name> <value> [<name> <value>...] [--host <id>] [--json]\n       floti desktop status [--json]\n       floti desktop log [<word>] [--lines <n>] [--plugin <id>] [--json]\n       floti desktop panels [--session <n> | --group <id>] [--json]\n       floti desktop arrange <steps as JSON, or - for standard input> [--json]\n       floti desktop retry --plugin <id>|--host <id> [--json]\n       floti desktop plugin add <folder>|remove <plugin> [--json]";
 
 const DESKTOP: Family = Family {
     url_var: DESKTOP_URL_VAR,
@@ -67,6 +68,8 @@ const PANELS_TOOL: &str = "desktop_panels";
 const ARRANGE_TOOL: &str = "desktop_arrange";
 /// The tool `floti desktop retry` calls.
 const RETRY_TOOL: &str = "desktop_retry";
+/// The tool `floti desktop plugin` calls.
+const PLUGIN_TOOL: &str = "desktop_plugin";
 
 /// A subcommand, as parsed: the tool it calls and the arguments it passes.
 #[derive(Debug, Clone, PartialEq)]
@@ -85,7 +88,7 @@ pub struct Command {
 pub fn parse(args: &[String], here: &Path) -> Result<Command, String> {
     let Some((subcommand, rest)) = args.split_first() else {
         return Err(
-            "Say what to do: open, settings, set, status, log, panels, arrange or retry."
+            "Say what to do: open, settings, set, status, log, panels, arrange, retry or plugin."
                 .to_owned(),
         );
     };
@@ -101,6 +104,7 @@ pub fn parse(args: &[String], here: &Path) -> Result<Command, String> {
                 .map_err(|err| format!("The steps could not be read from standard input: {err}."))
         }),
         "retry" => parse_retry(rest),
+        "plugin" => parse_plugin(rest, here),
         other => Err(format!("`{other}` is not a floti desktop command.")),
     }
 }
@@ -230,6 +234,27 @@ fn parse_retry(args: &[String]) -> Result<Command, String> {
     };
     Ok(Command {
         tool: RETRY_TOOL,
+        arguments,
+        json,
+    })
+}
+
+/// `plugin add <folder>`, made absolute against `here`, or `plugin remove
+/// <plugin>`.
+fn parse_plugin(args: &[String], here: &Path) -> Result<Command, String> {
+    let json = args.iter().any(|arg| arg == "--json");
+    let words: Vec<&str> = args
+        .iter()
+        .map(String::as_str)
+        .filter(|arg| *arg != "--json")
+        .collect();
+    let arguments = match words.as_slice() {
+        ["add", folder] => json!({ "add": absolute(folder, here) }),
+        ["remove", plugin] => json!({ "remove": plugin }),
+        _ => return Err("Say add and the plugin's folder, or remove and the plugin.".to_owned()),
+    };
+    Ok(Command {
+        tool: PLUGIN_TOOL,
         arguments,
         json,
     })
@@ -716,7 +741,7 @@ mod tests {
     }
 
     #[test]
-    fn retry_takes_one_thing_log_a_plugin_and_history_a_past_session() {
+    fn retry_and_plugin_take_one_thing_log_a_plugin_and_history_a_past_session() {
         for (words, tool, arguments) in [
             (
                 &["retry", "--plugin", "p"][..],
@@ -727,6 +752,16 @@ mod tests {
                 &["retry", "--host", "h"],
                 RETRY_TOOL,
                 json!({ "host": "h" }),
+            ),
+            (
+                &["plugin", "add", "my plugin"],
+                PLUGIN_TOOL,
+                json!({ "add": absolute("my plugin", &here()) }),
+            ),
+            (
+                &["plugin", "remove", "p"],
+                PLUGIN_TOOL,
+                json!({ "remove": "p" }),
             ),
             (
                 &["log", "--plugin", "p", "error"],
@@ -742,7 +777,12 @@ mod tests {
             let parsed = parse(&args(words), &here()).unwrap();
             assert_eq!((parsed.tool, parsed.arguments), (tool, arguments));
         }
-        for bad in [&["retry"][..], &["retry", "p"], &["log", "--plugin"]] {
+        for bad in [
+            &["retry"][..],
+            &["retry", "p"],
+            &["log", "--plugin"],
+            &["plugin", "p"],
+        ] {
             assert!(parse(&args(bad), &here()).is_err(), "{bad:?}");
         }
     }

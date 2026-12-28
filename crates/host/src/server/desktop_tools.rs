@@ -51,7 +51,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::features::{DesktopCaller, DesktopRelay, HistoryHandle};
-use super::hosted::{Hosted, session_id};
+use super::hosted::{AgentDid, Hosted, session_id};
 use super::session_tools::past_named;
 use crate::agent_config::normalize;
 use crate::agent_tools::{
@@ -103,6 +103,7 @@ const DESKTOP_LOG: &str = "desktop_log";
 const DESKTOP_PANELS: &str = "desktop_panels";
 const DESKTOP_ARRANGE: &str = "desktop_arrange";
 const DESKTOP_RETRY: &str = "desktop_retry";
+const DESKTOP_PLUGIN: &str = "desktop_plugin";
 
 /// The command that runs `desktop_open` from a session's shell.
 pub(crate) const OPEN_COMMAND: &str = "floti desktop open";
@@ -120,6 +121,8 @@ pub(crate) const PANELS_COMMAND: &str = "floti desktop panels";
 pub(crate) const ARRANGE_COMMAND: &str = "floti desktop arrange";
 /// The command that runs `desktop_retry` from a session's shell.
 pub(crate) const RETRY_COMMAND: &str = "floti desktop retry";
+/// The command that runs `desktop_plugin` from a session's shell.
+pub(crate) const PLUGIN_COMMAND: &str = "floti desktop plugin";
 
 /// The most steps one `desktop_arrange` call takes, as its schema says.
 const STEPS_MOST: usize = 30;
@@ -190,13 +193,31 @@ pub(crate) trait DesktopWorld: Send + Sync + 'static {
     /// sentence saying there is none. Blocking: it reads the history.
     fn conversation(&self, past: &str) -> Result<String, String>;
 
-    /// The name of the plugin `named`, by its id, name or folder, and what the
-    /// host wrote in its log, oldest first.
+    /// The name of the plugin `named`, by its id, name or folder, and its log,
+    /// oldest first.
     fn plugin_log(&self, named: &str) -> Result<(String, Vec<String>), String>;
 
     /// Reads the folder of the plugin `named` again, as the user's own Reload
     /// does: its name, and why it still does not load. Blocking.
     fn read_plugin(&self, named: &str) -> Result<(String, Option<String>), String>;
+
+    /// Adds the plugin in `folder`, a path from session `me`'s own, as the
+    /// user's own Add does, for its agent. Blocking.
+    fn add_plugin(&self, me: u64, folder: &str) -> Result<AddedPlugin, String>;
+
+    /// Removes the plugin `named` as the user's own Remove does, for the agent
+    /// of session `me`, and answers its name. Its secrets stay. Blocking.
+    fn remove_plugin(&self, me: u64, named: &str) -> Result<String, String>;
+}
+
+/// What came of adding a plugin's folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AddedPlugin {
+    pub name: String,
+    /// Whether it was not there already.
+    pub new: bool,
+    /// Why it does not load, if it does not.
+    pub problem: Option<String>,
 }
 
 /// The family: its switch, the `desktopMcp` setting as last written, the
@@ -416,6 +437,42 @@ impl DesktopTools {
         }
     }
 
+    /// `desktop_plugin`: a plugin added from its folder, or removed.
+    async fn plugin(&self, session: u64, arguments: JsonObject) -> CallToolResult {
+        let (what, named) = match plugin_arguments(&arguments) {
+            Ok(asked) => asked,
+            Err(refused) => return problem(&refused),
+        };
+        let Some(world) = self.world.get().cloned() else {
+            return problem(STILL_STARTING);
+        };
+        let done = tokio::task::spawn_blocking(move || match what {
+            Plugin::Add => world.add_plugin(session, &named).map(|added| {
+                let AddedPlugin { name, new, problem } = added;
+                let did = if new {
+                    "Added"
+                } else {
+                    "It was there already:"
+                };
+                let still = problem
+                    .map(|why| format!(" It does not load: {why}"))
+                    .unwrap_or_default();
+                format!("{did} {name}.{still}")
+            }),
+            Plugin::Remove => world
+                .remove_plugin(session, &named)
+                .map(|name| format!("Removed {name}. Its folder and its secrets stay.")),
+        })
+        .await;
+        match done {
+            Ok(Ok(said)) => {
+                CallToolResult::success(vec![ContentBlock::text(hide_secrets(&said).into_owned())])
+            }
+            Ok(Err(refused)) => problem(&refused),
+            Err(_) => problem(STILL_STARTING),
+        }
+    }
+
     /// What the window answers `tool` with for `caller`: its sentence and
     /// its structured part, or why there is none.
     async fn window_part(
@@ -569,8 +626,8 @@ fn log_answer(
     told(&format!("{host_text}\n\n{main_text}"), &structured)
 }
 
-/// `desktop_log`'s answer for one plugin: the last `most` of what the host
-/// wrote of it, `said`, that hold `word`.
+/// `desktop_log`'s answer for one plugin: the last `most` lines of its log,
+/// `said`, that hold `word`.
 fn plugin_log_answer(
     name: &str,
     said: &[String],
@@ -595,9 +652,7 @@ fn plugin_log_answer(
         format!("\n{}", lines.join("\n"))
     };
     told(
-        &format!(
-            "What Floti noted about {name}: {body}\n\nWhat the plugin printed itself may hold its secrets, so only the user reads it, in Settings > Plugins."
-        ),
+        &format!("The log of {name}: {body}"),
         &json!({ "plugin": name, "lines": lines }),
     )
 }
@@ -619,6 +674,31 @@ fn retry_arguments(arguments: &JsonObject) -> Result<(Retry, String), String> {
     let what = match what.as_str() {
         "plugin" => Retry::Plugin,
         "host" => Retry::Host,
+        _ => return Err(one()),
+    };
+    match named.trim() {
+        "" => Err(one()),
+        named => Ok((what, named.to_owned())),
+    }
+}
+
+/// What `desktop_plugin` does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Plugin {
+    Add,
+    Remove,
+}
+
+/// What `desktop_plugin` was asked for, and the folder or plugin it names.
+fn plugin_arguments(arguments: &JsonObject) -> Result<(Plugin, String), String> {
+    let one = || format!("{DESKTOP_PLUGIN} takes add or remove, one of them.");
+    let mut given = arguments.iter();
+    let (Some((what, Value::String(named))), None) = (given.next(), given.next()) else {
+        return Err(one());
+    };
+    let what = match what.as_str() {
+        "add" => Plugin::Add,
+        "remove" => Plugin::Remove,
         _ => return Err(one()),
     };
     match named.trim() {
@@ -716,9 +796,9 @@ impl ToolFamily for DesktopTools {
     /// Every tool is allowed at launch, each named on its own: opening a view
     /// changes nothing but what the user's window shows, beside the
     /// caller; listing the settings, the status and the logs changes
-    /// nothing; and a set can only narrow what agents may reach or do, shows
-    /// the user a toast with Undo, and is refused for anything else the
-    /// window does not allow; arranging panels and groups ends nothing
+    /// nothing; a set, and adding or removing a plugin, does what the user's
+    /// own Settings do and shows them a toast with Undo; arranging panels and
+    /// groups ends nothing
     /// and shows the user a toast with Undo; and a retry does again what Floti
     /// does by itself, and tells the user.
     fn allowed_tools(&self) -> Vec<String> {
@@ -731,6 +811,7 @@ impl ToolFamily for DesktopTools {
             DESKTOP_PANELS.to_owned(),
             DESKTOP_ARRANGE.to_owned(),
             DESKTOP_RETRY.to_owned(),
+            DESKTOP_PLUGIN.to_owned(),
         ]
     }
 
@@ -744,6 +825,7 @@ impl ToolFamily for DesktopTools {
             PANELS_COMMAND.to_owned(),
             ARRANGE_COMMAND.to_owned(),
             RETRY_COMMAND.to_owned(),
+            PLUGIN_COMMAND.to_owned(),
         ]
     }
 
@@ -764,6 +846,7 @@ impl ToolFamily for DesktopTools {
                 DESKTOP_PANELS => self.arrange(session, DESKTOP_PANELS, arguments).await,
                 DESKTOP_ARRANGE => self.arrange(session, DESKTOP_ARRANGE, arguments).await,
                 DESKTOP_RETRY => self.retry(session, arguments).await,
+                DESKTOP_PLUGIN => self.plugin(session, arguments).await,
                 other => problem(&format!("{} has no tool named {other}.", TABLE.name)),
             }
         })
@@ -1127,6 +1210,14 @@ const STOPPING_STATUS: &str = "Floti's host is stopping, so it cannot say how it
 const STOPPING: &str = "Floti's host is stopping, so nothing can be opened now.";
 
 impl HostDesktopWorld {
+    /// The host, session `me` as its row, and its folder.
+    fn caller(&self, me: u64) -> Result<(Arc<Hosted>, SessionId, PathBuf), String> {
+        let hosted = self.hosted.upgrade().ok_or(STOPPING_STATUS)?;
+        let id = session_id(me).ok_or(NO_RECORD)?;
+        let folder = hosted.folder_of(id)?;
+        Ok((hosted, id, folder))
+    }
+
     /// The registry, and the plugin `named` by its id, name or folder.
     fn plugin(&self, named: &str) -> Result<(Registry, PluginInfo), String> {
         let registry = self
@@ -1242,6 +1333,43 @@ impl DesktopWorld for HostDesktopWorld {
             .ok_or_else(|| format!("{} was removed meanwhile.", plugin.name))?;
         Ok((now.name, now.error))
     }
+
+    fn add_plugin(&self, me: u64, folder: &str) -> Result<AddedPlugin, String> {
+        let (hosted, id, own) = self.caller(me)?;
+        let registry = self.plugins.upgrade().ok_or(STOPPING_STATUS)?;
+        let path = path_from(folder, &own).display().to_string();
+        let before = registry.list();
+        let added = registry.add(&path)?;
+        if let Some(why) = added.error {
+            return Err(why);
+        }
+        let was = |plugin: &PluginInfo| before.iter().any(|each| each.path == plugin.path);
+        let Some(plugin) = added.plugins.into_iter().find(|plugin| !was(plugin)) else {
+            return Ok(AddedPlugin {
+                name: path,
+                new: false,
+                problem: None,
+            });
+        };
+        let name = plugin.name.clone();
+        let path = plugin.path;
+        hosted.tell_user(id, AgentDid::PluginAdded { path, name });
+        Ok(AddedPlugin {
+            name: plugin.name,
+            new: true,
+            problem: plugin.error,
+        })
+    }
+
+    fn remove_plugin(&self, me: u64, named: &str) -> Result<String, String> {
+        let (hosted, id, _) = self.caller(me)?;
+        let (registry, plugin) = self.plugin(named)?;
+        registry.remove(&plugin.path, &[])?;
+        let name = plugin.name.clone();
+        let plugin = Box::new(plugin);
+        hosted.tell_user(id, AgentDid::PluginRemoved { plugin });
+        Ok(name)
+    }
 }
 
 #[cfg(test)]
@@ -1331,6 +1459,18 @@ mod tests {
                 named.to_owned(),
                 (named == "broken").then(|| "it has no manifest.".to_owned()),
             ))
+        }
+
+        fn add_plugin(&self, _: u64, folder: &str) -> Result<AddedPlugin, String> {
+            Ok(AddedPlugin {
+                name: folder.to_owned(),
+                new: folder != "there",
+                problem: (folder == "broken").then(|| "it is empty.".to_owned()),
+            })
+        }
+
+        fn remove_plugin(&self, _: u64, named: &str) -> Result<String, String> {
+            Ok(named.to_owned())
         }
     }
 
@@ -1422,7 +1562,7 @@ mod tests {
     }
 
     #[test]
-    fn the_table_is_floti_desktop_at_mcp_desktop_with_its_eight_tools() {
+    fn the_table_is_floti_desktop_at_mcp_desktop_with_its_nine_tools() {
         assert_eq!(TABLE.name, DESKTOP_FAMILY);
         assert_eq!(TABLE.path, "/mcp/desktop");
         let names: Vec<&str> = TABLE.tools.iter().map(|tool| tool.name.as_str()).collect();
@@ -1436,7 +1576,8 @@ mod tests {
                 DESKTOP_LOG,
                 DESKTOP_PANELS,
                 DESKTOP_ARRANGE,
-                DESKTOP_RETRY
+                DESKTOP_RETRY,
+                DESKTOP_PLUGIN
             ]
         );
         // The instructions name the diagnosis tools and their commands.
@@ -1464,8 +1605,6 @@ mod tests {
         }
         assert!(TABLE.instructions.contains(OPEN_COMMAND));
         assert!(settings_sections().contains(&"agents"));
-        // The instructions say a session narrows and never widens.
-        assert!(TABLE.instructions.contains("narrow but never widen"));
     }
 
     #[test]
@@ -1679,7 +1818,8 @@ mod tests {
                 DESKTOP_LOG,
                 DESKTOP_PANELS,
                 DESKTOP_ARRANGE,
-                DESKTOP_RETRY
+                DESKTOP_RETRY,
+                DESKTOP_PLUGIN
             ]
         );
         assert_eq!(
@@ -1692,7 +1832,8 @@ mod tests {
                 "floti desktop log",
                 "floti desktop panels",
                 "floti desktop arrange",
-                "floti desktop retry"
+                "floti desktop retry",
+                "floti desktop plugin"
             ]
         );
         // No window attached: a launch now is not given it.
@@ -1778,6 +1919,32 @@ mod tests {
             json!({ "path": "p" }),
         ] {
             assert!(retry_arguments(&object(bad.clone())).is_err(), "{bad}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_plugin_is_added_by_its_folder_or_removed_one_at_a_time() {
+        let events = Arc::new(super::super::events::Events::new());
+        let focus = Arc::new(std::sync::Mutex::new(Default::default()));
+        let tools = DesktopTools::new(Arc::new(DesktopRelay::new(&events, focus, |_| None)));
+        tools.answer_from(Arc::new(fixture().world));
+        for (arguments, failed, says) in [
+            (json!({ "add": " new " }), false, "Added new."),
+            (
+                json!({ "add": "broken" }),
+                false,
+                "Added broken. It does not load: it is empty.",
+            ),
+            (json!({ "add": "there" }), false, "there already"),
+            (json!({ "remove": "p" }), false, "Removed p."),
+            (json!({}), true, "add or remove"),
+            (json!({ "add": "a", "remove": "b" }), true, "one of them"),
+            (json!({ "add": "" }), true, "one of them"),
+        ] {
+            let answer = tools.plugin(4, object(arguments)).await;
+            let (text, _) = text_of(&answer);
+            assert!(text.contains(says), "{text}");
+            assert_eq!(answer.is_error == Some(true), failed, "{text}");
         }
     }
 
