@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PATIENCE } from '../../../test/patience'
@@ -46,9 +47,15 @@ function isRunning(pid: number): boolean {
   }
 }
 
+/**
+ * Starts in the run's temporary folder, not in the world: on Windows a killed
+ * process reads as gone to signal 0 before it has let go of its working folder,
+ * and one that is not a child of this process has no exit to wait on. What it
+ * starts inherits the folder.
+ */
 function startNode(args: string[], configDir = world.claudeDir): ChildProcess {
   const child = spawn(process.execPath, args, {
-    cwd: world.projects.alpha,
+    cwd: tmpdir(),
     env: { ...world.env, CLAUDE_CONFIG_DIR: configDir },
     stdio: 'pipe'
   })
