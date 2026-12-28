@@ -57,6 +57,10 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   its `Authorization` header, since agy expands no variable there. The file
   is owner-only (`platform/private_files`), and each tool the launch allows
   up front is an `mcp(<family>/<tool>)` allow in the launch's settings file.
+  For Pi the families are registered by Floti's extension, with the session's
+  token in `FLOTI_AGENT_TOKEN`. Pi calls their tools
+  `mcp__floti_agents__<tool>`, so a rule compares a server's name with every
+  character but letters and digits as `_`.
   A launch folder a crash left is swept at host start, and only when every
   owner is provably gone.
 - What a launch may run without asking reaches it as allow rules in Floti's
@@ -746,7 +750,9 @@ The queue below also carries the peer messages of `sessions_send`
   interrupt with no Stop hook; the turn is confirmed from its own OSC 7501
   reports. Antigravity's are the same: a bracketed paste, Enter after a
   250 ms pause, and one Escape to stop, which ends the turn and leaves agy at
-  its prompt; Ctrl+C, which would quit it, is never sent.
+  its prompt; Ctrl+C, which would quit it, is never sent. Pi's are the same
+  again, and its Escape puts what was entered during the turn back in its
+  editor.
 - A send to an ended child
   or a command child is refused, and a message whose child ends first is
   dropped. Claude Code's own session messaging socket is documented for a

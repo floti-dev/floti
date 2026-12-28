@@ -33,7 +33,7 @@ const LOOK_AGAIN: Duration = Duration::from_millis(20);
 
 /// The program every agent backend runs, as the user installs it. A backend
 /// added to the host adds its program here, so no test reaches it.
-pub const REAL_AGENT_PROGRAMS: &[&str] = &["claude", "codex", "agy"];
+pub const REAL_AGENT_PROGRAMS: &[&str] = &["claude", "codex", "agy", "pi"];
 
 /// The endings a shell runs a program by, beside its bare name.
 const PROGRAM_ENDINGS: &[&str] = &["", ".exe", ".cmd", ".bat", ".ps1"];

@@ -1,0 +1,359 @@
+//! Pi's launch as Floti composes it, and what it reads of a Pi that is
+//! installed: its models, its version and whether it is signed in. Pi run as a
+//! session, as the fake, is driven by the contract suite
+//! (`tests/it/contract`).
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use floti_protocol::Knowable;
+use floti_protocol::channels::common::PermissionMode;
+use serde_json::Value;
+
+use super::*;
+use crate::agent::AgentInstructions;
+use crate::testkit::{FakePi, TestDirs, eventually};
+
+fn launch_with(
+    fake: &FakePi,
+    dirs: &TestDirs,
+    cwd: &Path,
+    prompt: Option<&str>,
+    composition: Composition,
+) -> crate::Result<Launch> {
+    let folder = LaunchFolder::create(&dirs.folder("floti data")).unwrap();
+    fake.backend().launch(
+        &LaunchRequest {
+            folder: cwd.to_path_buf(),
+            name: "a session".into(),
+            prompt: prompt.map(str::to_owned),
+            composition,
+        },
+        &folder,
+    )
+}
+
+/// The value after each `flag` of `launch`'s arguments, before any `--`.
+fn given(launch: &Launch, flag: &str) -> Vec<String> {
+    let args: Vec<String> = launch
+        .spec
+        .args
+        .iter()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .take_while(|arg| arg != "--")
+        .collect();
+    args.windows(2)
+        .filter(|pair| pair[0] == flag)
+        .map(|pair| pair[1].clone())
+        .collect()
+}
+
+fn env_of(launch: &Launch, name: &str) -> Option<String> {
+    let mut found = launch.spec.env.iter().filter(|(key, _)| key == name);
+    let value = found.next().map(|(_, value)| value.to_string_lossy());
+    assert!(found.next().is_none(), "{name} once");
+    value.map(|value| value.into_owned())
+}
+
+fn file_name(path: &str) -> String {
+    let name = Path::new(path).file_name().expect("a file");
+    name.to_string_lossy().into_owned()
+}
+
+#[test]
+fn a_launch_gives_pi_flotis_extension_and_a_conversation_and_writes_only_in_its_folder() {
+    let dirs = TestDirs::new();
+    let fake = FakePi::install(&dirs);
+    let cwd = dirs.folder("my project");
+    let token = "secret-token";
+    let launch = launch_with(
+        &fake,
+        &dirs,
+        &cwd,
+        Some("@notes first"),
+        Composition {
+            permission_mode: Some(PermissionMode::DontAsk),
+            unattended: true,
+            agent_tools: vec![AgentToolServer {
+                name: "floti-agents".into(),
+                url: "http://127.0.0.1:4100/mcp/agents".into(),
+                token: token.into(),
+                ..AgentToolServer::default()
+            }],
+            ..Composition::default()
+        },
+    )
+    .unwrap();
+    let folder = launch.spec.launch_folder.clone().unwrap();
+
+    let extensions = given(&launch, "-e");
+    assert_eq!(extensions.len(), 1);
+    assert_eq!(
+        std::fs::read_to_string(&extensions[0]).unwrap(),
+        extension::EXTENSION
+    );
+    assert!(Path::new(&extensions[0]).starts_with(&folder));
+    assert_eq!(
+        given(&launch, "--session-id").first(),
+        launch.spec.conversation_id.as_ref()
+    );
+    // Nothing to compose leaves Pi to find its own additions.
+    assert!(given(&launch, "--append-system-prompt").is_empty());
+    let last = &launch.spec.args[launch.spec.args.len() - 2..];
+    assert_eq!(last, ["--", " @notes first"], "a prompt, never a file");
+
+    assert!(
+        launch
+            .spec
+            .args
+            .iter()
+            .all(|arg| !arg.to_string_lossy().contains(token))
+    );
+    let agent_dir = fake.agent_dir().to_string_lossy().into_owned();
+    for (name, value) in [
+        ("PI_PROGRAM_STATUS", "1"),
+        ("PI_CODING_AGENT_DIR", &agent_dir),
+        (extension::DONT_ASK_ENV, "1"),
+        (extension::UNATTENDED_ENV, "1"),
+        (crate::agent_cli::TOKEN_VAR, token),
+    ] {
+        assert_eq!(env_of(&launch, name).as_deref(), Some(value), "{name}");
+    }
+    assert_eq!(std::fs::read_dir(fake.agent_dir()).unwrap().count(), 0);
+    assert_eq!(std::fs::read_dir(&cwd).unwrap().count(), 0);
+}
+
+#[test]
+fn what_is_composed_comes_after_the_additions_pi_would_have_read_itself() {
+    let dirs = TestDirs::new();
+    let fake = FakePi::install(&dirs);
+    let cwd = dirs.folder("my project");
+    let own = cwd.join(".pi").join("APPEND_SYSTEM.md");
+    let users = fake.agent_dir().join("APPEND_SYSTEM.md");
+    let appended = || {
+        let composition = Composition {
+            instructions: Some(AgentInstructions {
+                agent: "worker".into(),
+                body: "# the body".into(),
+            }),
+            ..Composition::default()
+        };
+        let launch = launch_with(&fake, &dirs, &cwd, None, composition).unwrap();
+        assert!(launch.composed_instructions);
+        given(&launch, "--append-system-prompt")
+    };
+
+    let alone = appended();
+    assert_eq!(alone.len(), 1);
+    assert_eq!(file_name(&alone[0]), INSTRUCTIONS_FILE);
+    let written = std::fs::read_to_string(&alone[0]).unwrap();
+    assert!(written.contains("# the body"), "{written}");
+
+    fake.write("APPEND_SYSTEM.md", "the user's");
+    assert_eq!(appended()[..1], [users.to_string_lossy()]);
+    std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+    std::fs::write(&own, "the project's").unwrap();
+    let both = appended();
+    assert_eq!(both[0], own.to_string_lossy());
+    assert_eq!(both.len(), 2, "one of Pi's own, as Pi reads it");
+}
+
+#[test]
+fn a_level_the_model_lacks_and_a_rule_pi_cannot_hold_are_refused() {
+    let dirs = TestDirs::new();
+    let fake = FakePi::install(&dirs);
+    let cwd = dirs.folder("my project");
+    let asked = |model: Option<&str>, effort: &str| {
+        let composition = Composition {
+            model: model.map(str::to_owned),
+            effort: Some(EffortLevel::new(effort)),
+            ..Composition::default()
+        };
+        launch_with(&fake, &dirs, &cwd, None, composition)
+    };
+    let launch = asked(Some("openai-codex/gpt-6-luna"), "xhigh").unwrap();
+    assert_eq!(given(&launch, "--model"), ["openai-codex/gpt-6-luna"]);
+    assert_eq!(given(&launch, "--thinking"), ["xhigh"]);
+    let refused = asked(Some("ollama/demo-model:7b"), "high").unwrap_err();
+    assert!(refused.to_string().contains("ollama/demo-model:7b"));
+    // Pi may know a model it does not list.
+    assert!(asked(Some("ollama/another"), "high").is_ok());
+    assert!(asked(None, "ultra").is_err());
+
+    let unheld = Composition {
+        disallowed_tools: vec!["Bash(".into()],
+        ..Composition::default()
+    };
+    assert!(launch_with(&fake, &dirs, &cwd, None, unheld).is_err());
+    let backend = fake.backend();
+    for (mode, held) in [
+        (PermissionMode::Manual, true),
+        (PermissionMode::DontAsk, true),
+        (PermissionMode::BypassPermissions, true),
+        (PermissionMode::Auto, false),
+    ] {
+        let rule = ToolRule::PermissionMode(mode);
+        assert_eq!(backend.can_enforce(&rule), held, "{mode:?}");
+    }
+}
+
+#[test]
+fn a_folder_the_user_moved_is_given_back_to_pi_and_a_tests_one_wins() {
+    let dirs = TestDirs::new();
+    let (moved, sessions, tests) = (
+        dirs.folder("moved pi"),
+        dirs.folder("pi sessions"),
+        dirs.folder("a tests pi"),
+    );
+    let settings = |vars: &[(&str, &Path)]| {
+        PiSettings::from_env(&UserEnv {
+            home: Some(dirs.home.clone()),
+            vars: vars
+                .iter()
+                .map(|(name, value)| (OsString::from(name), value.as_os_str().to_owned()))
+                .collect(),
+        })
+        .unwrap()
+    };
+    let pair = |name: &str, value: &Path| (OsString::from(name), value.as_os_str().to_owned());
+
+    let plain = settings(&[]);
+    assert_eq!(plain.agent_dir, dirs.home.join(".pi").join("agent"));
+    assert!(plain.env.is_empty());
+
+    let own = settings(&[(PI_AGENT_DIR, &moved), (PI_SESSION_DIR, &sessions)]);
+    assert_eq!(own.agent_dir, moved);
+    assert_eq!(
+        own.env,
+        [pair(PI_AGENT_DIR, &moved), pair(PI_SESSION_DIR, &sessions)]
+    );
+
+    let test = settings(&[(PI_AGENT_DIR, &moved), (AGENT_DIR_ENV, &tests)]);
+    assert_eq!(test.agent_dir, tests);
+    assert_eq!(test.env, PiSettings::moved_to(&tests));
+}
+
+#[tokio::test]
+async fn a_changed_file_of_pis_has_its_models_read_again_and_nothing_else_does() {
+    let dirs = TestDirs::new();
+    let fake = FakePi::install(&dirs);
+    let backend = fake.backend();
+    let lists = || {
+        let asked = fake.asked();
+        asked.iter().filter(|line| line.contains("--list")).count()
+    };
+    let listed = async |name: &str| {
+        let is = |model: &String| model == name;
+        let check = || backend.models().iter().any(is).then_some(());
+        eventually(&format!("{name} to be listed"), check).await;
+    };
+    fake.list_models(&[("ollama", "one", false)]);
+    listed("ollama/one").await;
+    assert_eq!(backend.models(), ["ollama/one"]);
+    assert_eq!(lists(), 1, "asked once while nothing changed");
+
+    // A provider signed in to, in a file that is never opened.
+    fake.list_models(&[("ollama", "one", false), ("openai-codex", "two", true)]);
+    fake.write("auth.json", "not for Floti to read");
+    listed("openai-codex/two").await;
+
+    fake.write(
+        "models-store.json",
+        r#"{ "openai-codex": { "models": [ { "id": "two", "thinkingLevelMap": { "off": null } } ] } }"#,
+    );
+    fake.write("settings.json", r#"{ "enabledModels": ["two"] }"#);
+    let levels: Vec<String> = backend
+        .efforts_of("openai-codex/two")
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(levels, ["minimal", "low", "medium", "high"]);
+    assert_eq!(backend.favorite_models(), ["openai-codex/two"]);
+}
+
+#[test]
+fn pi_is_signed_in_where_it_lists_a_model_and_unknown_where_it_gives_no_list() {
+    let dirs = TestDirs::new();
+    let fake = FakePi::install(&dirs);
+    assert_eq!(fake.backend().signed_in().signed_in, Knowable::Known(true));
+    fake.sign_out();
+    assert_eq!(fake.backend().signed_in().signed_in, Knowable::Known(false));
+
+    fake.hang_on_models();
+    let mut settings = fake.settings();
+    settings.ask_within = Duration::from_secs(1);
+    let backend = PiBackend::new(settings);
+    assert_eq!(backend.signed_in().signed_in, Knowable::Unknown);
+    // With no list, every level is offered and Pi decides.
+    assert_eq!(backend.efforts(), models::every_level());
+}
+
+#[test]
+fn its_version_is_told_from_its_tested_range_and_it_is_found_on_the_path() {
+    let dirs = TestDirs::new();
+    let fake = FakePi::install(&dirs);
+    let mut settings = fake.settings();
+    settings.program = "pi".into();
+    let bin = fake.program().parent().unwrap().to_path_buf();
+    settings.path = Some(std::env::join_paths([dirs.folder("nothing here"), bin]).unwrap());
+    let backend = PiBackend::new(settings);
+    let found: Option<PathBuf> = backend.discovered();
+    assert_eq!(
+        found.map(|path| std::fs::canonicalize(path).unwrap()),
+        Some(std::fs::canonicalize(fake.program()).unwrap())
+    );
+    for (version, tested) in [
+        ("1.10.3", false),
+        ("1.11.0", true),
+        ("1.12.0", true),
+        ("1.13.0", false),
+    ] {
+        fake.report_version(version);
+        // Another backend, as one keeps the version of a file that is as it was.
+        let said = fake.backend().version(None).unwrap();
+        let read = Version::find_in(&said).unwrap();
+        assert_eq!(said, version);
+        let range = TESTED_VERSIONS;
+        assert_eq!(range.min <= read && read < range.below, tested, "{version}");
+    }
+}
+
+/// Providers take letters, digits, `_`, `.` and `-` in a parameter's name. Pi
+/// keeps a tool with any other from its model.
+#[test]
+fn every_parameter_of_flotis_tools_has_a_name_pi_declares() {
+    fn check(tool: &str, schema: &Value) {
+        match schema {
+            Value::Array(all) => all.iter().for_each(|one| check(tool, one)),
+            Value::Object(fields) => {
+                if let Some(Value::Object(properties)) = fields.get("properties") {
+                    for name in properties.keys() {
+                        let taken = |c: char| c.is_ascii_alphanumeric() || "_.-".contains(c);
+                        assert!(
+                            !name.is_empty() && name.chars().all(taken),
+                            "{tool} has a parameter named {name}"
+                        );
+                    }
+                }
+                fields.values().for_each(|one| check(tool, one));
+            }
+            _ => {}
+        }
+    }
+    for table in [
+        include_str!("../../server/artifact_tools.json"),
+        include_str!("../../server/browser_tools.json"),
+        include_str!("../../server/desktop_tools.json"),
+        include_str!("../../server/floti_agents.json"),
+        include_str!("../../server/session_tools.json"),
+    ] {
+        let table: Value = serde_json::from_str(table).unwrap();
+        let tools = table["tools"].as_array().expect("a family's tools");
+        assert!(!tools.is_empty());
+        for tool in tools {
+            assert!(tool["inputSchema"].is_object());
+            check(tool["name"].as_str().unwrap(), &tool["inputSchema"]);
+        }
+    }
+}

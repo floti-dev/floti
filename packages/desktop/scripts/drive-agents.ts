@@ -28,6 +28,11 @@
 // starts with the record of agy's finished onboarding, as an agy a person has
 // run once leaves it, so its sessions open on its prompt.
 //
+// Pi's folder moves the same way (`FLOTI_PI_AGENT_DIR`, from which the host
+// gives every run of Pi its own variable), and its fake refuses to run without
+// it, so nothing it writes lands in the real `~/.pi`. It is written in npm's
+// layout too.
+//
 // The other fake agent is a second backend, so the launcher's and the profile
 // editor's Backend pickers can be walked. Only a host built with the `testkit`
 // feature has it (`dev-host.mjs` builds the dev host so), and only where the
@@ -82,6 +87,12 @@ export const DRIVE_AGENT_ENV = 'FLOTI_DRIVE_OTHER_AGENT'
  */
 export const ANTIGRAVITY_STATE_ENV = 'FLOTI_ANTIGRAVITY_STATE_DIR'
 
+/**
+ * The variable that moves Pi's folder (`AGENT_DIR_ENV` in the host's
+ * `agent/pi`), which the host passes to every run of Pi.
+ */
+export const PI_AGENT_ENV = 'FLOTI_PI_AGENT_DIR'
+
 export interface DriveAgent {
   backend: FakeBackend
   /** The fake's program, chosen in the dev database. */
@@ -98,6 +109,8 @@ export interface DriveAgents {
   codexHome: string
   /** Antigravity's state root for the dev window, beside the fakes. */
   antigravityState: string
+  /** Pi's folder for the dev window, beside the fakes. */
+  piAgentDir: string
   /** What the dev window's environment gets, so its host and sessions get it too. */
   env: Record<string, string>
 }
@@ -122,9 +135,11 @@ export function prepareDriveAgents(root: string, dataDir: string, options: Drive
   const otherAgentHome = join(folder, 'other-agent')
   const codexHome = join(folder, 'codex')
   const antigravityState = join(folder, 'antigravity')
+  const piAgentDir = join(folder, 'pi')
   mkdirSync(bin, { recursive: true })
   mkdirSync(join(antigravityState, 'cache'), { recursive: true })
   mkdirSync(codexHome, { recursive: true })
+  mkdirSync(piAgentDir, { recursive: true })
   mkdirSync(claudeConfigDir, { recursive: true })
   mkdirSync(otherAgentHome, { recursive: true })
 
@@ -167,10 +182,12 @@ export function prepareDriveAgents(root: string, dataDir: string, options: Drive
     otherAgentHome,
     codexHome,
     antigravityState,
+    piAgentDir,
     env: {
       CLAUDE_CONFIG_DIR: claudeConfigDir,
       CODEX_HOME: codexHome,
       [ANTIGRAVITY_STATE_ENV]: antigravityState,
+      [PI_AGENT_ENV]: piAgentDir,
       [DRIVE_AGENT_ENV]: otherAgentHome
     }
   }

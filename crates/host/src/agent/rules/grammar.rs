@@ -368,11 +368,34 @@ impl ToolSubject {
             (Self::Any, _) => true,
             (Self::Own(pattern), None) => glob_match(pattern, name, false),
             (Self::Served { server: s, tool }, Some(server)) => {
-                glob_match(s, server, false) && glob_match(tool, name, false)
+                same_name(s, server) && same_name(tool, name)
             }
             _ => false,
         }
     }
+}
+
+/// Whether `pattern` matches `name`, a server's or a served tool's, however
+/// the agent spells it. Some agents name a tool with every character but
+/// letters, digits and `_` turned into `_` (Pi's `mcp__floti_agents__x` is
+/// `floti-agents/x`), so both are compared spelled so.
+fn same_name(pattern: &str, name: &str) -> bool {
+    let plain = |text: &str, kept: fn(char) -> bool| -> String {
+        text.chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || kept(c) {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect()
+    };
+    glob_match(
+        &plain(pattern, |c| c == '*'),
+        &plain(name, |_| false),
+        false,
+    )
 }
 
 /// Allow, ask and deny rules. Deny wins over ask, and ask over allow, in

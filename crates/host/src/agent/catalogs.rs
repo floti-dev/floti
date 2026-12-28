@@ -25,6 +25,10 @@
 //! a catalog kept for another. A catalog read for one version is never
 //! served once another has been seen.
 //!
+//! An agent whose catalog also depends on files of its own says when one
+//! changed ([`Catalogs::outdate`]): the catalog is then read again whatever
+//! its version, and the one kept is served until it has been.
+//!
 //! The version a launch checks against the tested range is kept the same
 //! way ([`Catalogs::version`]): for the executable a launch runs, the one
 //! [`crate::agent::availability`] names, and the identity of the file it
@@ -125,6 +129,9 @@ struct Kept<Catalog> {
     /// The file the executable ran when its version was last asked; `None`
     /// when it could not be read, and the version is asked every time.
     identity: Option<FileIdentity>,
+    /// Something else it was read from has changed since: the next read
+    /// reads it again, the same version or not.
+    outdated: bool,
 }
 
 /// Where the read of one executable's catalog stands.
@@ -198,7 +205,7 @@ impl<Catalog: Listing> Catalogs<Catalog> {
                 Some((for_executable, reading)) if for_executable == executable => match reading {
                     Reading::InFlight { .. } => (false, None),
                     Reading::Read(kept) => (
-                        identity.is_none() || kept.identity != identity,
+                        identity.is_none() || kept.identity != identity || kept.outdated,
                         Some(kept.clone()),
                     ),
                     Reading::Unanswered(at) => (at.elapsed() >= self.retry_after, None),
@@ -260,12 +267,13 @@ impl<Catalog: Listing> Catalogs<Catalog> {
             },
         };
         if let Some(kept) = checking {
-            if version.is_some() && kept.version == version {
+            if version.is_none() || kept.version != version {
+                // Another version: the catalog kept for the last one is not
+                // served while this one's is read.
+                self.drop_checked(executable);
+            } else if !kept.outdated {
                 return Reading::Read(Kept { identity, ..kept });
             }
-            // Another version: the catalog kept for the last one is not
-            // served while this one's is read.
-            self.drop_checked(executable);
         }
         match ask::ask(
             executable,
@@ -280,8 +288,26 @@ impl<Catalog: Listing> Catalogs<Catalog> {
                     .then(|| Catalog::parse(&answer.stdout))
                     .flatten(),
                 identity,
+                outdated: false,
             }),
             Asked::TimedOut | Asked::NotStarted => Reading::Unanswered(Instant::now()),
+        }
+    }
+
+    /// Has `executable`'s catalog read again by the next read, whatever its
+    /// version, serving the one kept until then. Whether it will be: not
+    /// while a read is in flight, which may have begun before the change.
+    pub fn outdate(&self, executable: &OsString) -> bool {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        match state.as_mut() {
+            Some((for_executable, Reading::InFlight { .. })) if for_executable == executable => {
+                false
+            }
+            Some((for_executable, Reading::Read(kept))) if for_executable == executable => {
+                kept.outdated = true;
+                true
+            }
+            _ => true,
         }
     }
 

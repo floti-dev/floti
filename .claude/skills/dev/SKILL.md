@@ -34,7 +34,8 @@ pnpm dev --drive    # a remote debugging port for drive-dev.mjs, and only the fa
 - `--drive` offers a fake of every backend: Claude Code (the default), Codex
   (`CODEX_HOME` is `fake-agents/codex`), Antigravity (`agy`, its state root
   `fake-agents/antigravity` through `FLOTI_ANTIGRAVITY_STATE_DIR`, with its
-  onboarding already done) and the other fake agent (`other-agent`, "Other
+  onboarding already done), Pi (its folder `fake-agents/pi` through
+  `FLOTI_PI_AGENT_DIR`) and the other fake agent (`other-agent`, "Other
   agent"), whose conversations are kept in `fake-agents/other-agent`. So the
   launcher's and the profile editor's Backend pickers show, and a session can
   be started on any. The host offers the other agent only because it was

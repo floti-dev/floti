@@ -87,6 +87,7 @@ pub use codex::CodexBackend;
 pub use hook::{EventFormat, HookCommand};
 pub use input::{AgentInput, PictureInput, PromptKeys};
 pub use launch_folder::{HookStatus, LaunchFolder, sweep_launch_folders};
+pub use pi::PiBackend;
 pub use plain::PlainCommandBackend;
 
 /// One agent CLI the host can run.

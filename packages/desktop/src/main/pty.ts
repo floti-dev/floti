@@ -29,6 +29,10 @@ const STRIPPED_ENV = [
   'CLAUDE_CODE_BRIDGE_SESSION_ID',
   'CLAUDE_CODE_ENTRYPOINT',
   'CLAUDE_PID',
+  // The agent a program runs under, and the key of the terminal it was started
+  // in: another session's, both.
+  'AI_AGENT',
+  'OSC7577_TOKEN',
   // A session's own launch folder, which `floti hook` writes its status into:
   // a parent session's must never reach another program.
   'FLOTI_LAUNCH_DIR',
@@ -39,6 +43,9 @@ const STRIPPED_ENV = [
   'FLOTI_DRIVE_OTHER_AGENT'
 ]
 
+/** The same by prefix: what Pi sets for the programs it runs names its conversation. */
+const STRIPPED_PREFIXES = ['PI_']
+
 /**
  * A hosted TUI only renders in full colour if the host advertises it. Claude
  * Code, like most Ink apps, resolves colour depth from COLORTERM first and
@@ -48,7 +55,8 @@ const STRIPPED_ENV = [
 export function ptyEnv(extra: Record<string, string> = {}): Record<string, string> {
   const env: Record<string, string> = {}
   for (const [k, v] of Object.entries(process.env)) {
-    if (v !== undefined && !STRIPPED_ENV.includes(k)) env[k] = v
+    if (v === undefined || STRIPPED_ENV.includes(k)) continue
+    if (!STRIPPED_PREFIXES.some((prefix) => k.startsWith(prefix))) env[k] = v
   }
   delete env.NO_COLOR
   env.TERM = 'xterm-256color'

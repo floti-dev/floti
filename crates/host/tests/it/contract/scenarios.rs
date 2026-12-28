@@ -2582,7 +2582,8 @@ pub async fn workspace_instructions<S: Subject>() {
         );
         text.find(part).unwrap()
     };
-    let workspace_rules = at("# workspace claude rules").max(at("# workspace agents rules"));
+    let composed = at("# workspace claude rules");
+    let workspace_rules = composed.max(at("# workspace agents rules"));
     let tools = at("# tools agents rules");
     let repo_rules = at("# repo claude rules").min(at("# repo agents rules"));
     let body = at(BODY);
@@ -2590,7 +2591,7 @@ pub async fn workspace_instructions<S: Subject>() {
     // An agent that orders its walk and the launch folder itself is held
     // only to the order within Floti's composed text.
     let in_order = if S::ORDERS_ITS_OWN_INSTRUCTIONS {
-        workspace_rules < tools && tools < body && body < guide
+        composed < tools && tools < body && body < guide
     } else {
         workspace_rules < repo_rules && tools < body && repo_rules < body && body < guide
     };

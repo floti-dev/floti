@@ -68,6 +68,18 @@ describe('the agents on a host being added', () => {
     )
   })
 
+  it('Pi is named, with its npm install and pi itself to sign in with', () => {
+    const pi = installed({ state: 'known', value: false }, { version: '1.12.0', semver: '1.12.0' })
+    expect(describeAgents({ pi }, 'macos')[0]).toMatchObject({
+      name: 'Pi',
+      version: 'pi 1.12.0',
+      fix: 'Run pi there once, in a terminal.'
+    })
+    expect(describeAgents({ pi: missing }, 'windows')[0]?.fix).toBe(
+      'Install it there with npm install -g --ignore-scripts @earendil-works/pi-coding-agent'
+    )
+  })
+
   it('an agent Floti has no table entry for is listed by its id, with no command named', () => {
     expect(describeAgents({ other: { ...missing } }, 'linux')).toEqual([
       { id: 'other', name: 'other', version: null, installed: false, signIn: 'unknown', fix: 'other is not installed there.' }
