@@ -166,6 +166,11 @@ it('tells what stands over the requests, with or without one of its own', () => 
   expect(over({ 1: asks }, { noticeOf: (_, id) => (id === 1 ? { key: 'limit', text: '', allowMore: null } : undefined) })).not.toBe(before)
   // What is under it moves nothing.
   expect(over({ 1: asks }, { noticeOf: (_, id) => (id === 2 ? { key: 'limit', text: '', allowMore: null } : undefined) })).toBe(before)
+  // Groups that change places move it, those with no session too.
+  const group = (id: string) => ({ id, name: id, sessions: [], panels: 0, ended: [], arrangement: EMPTY_ARRANGEMENT })
+  const under = (...ids: string[]): string =>
+    overRequests(sidebarGroups([{ host: 'local', computer: null, away: false, openBefore: undefined, groups: ids.map(group) }], [], null), sidebarSessions([host([record(1)])], facts({ 1: asks })))
+  expect(under('a', 'b')).not.toBe(under('b', 'a'))
 })
 
 it('says nothing twice: no project that is the name, and a number only where terminals share one', () => {
