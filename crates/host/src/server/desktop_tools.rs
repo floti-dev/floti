@@ -1225,7 +1225,7 @@ impl DesktopWorld for HostDesktopWorld {
     }
 
     fn conversation(&self, past: &str) -> Result<String, String> {
-        past_named(self.past.past_conversations()?, past)
+        past_named(self.past.past_conversations(true)?, past)
     }
 
     fn plugin_log(&self, named: &str) -> Result<(String, Vec<String>), String> {

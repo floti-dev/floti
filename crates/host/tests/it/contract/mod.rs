@@ -167,6 +167,12 @@ macro_rules! contract_suite {
             async fn sessions_started_on_their_own_message_each_other_with_claude_code_beside_it() {
                 scenarios::peers_message_each_other::<$subject>().await;
             }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn another_session_reads_its_conversation_to_its_beginning_running_ended_and_past()
+            {
+                scenarios::conversation_read_by_another::<$subject>().await;
+            }
         }
     };
 }

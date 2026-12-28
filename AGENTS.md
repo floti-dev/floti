@@ -302,10 +302,12 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
 - Agent tools are registered per launch (for Claude Code a `--mcp-config` file
   in the session's launch folder, `agent/launch_folder.rs`), never through an
   agent's own add command or global config.
-- `sessions_list` and `session_detail` never return any part of another
-  session's conversation: no transcript, prompt, output, argv, conversation id
-  or child command line. The shaping types (`session/describe.rs`) have no
-  field for them.
+- An agent can read any session's conversation, running, ended or past, with
+  `session_read`.
+- A limit on what agents may do is added only when the owner asked for it.
+- `sessions_list` and `session_detail` never return a session's argv, which
+  names the file its token is in, or a child's command line. The shaping types
+  (`session/describe.rs`) have no field for them.
 - `floti-agents` reaches only the caller's own children. `sessions_send`
   (floti-sessions) messages any other live session the host runs, by its
   session number, through the same queue, under a line naming the sender as
@@ -315,12 +317,11 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   permission prompt or into a terminal a person has typed in since its last
   turn, and the user's own message from a client waits for a prompt and for
   keys typed after it was sent. No tool interrupts or stops a session it did
-  not start, and no tool returns a transcript, argv or conversation id.
+  not start, and no tool returns a session's argv.
 - A session an agent starts or resumes for the user (`agents_start` with
   `standalone`, `sessions_resume`) is the user's: no parent, reached only by
   `sessions_send`, never in a wider permission mode than the agent's own, and
-  shown to the user. A past session's title is one the user or its agent gave
-  it, never its first prompt.
+  shown to the user.
 - `share_link` and `share_stop` reach only ports of the caller's own session
   tree, and artifacts, and make a link only while the user has `sharePages` on. A
   debugger's port is never shared, whoever asks, and nothing shared outlives

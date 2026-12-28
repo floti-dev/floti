@@ -302,10 +302,25 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
 ## floti-sessions
 
 - `sessions_list` and `session_detail` (`crates/host/src/server/session_tools.rs`,
-  shaped by `crates/host/src/session/describe.rs`) never return any part of
-  another session's conversation: no transcript, prompt, output, argv,
-  conversation id or child command line. The shaping types have no field for
-  them. A session's Details may show command lines to the user.
+  shaped by `crates/host/src/session/describe.rs`) never return a session's
+  argv, which names the file its token is in, or a child's command line, which
+  can hold a credential. The shaping types have no field for them. A session's
+  Details may show command lines to the user.
+- `session_read` (`floti session read`, `session_tools/reading.rs`) reads the
+  conversation of any session, running, ended or past, of every backend whose
+  records Floti reads, the caller's parent and children included. It takes a
+  session number or handle of `sessions_list`, or a `past` handle of
+  `sessions_history`, and reads what the chat reads
+  (`crates/host/src/conversation`), or the archive's copy once the agent no
+  longer has the record. It answers Markdown: who spoke and when, what they
+  said in full and each tool call as one line, with what the calls printed for
+  `output`, cut as the chat cuts it. An answer is the newest whole blocks that
+  fit about 20,000 characters, says how many are before them and gives the
+  place to pass as `before` for the next part back; a block longer than an
+  answer is given in parts. `search` gives the places a text is found with the
+  lines round each. The answer names the file the conversation is in. Nothing
+  is typed into the session read or changed in it, and nobody is asked or
+  told. It is allowed at launch by a rule of its own.
 - Listing is machine-wide. Detail of a session the host did not spawn gives
   its pid, name, folder, status and version and says so; its Floti number, start
   time, branch, profile, overlays, process tree and ports are only for
@@ -314,18 +329,17 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   of its conversation id) and never that it was started elsewhere.
   A status it could not read is "unknown", never omitted. Each session is
   named by a handle (`session <ten hex digits>`) the host derives from its
-  backend and key under a secret it draws at start, because a key can be a
-  conversation id (Codex's thread id); `session_detail` takes that handle,
+  backend and key under a secret it draws at start; `session_detail` takes
+  that handle,
   or a pid that is one session's own. A pid an agent shares between sessions
   (Codex's server) is said as such and names none of them. No tool takes the
   caller's id: the caller is its token. A hosted session's number is
   what `sessions_send` takes as the recipient.
-- `floti-sessions` is awareness, the caller's own title, peer messages,
-  notifications to the user, links to the caller's own servers, the past
-  sessions and the projects: it
-  waits on no session, reads none, stops or interrupts none, and returns no
-  part of any session's conversation. One write is `session_title`, which titles the
-  caller's own row (resolved from its token, never from an argument) with one
+- `floti-sessions` is awareness, reading any session's conversation, the
+  caller's own title, peer messages, notifications to the user, links to the
+  caller's own servers, the past sessions and the projects: it waits on no
+  session, and stops or interrupts none. One write is `session_title`, which
+  titles the caller's own row (resolved from its token, never from an argument) with one
   line of at most 60 characters, and refuses anything else; from a session's
   shell it is `floti session title <text>`, which reaches the family at
   `FLOTI_AGENT_SESSIONS_URL` with the session's token. Both are allowed at
@@ -369,17 +383,17 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   number (`floti session send --cancel <message> <number>`) takes it back
   while it waits. A sender takes back only its own, and is told where one it
   cannot take back stands.
-- An agent is never told a session's name that was made from its first prompt,
-  as a resume from History names one nobody titled: it goes by its agent's
-  title, or is "untitled" (`rows::name_for_agents`, the row's
-  `name_from_prompt`). The user's window shows the name.
+- An agent is told the name of a session that the user sees
+  (`rows::name_shown`, as `sessionLabel` has it): the name the user gave it,
+  else its agent's title for one that is no agent's child, else the name it
+  was started with.
 - `sessions_history` (`floti session history`) finds past sessions by title,
-  folder and date, newest first, an agent's children left out. Each has a
-  handle, `past` and ten hex digits, derived under a secret of the host's, so
-  it is good while the host runs and is not the conversation's id. Its title
-  is the name the user gave it, else its agent's; one with neither is
-  "untitled", because what History lists it by is its first prompt, and no
-  search matches that text.
+  folder and date, newest first, and with `search` by what was said in them,
+  as History's search does, with the first lines found in each. An agent's
+  children are listed only by a `search`, marked as another session's agent.
+  Each has a handle, `past` and ten hex digits, derived under a secret of the
+  host's, so it is good while the host runs. Its title is the one History
+  shows.
 - `sessions_resume` (`floti session resume`) does what Resume in History does,
   and a past session that runs already is only named. `sessions_rename`
   (`floti session rename`) is History's Rename; it refuses one that runs.
@@ -501,7 +515,8 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   `sessions_send`, and `agents_send` to a name that is not a child says so),
   nothing is typed into a parent, into a session waiting on a permission
   prompt or into a terminal a person has typed in since its last turn, and no
-  tool returns a transcript, argv or conversation id. A read
+  tool returns a session's argv. What a session said is read with
+  floti-sessions' `session_read`. A read
   returns the screen and up to 200 lines above it as plain text, and for a
   command child its recent output lines, while it runs and, as the last 40
   lines, after it has exited. A command child is a child like any other for

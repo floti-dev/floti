@@ -5,42 +5,23 @@
 //! says. It is apart from the family so that it can be unit tested on plain
 //! values - the tools themselves need two real sessions to say anything.
 //!
-//! # The rule this module exists to make structural
+//! # What the input types leave out
 //!
-//! **No answer may carry any part of another session's conversation** - not
-//! its transcript, not its prompts, not its output. That is the direct
-//! analogue of "a tool drives only the pages its own session opened": a tool
-//! that could read somebody else's conversation would be "Floti renders
-//! nothing for a live session" defeated sideways, the same way a screenshot of
-//! somebody else's page would have defeated the credential rule through a
-//! picture.
-//!
-//! A promise in a comment is not a mechanism, so the mechanism is the input
-//! type. [`HostedSessionFacts`] and [`HeldProcess`] are deliberately narrow,
-//! and the three fields they do **not** have are the ones a reasonable person
-//! would have added - the third, a child process's command line, is argued at
-//! [`HeldProcess`] itself:
+//! [`HostedSessionFacts`] and [`HeldProcess`] are deliberately narrow, and
+//! the fields they do **not** have are ones a reasonable person would have
+//! added - a child process's command line is argued at [`HeldProcess`]
+//! itself:
 //!
 //! - **No argv.** `SessionRecord.argv` is right there and the session's Details
-//!   prints it, so leaving it out looks like an oversight. Two independent
-//!   reasons it is not. A review session's argv carries its opening prompt
-//!   verbatim - the launch puts it in as the last positional - which is
-//!   another session's first user message. And every argv carries
+//!   prints it, so leaving it out looks like an oversight. Every argv carries
 //!   `--mcp-config <file>`, and that file holds **that session's bearer token
 //!   for this very endpoint**: handing it over would hand one session the
 //!   credential of another, which is the whole attribution rule undone. The
 //!   pane may print argv because the pane is the user looking at their own
 //!   machine. A tool is a different audience.
-//! - **No conversation id.** `conversation_id` is an identifier rather than
-//!   content, which is exactly why it is tempting. It is also the *filename*
-//!   of the transcript under `~/.claude/projects/<slug>/`, so answering with
-//!   it is handing over the map to the thing the rule forbids. It buys nothing
-//!   for the question these tools exist for - who is working where, so I can
-//!   stay out of their way - and resuming or addressing another session is
-//!   coordination, which is explicitly out of scope.
-//!
-//! A future change that wanted either would have to widen this type, which is
-//! where this comment is.
+//! - **No conversation id.** A handle ([`SessionHandles`]) names the session
+//!   for every tool, and `session_read` answers what was said in it and the
+//!   file it is in.
 //!
 //! # And the rule it inherits
 //!
@@ -62,11 +43,9 @@ mod tests;
 /// the session's backend and key, salted with a secret the host draws at its
 /// start, so the same session keeps its handle while the host runs.
 ///
-/// **Not the key itself**, because a key can be a conversation id: Codex's is
-/// its thread id, which is the name of the thread's rollout. A handle cannot
-/// be turned back into the key, or checked against a transcript's name, by
-/// anybody without the secret, which never leaves the host. A pid is no
-/// secret and is said as it is.
+/// **Not the key itself**, because backends key their sessions each in their
+/// own way, by a pid, a thread or a conversation, and a handle has one shape
+/// for all.
 #[derive(Clone)]
 pub struct SessionHandles {
     secret: [u8; 16],
@@ -173,13 +152,9 @@ pub struct HostedSessionFacts {
 /// the same shape for the same reasons rather than by inheritance from the
 /// pane:
 ///
-/// - A child process's command line can be **another conversation**. A
-///   subagent is `claude -p "<prompt>"`, and that prompt is on the process
-///   table. The rule says no prompts, and it does not stop applying because
-///   the prompt arrived via the operating system.
 /// - It can be a **credential**: a key passed as an argument, or a nested
 ///   session's own `--mcp-config` path, which is the argv trap exactly.
-/// - And it is **more than the question asked for**. What this tool exists
+/// - It is **more than the question asked for**. What this tool exists
 ///   to answer is "is somebody holding this tree" - a container up, a dev
 ///   server on 5173. `docker.exe` and the port say that. Which compose
 ///   project it is does not change whether an agent should stay out of the
@@ -403,9 +378,7 @@ fn caller_mark(is_caller: bool) -> &'static str {
 /// without the first somebody re-proposes the restriction and without the
 /// second it looks like laziness.
 ///
-/// What is withheld instead is the half that is the host's to withhold:
-/// nothing about a session the host did not start is invented, and nothing
-/// about any session's conversation is ever returned.
+/// Nothing about a session the host did not start is invented.
 ///
 /// It is the same rule `browser_tabs` established, arrived at from the other
 /// side: listing is not driving.
@@ -464,7 +437,7 @@ pub fn describe_session_listing(
 
     [
         head,
-        "No tool returns any part of another session’s conversation.".to_owned(),
+        "session_read reads what was said in any of them.".to_owned(),
         String::new(),
         // A blank line between blocks: this is read by a model in one lump of
         // text, and four sessions run together are four sessions somebody has
@@ -676,8 +649,7 @@ pub fn describe_session_gone(pid: u32) -> String {
 }
 
 /// Whether a terminal shows a background session now. Its job id is never
-/// said: it is the start of the session's conversation id, and the handle
-/// the agent's own `attach` and `logs` take.
+/// said: it is the handle the agent's own `attach` and `logs` take.
 fn shown_in(attached: bool) -> &'static str {
     if attached {
         "shown in a terminal now"

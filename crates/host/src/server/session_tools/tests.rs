@@ -4,7 +4,9 @@
 use std::sync::Mutex;
 
 use floti_protocol::BackendId;
-use floti_protocol::channels::sessions::SessionActivity;
+use floti_protocol::channels::sessions::{
+    ArchiveMessage, ArchiveRole, HistoryMatchLine, SessionActivity,
+};
 use serde_json::json;
 
 use super::*;
@@ -28,6 +30,8 @@ struct World {
     /// The past sessions, the session number each runs as, and what was done
     /// to one, by whom.
     past: Vec<(PastSession, Option<u64>)>,
+    /// Whose conversation was read, each.
+    read: Mutex<Vec<ReadOf>>,
     done: Mutex<Vec<(u64, String)>>,
     /// What the host shares, and what a profile or a workspace is refused for.
     shares: SharesState,
@@ -46,6 +50,7 @@ impl World {
             becomes: Mutex::new(ShareLink::Off),
             shared: Mutex::new(Vec::new()),
             past: Vec::new(),
+            read: Mutex::new(Vec::new()),
             done: Mutex::new(Vec::new()),
             shares: SharesState::default(),
             refused: None,
@@ -154,10 +159,32 @@ impl SessionsWorld for World {
         Ok((found, total))
     }
 
-    fn past_conversations(&self) -> Result<Vec<String>, String> {
+    fn conversation(
+        &self,
+        of: &ReadOf,
+        keep: &dyn Fn(&ConversationBlock) -> String,
+    ) -> Result<Recorded, String> {
+        lock(&self.read).push(of.clone());
+        let said = reading::archived(ArchiveMessage {
+            uuid: "b1".to_owned(),
+            role: ArchiveRole::User,
+            at: 1_000,
+            text: "count the seconds".to_owned(),
+            thinking: false,
+        });
+        Ok(Recorded {
+            name: "alpha".to_owned(),
+            backend: "claude-code".to_owned(),
+            kept: Kept::Archive,
+            parts: vec![(said.id.clone(), keep(&said))],
+        })
+    }
+
+    fn past_conversations(&self, children: bool) -> Result<Vec<String>, String> {
         Ok(self
             .past
             .iter()
+            .filter(|(past, _)| children || past.parent.is_none())
             .map(|(past, _)| past.conversation.clone())
             .collect())
     }
@@ -515,7 +542,7 @@ fn the_instructions_and_sessions_send_say_when_to_message_another_session_and_ke
     for limit in [
         "never typed over a person’s typing or into a permission prompt or dialog",
         "nothing interrupts it",
-        "Nothing of the other session is returned",
+        "Read what it says to it with session_read",
     ] {
         assert!(description.contains(limit), "{limit} in {description}");
     }
@@ -550,6 +577,7 @@ fn the_family_is_todays_floti_sessions_at_its_route_from_the_shared_table_and_of
             NOTIFY_USER,
             SHARE_LINK,
             SHARE_STOP,
+            SESSION_READ,
             SESSIONS_HISTORY,
             SESSIONS_RESUME,
             SESSIONS_RENAME,
@@ -566,6 +594,7 @@ fn the_family_is_todays_floti_sessions_at_its_route_from_the_shared_table_and_of
             "floti session notify",
             "floti session share",
             "floti session unshare",
+            "floti session read",
             "floti session history",
             "floti session resume",
             "floti session rename",
@@ -662,32 +691,43 @@ async fn sessions_send_refuses_a_missing_number_or_text_and_a_token_with_no_sess
 /// A session that ran and is not running, one that runs, and one nobody
 /// titled.
 fn world_with_a_past() -> World {
-    let past = |conversation: &str, title: Option<&str>, running| {
+    let past = |conversation: &str, title: &str, running| {
         (
             PastSession {
                 conversation: conversation.to_owned(),
-                title: title.map(str::to_owned),
+                title: title.to_owned(),
                 folder: "/work/alpha".to_owned(),
                 last_at: 1_000,
                 backend: "claude-code".to_owned(),
                 agent: None,
                 resumable: true,
+                parent: None,
+                matches: Vec::new(),
+                match_count: 0,
             },
             running,
         )
     };
+    let mut child = past("conversation-child", "count the seconds", None);
+    child.0.parent = Some("conversation-ended".to_owned());
+    child.0.matches = vec![HistoryMatchLine {
+        uuid: "b1".to_owned(),
+        at: 1_000,
+        text: "count\nthe seconds".to_owned(),
+    }];
+    child.0.match_count = 3;
     World {
         past: vec![
-            past("conversation-ended", Some("Billing export"), None),
-            past("conversation-live", Some("Search"), Some(12)),
-            past("conversation-bare", None, None),
+            past("conversation-ended", "Billing export", None),
+            past("conversation-live", "Search", Some(12)),
+            child,
         ],
         ..World::new(true)
     }
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn past_sessions_are_listed_by_handle_with_no_conversation_or_its_id() {
+async fn past_sessions_are_listed_by_handle_with_what_was_found_in_each() {
     let tools = SessionTools::new();
     tools.answer_from(Arc::new(world_with_a_past()) as Arc<dyn SessionsWorld>);
     let (failed, text) = ask(&tools, Some(9), SESSIONS_HISTORY, json!({})).await;
@@ -698,8 +738,62 @@ async fn past_sessions_are_listed_by_handle_with_no_conversation_or_its_id() {
         "{text}"
     );
     assert!(text.contains("runs now, session number 12"), "{text}");
-    assert!(text.contains("  untitled\n"), "{text}");
+    assert!(
+        text.contains("another session's agent\n    1970-01-01T00:00:01.000Z  count the seconds\n    and 2 more"),
+        "{text}"
+    );
     assert!(!text.contains("conversation-"), "{text}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conversation_is_read_by_a_number_a_listed_handle_or_a_past_one() {
+    let tools = SessionTools::new();
+    let outside = LiveSession {
+        host_session_id: None,
+        key: Some("elsewhere".to_owned()),
+        ..World::session()
+    };
+    let world = Arc::new(World {
+        outside: vec![outside.clone()],
+        ..world_with_a_past()
+    });
+    tools.answer_from(Arc::clone(&world) as Arc<dyn SessionsWorld>);
+    for (arguments, of) in [
+        (json!({ "session": 40 }), ReadOf::Session(40)),
+        (
+            json!({ "session": HANDLES.of(&World::session()) }),
+            ReadOf::Session(7),
+        ),
+        (
+            json!({ "session": HANDLES.of(&outside) }),
+            ReadOf::Elsewhere(Box::new(outside.clone())),
+        ),
+        // An agent's child is read as any other.
+        (
+            json!({ "past": HANDLES.of_past("conversation-child") }),
+            ReadOf::Past("conversation-child".to_owned()),
+        ),
+    ] {
+        let (failed, text) = ask(&tools, Some(9), SESSION_READ, arguments).await;
+        assert!(!failed, "{text}");
+        assert!(
+            text.ends_with("**User** 1970-01-01T00:00:01Z\ncount the seconds"),
+            "{text}"
+        );
+        assert_eq!(lock(&world.read).pop(), Some(of));
+    }
+    for (arguments, says) in [
+        (json!({}), "Give session"),
+        (json!({ "session": "0123456789" }), "0123456789"),
+        (
+            json!({ "past": "0123456789" }),
+            "No past session has that handle",
+        ),
+    ] {
+        let (failed, text) = ask(&tools, Some(9), SESSION_READ, arguments).await;
+        assert!(failed && text.contains(says), "{text}");
+    }
+    assert!(lock(&world.read).is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -746,6 +840,12 @@ async fn a_past_session_is_resumed_and_renamed_by_its_handle_for_the_tokens_sess
             SESSIONS_RESUME,
             json!({ "past": "0123456789" }),
             "No past session has that handle",
+        ),
+        (
+            Some(9),
+            SESSIONS_RESUME,
+            json!({ "past": HANDLES.of_past("conversation-child") }),
+            "started by another as its agent",
         ),
         (Some(9), SESSIONS_RESUME, json!({}), "Give the past session"),
         (

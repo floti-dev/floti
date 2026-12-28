@@ -1,16 +1,16 @@
 {
   "name": "floti-sessions",
   "path": "/mcp/sessions",
-  "instructions": "These tools tell you what other agent sessions are running on this machine, so you can stay out of their way - two sessions in one working tree is the thing they exist to prevent - let you title your own session, and let you message another session Floti hosts. Looking is read-only, and no tool will ever return any part of another session’s conversation. When the user asks you to message, brief or ask another session, or your work needs another session’s help, call sessions_send. It types your text into another live session as its next turn, under a line naming you as its sender, once that session can take a turn: never over a person’s typing and never into a dialog. Nothing here reads, stops, waits on or interrupts a session. To bring back earlier work, sessions_history finds past sessions and sessions_resume reopens one as the user's own. Reach your own agents with agents_send and the session that started you with agents_report. Check sessions_list before starting long work in a directory. Once you know what this session is for, give it a title with session_title, and give it a new one when the work changes. To give the user a link to a page or server you run, or to an artifact, which opens on their other devices, call share_link.",
+  "instructions": "These tools tell you what other agent sessions are running on this machine, so you can stay out of their way - two sessions in one working tree is the thing they exist to prevent - let you title your own session, let you read what was said in any session, and let you message another session Floti hosts. Looking is read-only. session_read reads the conversation of any session, running, ended or past, whoever started it: use it to see what another session did, decided or found. When the user asks you to message, brief or ask another session, or your work needs another session’s help, call sessions_send. It types your text into another live session as its next turn, under a line naming you as its sender, once that session can take a turn: never over a person’s typing and never into a dialog. Nothing here stops, waits on or interrupts a session. To bring back earlier work, sessions_history finds past sessions, by what was said in them too, and sessions_resume reopens one as the user's own. Reach your own agents with agents_send and the session that started you with agents_report. Check sessions_list before starting long work in a directory. Once you know what this session is for, give it a title with session_title, and give it a new one when the work changes. To give the user a link to a page or server you run, or to an artifact, which opens on their other devices, call share_link.",
   "tools": [
     {
       "name": "sessions_list",
-      "description": "Every agent session running on this machine right now - what it is called, which directory it is working in, whether it is busy, idle or waiting on the user, and how long it has been that way. Sessions started outside Floti are listed too, because one of those holds a working tree exactly as hard as one Floti hosts does. Read-only: this tells you what is happening and gives you no way to affect it, and it never returns any part of another session’s conversation. Worth calling before you start long work in a directory somebody else may already be in.",
+      "description": "Every agent session running on this machine right now - what it is called, which directory it is working in, whether it is busy, idle or waiting on the user, and how long it has been that way. Sessions started outside Floti are listed too, because one of those holds a working tree exactly as hard as one Floti hosts does. Read-only: this tells you what is happening and gives you no way to affect it. session_read reads what was said in one. Worth calling before you start long work in a directory somebody else may already be in.",
       "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
     },
     {
       "name": "session_detail",
-      "description": "What one session is working in and what it is holding: its working directory, the branch it started on, the profile it was launched from, the processes running under it and the ports those are listening on. Pass session from sessions_list, or a pid that is one session's own, or neither for your own session. For a session Floti did not start there is nothing beyond what sessions_list already showed, and it says so. Read-only, and it never returns any part of another session’s conversation - not its transcript, not its prompts, not its output, and not the arguments it was launched with.",
+      "description": "What one session is working in and what it is holding: its working directory, the branch it started on, the profile it was launched from, the processes running under it and the ports those are listening on. Pass session from sessions_list, or a pid that is one session's own, or neither for your own session. For a session Floti did not start there is nothing beyond what sessions_list already showed, and it says so. Read-only. What was said in it is session_read’s, and the arguments it was launched with are not told.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -43,7 +43,7 @@
     },
     {
       "name": "sessions_send",
-      "description": "Use this when the user asks you to message, brief or ask another session, or when your work needs another session’s help. Sends another session Floti hosts a message: your text is typed into its terminal as its next turn, under one line saying it is from you (your name and session number) and that you are another agent session, not its user. Pass its session number: the number after \"session number\" in sessions_list and session_detail. The text waits in that session’s queue until it can take a turn - never typed over a person’s typing or into a permission prompt or dialog, and kept across a Floti restart - and nothing interrupts it. The answer says whether it was delivered or is queued, why, and its message number: pass that in cancel to take it back while it waits. With wait true the call holds until it is delivered or cannot be. An ended or unknown number is refused and never sent to another session. Your own agents are reached with agents_send, and the session that started you with agents_report. Nothing of the other session is returned: not its transcript, not its screen.",
+      "description": "Use this when the user asks you to message, brief or ask another session, or when your work needs another session’s help. Sends another session Floti hosts a message: your text is typed into its terminal as its next turn, under one line saying it is from you (your name and session number) and that you are another agent session, not its user. Pass its session number: the number after \"session number\" in sessions_list and session_detail. The text waits in that session’s queue until it can take a turn - never typed over a person’s typing or into a permission prompt or dialog, and kept across a Floti restart - and nothing interrupts it. The answer says whether it was delivered or is queued, why, and its message number: pass that in cancel to take it back while it waits. With wait true the call holds until it is delivered or cannot be. An ended or unknown number is refused and never sent to another session. Your own agents are reached with agents_send, and the session that started you with agents_report. Read what it says to it with session_read.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -128,11 +128,27 @@
       }
     },
     {
-      "name": "sessions_history",
-      "description": "Past sessions, newest first: each with a handle, its title, folder, when it was last active, and whether it can be resumed. Give any of title, folder, since and until to narrow them. Nothing said in a session is searched or returned, so one nobody titled is \"untitled\".",
+      "name": "session_read",
+      "description": "Reads the conversation of any session, running, ended or past, whichever agent runs it and whoever started it. Answers its newest part: who spoke and when, what they said in full, and each tool call as one line. Give before, from the answer, for the part before it, or search for the places a text is found. It also names the file the conversation is in, which you may read with your own tools. The session is not disturbed.",
       "inputSchema": {
         "type": "object",
         "properties": {
+          "session": { "type": "string", "description": "Its session number, or its handle after \"session\", from sessions_list." },
+          "past": { "type": "string", "description": "Or a past one's handle from sessions_history." },
+          "output": { "type": "boolean", "description": "Also what each tool call printed." },
+          "before": { "type": "string", "description": "The place an earlier answer gave." },
+          "search": { "type": "string", "description": "A text to find in it." }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "sessions_history",
+      "description": "Past sessions, newest first: each with a handle, its title, folder, when it was last active, and whether it can be resumed. Give any of search, title, folder, since and until to narrow them. search looks in what was said, and gives the first lines found; session_read with the same search gives every place.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "search": { "type": "string", "description": "Words one of its messages holds." },
           "title": { "type": "string", "description": "Part of its title." },
           "folder": { "type": "string", "description": "Part of its folder's path." },
           "since": { "type": "string", "description": "Last active on or after this day (2026-12-24) or time." },
@@ -144,7 +160,7 @@
     },
     {
       "name": "sessions_resume",
-      "description": "Resumes a past session as the user's own, when they ask for it: it goes on where it stopped, in its folder, in no wider a permission mode than yours. It is not your agent: you do not read, stop or wait on it, but can sessions_send to it. One that already runs is only named.",
+      "description": "Resumes a past session as the user's own, when they ask for it: it goes on where it stopped, in its folder, in no wider a permission mode than yours. It is not your agent: you do not stop or wait on it, but can session_read it and sessions_send to it. One that already runs is only named.",
       "inputSchema": {
         "type": "object",
         "properties": {

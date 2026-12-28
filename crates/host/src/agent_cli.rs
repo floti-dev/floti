@@ -40,9 +40,9 @@
 //! `sessions_send` tool does, and `floti session notify <text>` sends the user
 //! a notification, as its `notify_user` tool does, and `floti session share
 //! <port>` and `floti session unshare <port>` make and end a link to a server
-//! of its own, as `share_link` and `share_stop` do. `floti session history`,
-//! `resume`, `rename`, `projects`, `profiles` and `workspace` are
-//! `sessions_history`, `sessions_resume`, `sessions_rename`, `projects_list`,
+//! of its own, as `share_link` and `share_stop` do. `floti session read`,
+//! `history`, `resume`, `rename`, `projects`, `profiles` and `workspace` are
+//! `session_read`, `sessions_history`, `sessions_resume`, `sessions_rename`, `projects_list`,
 //! `profiles` and `workspace_create`. All are the floti-sessions family at
 //! `FLOTI_AGENT_SESSIONS_URL`, with the same token. Several words are one
 //! title or one text, so an unquoted one works as a quoted one does.
@@ -73,7 +73,7 @@ pub const TOKEN_VAR: &str = "FLOTI_AGENT_TOKEN";
 pub const SESSIONS_URL_VAR: &str = "FLOTI_AGENT_SESSIONS_URL";
 
 /// What `floti session` accepts.
-pub const SESSION_USAGE: &str = "usage: floti session title <text>\n       floti session send [--wait] <session number> [--] <text>\n       floti session send --cancel <message> <session number>\n       floti session notify [--asked] [--] <text>\n       floti session share [--public] <port>|--artifact <id>\n       floti session unshare <port>|--artifact <id>\n       floti session history [--folder <text>] [--since <day>] [--until <day>] [--limit <n>] [<title>]\n       floti session resume <past>\n       floti session rename <past> <name>\n       floti session projects [--rescan]\n       floti session profiles [save <name> [--<choice> <value>]... | delete <name>]\n       floti session workspace <folder> [--template <name>]";
+pub const SESSION_USAGE: &str = "usage: floti session title <text>\n       floti session send [--wait] <session number> [--] <text>\n       floti session send --cancel <message> <session number>\n       floti session notify [--asked] [--] <text>\n       floti session share [--public] <port>|--artifact <id>\n       floti session unshare <port>|--artifact <id>\n       floti session read [--output] [--before <place>] [--search <text>] <session number>|past <past>\n       floti session history [--search <text>] [--folder <text>] [--since <day>] [--until <day>] [--limit <n>] [<title>]\n       floti session resume <past>\n       floti session rename <past> <name>\n       floti session projects [--rescan]\n       floti session profiles [save <name> [--<choice> <value>]... | delete <name>]\n       floti session workspace <folder> [--template <name>]";
 
 /// What `floti agent` accepts.
 pub const USAGE: &str = "usage: floti agent start --task <text> [--agent <name>] [--backend <id>] [--folder <path>] [--profile <name>] [--name <name>] [--worktree <name>] [--model <model>] [--effort <level>] [--outlive] [--can-start] [--wait] [--json]\n       floti agent start --resume <name> --task <text> [--model <model>] [--effort <level>] [--wait] [--json]\n       floti agent start --standalone --task <text> [the same choices but --outlive, --can-start and --wait] [--json]\n       floti agent send [--interrupt] [--wait] [--json] <name> [--] <text>\n       floti agent send --interrupt [--json] <name>\n       floti agent send --cancel <message> [--json] <name>\n       floti agent rename [--json] <name> <new name>\n       floti agent read [--lines <n>] [--json] <name>\n       floti agent run [--name <name>] [--wait] [--json] -- <command...>\n       floti agent wait [--all] [--background] [--json] [<name>...]\n       floti agent stop [--keep] [--json] <name>";
@@ -245,6 +245,8 @@ pub enum SessionCommand {
         on: bool,
         public: bool,
     },
+    /// `floti session read`: the arguments of `session_read`.
+    Read(Value),
     /// `floti session history`: the past sessions that match.
     History(Look),
     /// `floti session resume`: a past session, by its handle.
@@ -274,6 +276,7 @@ pub enum SessionCommand {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Look {
     pub title: Option<String>,
+    pub search: Option<String>,
     pub folder: Option<String>,
     pub since: Option<String>,
     pub until: Option<String>,
@@ -587,7 +590,7 @@ pub fn run(command: &Command) -> u8 {
 /// A sentence naming what is missing or not understood.
 pub fn parse_session(args: &[String]) -> Result<SessionCommand, String> {
     let Some((subcommand, rest)) = args.split_first() else {
-        return Err("Say what to do: title, send, notify, share, unshare, history, resume, rename, projects, profiles or workspace.".to_owned());
+        return Err("Say what to do: title, send, notify, share, unshare, read, history, resume, rename, projects, profiles or workspace.".to_owned());
     };
     match subcommand.as_str() {
         "title" => {
@@ -643,6 +646,7 @@ pub fn parse_session(args: &[String]) -> Result<SessionCommand, String> {
                 };
             Ok(SessionCommand::Share { of, on, public })
         }
+        "read" => parse_session_read(rest).map(SessionCommand::Read),
         "history" => parse_history(rest).map(SessionCommand::History),
         "resume" => {
             let past = words_of(rest);
@@ -743,6 +747,47 @@ fn words_of(words: &[String]) -> String {
 const PAST_SHAPE: &str =
     "Give the past session's handle, as floti session history prints it after \"past\".";
 
+/// The arguments of `session_read`: the options, and a session number or
+/// handle, or `past` and a past session's handle.
+fn parse_session_read(args: &[String]) -> Result<Value, String> {
+    let mut asked = serde_json::Map::new();
+    let mut named = Vec::new();
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let (flag, inline) = match arg.split_once('=') {
+            Some((flag, value)) if flag.starts_with("--") => (flag, Some(value.to_owned())),
+            _ => (arg.as_str(), None),
+        };
+        match flag {
+            "--output" if inline.is_none() => {
+                asked.insert("output".to_owned(), json!(true));
+            }
+            "--before" | "--search" => {
+                let value = inline
+                    .or_else(|| args.next().cloned())
+                    .ok_or_else(|| format!("{flag} needs a value."))?;
+                asked.insert(flag.trim_start_matches('-').to_owned(), json!(value));
+            }
+            flag if flag.starts_with("--") => {
+                return Err(format!("`{flag}` is not a floti session read option."));
+            }
+            word => named.push(word),
+        }
+    }
+    let (key, which) = match named[..] {
+        ["past", which] => ("past", which),
+        [which] | ["session", which] => ("session", which),
+        _ => {
+            return Err(
+                "Give one session: its number from sessions_list, or past and a handle from floti session history."
+                    .to_owned(),
+            );
+        }
+    };
+    asked.insert(key.to_owned(), json!(which));
+    Ok(Value::Object(asked))
+}
+
 /// The options, and every other word as a part of the title.
 fn parse_history(args: &[String]) -> Result<Look, String> {
     let mut look = Look::default();
@@ -760,6 +805,7 @@ fn parse_history(args: &[String]) -> Result<Look, String> {
                 .ok_or_else(|| format!("{flag} needs a value."))
         };
         match flag {
+            "--search" => look.search = Some(value()?),
             "--folder" => look.folder = Some(value()?),
             "--since" => look.since = Some(value()?),
             "--until" => look.until = Some(value()?),
@@ -840,6 +886,9 @@ pub fn run_session(command: &SessionCommand) -> u8 {
             SessionCommand::Share { of, on, public } => {
                 execute_share(of, *on, *public, &url, &token)
             }
+            SessionCommand::Read(asked) => {
+                execute_session("session_read", asked.clone(), &url, &token)
+            }
             SessionCommand::History(look) => {
                 execute_session("sessions_history", history_arguments(look), &url, &token)
             }
@@ -882,6 +931,7 @@ fn history_arguments(look: &Look) -> Value {
     let mut arguments = serde_json::Map::new();
     for (key, value) in [
         ("title", &look.title),
+        ("search", &look.search),
         ("folder", &look.folder),
         ("since", &look.since),
         ("until", &look.until),
@@ -1433,6 +1483,8 @@ pub(crate) mod tests {
             "--folder",
             "floti",
             "--since=2026-12-24",
+            "--search",
+            "refund rule",
             "--limit",
             "5",
         ]));
@@ -1442,7 +1494,8 @@ pub(crate) mod tests {
         assert_eq!(
             history_arguments(&look),
             json!({
-                "title": "billing export", "folder": "floti", "since": "2026-12-24", "limit": 5
+                "title": "billing export", "folder": "floti", "since": "2026-12-24",
+                "search": "refund rule", "limit": 5
             })
         );
         assert_eq!(
@@ -1511,6 +1564,38 @@ pub(crate) mod tests {
             &["profiles", "save", "Release", "--mcp", "x"],
             &["workspace"],
             &["send", "--cancel", "31", "12", "text"],
+        ] {
+            assert!(parse_session(&args(bad)).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_conversation_is_read_from_the_shell_by_number_handle_or_past_handle() {
+        for (given, asked) in [
+            (&["12"][..], json!({ "session": "12" })),
+            (
+                &["session", "01a2b3c4d5", "--before", "u1:0@400"],
+                json!({ "session": "01a2b3c4d5", "before": "u1:0@400" }),
+            ),
+            (
+                &["--output", "past", "01a2b3c4d5", "--search=the refund"],
+                json!({ "past": "01a2b3c4d5", "output": true, "search": "the refund" }),
+            ),
+        ] {
+            let command: Vec<&str> = std::iter::once("read")
+                .chain(given.iter().copied())
+                .collect();
+            assert_eq!(
+                parse_session(&args(&command)),
+                Ok(SessionCommand::Read(asked))
+            );
+        }
+        for bad in [
+            &["read"][..],
+            &["read", "1", "2"],
+            &["read", "1", "--before"],
+            &["read", "1", "--output=yes"],
+            &["read", "1", "--all"],
         ] {
             assert!(parse_session(&args(bad)).is_err(), "{bad:?}");
         }

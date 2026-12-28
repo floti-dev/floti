@@ -931,6 +931,7 @@ async fn s9_switching_floti_sessions_off_takes_its_route_away_at_once_and_on_giv
             "notify_user",
             "share_link",
             "share_stop",
+            "session_read",
             "sessions_history",
             "sessions_resume",
             "sessions_rename",
@@ -1267,8 +1268,8 @@ async fn s14_s16_s19_s22_s23_sessions_see_every_live_session_and_nothing_of_anot
     assert!(detail.contains(waiting), "{detail}");
     client.type_into(1, b"y\r").await;
 
-    // S22: nothing of another session's conversation or launch, in any
-    // answer to any session.
+    // S22: the listing and the detail say nothing of what was said in a
+    // session or how it was launched, and no answer holds a token.
     let history = std::fs::read_to_string(world.claude.join("history.jsonl")).unwrap_or_default();
     eventually("beta's first message is in its history", async || {
         let history =
@@ -1835,15 +1836,16 @@ async fn s13_the_browser_tools_route_refuses_as_the_desktops_listener_does_and_o
 }
 
 /// What floti-sessions lets a launch do without asking: title itself, message
-/// another session, notify the user, share a server of its own and stop, look
-/// in History and at the projects, resume and rename a past session, save a
+/// another session, notify the user, share a server of its own and stop, read
+/// any conversation, look in History and at the projects, resume and rename a past session, save a
 /// profile and make a workspace, by its tools and from its shell, each a rule of its own.
-const SESSION_RULES: [&str; 22] = [
+const SESSION_RULES: [&str; 24] = [
     "mcp__floti-sessions__session_title",
     "mcp__floti-sessions__sessions_send",
     "mcp__floti-sessions__notify_user",
     "mcp__floti-sessions__share_link",
     "mcp__floti-sessions__share_stop",
+    "mcp__floti-sessions__session_read",
     "mcp__floti-sessions__sessions_history",
     "mcp__floti-sessions__sessions_resume",
     "mcp__floti-sessions__sessions_rename",
@@ -1855,6 +1857,7 @@ const SESSION_RULES: [&str; 22] = [
     "Bash(floti session notify:*)",
     "Bash(floti session share:*)",
     "Bash(floti session unshare:*)",
+    "Bash(floti session read:*)",
     "Bash(floti session history:*)",
     "Bash(floti session resume:*)",
     "Bash(floti session rename:*)",

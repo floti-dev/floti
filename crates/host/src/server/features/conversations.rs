@@ -25,7 +25,8 @@
 //! `session:tasks`, what the agent has running in the background, is served
 //! from here too and looked at in [`super::background`].
 //!
-//! These are for the user's own clients. No agent tool reads them.
+//! These are for the user's own clients. An agent reads a conversation with
+//! `session_read` (`server/session_tools/reading.rs`), from the same records.
 
 use std::path::PathBuf;
 use std::sync::Arc;

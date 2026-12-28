@@ -17,17 +17,21 @@
 //! A third shares a server of the caller's own family, or an artifact, on the
 //! user's tailnet, while the user has sharing on, or for anybody when a public
 //! link is asked for (`share_link`, `share_stop`).
-//! Nothing here reads another session's screen, stops or interrupts one, or
+//! Nothing here stops or interrupts one, or
 //! hands one work through anything but that text, and a sender takes back only
 //! its own message while it waits.
 //!
-//! **The past sessions** ([`past`]) are found by title, folder and date,
-//! resumed as the user's own and renamed, as the user does in History.
+//! **The past sessions** ([`past`]) are found by title, folder, date and what
+//! was said in them, resumed as the user's own and renamed, as the user does
+//! in History.
 //!
-//! **No answer carries any part of another session's conversation.** The
-//! mechanism is [`crate::session::describe`]'s input types, which have no
-//! field for argv, a conversation id or a child's command line; this module
-//! builds those inputs field by field and is the only way a tool reaches them.
+//! **Any session's conversation is read** ([`reading`]), whoever started it
+//! and whether it runs or not.
+//!
+//! **No answer carries a session's argv or a child's command line**, which
+//! can hold a token. The mechanism is [`crate::session::describe`]'s input
+//! types, which have no field for them; this module builds those inputs field
+//! by field and is the only way a tool reaches them.
 //!
 //! **Nothing here reads anything a second time.** Every fact comes from what
 //! the host already keeps: the activity pass's machine-wide listing, re-read
@@ -48,8 +52,10 @@
 
 mod making;
 mod past;
+mod reading;
 
 pub(crate) use past::past_named;
+use reading::{Kept, ReadOf, Recorded};
 #[cfg(test)]
 mod tests;
 
@@ -60,7 +66,9 @@ use std::sync::{Arc, LazyLock, OnceLock, Weak};
 use std::time::Duration;
 
 use floti_protocol::channels::sessions::Profile;
-use floti_protocol::channels::sessions::{LiveSession, SessionResources, SessionsOverview};
+use floti_protocol::channels::sessions::{
+    ArchiveSessionState, ConversationBlock, LiveSession, SessionResources, SessionsOverview,
+};
 use floti_protocol::channels::shares::{SharePhase, ShareSource, SharesState};
 use floti_protocol::channels::workspace::{CachedProject, CreateWorkspaceOutcome};
 use serde::Deserialize;
@@ -74,13 +82,16 @@ use super::features::{
 };
 use super::hosted::{
     AgentDid, Hosted, OwnResumed, PeerSent, PeerState, ProfileWish, SendPeer, TakeBack, WaitCut,
-    judged, may_delete, session_id,
+    history_title, judged, may_delete, session_id,
 };
 use super::records;
+use crate::agent::AgentBackend;
 use crate::agent::transcript::parse_instant;
 use crate::agent_tools::{
     CallToolResult, Caller, ContentBlock, JsonObject, Tool, ToolFamily, ToolFuture,
 };
+use crate::conversation;
+use crate::history::archive;
 use crate::history::index::{PastQuery, PastSession};
 use crate::push::Unsent;
 use crate::session::SessionId;
@@ -124,6 +135,7 @@ const SESSIONS_SEND: &str = "sessions_send";
 const NOTIFY_USER: &str = "notify_user";
 const SHARE_LINK: &str = "share_link";
 const SHARE_STOP: &str = "share_stop";
+const SESSION_READ: &str = "session_read";
 const SESSIONS_HISTORY: &str = "sessions_history";
 const SESSIONS_RESUME: &str = "sessions_resume";
 const SESSIONS_RENAME: &str = "sessions_rename";
@@ -151,6 +163,9 @@ pub(crate) const NOTIFY_COMMAND: &str = "floti session notify";
 /// shell: two, so that each has an allow rule of its own.
 pub(crate) const SHARE_COMMAND: &str = "floti session share";
 pub(crate) const UNSHARE_COMMAND: &str = "floti session unshare";
+
+/// The command that runs `session_read` from a session's shell.
+pub(crate) const READ_COMMAND: &str = "floti session read";
 
 /// The commands that run `sessions_history`, `sessions_resume`,
 /// `sessions_rename` and `projects_list` from a session's shell.
@@ -183,6 +198,9 @@ const STILL_STARTING: &str =
 /// session behind it.
 const NO_LIVE_SESSION: &str = "Floti has no live session for this token, which should not happen while your session is running. Call sessions_list to see what it does have.";
 
+/// The answer for a session whose program keeps no conversation Floti reads.
+const NOT_READ: &str = "That session's program keeps no conversation Floti can read.";
+
 /// What one processes-and-ports pass answers, as a future the world can box.
 pub(crate) type PassFuture<'a> = Pin<Box<dyn Future<Output = Vec<SessionResources>> + Send + 'a>>;
 
@@ -201,7 +219,7 @@ pub(crate) trait SessionsWorld: Send + Sync + 'static {
     fn overview(&self) -> Option<SessionsOverview>;
 
     /// The host's own facts for one of its sessions, built field by field
-    /// with no argv and no conversation id. Blocking: it reads the store.
+    /// with no argv. Blocking: it reads the store.
     fn facts_for(&self, host_session_id: u64) -> Option<HostedSessionFacts>;
 
     /// One processes-and-ports pass, taken for this call and no longer.
@@ -227,8 +245,17 @@ pub(crate) trait SessionsWorld: Send + Sync + 'static {
     /// Blocking: it reads the store.
     fn past(&self, query: &PastQuery) -> Result<(Vec<PastSession>, u32), String>;
 
-    /// The conversation of every past session. Blocking.
-    fn past_conversations(&self) -> Result<Vec<String>, String>;
+    /// The conversation of every past session; `children` with those an agent
+    /// started for itself. Blocking.
+    fn past_conversations(&self, children: bool) -> Result<Vec<String>, String>;
+
+    /// The conversation `of` names, with what `keep` makes of each block.
+    /// Blocking: it reads the agent's record.
+    fn conversation(
+        &self,
+        of: &ReadOf,
+        keep: &dyn Fn(&ConversationBlock) -> String,
+    ) -> Result<Recorded, String>;
 
     /// The number of the session `conversation` is in now. Blocking.
     fn runs_as(&self, conversation: &str) -> Result<Option<u64>, String>;
@@ -356,7 +383,8 @@ impl ToolFamily for SessionTools {
     /// user, as much as they want to hear. `share_link` shares only a server of
     /// the caller's own family or an artifact, which every session has alike,
     /// and only while the user has sharing on, and
-    /// `share_stop` ends that. What `sessions_history` and `projects_list`
+    /// `share_stop` ends that. `session_read` changes nothing. What
+    /// `sessions_history` and `projects_list`
     /// answer the user's own window lists, and `sessions_resume` and
     /// `sessions_rename` do what the user asked for, held to the caller's
     /// permission mode and shown to them. `profiles` saves none that gives more
@@ -372,6 +400,7 @@ impl ToolFamily for SessionTools {
         allowed.push(NOTIFY_USER.to_owned());
         allowed.push(SHARE_LINK.to_owned());
         allowed.push(SHARE_STOP.to_owned());
+        allowed.push(SESSION_READ.to_owned());
         allowed.push(SESSIONS_HISTORY.to_owned());
         allowed.push(SESSIONS_RESUME.to_owned());
         allowed.push(SESSIONS_RENAME.to_owned());
@@ -388,6 +417,7 @@ impl ToolFamily for SessionTools {
             NOTIFY_COMMAND,
             SHARE_COMMAND,
             UNSHARE_COMMAND,
+            READ_COMMAND,
             HISTORY_COMMAND,
             RESUME_COMMAND,
             RENAME_COMMAND,
@@ -424,6 +454,7 @@ impl ToolFamily for SessionTools {
                 NOTIFY_USER => notify(world, me, &arguments).await,
                 SHARE_LINK => share(world, me, &arguments, true).await,
                 SHARE_STOP => share(world, me, &arguments, false).await,
+                SESSION_READ => reading::read(world, &arguments).await,
                 SESSIONS_HISTORY => past::history(world, &arguments).await,
                 SESSIONS_RESUME => past::resume(world, me, &arguments).await,
                 SESSIONS_RENAME => past::rename(world, me, &arguments).await,
@@ -1047,7 +1078,7 @@ impl SessionsWorld for HostWorld {
         let hosted = self.hosted.upgrade()?;
         for session in &mut overview.sessions {
             if let Some(id) = session.host_session_id {
-                session.name = hosted.name_for_agents(id);
+                session.name = hosted.name_shown(id);
             }
         }
         Some(overview)
@@ -1063,9 +1094,8 @@ impl SessionsWorld for HostWorld {
                 .ok()
                 .flatten()
         });
-        // Field by field, and argv and the conversation id are not fields:
-        // see `HostedSessionFacts` for why each would hand over another
-        // session's conversation or its token.
+        // Field by field, and argv is not one: see `HostedSessionFacts` for
+        // why it would hand over another session's token.
         Some(HostedSessionFacts {
             host_session_id: record.id,
             branch: record.branch,
@@ -1118,8 +1148,92 @@ impl SessionsWorld for HostWorld {
         self.past.past(query)
     }
 
-    fn past_conversations(&self) -> Result<Vec<String>, String> {
-        self.past.past_conversations()
+    fn past_conversations(&self, children: bool) -> Result<Vec<String>, String> {
+        self.past.past_conversations(children)
+    }
+
+    fn conversation(
+        &self,
+        of: &ReadOf,
+        keep: &dyn Fn(&ConversationBlock) -> String,
+    ) -> Result<Recorded, String> {
+        let hosted = self
+            .hosted
+            .upgrade()
+            .ok_or_else(|| STILL_STARTING.to_owned())?;
+        let backend_of = |id| {
+            let mut backends = hosted.backends().iter();
+            backends.find(|backend| backend.id() == id).cloned()
+        };
+        let (name, id, backend, conversation) = match of {
+            ReadOf::Session(session) => {
+                let source = hosted.conversation_of(*session)?;
+                let record = session_id(*session)
+                    .and_then(|id| hosted.record(id).ok())
+                    .ok_or(NOT_READ)?;
+                let name = hosted.name_shown(*session).unwrap_or(record.name);
+                (name, record.backend, source.backend, source.conversation)
+            }
+            ReadOf::Past(conversation) => {
+                let history = records::read_history_session(&hosted.ledger().store(), conversation)
+                    .map_err(|err| err.to_string())?
+                    .ok_or("That session is no longer in History.")?;
+                let id = history.backend.clone();
+                let backend = backend_of(&id);
+                (
+                    history_title(history),
+                    id,
+                    backend,
+                    Some(conversation.clone()),
+                )
+            }
+            ReadOf::Elsewhere(listed) => {
+                let name = listed
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| "(unnamed)".to_owned());
+                let id = listed.backend.clone();
+                let backend = backend_of(&id);
+                (name, id, backend, listed.conversation_id.clone())
+            }
+        };
+        let backend = backend
+            .filter(|backend: &Arc<dyn AgentBackend>| backend.live_conversations().is_some());
+        let recorded = |kept, parts| Recorded {
+            name,
+            backend: id.as_str().to_owned(),
+            kept,
+            parts,
+        };
+        let Some(conversation) = conversation else {
+            return match (of, &backend) {
+                (ReadOf::Session(_), None) => Err(NOT_READ.to_owned()),
+                _ => Ok(recorded(Kept::Nowhere, Vec::new())),
+            };
+        };
+        if let Some(backend) = &backend
+            && let Some(whole) = conversation::whole(backend, &conversation, keep)
+                .map_err(|err| format!("The conversation could not be read: {err}"))?
+        {
+            return Ok(recorded(Kept::File(whole.file), whole.blocks));
+        }
+        let archived =
+            archive::read_conversation(hosted.ledger().store().connection(), &conversation)
+                .map_err(|err| err.to_string())?;
+        match archived {
+            Some(archived) if archived.state == ArchiveSessionState::Archived => {
+                let parts = archived.messages.into_iter().map(|message| {
+                    let block = reading::archived(message);
+                    let kept = keep(&block);
+                    (block.id, kept)
+                });
+                Ok(recorded(Kept::Archive, parts.collect()))
+            }
+            Some(_) => Err("Its agent no longer has this conversation, and Floti's archive let it go to stay within the size the user set.".to_owned()),
+            None if backend.is_none() => Err(NOT_READ.to_owned()),
+            None if matches!(of, ReadOf::Past(_)) => Err("Its agent no longer has this conversation, and Floti's archive never held it.".to_owned()),
+            None => Ok(recorded(Kept::Nowhere, Vec::new())),
+        }
     }
 
     fn runs_as(&self, conversation: &str) -> Result<Option<u64>, String> {

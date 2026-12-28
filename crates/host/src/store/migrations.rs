@@ -106,6 +106,7 @@ pub static MIGRATIONS: &[Migration] = drizzle_migrations![
     "0046_artifact_links",
     "0047_session_started_by",
     "0048_session_name_from_prompt",
+    "0049_session_names_are_told",
 ];
 
 /// What opening a database applied.

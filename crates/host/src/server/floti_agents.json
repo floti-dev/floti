@@ -107,7 +107,7 @@
     },
     {
       "name": "agents_read",
-      "description": "Read one of your agents' terminals as plain text: the screen and up to 200 lines above it, with no escape sequences, exactly as the program drew it. It is the screen and never the agent's conversation: to learn why an agent did something, ask it with agents_send and read its answer as its report. lines is how many lines above the screen to include, at most 200 (the default). A command child you started with agents_run answers with its recent output lines, while it runs and after it has exited (the last 40 lines it printed). Pass the name agents_start answered with. A name that is not one of your agents is not found; an agent that has ended has no screen, and the answer says so.",
+      "description": "Read one of your agents' terminals as plain text: the screen and up to 200 lines above it, with no escape sequences, exactly as the program drew it. It is the screen: what an agent said and did is its conversation, which session_read (floti-sessions) reads; to learn more, ask it with agents_send and read its answer as its report. lines is how many lines above the screen to include, at most 200 (the default). A command child you started with agents_run answers with its recent output lines, while it runs and after it has exited (the last 40 lines it printed). Pass the name agents_start answered with. A name that is not one of your agents is not found; an agent that has ended has no screen, and the answer says so.",
       "inputSchema": {
         "type": "object",
         "properties": {

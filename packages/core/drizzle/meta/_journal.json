@@ -344,6 +344,13 @@
       "when": 1798413603223,
       "tag": "0048_session_name_from_prompt",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "6",
+      "when": 1798421446264,
+      "tag": "0049_session_names_are_told",
+      "breakpoints": true
     }
   ]
 }

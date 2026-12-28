@@ -55,6 +55,14 @@ together. The agent tools listener's token and origin rules are in
 - `CLAUDE_CONFIG_DIR` moves credentials too, so a session pointed at a fixture
   home cannot sign in.
 
+## Conversations and agents
+
+- Every session can read the conversation of every other on its host with
+  `session_read`, as any program of the user's can read the agents' own files.
+  What was said in one, a secret pasted into it too, is open to the others.
+- No agent tool returns a session's argv, which names the file its agent-tools
+  token is in, or the command line of a process under it.
+
 ## Agent hooks
 
 - Every Codex launch passes `--dangerously-bypass-hook-trust`, which is what

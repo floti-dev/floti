@@ -3518,7 +3518,8 @@ async fn a_resume_of_a_child_whose_conversation_a_person_reopened_is_refused_nam
     let sentence = refused.refused();
     assert!(
         sentence.contains(&format!(
-            "taken is already running as \"untitled\" (session {})",
+            "taken is already running as \"{}\" (session {})",
+            person.record.name,
             person.id()
         )),
         "{sentence}"
@@ -7711,7 +7712,6 @@ fn session_number(text: &str) -> u64 {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_agent_starts_and_resumes_sessions_of_the_users_own_in_no_wider_a_mode_than_its_own() {
-    const SECRET: &str = "what was said in it";
     let world = World::new();
     let host = world.host().await;
     let folder = world.project("own sessions");
@@ -7723,7 +7723,7 @@ async fn an_agent_starts_and_resumes_sessions_of_the_users_own_in_no_wider_a_mod
     earlier
         .sessions_tool("session_title", json!({ "title": "Billing export" }))
         .await;
-    world.say_on_record(&earlier, SECRET).await;
+    world.say_on_record(&earlier, "what was said in it").await;
     world.close(&earlier).await;
     world.ended("the session to end", &[earlier.id()]).await;
     world.gone("its process to end", &[&earlier]).await;
@@ -7738,12 +7738,11 @@ async fn an_agent_starts_and_resumes_sessions_of_the_users_own_in_no_wider_a_mod
     asked.permission_mode = Some(PermissionMode::Plan);
     let asker = world.session_as(asked).await;
 
-    // Found by its title, with nothing of its conversation.
+    // Found by its title.
     let found = asker
         .sessions_tool("sessions_history", json!({ "title": "billing" }))
         .await;
     assert!(found.text().contains("\"Billing export\""), "{found:?}");
-    assert!(!found.text().contains(SECRET), "{found:?}");
     let conversation = earlier.record.conversation_id.clone().unwrap();
     assert!(!found.text().contains(&conversation), "{found:?}");
     let past = found
@@ -7821,14 +7820,13 @@ async fn an_agent_starts_and_resumes_sessions_of_the_users_own_in_no_wider_a_mod
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_resumed_session_nobody_titled_is_untitled_to_agents_and_the_user_sees_what_history_shows()
- {
-    const SECRET: &str = "delete the staging database";
+async fn a_resumed_session_nobody_titled_is_called_to_agents_what_the_user_sees() {
+    const SAID: &str = "delete the staging database";
     let world = World::new();
     let host = world.host().await;
-    let folder = world.project("untitled work");
+    let folder = world.project("resumed work");
     let earlier = world.session(CLAUDE, &folder, "earlier").await;
-    world.say_on_record(&earlier, SECRET).await;
+    world.say_on_record(&earlier, SAID).await;
     let conversation = earlier.record.conversation_id.clone().unwrap();
     let asker = world
         .session(CLAUDE, &world.project("asking"), "asker")
@@ -7846,15 +7844,14 @@ async fn a_resumed_session_nobody_titled_is_untitled_to_agents_and_the_user_sees
             .expect("the history is read");
         let resumed = if by_agent {
             let found = asker
-                .sessions_tool("sessions_history", json!({ "folder": "untitled work" }))
+                .sessions_tool("sessions_history", json!({ "folder": "resumed work" }))
                 .await;
-            assert!(!found.text().contains(SECRET), "{found:?}");
+            assert!(found.text().contains(SAID), "{found:?}");
             let past = past_handle(found.text());
             let resumed = asker
                 .sessions_tool("sessions_resume", json!({ "past": past }))
                 .await;
             assert!(!resumed.failed, "{resumed:?}");
-            assert!(!resumed.text().contains(SECRET), "{resumed:?}");
             session_number(resumed.text())
         } else {
             client
@@ -7872,7 +7869,7 @@ async fn a_resumed_session_nobody_titled_is_untitled_to_agents_and_the_user_sees
         };
         drop(client);
         let record = world.record(resumed).await;
-        assert_eq!(record.name, SECRET, "the user's own window");
+        assert_eq!(record.name, SAID, "the user's own window");
 
         let listed = eventually("the resumed session to be listed", async || {
             let listed = asker.sessions_tool("sessions_list", json!({})).await;
@@ -7885,12 +7882,67 @@ async fn a_resumed_session_nobody_titled_is_untitled_to_agents_and_the_user_sees
         let sent = asker
             .peer(json!({ "session": resumed, "text": "hello" }))
             .await;
-        assert!(sent.text().contains("untitled"), "{sent:?}");
         for answer in [&listed, &sent] {
-            assert!(!answer.text().contains(SECRET), "{answer:?}");
+            assert!(answer.text().contains(SAID), "{answer:?}");
         }
-        assert!(listed.text().contains("untitled"), "{listed:?}");
         ending = world.agent_of(record).await;
+    }
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn anothers_child_is_read_by_any_session_and_from_the_archive_once_its_record_is_gone() {
+    let world = World::new();
+    let host = world.host().await;
+    let folder = world.project("read work");
+    let parent = world.session(CLAUDE, &folder, "parent").await;
+    let child = world
+        .ended_child(
+            &parent,
+            json!({ "task": "look", "name": "kid", "backend": CLAUDE }),
+        )
+        .await;
+    let reader = world.session(CLAUDE, &folder, "reader").await;
+    let read = reader
+        .sessions_tool("session_read", json!({ "session": child.id() }))
+        .await;
+    assert!(read.text().contains("remember this"), "{read:?}");
+    let ran = world
+        .shell(&reader, &format!("floti session read {}", child.id()))
+        .await;
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert!(ran.stdout.contains("remember this"), "{ran:?}");
+
+    let mut client = world.client().await;
+    client
+        .request::<HistoryRefresh>(&())
+        .await
+        .expect("the history is read");
+    drop(client);
+    let found = reader
+        .sessions_tool("sessions_history", json!({ "search": "remember this" }))
+        .await;
+    assert!(
+        found.text().contains("another session's agent"),
+        "{found:?}"
+    );
+    let past = past_handle(found.text());
+
+    let conversation = child.record.conversation_id.clone().unwrap();
+    for project in std::fs::read_dir(world.claude.join("projects")).unwrap() {
+        let record = project
+            .unwrap()
+            .path()
+            .join(format!("{conversation}.jsonl"));
+        if record.exists() {
+            std::fs::remove_file(record).unwrap();
+        }
+    }
+    for of in [json!({ "past": past }), json!({ "session": child.id() })] {
+        let read = reader.sessions_tool("session_read", of).await;
+        assert!(!read.failed, "{read:?}");
+        assert!(read.text().contains("archive kept"), "{read:?}");
+        assert!(read.text().contains("remember this"), "{read:?}");
     }
     host.stop(HostStopReason::Stop).await;
 }

@@ -666,7 +666,6 @@ impl Hosted {
                     }),
                     goes_on: None,
                     started_by: None,
-                    name_from_prompt: false,
                     parent: Some(ParentLink {
                         session: parent,
                         conversation_id: facts.conversation_id.clone(),
@@ -959,7 +958,7 @@ impl Hosted {
         if let Some(runs) = self.running_with(&conversation_id)? {
             return Err(format!(
                 "{name} is already running as \"{}\" (session {}), so it was not resumed. No agent was started.",
-                self.name_for_agents(runs.id).unwrap_or_default(),
+                self.name_shown(runs.id).unwrap_or_default(),
                 runs.id
             ));
         }
@@ -1062,7 +1061,6 @@ impl Hosted {
                     branch: None,
                     goes_on: Some(child.id),
                     started_by: None,
-                    name_from_prompt: false,
                     remote_control_name: remote_control.name.clone(),
                     // The default keeps its own name, whatever an earlier
                     // host called it.
@@ -1124,7 +1122,7 @@ impl Hosted {
         backend: &dyn AgentBackend,
     ) -> ChildInstructions {
         ChildInstructions {
-            parent: rows::name_for_agents(&self.ledger.store(), parent)
+            parent: rows::name_shown(&self.ledger.store(), parent)
                 .ok()
                 .flatten()
                 .unwrap_or_default(),

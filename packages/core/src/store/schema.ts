@@ -371,13 +371,7 @@ export const sessions = sqliteTable(
      * other session does: the row is kept only so that the agent limits count
      * it. Only the Floti host writes it.
      */
-    startedBy: integer('started_by'),
-    /**
-     * Whether `name` was made from what was first typed into the conversation,
-     * as a resume from History names a session nobody titled. The user sees
-     * it; no agent is told it. Only the Floti host writes it.
-     */
-    nameFromPrompt: integer('name_from_prompt', { mode: 'boolean' })
+    startedBy: integer('started_by')
   },
   // The launcher lists sessions newest-first across every project, which is
   // the one query

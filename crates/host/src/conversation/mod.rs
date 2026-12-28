@@ -20,7 +20,8 @@
 //! [`SEARCH_EVERY`].
 //!
 //! What a line means is the backend's ([`crate::agent::live`]). [`page`]
-//! reads a conversation once for the blocks before one a client has.
+//! reads a conversation once for the blocks before one a client has, and
+//! [`whole`] reads it once from start to end, for an agent.
 //! [`watch`] says when a record may have grown.
 //!
 //! **Of a picture only its place in the record is kept** ([`PictureAt`]), for
@@ -561,6 +562,62 @@ pub fn page(
     Ok(reached.then(|| ConversationPage {
         blocks: window.blocks.into(),
         has_earlier: window.has_earlier,
+    }))
+}
+
+/// A conversation read from its start to its end.
+#[derive(Debug)]
+pub struct Whole {
+    /// The record it was read from.
+    pub file: PathBuf,
+    /// Its blocks in order, each by its id with what was kept of it.
+    pub blocks: Vec<(String, String)>,
+}
+
+/// The whole of conversation `conversation_id`, with what `keep` makes of each
+/// block as the record leaves it, so that a long one is never held in full.
+/// `None` when the agent has no record of it.
+///
+/// # Errors
+///
+/// When the record cannot be read.
+pub fn whole(
+    backend: &Arc<dyn AgentBackend>,
+    conversation_id: &str,
+    keep: &dyn Fn(&ConversationBlock) -> String,
+) -> Result<Option<Whole>> {
+    let source = source(backend)?;
+    let copies = source.records(conversation_id)?;
+    let Some(file) = last_written(&copies, None) else {
+        return Ok(None);
+    };
+    let mut reader = source.reader(conversation_id);
+    let mut blocks: Vec<(String, String)> = Vec::new();
+    let mut places: HashMap<String, usize> = HashMap::new();
+    let mut changes = Vec::new();
+    lines::for_each_line_from(file, encoding_of(file), LineAt::default(), |at, line| {
+        reader.line(at, line, &mut changes);
+        for change in changes.drain(..) {
+            match change {
+                BlockChange::New(block) => {
+                    places.insert(block.id.clone(), blocks.len());
+                    let kept = keep(&block);
+                    blocks.push((block.id, kept));
+                }
+                BlockChange::Changed(block) => {
+                    if let Some(&place) = places.get(&block.id) {
+                        blocks[place].1 = keep(&block);
+                    }
+                }
+                BlockChange::Pictured { .. } => {}
+            }
+        }
+        ControlFlow::Continue(())
+    })
+    .map_err(|err| Error::path("read", file, err))?;
+    Ok(Some(Whole {
+        file: file.to_path_buf(),
+        blocks,
     }))
 }
 

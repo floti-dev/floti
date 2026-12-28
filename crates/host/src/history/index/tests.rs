@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use floti_protocol::BackendId;
 use floti_protocol::channels::common::EndedBy;
 use floti_protocol::channels::sessions::{
-    HistoryPage, HistoryQuery, HistorySession, HistorySummary,
+    ArchiveMessage, ArchiveRole, HistoryPage, HistoryQuery, HistorySession, HistorySummary,
 };
 
 use super::{
@@ -976,7 +976,7 @@ fn a_name_given_by_hand_is_kept_beside_the_agents_title_and_both_are_searched() 
 }
 
 #[test]
-fn a_past_session_is_found_by_its_titles_folder_and_date_and_never_by_what_was_said_in_it() {
+fn a_past_session_is_found_by_what_history_calls_it_its_folder_and_its_date() {
     let world = searchable();
     world.titled_row("a", false, "Agents page: edit and delete agents");
     world.index().rename("b", Some("Radius")).unwrap();
@@ -999,12 +999,12 @@ fn a_past_session_is_found_by_its_titles_folder_and_date_and_never_by_what_was_s
     };
     assert_eq!(ids(&titled("DELETE agents")), ["a"]);
     assert_eq!(ids(&titled("radius")), ["b"]);
-    // "unrelated work" was typed into c, and is what History lists it by.
-    assert_eq!(ids(&titled("unrelated")), Vec::<String>::new());
+    // Nobody titled c: History calls it by what was first typed into it.
+    assert_eq!(ids(&titled("unrelated")), ["c"]);
     let all = past(PastQuery::default());
     assert_eq!(all.len(), 4);
     let c = all.iter().find(|each| each.conversation == "c").unwrap();
-    assert_eq!((c.title.as_deref(), c.resumable), (None, false));
+    assert_eq!((c.title.as_str(), c.resumable), ("unrelated work", false));
     assert!(
         all.iter()
             .any(|each| each.conversation == "a" && each.resumable)
@@ -1030,7 +1030,7 @@ fn a_past_session_is_found_by_its_titles_folder_and_date_and_never_by_what_was_s
 }
 
 #[test]
-fn an_agents_child_is_not_among_the_past_sessions() {
+fn an_agents_child_is_a_past_session_only_to_a_search_of_what_was_said() {
     let world = searchable();
     world
         .store
@@ -1042,9 +1042,60 @@ fn an_agents_child_is_not_among_the_past_sessions() {
             [],
         )
         .unwrap();
-    let mut left = world.index().past_conversations().unwrap();
-    left.sort();
-    assert_eq!(left, ["a", "b", "d"]);
+    let conversations = |children| {
+        let mut left = world.index().past_conversations(children).unwrap();
+        left.sort();
+        left
+    };
+    assert_eq!(conversations(false), ["a", "b", "d"]);
+    assert_eq!(conversations(true), ["a", "b", "c", "d"]);
+
+    for (conversation, text) in [
+        ("a", "The radius is in metres"),
+        ("c", "I set the radius to 40"),
+        ("c", "The radius of the second fence is 60"),
+        ("d", "Nothing to do with it"),
+    ] {
+        let messages = [ArchiveMessage {
+            uuid: format!("{conversation} {text}"),
+            role: ArchiveRole::Assistant,
+            at: 5,
+            text: text.to_owned(),
+            thinking: false,
+        }];
+        archive::archive_transcript(
+            world.store.connection(),
+            &archive::ArchiveInput {
+                backend: &BackendId::claude_code(),
+                file: text,
+                session_id: conversation,
+                bytes: 1,
+                messages: &messages,
+            },
+        )
+        .unwrap();
+    }
+    let search = |words: &str| {
+        let query = PastQuery {
+            search: Some(words.to_owned()),
+            limit: 10,
+            ..PastQuery::default()
+        };
+        let (mut found, total) = world.index().past(&query).unwrap();
+        assert_eq!(found.len(), usize::try_from(total).unwrap());
+        found.sort_by(|a, b| a.conversation.cmp(&b.conversation));
+        found
+    };
+    let found = search("radius");
+    let [a, c] = &found[..] else {
+        panic!("{found:?}");
+    };
+    assert_eq!((a.conversation.as_str(), a.match_count), ("a", 1));
+    assert_eq!(a.matches[0].text, "The radius is in metres");
+    assert_eq!((c.conversation.as_str(), c.match_count), ("c", 2));
+    assert_eq!(c.parent.as_deref(), Some("a"));
+    assert!(search("no such words").is_empty());
+    assert!(search("???").is_empty());
 }
 
 #[test]
