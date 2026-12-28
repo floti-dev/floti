@@ -29,6 +29,7 @@ import { Answering, stateOf } from '../../../../core/src/chat/answering'
 import { type Command, commandIn, commandTyped, matching, readCommands } from '../../../../core/src/chat/commands'
 import type { Outbox } from '../../../../core/src/chat/outbox'
 import { PromptCard } from './PromptCard'
+import { Returns } from './returns'
 import { offersStop, Stop } from '../../../../core/src/chat/stop'
 import { contextFacts, modelName } from '../../../../core/src/chat/using'
 
@@ -63,7 +64,7 @@ export function Composer({ host, sessionId, session, name, agent, outbox, takesP
   const styles = useStyles()
   const navigation = useAppNavigation()
   const to = name === null ? 'Message' : `Message ${name}`
-  const { draft, pictures, trouble } = useStore(outbox.view)
+  const { draft, pictures, trouble, back } = useStore(outbox.view)
   const input = useRef<TextInputInstance>(null)
   const typed = commandTyped(draft)
   // Any command, as what is sent decides whether its terminal is shown.
@@ -90,6 +91,13 @@ export function Composer({ host, sessionId, session, name, agent, outbox, takesP
     if (!Keyboard.isVisible()) input.current?.blur()
     input.current?.focus()
   }
+  const [returns] = useState(() => new Returns(outbox))
+  useLayoutEffect(() => {
+    const caret = returns.caret(outbox, showing)
+    if (caret === null) return
+    startTyping()
+    input.current?.setSelection(caret, caret)
+  }, [returns, outbox, back, showing])
   const choose = (name: string) => {
     outbox.write(`/${name} `)
     startTyping()

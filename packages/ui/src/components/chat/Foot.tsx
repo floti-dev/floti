@@ -36,7 +36,7 @@ export function Going({ items, live }: { items: readonly Outgoing[]; live: boole
 }
 
 function Stands({ item, live }: { item: Outgoing; live: boolean }): JSX.Element {
-  const { actions } = useChatWorld()
+  const { actions, toBox } = useChatWorld()
   const { key, standing, behindTyping, cancelling } = item
   if (standing === 'uploading' || standing === 'sending' || standing === 'queued' || standing === 'sent') {
     const queued = behindTyping ? 'Queued behind typing in the terminal' : 'Queued'
@@ -45,7 +45,15 @@ function Stands({ item, live }: { item: Outgoing; live: boolean }): JSX.Element 
         {standing === 'sent' && <CheckIcon width={12} height={12} />}
         <span role="status">{standing === 'sent' ? 'Sent' : standing === 'queued' ? queued : 'Sending'}</span>
         {(standing === 'uploading' || (standing === 'queued' && live && !cancelling)) && (
-          <Button kind="quiet" size="xs" onClick={() => actions.onCancel(key)}>
+          <Button
+            kind="quiet"
+            size="xs"
+            onClick={() => {
+              // Before it is there: by the time the host answers the user may be writing somewhere else.
+              toBox()
+              actions.onCancel(key)
+            }}
+          >
             Cancel
           </Button>
         )}

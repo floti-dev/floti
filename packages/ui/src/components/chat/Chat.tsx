@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type DragEvent, type JSX, type ReactNode, type Ref } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type DragEvent, type JSX, type ReactNode, type Ref } from 'react'
 import { gapOver, namedOnce, pending, type Outgoing, type Row } from '@floti/core/chat'
 import { cn } from '../../lib/cn'
 import { Button } from '../Button'
@@ -36,11 +36,14 @@ export function Chat(props: ChatProps): JSX.Element {
   const { agent, folder, place, conversation, revealing, enters, outbox, status, request, asks, ended, live, main, pictures, artifacts, childSessions, takesPictures, side, actions } = props
   const { phase, rows } = conversation
   const { backend, name } = agent
+  const box = useRef<HTMLTextAreaElement>(null)
+  const toBox = useCallback(() => box.current?.focus({ preventScroll: true }), [])
   const world = useMemo<ChatWorld>(
-    () => ({ agent: { backend, name }, folder, artifacts, childSessions, enters, place, revealing, pictures, actions }),
-    [backend, name, folder, artifacts, childSessions, enters, place, revealing, pictures, actions]
+    () => ({ agent: { backend, name }, folder, artifacts, childSessions, enters, place, revealing, pictures, actions, toBox }),
+    [backend, name, folder, artifacts, childSessions, enters, place, revealing, pictures, actions, toBox]
   )
   const going = pending(outbox.items, rows)
+  useImperativeHandle<HTMLTextAreaElement | null, HTMLTextAreaElement | null>(props.boxRef, () => box.current)
   const { ref, wide } = useWide()
   const sections = side === undefined ? [] : sectionsOf(side.holds)
   const children = side?.holds.asks ?? []
@@ -121,12 +124,13 @@ export function Chat(props: ChatProps): JSX.Element {
                   draft={outbox.draft}
                   pictures={outbox.pictures}
                   trouble={outbox.trouble}
+                  back={outbox.back}
                   commands={props.commands}
                   takesPictures={takesPictures}
                   live={live}
                   stop={props.stop}
                   main={main && !asking}
-                  boxRef={props.boxRef}
+                  boxRef={box}
                 />
               ) : (
                 <Ended {...ended} main={main && !asking} />

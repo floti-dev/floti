@@ -13,7 +13,7 @@ function show(more: Partial<ChatProps> = {}) {
   const props = chatProps({ actions: calls, ...more })
   return { calls, props, ...render(<Written {...props} />) }
 }
-const box = () => screen.getByRole('textbox', { name: 'Message Clip editor' })
+const box = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message Clip editor' })
 const press = (name: string | RegExp) => userEvent.click(screen.getByRole('button', { name }))
 
 it('draws what was said, who answered, and what the agent did on lines that open', async () => {
@@ -216,6 +216,22 @@ it('shows what is queued and what failed, each with what can be done about it', 
   await press('Remove')
   expect(calls.onSendAgain).toHaveBeenCalledWith('m3')
   expect(calls.onDismiss).toHaveBeenCalledWith('m3')
+})
+
+it('puts the cursor after a cancelled message that came back, unless the user went elsewhere meanwhile', async () => {
+  const items = [outgoing('m1', 'Then the export')]
+  const props = chatProps({ outbox: { ...EMPTY, draft: 'and this', items } })
+  const { rerender } = render(<Chat {...props} />)
+  const came = { ...props, outbox: { ...EMPTY, draft: 'Then the export\n\nand this', back: { caret: 15 } } }
+  await press('Cancel')
+  expect(document.activeElement).toBe(box())
+  rerender(<Chat {...came} />)
+  expect([box().selectionStart, box().selectionEnd]).toEqual([15, 15])
+  const elsewhere = document.body.appendChild(document.createElement('input'))
+  elsewhere.focus()
+  rerender(<Chat {...came} outbox={{ ...came.outbox, back: { caret: 4 } }} />)
+  expect(document.activeElement).toBe(elsewhere)
+  elsewhere.remove()
 })
 
 it('gives the request’s answers, and is itself the one main button then', async () => {
