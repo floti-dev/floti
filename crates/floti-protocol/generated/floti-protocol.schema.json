@@ -3794,7 +3794,7 @@
       "type": "object"
     },
     "ContextUse": {
-      "description": "How much of its context window a conversation takes. Added in 4.38.",
+      "description": "How much of its context a conversation takes, as its agent counts it. Added\nin 4.38.",
       "properties": {
         "tokens": {
           "format": "uint64",
@@ -3802,7 +3802,7 @@
           "type": "integer"
         },
         "window": {
-          "description": "The window's size in tokens, where the agent says it or its model is\nknown to have it. Left out otherwise: a share is never guessed.",
+          "description": "The tokens the agent counts them against: the model's window, or the\nsize the agent compacts at. Left out where that is not known: a share\nis never guessed.",
           "format": "uint64",
           "minimum": 0,
           "type": [

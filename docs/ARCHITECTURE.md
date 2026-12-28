@@ -1454,7 +1454,9 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   they do not name, in every mode as in Auto; the mode table decides the
   rest only for an agent with no modes of its own. It writes
   `status.json` (state, blocked kind, conversation id, agent pid, the mode
-  the agent says it runs in, time) through a temporary file and a rename. Rules it cannot read, events it
+  the agent says it runs in, time) through a temporary file and a rename, and
+  for Claude Code `context.json`: the model's window and the variables that set
+  the size it compacts at (`agent/claude_code/window.rs`). Rules it cannot read, events it
   does not understand and a panic of its own are answered ask, or deny in
   Don't ask (the rules' mode, or the mode the agent's event names when the
   rules cannot be read), never allow.

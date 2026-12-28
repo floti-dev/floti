@@ -228,19 +228,26 @@ fn load_layer(kind: SettingsLayerKind, file: PathBuf) -> Layer {
     }
 }
 
-/// The precedence chain, highest first: local, project, user.
-fn settings_chain(cwd: &Path, user_dir: &Path) -> Vec<Layer> {
-    vec![
-        load_layer(
+/// The settings files of a session in `cwd`, highest first: local, project,
+/// user.
+pub(crate) fn settings_files(cwd: &Path, user_dir: &Path) -> [(SettingsLayerKind, PathBuf); 3] {
+    let project = cwd.join(".claude");
+    [
+        (
             SettingsLayerKind::Local,
-            cwd.join(".claude").join("settings.local.json"),
+            project.join("settings.local.json"),
         ),
-        load_layer(
-            SettingsLayerKind::Project,
-            cwd.join(".claude").join("settings.json"),
-        ),
-        load_layer(SettingsLayerKind::User, user_dir.join("settings.json")),
+        (SettingsLayerKind::Project, project.join("settings.json")),
+        (SettingsLayerKind::User, user_dir.join("settings.json")),
     ]
+}
+
+/// The precedence chain, highest first.
+fn settings_chain(cwd: &Path, user_dir: &Path) -> Vec<Layer> {
+    settings_files(cwd, user_dir)
+        .into_iter()
+        .map(|(kind, file)| load_layer(kind, file))
+        .collect()
 }
 
 fn resolve_settings(chain: &[Layer]) -> Vec<EffectiveSetting> {

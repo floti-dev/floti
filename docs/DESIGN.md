@@ -1990,8 +1990,9 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
 - **Under the box**, in its width, is one line in `text-meta` and `fg-muted`: the
   model, the project and the branch at the left as `Facts`, and "Context 62%" at
   the right, whole at any width. From 80% on it is in `warn`, from 90% in
-  `danger`. Where the size of the model's window is not known it is the tokens
-  used, "Context 84k". The phone has the model and the context there.
+  `danger`. It is the share the agent's own screen gives, for Claude Code of the
+  size it compacts at. Where that size is not known it is the tokens used,
+  "Context 84k". The phone has the model and the context there.
 - **A request** stands on `fill-faint`, in the side or over the box: who wants to do what, the
   command or the diff, then Allow once and Deny. One that is higher than its room
   has a down mark until its end is in sight.

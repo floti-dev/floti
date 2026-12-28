@@ -93,6 +93,10 @@ struct Call {
     waits_for: Option<String>,
 }
 
+/// What Codex leaves out of both sides of the share its own screen gives, as
+/// its prompt and tools always take it (`BASELINE_TOKENS` in its source).
+const ALWAYS_THERE: u64 = 12_000;
+
 impl Reader {
     pub fn new(id: &str) -> Self {
         Self {
@@ -129,10 +133,19 @@ impl Reader {
                     .get("last_token_usage")
                     .and_then(|usage| usage.get("total_tokens")?.as_u64());
                 if let Some(tokens) = last {
-                    let window = info.get("model_context_window").and_then(Value::as_u64);
-                    self.using.context = Some(ContextUse {
-                        tokens,
-                        window: window.filter(|window| tokens <= *window),
+                    let window = info
+                        .get("model_context_window")
+                        .and_then(Value::as_u64)
+                        .filter(|window| tokens <= *window && *window > ALWAYS_THERE);
+                    self.using.context = Some(match window {
+                        Some(window) => ContextUse {
+                            tokens: tokens.saturating_sub(ALWAYS_THERE),
+                            window: Some(window - ALWAYS_THERE),
+                        },
+                        None => ContextUse {
+                            tokens,
+                            window: None,
+                        },
                     });
                 }
             }
@@ -610,12 +623,12 @@ mod tests {
         let model = |id: &str| Some(id.to_owned());
 
         assert_eq!(after(&[turn("gpt-a")]), (model("gpt-a"), None));
-        let first = (model("gpt-a"), Some((84_000, Some(272_000))));
+        let first = (model("gpt-a"), Some((72_000, Some(260_000))));
         assert_eq!(after(&[count(84_000, json!(272_000))]), first);
         assert_eq!(after(&[limits]), first);
         assert_eq!(
             after(&[turn("gpt-b"), count(90_000, json!(128_000))]),
-            (model("gpt-b"), Some((90_000, Some(128_000))))
+            (model("gpt-b"), Some((78_000, Some(116_000))))
         );
         assert_eq!(
             after(&[line("compacted", json!({ "message": "" }))]),

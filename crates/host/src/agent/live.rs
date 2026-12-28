@@ -43,6 +43,27 @@ pub trait LiveConversations: Send + Sync {
     /// A reader of conversation `conversation_id`'s record, from its first
     /// line.
     fn reader(&self, conversation_id: &str) -> Box<dyn RecordReader>;
+
+    /// `using`, as an agent of `version` recorded it, with the size the agent
+    /// itself counts the context against in the session `launched`. As it was
+    /// recorded, the default, for an agent whose records say that size.
+    fn counted(
+        &self,
+        using: ModelUse,
+        _version: Option<&str>,
+        _launched: &LaunchedWith,
+    ) -> ModelUse {
+        using
+    }
+}
+
+/// What a session was started with, as far as its agent's records do not say.
+#[derive(Debug, Clone, Default)]
+pub struct LaunchedWith {
+    pub cwd: PathBuf,
+    pub argv: Vec<String>,
+    /// Its launch folder, while it runs.
+    pub folder: Option<PathBuf>,
 }
 
 /// Makes blocks of a record's lines. It keeps what a later line refers to,
@@ -66,6 +87,12 @@ pub trait RecordReader: Send {
     /// default, for an agent whose records do not say.
     fn using(&self) -> ModelUse {
         ModelUse::default()
+    }
+
+    /// The version of the agent that gave the last answer, where its records
+    /// say and it matters to [`LiveConversations::counted`].
+    fn version(&self) -> Option<&str> {
+        None
     }
 }
 

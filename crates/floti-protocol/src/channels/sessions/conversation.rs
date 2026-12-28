@@ -170,14 +170,16 @@ pub struct ModelUse {
     pub context: Option<ContextUse>,
 }
 
-/// How much of its context window a conversation takes. Added in 4.38.
+/// How much of its context a conversation takes, as its agent counts it. Added
+/// in 4.38.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ContextUse {
     #[ts(type = "number")]
     pub tokens: u64,
-    /// The window's size in tokens, where the agent says it or its model is
-    /// known to have it. Left out otherwise: a share is never guessed.
+    /// The tokens the agent counts them against: the model's window, or the
+    /// size the agent compacts at. Left out where that is not known: a share
+    /// is never guessed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "number")]
     pub window: Option<u64>,

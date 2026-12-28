@@ -10,7 +10,9 @@ use std::process::{Child, Command, Output, Stdio};
 use std::sync::Arc;
 
 use floti_host::agent::AgentBackend;
-use floti_host::agent::launch_folder::{HookState, HookStatus, STATUS_FILE, read_status};
+use floti_host::agent::launch_folder::{
+    HookState, HookStatus, STATUS_FILE, read_context, read_status,
+};
 use floti_host::agent::rules::{LaunchRules, RULES_FILE, RuleSet, SessionFolders};
 use floti_host::platform::path_style::{Native as NativePaths, PathSpelling};
 use floti_host::server::HostConfig;
@@ -313,12 +315,18 @@ fn it_reads_and_answers_claude_codes_events_as_claude_code_sent_them() {
     let status = read_status(&folder).unwrap();
     assert_eq!(status.state, HookState::Blocked(BlockedKind::Permission));
     assert_eq!(status.conversation_id.as_deref(), Some("s-2"));
-    let stop = json!({"session_id": "s-2", "hook_event_name": "Stop", "stop_hook_active": false});
+    let stop = json!({"session_id": "s-2", "hook_event_name": "Stop", "stop_hook_active": false,
+                      "model": "claude-opus-5-6",
+                      "context_window": {"context_window_size": 1_000_000}});
     assert_eq!(
         hook("claude-code", Some(&folder), stop.to_string().as_bytes()),
         (String::new(), 0)
     );
     assert_eq!(read_status(&folder).unwrap().state, HookState::Idle);
+    assert_eq!(
+        read_context(&folder).unwrap().window,
+        Some(("claude-opus-5-6".to_owned(), 1_000_000))
+    );
 }
 
 /// `floti hook claude-code` given `event`, once `break_pipes` closed what it

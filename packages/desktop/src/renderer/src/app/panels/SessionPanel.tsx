@@ -21,9 +21,9 @@ export interface SessionPanelProps extends Pick<SessionCapsulesProps, 'family' |
   side: Pick<SessionSideOf, 'pages' | 'publicArtifacts' | 'shown' | 'resources' | 'onLook' | 'hidden' | 'onOffered' | 'onOpenPort'>
   host: string
   session: SessionRecord
-  /** Its keyboard is here. */
   /** The project it runs in, by its name. */
   project: string
+  /** Its keyboard is here. */
   focused: boolean
   view: SessionView
   /** What the terminal is given beside its session. */

@@ -33,6 +33,7 @@ use crate::agent::AgentBackend;
 use crate::store::Store;
 
 pub use agents::{ConfigAgent, ConfigAgents};
+pub(crate) use effective::settings_files;
 pub use effective::{EffectiveInput, effective_view};
 pub use files::{
     PathGuard, hash_content, mtime_ms, normalize, read_file, read_opened, snapshot_key,

@@ -280,7 +280,9 @@ pub(super) struct Followee {
     watch: Option<RecordWatch>,
     wake: Arc<Notify>,
     state: ConversationState,
-    /// The model and context its clients were told last.
+    /// The model and context as its agent recorded them last.
+    recorded: ModelUse,
+    /// The same with the size they count against, as its clients were told.
     using: ModelUse,
 }
 
@@ -292,6 +294,7 @@ impl Followee {
             watch: None,
             wake: Arc::clone(wake),
             state: ConversationState::None,
+            recorded: ModelUse::default(),
             using: ModelUse::default(),
         }
     }
@@ -300,6 +303,9 @@ impl Followee {
     /// it is now.
     fn look(&mut self, source: Result<ConversationSource, String>) -> Vec<ConversationEvent> {
         let before = (self.state, self.conversation());
+        let launched = (source.as_ref())
+            .map(|source| source.launched.clone())
+            .unwrap_or_default();
         let (state, found) = match source {
             Ok(ConversationSource {
                 backend: Some(backend),
@@ -318,7 +324,16 @@ impl Followee {
         };
         self.state = state;
         self.watch_record();
-        let using = self.read_tail().map(Tail::using).unwrap_or_default();
+        let recorded = self.read_tail().map(Tail::using).unwrap_or_default();
+        // Its settings are read again at what it records, not at every look.
+        let using = match self.read_tail() {
+            Some(_) if matches!(found, Found::Same) && recorded == self.recorded => {
+                self.using.clone()
+            }
+            Some(tail) => tail.counted(&launched),
+            None => ModelUse::default(),
+        };
+        self.recorded = recorded;
         let changed_use = (using != self.using).then(|| using.clone());
         self.using = using;
         if before != (self.state, self.conversation()) {
@@ -499,6 +514,8 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::agent::launch_folder::{ContextTold, write_context};
+    use crate::agent::live::LaunchedWith;
     use crate::agent::{ClaudeCodeBackend, claude_code::ClaudeCodeSettings};
     use crate::platform::process_tree::Native as NativeTree;
     use crate::testkit::pictures::png;
@@ -507,6 +524,7 @@ mod tests {
     struct Fixture {
         backend: Arc<dyn AgentBackend>,
         projects: PathBuf,
+        launched: LaunchedWith,
         _dirs: TestDirs,
     }
 
@@ -516,6 +534,16 @@ mod tests {
             let config_dir = dirs.home.join(".claude");
             let projects = config_dir.join("projects");
             std::fs::create_dir_all(projects.join("p")).unwrap();
+            // What its hook was told, so that nothing of this computer's own
+            // environment is read.
+            let folder = dirs.data.join("launch");
+            std::fs::create_dir_all(&folder).unwrap();
+            write_context(&folder, ContextTold::default()).unwrap();
+            let launched = LaunchedWith {
+                cwd: dirs.home.join("work"),
+                argv: Vec::new(),
+                folder: Some(folder),
+            };
             let settings = ClaudeCodeSettings {
                 search_first: Vec::new(),
                 program: "claude".into(),
@@ -527,6 +555,7 @@ mod tests {
             Self {
                 backend: Arc::new(ClaudeCodeBackend::new(settings, Arc::new(NativeTree))),
                 projects,
+                launched,
                 _dirs: dirs,
             }
         }
@@ -564,6 +593,7 @@ mod tests {
                 backend: Some(Arc::clone(&self.backend)),
                 conversation: conversation.map(str::to_owned),
                 runs_since: Some(0),
+                launched: self.launched.clone(),
             }))
         }
     }
@@ -639,8 +669,8 @@ mod tests {
         fx.look(&mut topic, Some(ONE));
         assert_eq!(topic.snapshot().using, None);
 
-        answer("b", "claude-opus-5", 620_000);
-        let now = using("claude-opus-5", 620_000, 1_000_000);
+        answer("b", "claude-opus-5", 320_000);
+        let now = using("claude-opus-5", 320_000, 400_000);
         let events = fx.look(&mut topic, Some(ONE));
         let [
             ConversationEvent::Append {
@@ -655,7 +685,7 @@ mod tests {
         assert_eq!(topic.snapshot().using, Some(now));
 
         // Not again while they are the same.
-        answer("c", "claude-opus-5", 620_000);
+        answer("c", "claude-opus-5", 320_000);
         let events = fx.look(&mut topic, Some(ONE));
         let [ConversationEvent::Append { using: None, .. }] = &events[..] else {
             panic!("one append with no change, not {events:?}");
@@ -666,16 +696,24 @@ mod tests {
             ONE,
             &json!({
                 "type": "system", "subtype": "compact_boundary", "uuid": "d",
-                "compactMetadata": { "preTokens": 620_000, "postTokens": 30_000 },
+                "compactMetadata": { "preTokens": 320_000, "postTokens": 30_000 },
             }),
         );
         assert_eq!(
             fx.look(&mut topic, Some(ONE)),
             [ConversationEvent::Append {
                 blocks: Vec::new(),
-                using: Some(using("claude-opus-5", 30_000, 1_000_000)),
+                using: Some(using("claude-opus-5", 30_000, 400_000)),
             }]
         );
+        // A size set since is read at the next answer.
+        let settings = fx.projects.with_file_name("settings.json");
+        std::fs::write(settings, r#"{ "autoCompactWindow": 500000 }"#).unwrap();
+        assert_eq!(fx.look(&mut topic, Some(ONE)), []);
+        answer("f", "claude-opus-5", 30_000);
+        fx.look(&mut topic, Some(ONE));
+        let set = using("claude-opus-5", 30_000, 500_000);
+        assert_eq!(topic.snapshot().using, Some(set));
         // Another conversation has its own.
         fx.say(TWO, "e");
         fx.look(&mut topic, Some(TWO));
@@ -707,6 +745,7 @@ mod tests {
             backend: Some(Arc::clone(&fx.backend)),
             conversation: Some(conversation.to_owned()),
             runs_since: Some(0),
+            launched: LaunchedWith::default(),
         };
         let answer = |request: &ConversationPictureRequest, follows: bool| {
             let followed = |conversation: &str| {
@@ -779,6 +818,7 @@ mod tests {
                 backend: None,
                 conversation: Some(ONE.to_owned()),
                 runs_since: Some(0),
+                launched: LaunchedWith::default(),
             }))),
             (ConversationState::Unknown, None, vec![])
         );

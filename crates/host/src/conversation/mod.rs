@@ -46,7 +46,9 @@ use floti_protocol::channels::sessions::{
 
 use crate::agent::AgentBackend;
 use crate::agent::codex::lines::{self, Encoding};
-use crate::agent::live::{Background, BlockChange, LineAt, LiveConversations, RecordReader};
+use crate::agent::live::{
+    Background, BlockChange, LaunchedWith, LineAt, LiveConversations, RecordReader,
+};
 use crate::agent::pictures::PictureAt;
 use crate::{Error, Result};
 
@@ -396,6 +398,16 @@ impl Tail {
             .as_ref()
             .map(|place| place.reader.using())
             .unwrap_or_default()
+    }
+
+    /// [`using`](Self::using) with the size the agent counts the context
+    /// against in the session `launched`.
+    pub fn counted(&self, launched: &LaunchedWith) -> ModelUse {
+        let using = self.using();
+        match (&self.place, self.backend.live_conversations()) {
+            (Some(place), Some(source)) => source.counted(using, place.reader.version(), launched),
+            _ => using,
+        }
     }
 
     /// Where picture `index` of block `block` is, and the record it is in or

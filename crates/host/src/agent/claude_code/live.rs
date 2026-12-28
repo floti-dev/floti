@@ -43,8 +43,8 @@
 //!
 //! **The model and the context** are on each answer's row: what its request
 //! read, cached or not, is what the conversation takes, as Claude Code counts
-//! it itself. A `compact_boundary` says what was left of it. No row says how
-//! large the window is ([`super::window`]).
+//! it itself. A `compact_boundary` says what was left of it. No row says
+//! what Claude Code counts it against ([`super::window`]).
 
 use std::collections::{HashMap, HashSet};
 
@@ -95,6 +95,8 @@ pub(super) struct Reader {
     tasks: Vec<(String, TodoItem)>,
     background: BackgroundLog,
     using: ModelUse,
+    /// The Claude Code that gave the last answer.
+    version: Option<String>,
 }
 
 /// A call with no result yet.
@@ -218,6 +220,10 @@ impl Reader {
                 window: window_of(model, asked).filter(|window| tokens <= *window),
             }
         });
+        self.version = value
+            .get("version")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         self.using = ModelUse {
             model: Some(model.to_owned()),
             context,
@@ -426,6 +432,10 @@ impl RecordReader for Reader {
 
     fn using(&self) -> ModelUse {
         self.using.clone()
+    }
+
+    fn version(&self) -> Option<&str> {
+        self.version.as_deref()
     }
 }
 

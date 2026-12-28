@@ -1650,12 +1650,14 @@ target: string, label: string, heading: string | null,
 resolved: string | null, };
 
 /**
- * How much of its context window a conversation takes. Added in 4.38.
+ * How much of its context a conversation takes, as its agent counts it. Added
+ * in 4.38.
  */
 export type ContextUse = { tokens: number, 
 /**
- * The window's size in tokens, where the agent says it or its model is
- * known to have it. Left out otherwise: a share is never guessed.
+ * The tokens the agent counts them against: the model's window, or the
+ * size the agent compacts at. Left out where that is not known: a share
+ * is never guessed.
  */
 window?: number, };
 

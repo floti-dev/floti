@@ -48,7 +48,7 @@ use std::path::{Path, PathBuf};
 
 use floti_protocol::channels::common::PermissionMode;
 
-use super::launch_folder::{HookState, HookStatus, write_status};
+use super::launch_folder::{ContextTold, HookState, HookStatus, write_context, write_status};
 use super::rules::{Action, Cause, Decision, LaunchRules, RULES_FILE, Reason, Rule, Verdict};
 use super::{ToolRule, antigravity, claude_code, codex};
 use crate::session::{BlockedKind, LAUNCH_DIR_ENV};
@@ -199,6 +199,13 @@ pub trait EventFormat: Send + Sync {
     /// about finished. Every request is told, one that cannot be shown whole
     /// too, since a prompt nobody counted would be taken for another.
     fn prompt(&self, _input: &[u8]) -> Option<PromptPoint> {
+        None
+    }
+
+    /// What the event and the environment the agent runs the hook in say of
+    /// the session's context. `None`, the default, for an agent whose records
+    /// say it all.
+    fn context(&self, _input: &[u8], _env: &dyn Fn(&str) -> Option<String>) -> Option<ContextTold> {
         None
     }
 
@@ -504,6 +511,7 @@ pub fn run(args: &[String]) -> u8 {
     if let Some(folder) = &folder {
         let state = outcome.status.as_ref().map(|status| &status.state);
         note_prompt(format, &input, folder, state, now);
+        note_context(format, &input, &env, folder);
         if let Some(status) = &outcome.status {
             let _ = write_status(folder, status);
         }
@@ -558,6 +566,21 @@ fn note_prompt(
         }
         Some(PromptPoint::Finished { call }) => request::finish_request(folder, &call),
         _ => Ok(()),
+    }));
+}
+
+/// Keeps in `folder` what the event `input` and the agent's environment say of
+/// its context. Nothing that goes wrong here reaches the agent.
+fn note_context(
+    format: &dyn EventFormat,
+    input: &[u8],
+    env: &dyn Fn(&str) -> Option<String>,
+    folder: &Path,
+) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        format
+            .context(input, env)
+            .map_or(Ok(()), |told| write_context(folder, told))
     }));
 }
 
