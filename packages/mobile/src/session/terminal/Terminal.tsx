@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 import { TerminalView, type TerminalViewRef, type TypedStroke, wear } from '../../../modules/terminal/src'
 import { OnSheet } from '../../components/ground'
+import { OwnSwipe } from '../../components/OwnSwipe'
 import { useStore } from '../../hosts'
 import { terminalTextSize } from '../../native/storage'
 import { coreTerminal } from '../../native/terminals'
@@ -198,29 +199,31 @@ export function Terminal({ host, terminal: { kind, id }, live, showing, gone = f
     <View style={[styles.terminal, { backgroundColor: colors.ground }]}>
       <View style={[styles.terminal, { marginBottom: foot, marginLeft: left, marginRight: right }]}>
         {size !== null && (
-          <Sliding
-            ref={view}
-            terminal={shown}
-            showing={looking}
-            // What is unfolded takes the keyboard's place too.
-            types={canType && !unfolded}
-            corrects={corrects}
-            fits={fits}
-            textSize={size}
-            rests={rests}
-            animatedProps={sliding}
-            onRoom={({ nativeEvent: { cols, rows } }) => terminal.roomFor({ cols, rows })}
-            onTextSize={({ nativeEvent }) => {
-              setSize(nativeEvent.size)
-              keepTextSize(nativeEvent.size)
-            }}
-            onTyped={({ nativeEvent }) => typed(nativeEvent)}
-            onPaste={paste}
-            onWheel={({ nativeEvent: { steps, col, row } }) => terminal.wheel({ steps, col, row })}
-            onSelects={({ nativeEvent }) => setSelects(nativeEvent.on)}
-            onLink={({ nativeEvent }) => openLink(nativeEvent.url)}
-            style={styles.terminal}
-          />
+          <OwnSwipe>
+            <Sliding
+              ref={view}
+              terminal={shown}
+              showing={looking}
+              // What is unfolded takes the keyboard's place too.
+              types={canType && !unfolded}
+              corrects={corrects}
+              fits={fits}
+              textSize={size}
+              rests={rests}
+              animatedProps={sliding}
+              onRoom={({ nativeEvent: { cols, rows } }) => terminal.roomFor({ cols, rows })}
+              onTextSize={({ nativeEvent }) => {
+                setSize(nativeEvent.size)
+                keepTextSize(nativeEvent.size)
+              }}
+              onTyped={({ nativeEvent }) => typed(nativeEvent)}
+              onPaste={paste}
+              onWheel={({ nativeEvent: { steps, col, row } }) => terminal.wheel({ steps, col, row })}
+              onSelects={({ nativeEvent }) => setSelects(nativeEvent.on)}
+              onLink={({ nativeEvent }) => openLink(nativeEvent.url)}
+              style={styles.terminal}
+            />
+          </OwnSwipe>
         )}
         {ended && <Ended host={host} terminal={shown} held={held} says={!instead} />}
       </View>

@@ -65,7 +65,8 @@ internal class Place {
   /** Where the history was left, while a full-screen program is there instead. */
   private var under: Kept? = null
 
-  val scrollsSideways get() = maxX > 0
+  /** Whether it can move by `dx`, or by some of it. What is less than a pixel off a side is there. */
+  fun goesSideways(dx: Double) = if (dx > 0) x < maxX - 1 else x > 1
 
   fun resume(kept: Kept) {
     resumes = kept

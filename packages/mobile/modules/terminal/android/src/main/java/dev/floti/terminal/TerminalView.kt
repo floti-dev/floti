@@ -54,6 +54,9 @@ private const val LEAST = 6f
 private const val MOST = 28f
 private const val STEP = 0.25f
 
+/** How far up or down a finger goes, in dp, before a page lets go of it (`SLOP` in src/session/Pager.tsx). */
+private const val GIVEN = 14f
+
 /** Rows read before and after those in view, so that a fling reads now and then and not for every line. */
 private const val AROUND = 12L
 
@@ -460,8 +463,6 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
   private val newer = EdgeEffect(context)
   private var velocity: VelocityTracker? = null
 
-  private enum class Axis { NONE, ACROSS, DOWN }
-
   private var axis = Axis.NONE
   private var isHeld = false
   private var pinching = false
@@ -771,10 +772,21 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
     resize(atX, atY)
   }
 
+  /**
+   * Whether the finger is this view's and no page's. `OwnSwipe` in the app asks
+   * before the page sees where the finger went, and from the first yes on gives
+   * it to [onTouchEvent] itself. Until then the page may take it, and
+   * [onTouchEvent] is told that it was cancelled.
+   */
+  override fun onInterceptTouchEvent(event: MotionEvent): Boolean =
+    isHeld && event.actionMasked != MotionEvent.ACTION_DOWN &&
+      (pulls || event.pointerCount > 1 || axisAt(event) != Axis.NONE)
+
   @SuppressLint("ClickableViewAccessibility")
   override fun onTouchEvent(event: MotionEvent): Boolean {
+    // `OwnSwipe` tells the end of a touch as well as Android.
+    if (!isHeld && event.actionMasked != MotionEvent.ACTION_DOWN) return true
     if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-      parent?.requestDisallowInterceptTouchEvent(true)
       stopped = !scroller.isFinished
       stop()
       isHeld = true
@@ -832,12 +844,18 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
     lastY = event.getY(finger)
   }
 
+  /** What the finger moves, or begins to with this. */
+  private fun axisAt(event: MotionEvent): Axis {
+    if (axis != Axis.NONE) return axis
+    val (dx, dy) = lastX - event.x to lastY - event.y
+    return axisOf(dx, dy, touch.scaledTouchSlop.toFloat(), GIVEN * density, place.goesSideways(dx.toDouble()))
+  }
+
   private fun drag(event: MotionEvent) {
     val (dx, dy) = lastX - event.x to lastY - event.y
     if (axis == Axis.NONE) {
-      val slop = touch.scaledTouchSlop
-      if (abs(dx) <= slop && abs(dy) <= slop) return
-      axis = if (abs(dx) > abs(dy) && place.scrollsSideways) Axis.ACROSS else Axis.DOWN
+      axis = axisAt(event)
+      if (axis == Axis.NONE) return
       // The text starts from under the finger, and not with a jump.
       follow(event)
       return
