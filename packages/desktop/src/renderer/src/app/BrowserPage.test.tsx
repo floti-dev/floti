@@ -21,6 +21,7 @@ const page = (id: number, patch: Partial<BrowserState> = {}): BrowserState => ({
   problem: null,
   retryingUntil: null,
   zoomLevel: 0,
+  width: 'full',
   errors: 0,
   devtoolsOpen: false,
   find: null,

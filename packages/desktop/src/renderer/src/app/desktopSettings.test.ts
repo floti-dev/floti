@@ -12,6 +12,14 @@ const plugin = (id: string, enabled: boolean, tools: boolean | null): PluginInfo
     id,
     name: id === 'trackr' ? 'Trackr' : id,
     enabled,
+    settings:
+      id !== 'trackr'
+        ? []
+        : [
+            { key: 'days', type: 'number', label: 'Days ahead', default: 7, min: 1, max: 30 },
+            { key: 'token', type: 'secret', label: 'Token' }
+          ],
+    settingValues: id === 'trackr' ? { days: 14 } : {},
     agent: tools === null ? null : { enabled: tools, server: `floti-plugin-${id}`, instructions: null, tools: [] }
   }) as unknown as PluginInfo
 
@@ -41,6 +49,7 @@ function windowWith(initial: Partial<AppSettings> = {}, onBuildBox: Partial<AppS
   }
   const saves: Array<[string, Partial<AppSettings>]> = []
   const switched: Array<[string, string, PluginSwitch, boolean]> = []
+  const valued: unknown[][] = []
   const toasts: Array<{ title: string; detail: string | null; undo: () => Promise<string | null> }> = []
   const settingsOn = (host: string): AppSettings => ({ ...device, ...kept[host] })
   const window: DesktopSettingsWindow = {
@@ -69,10 +78,17 @@ function windowWith(initial: Partial<AppSettings> = {}, onBuildBox: Partial<AppS
       )
       return Promise.resolve()
     },
+    setPluginSetting: (host, id, key, value) => {
+      valued.push([host, id, key, value])
+      plugins[host] = (plugins[host] ?? []).map((each) =>
+        each.id === id ? { ...each, settingValues: { ...each.settingValues, [key]: value ?? 7 } } : each
+      )
+      return Promise.resolve()
+    },
     sessionName: (host, session) => (host === LOCAL_HOST_KEY && session === 7 ? 'lead' : `${host}:${String(session)}`),
     raise: (title, detail, undo) => toasts.push({ title, detail, undo })
   }
-  return { window, saves, switched, toasts, settingsOn, plugins }
+  return { window, saves, switched, valued, toasts, settingsOn, plugins }
 }
 
 const call = (tool: string, args: unknown, host = LOCAL_HOST_KEY) => ({ host, session: 7, tool, arguments: args })
@@ -94,7 +110,8 @@ describe('desktop_settings in the window', () => {
       ...settingsTable().map((entry) => entry.key),
       'plugin.trackr.on',
       'plugin.trackr.tools',
-      'plugin.quiet.on'
+      'plugin.quiet.on',
+      'plugin.trackr.settings.days'
     ])
     const depth = listed.settings.find((each) => each.name === 'agentDepth')
     expect(depth).toEqual({
@@ -403,5 +420,39 @@ describe('desktop_set in the window', () => {
       expect(texts(result)[0]).toContain('Say what to change')
       expect(texts(result)[0]).toContain('Nothing was changed on This PC (local).')
     }
+  })
+})
+
+describe('a plugin’s own settings', () => {
+  it('are listed without its secrets', async () => {
+    const [, json] = texts(await listSettings(call('desktop_settings', {}), windowWith().window))
+    const { settings } = JSON.parse(json!) as { settings: Array<Record<string, unknown>> }
+    expect(settings.find(({ name }) => name === 'plugin.trackr.settings.days')).toMatchObject({
+      label: 'Trackr: Days ahead',
+      values: 'a number from 1 up to 30, or null for its default',
+      default: 7,
+      byHost: { [LOCAL_HOST_KEY]: 14 }
+    })
+    expect(json).not.toContain('settings.token')
+  })
+
+  it('are changed with a toast whose Undo puts the value back, and back to the default', async () => {
+    const w = windowWith()
+    const name = 'plugin.trackr.settings.days'
+    expect((await setSettings(set({ [name]: 21 }), w.window)).isError).toBeUndefined()
+    expect(w.toasts[0]!.title).toContain('lead')
+    expect(await w.toasts[0]!.undo()).toBeNull()
+    await setSettings(set({ [name]: null }), w.window)
+    expect(await w.toasts[1]!.undo()).toBeNull()
+    expect(w.valued.map((each) => each[3])).toEqual([21, 14, null, 14])
+  })
+
+  it('refuse a secret, a value it does not take and a name it does not have', async () => {
+    const w = windowWith()
+    for (const [key, to] of [['token', 'x'], ['days', 31], ['days', '9'], ['gone', 1]]) {
+      const refused = await setSettings(set({ [`plugin.trackr.settings.${String(key)}`]: to }), w.window)
+      expect(refused.isError, String(key)).toBe(true)
+    }
+    expect(w.valued).toEqual([])
   })
 })

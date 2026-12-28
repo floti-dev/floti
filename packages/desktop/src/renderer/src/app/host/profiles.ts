@@ -1,7 +1,7 @@
 import type { Profile } from '@floti/core/types'
 import type { HostConnection, HostSubscription } from '../../../../shared/host/client'
 import type * as P from '../../../../shared/host/protocol'
-import { profileDraftToHost, profileFromHost } from '../../../../shared/host/records'
+import { profileDraftToHost, profileFromHost, profileToHost } from '../../../../shared/host/records'
 import type { DesktopBridge } from '../../../../shared/ipc'
 import { forAction, type HostReach } from './history'
 import type { HostAdapter } from './router'
@@ -69,6 +69,11 @@ export function createProfilesAdapter({ link, own, log = () => undefined }: Prof
         const known = (await connection.request('profile:list', null)).some((p) => p.id === id)
         if (!known) return { deleted: false }
         return { deleted: (await connection.request('profile:delete', { id })).deleted }
+      },
+
+      'profile:restore': async (profile) => {
+        const back = await (await act()).request('profile:restore', profileToHost(profile))
+        return { profile: back.profile === null ? null : profileFromHost(back.profile), problems: back.problems }
       },
 
       'profile:pin': async ({ ids }) => (await (await act()).request('profile:pin', { ids })).map(profileFromHost),

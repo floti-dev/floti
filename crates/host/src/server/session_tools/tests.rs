@@ -29,6 +29,9 @@ struct World {
     /// to one, by whom.
     past: Vec<(PastSession, Option<u64>)>,
     done: Mutex<Vec<(u64, String)>>,
+    /// What the host shares, and what a profile or a workspace is refused for.
+    shares: SharesState,
+    refused: Option<&'static str>,
 }
 
 impl World {
@@ -44,6 +47,8 @@ impl World {
             shared: Mutex::new(Vec::new()),
             past: Vec::new(),
             done: Mutex::new(Vec::new()),
+            shares: SharesState::default(),
+            refused: None,
         }
     }
 }
@@ -185,6 +190,46 @@ impl SessionsWorld for World {
         Ok(Vec::new())
     }
 
+    fn profiles(&self) -> Result<Vec<Profile>, String> {
+        Ok(vec![profile("Release")])
+    }
+
+    fn save_profile(&self, me: u64, wish: &ProfileWish) -> Result<(Profile, bool), String> {
+        self.make(me, format!("save {}", wish.name))?;
+        Ok((profile(&wish.name), wish.folder.is_some()))
+    }
+
+    fn delete_profile(&self, me: u64, name: &str) -> Result<String, String> {
+        self.make(me, format!("delete {name}"))?;
+        Ok(name.to_owned())
+    }
+
+    fn make_workspace(
+        &self,
+        me: u64,
+        folder: &str,
+        template: Option<String>,
+    ) -> Result<CreateWorkspaceOutcome, String> {
+        self.make(me, format!("workspace {folder} {template:?}"))?;
+        Ok(CreateWorkspaceOutcome {
+            path: Some(folder.to_owned()),
+            created: Vec::new(),
+            problems: template
+                .iter()
+                .map(|name| format!("{name} has no file a."))
+                .collect(),
+            roots: Vec::new(),
+        })
+    }
+
+    fn shared(&self) -> SharesState {
+        self.shares.clone()
+    }
+
+    fn family(&self, sender: u64) -> Vec<u64> {
+        vec![sender, 8]
+    }
+
     fn send(&self, sender: u64, request: SendPeer) -> SendFuture<'_> {
         let session = request.session;
         lock(&self.sent).push((sender, request));
@@ -214,6 +259,35 @@ impl SessionsWorld for World {
     fn holds(&self, _sender: u64, _shell: bool) -> bool {
         false
     }
+}
+
+impl World {
+    /// Notes what `me` made, unless the test has it refused.
+    fn make(&self, me: u64, what: String) -> Result<(), String> {
+        lock(&self.done).push((me, what));
+        self.refused.map_or(Ok(()), |why| Err(why.to_owned()))
+    }
+}
+
+fn profile(name: &str) -> Profile {
+    serde_json::from_value(json!({
+        "id": 3,
+        "name": name,
+        "root": "/work/app",
+        "overlays": ["/work/tools"],
+        "access": [],
+        "permissionMode": "plan",
+        "agent": null,
+        "mcp": [],
+        "openingPrompt": null,
+        "pinnedOrder": null,
+        "createdAt": "",
+        "updatedAt": "",
+        "sessionAgents": false,
+        "models": { "codex": "gpt" },
+        "efforts": {}
+    }))
+    .expect("a profile")
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -479,7 +553,9 @@ fn the_family_is_todays_floti_sessions_at_its_route_from_the_shared_table_and_of
             SESSIONS_HISTORY,
             SESSIONS_RESUME,
             SESSIONS_RENAME,
-            PROJECTS_LIST
+            PROJECTS_LIST,
+            PROFILES,
+            WORKSPACE_CREATE
         ]
     );
     assert_eq!(
@@ -493,7 +569,9 @@ fn the_family_is_todays_floti_sessions_at_its_route_from_the_shared_table_and_of
             "floti session history",
             "floti session resume",
             "floti session rename",
-            "floti session projects"
+            "floti session projects",
+            "floti session profiles",
+            "floti session workspace"
         ]
     );
 }
@@ -919,7 +997,11 @@ async fn a_share_is_asked_for_as_the_tokens_session_and_answers_the_link_or_what
     let (failed, text) = ask(&tools, Some(7), SHARE_LINK, unclear).await;
     assert!(failed && text.contains("true or false"), "{text}");
     lock(&world.shared).clear();
-    for arguments in [json!({}), json!({ "port": 0 }), json!({ "port": 70000 })] {
+    for arguments in [
+        json!({ "public": true }),
+        json!({ "port": 0 }),
+        json!({ "port": 70000 }),
+    ] {
         let (failed, text) = ask(&tools, Some(7), SHARE_LINK, arguments).await;
         assert!(failed && text.contains("Give the port in port"), "{text}");
     }
@@ -1092,4 +1174,154 @@ fn notify_users_description_puts_what_the_user_said_before_its_own_rule() {
 fn a_session_is_told_floti_is_still_starting_or_has_no_live_session_for_its_token() {
     assert!(STILL_STARTING.starts_with("Floti cannot answer that right now"));
     assert!(NO_LIVE_SESSION.starts_with("Floti has no live session for this token"));
+}
+
+/// The family over `world`, and what is asked of it.
+fn over(world: World) -> (Arc<World>, SessionTools) {
+    let world = Arc::new(world);
+    let tools = SessionTools::new();
+    tools.switch(true);
+    tools.answer_from(Arc::clone(&world) as Arc<dyn SessionsWorld>);
+    (world, tools)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn profiles_are_listed_with_what_they_set_and_saved_or_deleted_for_the_tokens_session() {
+    let (world, tools) = over(World::new(true));
+    let (failed, said) = ask(&tools, Some(7), PROFILES, json!({})).await;
+    assert_eq!(
+        (failed, said.as_str()),
+        (
+            false,
+            "Release (/work/app): mode plan; model gpt on codex; overlays /work/tools; agents false"
+        )
+    );
+    let new = json!({ "save": { "name": "New", "folder": "app", "mode": "plan" } });
+    let (failed, said) = ask(&tools, Some(7), PROFILES, new).await;
+    assert!(
+        !failed && said.starts_with("Made the profile.\nNew ("),
+        "{said}"
+    );
+    let change = json!({ "save": { "name": "Release", "effort": "high" } });
+    let (failed, said) = ask(&tools, Some(7), PROFILES, change).await;
+    assert!(
+        !failed && said.starts_with("Changed the profile."),
+        "{said}"
+    );
+    let (failed, said) = ask(&tools, Some(7), PROFILES, json!({ "delete": " Release " })).await;
+    assert!(!failed && said.contains("Undo"), "{said}");
+    assert_eq!(
+        *lock(&world.done),
+        [
+            (7, "save New".to_owned()),
+            (7, "save Release".to_owned()),
+            (7, "delete Release".to_owned())
+        ]
+    );
+
+    for (arguments, says) in [
+        (json!({ "save": { "name": " " } }), "name"),
+        (json!({ "save": { "name": "A", "agent": "x" } }), "agent"),
+        (
+            json!({ "save": { "name": "A" }, "delete": "A" }),
+            "not both",
+        ),
+        (json!({ "delete": "" }), "name of a profile"),
+    ] {
+        let (failed, said) = ask(&tools, Some(7), PROFILES, arguments).await;
+        assert!(failed && said.contains(says), "{said}");
+    }
+    assert!(
+        ask(&tools, None, PROFILES, json!({ "delete": "A" }))
+            .await
+            .0
+    );
+    assert_eq!(lock(&world.done).len(), 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workspace_is_made_where_it_was_asked_for_or_says_why_not() {
+    let (world, tools) = over(World::new(true));
+    let (failed, said) = ask(
+        &tools,
+        Some(7),
+        WORKSPACE_CREATE,
+        json!({ "folder": "/work/new" }),
+    )
+    .await;
+    assert_eq!(
+        (failed, said.as_str()),
+        (false, "Made the workspace /work/new.")
+    );
+    let (failed, said) = ask(
+        &tools,
+        Some(7),
+        WORKSPACE_CREATE,
+        json!({ "folder": "/work/b", "template": "api" }),
+    )
+    .await;
+    assert!(!failed && said.contains("api has no file a."), "{said}");
+    assert!(ask(&tools, Some(7), WORKSPACE_CREATE, json!({})).await.0);
+    assert!(
+        ask(&tools, None, WORKSPACE_CREATE, json!({ "folder": "/a" }))
+            .await
+            .0
+    );
+    assert_eq!(lock(&world.done).len(), 2);
+
+    let (_, tools) = over(World {
+        refused: Some("Only the user adds one."),
+        ..World::new(true)
+    });
+    let (failed, said) = ask(&tools, Some(7), WORKSPACE_CREATE, json!({ "folder": "/x" })).await;
+    assert!(failed && said.contains("Only the user adds one."), "{said}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn share_link_with_nothing_to_share_lists_the_familys_links_and_no_other_sessions() {
+    let port = |session: u64, port: u16| {
+        json!({
+            "source": { "kind": "sessionPort", "session": session, "port": port },
+            "scope": "tailnet",
+            "phase": "shared",
+            "address": format!("https://pc:{port}"),
+            "askedBy": null,
+            "public": null
+        })
+    };
+    let shares = serde_json::from_value(json!({
+        "on": true,
+        "problem": null,
+        "shares": [port(8, 5173), port(9, 4000)],
+        "artifacts": [{
+            "artifact": "a1",
+            "tailnet": null,
+            "public": {
+                "phase": "starting",
+                "address": null,
+                "askedBy": "agent",
+                "problem": null,
+                "allowAt": null,
+                "settling": true
+            }
+        }]
+    }))
+    .expect("shares");
+    let (world, tools) = over(World {
+        shares,
+        ..World::new(true)
+    });
+    let (failed, said) = ask(&tools, Some(7), SHARE_LINK, json!({})).await;
+    assert_eq!(
+        (failed, said.as_str()),
+        (
+            false,
+            "port 5173, on the tailnet: https://pc:5173\nartifact a1, for anyone with the link: not up yet"
+        )
+    );
+    assert!(lock(&world.shared).is_empty(), "nothing was shared");
+
+    let (_, tools) = over(World::new(true));
+    let (_, said) = ask(&tools, Some(7), SHARE_LINK, json!({})).await;
+    assert_eq!(said, SHARING_OFF);
 }

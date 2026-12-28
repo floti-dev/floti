@@ -12,7 +12,8 @@ import type { BrowserPanesState } from '../useBrowsers'
 import type { Closing } from '../useClosing'
 import { arrangeForAgent, panelsForAgent, type ArrangeWindow } from './arrange'
 import { refused } from './describe'
-import type { Here } from './plan'
+import { pluginPage, type Here, type OpenablePlugin } from './plan'
+import type { Step } from './steps'
 
 /** The parts of the app that the tools act through: what the user's own clicks and keys call. */
 export interface ArrangingDeps {
@@ -27,6 +28,10 @@ export interface ArrangingDeps {
   /** A session and those it was started by that run, nearest first. */
   lineOf: (host: string, session: number) => SessionRef[]
   hasArtifact: (ref: ArtifactRef) => boolean
+  /** A number no terminal's panel has. */
+  nextTerminal: () => number
+  /** A plugin of a host that is on, by its id. */
+  pluginOf: (host: string, id: string) => OpenablePlugin | undefined
   settings: Pick<AppSettings, 'browserReach' | 'browserMcpLocalOnly'>
   keyboardToPanel: () => void
   raiseToast: AgentToastState['raise']
@@ -58,6 +63,14 @@ function createAgentArranging(): AgentArranging {
     return number
   }
 
+  /** The terminals opened, by the step that did: a call's steps are planned several times over. */
+  const terminals = new WeakMap<Step, number>()
+  const terminalFor = (step: Step): number => {
+    const number = terminals.get(step) ?? deps().nextTerminal()
+    terminals.set(step, number)
+    return number
+  }
+
   const here = (host: string, session: number): Here => {
     const { arrangements, groups, lists, sessionOf, lineOf, hasArtifact, browsers, windows, settings } = deps()
     const known = lists.known.get(host)
@@ -78,6 +91,8 @@ function createAgentArranging(): AgentArranging {
       },
       leftOf: arrangements.leftOf,
       hasArtifact: (artifact) => hasArtifact({ kind: 'artifact', artifact, ...(host === LOCAL_HOST_KEY ? {} : { host }) }),
+      terminalFor,
+      pluginPage: (named) => pluginPage(host, named, (id) => deps().pluginOf(host, id)),
       hasPage: (page) => browsers.views.has(page),
       inFront: windows.inFrontNow()?.panel ?? null,
       noPages: browsers.availability.available ? null : 'Floti opens no web pages here: the browser is off',

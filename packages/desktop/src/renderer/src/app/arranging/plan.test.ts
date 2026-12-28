@@ -26,7 +26,7 @@ import {
   type PaneSplit
 } from '@floti/core/types'
 import { arrangementOnShow, groupKey, hold, NO_ARRANGEMENTS, showChild, showGroup, showHeld, showSession, type Arrangements } from '../arrangements'
-import { planned, type GroupHere, type Here, type Planned } from './plan'
+import { planned, pluginPage, type GroupHere, type Here, type Planned } from './plan'
 import { stepsOf, type Step } from './steps'
 
 const file = (path: string): PanelRef => ({ kind: 'file', root: '/work', path })
@@ -61,6 +61,11 @@ const HERE: Here = {
   leftOf: () => undefined,
   hasArtifact: (id) => id === 'plan',
   hasPage: () => false,
+  terminalFor: () => 9,
+  pluginPage: (named) =>
+    pluginPage('local', named, (id) =>
+      id === 'one' ? { name: 'One', tabs: { main: { title: 'Main', url: '' } }, pageStrip: true } : id === 'two' ? { name: 'Two', tabs: { a: { title: 'A', url: '' }, b: { title: 'B', url: '' } }, pageStrip: false } : undefined
+    ),
   inFront: null,
   noPages: null,
   reach: { browserReach: 'web', browserMcpLocalOnly: false },
@@ -97,6 +102,17 @@ describe('a step on panels', () => {
     ],
     ['opens a session beside its own', { do: 'open', panel: 'session:3' }, (now) => openPanel(now, sessionRef(3), { maker: sessionRef(1), focus: false, keep: true })],
     ['opens an artifact', { do: 'open', artifact: 'plan' }, (now) => openPanel(now, { kind: 'artifact', artifact: 'plan' }, { maker: sessionRef(1), focus: false, keep: true })],
+    ['opens a terminal', { do: 'open', terminal: '/work' }, (now) => openPanel(now, { kind: 'terminal', id: 9, path: '/work' }, { maker: sessionRef(1), focus: false, keep: true })],
+    [
+      'opens a plugin’s only page',
+      { do: 'open', plugin: 'one' },
+      (now) => openPanel(now, { kind: 'plugin', plugin: 'one', tab: 'main', params: {}, title: null }, { maker: sessionRef(1), focus: false, keep: true, strip: true })
+    ],
+    [
+      'opens one page of a plugin',
+      { do: 'open', plugin: 'two/b' },
+      (now) => openPanel(now, { kind: 'plugin', plugin: 'two', tab: 'b', params: {}, title: null }, { maker: sessionRef(1), focus: false, keep: true })
+    ],
     ['moves one', { do: 'move', panel: notes, side: 'left' }, (now) => placePanel(now, NOTES, null, 'left')],
     ['moves one beside another', { do: 'move', panel: notes, beside: 'session:1', side: 'bottom' }, (now) => placePanel(now, NOTES, 'session:1', 'bottom')],
     ['sizes one', { do: 'size', panel: 'session:1', width: 0.7 }, (now) => resizePanels(now, [], [0.7, 0.3])],
@@ -251,7 +267,10 @@ it.each<[Step, string]>([
   [{ do: 'size', panel: 'session:1', width: 0.99 }, 'from 0.05 to 0.95'],
   [{ do: 'dock', panel: main }, 'in no window of its own'],
   [{ do: 'open', artifact: 'gone' }, 'there is no artifact gone'],
-  [{ do: 'open', panel: 'file:/x' }, 'as session:12']
+  [{ do: 'open', panel: 'file:/x' }, 'as session:12'],
+  [{ do: 'open', plugin: 'gone' }, 'no plugin gone that is on'],
+  [{ do: 'open', plugin: 'two' }, 'two/a, two/b'],
+  [{ do: 'open', plugin: 'two/c' }, 'two/a, two/b']
 ])('refuses %j naming the step, and says why', (step, why) => {
   const plan = planned([{ do: 'keep', panel: notes }, step], HERE)
   expect(plan).toContain(`Step 2 (${step.do}): `)

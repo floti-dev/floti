@@ -46,7 +46,10 @@
 //! claims about who is asking. The sender a recipient is told of is the
 //! token's session.
 
+mod making;
 mod past;
+
+pub(crate) use past::past_named;
 #[cfg(test)]
 mod tests;
 
@@ -56,18 +59,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, OnceLock, Weak};
 use std::time::Duration;
 
+use floti_protocol::channels::sessions::Profile;
 use floti_protocol::channels::sessions::{LiveSession, SessionResources, SessionsOverview};
-use floti_protocol::channels::shares::SharePhase;
-use floti_protocol::channels::workspace::CachedProject;
+use floti_protocol::channels::shares::{SharePhase, ShareSource, SharesState};
+use floti_protocol::channels::workspace::{CachedProject, CreateWorkspaceOutcome};
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::artifact_tools::session_may_write;
+use super::desktop_tools::path_from;
 use super::features::{
-    ActivityHandle, HistoryHandle, LinkWish, ProjectsHandle, ResourcesHandle, ShareLink, ShareOf,
-    Shares,
+    ActivityHandle, HistoryHandle, LinkWish, ProfilesHandle, ProjectsHandle, ResourcesHandle,
+    ShareLink, ShareOf, Shares, WorkspacesHandle,
 };
 use super::hosted::{
-    AgentDid, Hosted, OwnResumed, PeerSent, PeerState, SendPeer, TakeBack, WaitCut, session_id,
+    AgentDid, Hosted, OwnResumed, PeerSent, PeerState, ProfileWish, SendPeer, TakeBack, WaitCut,
+    judged, may_delete, session_id,
 };
 use super::records;
 use crate::agent::transcript::parse_instant;
@@ -82,6 +89,7 @@ use crate::session::describe::{
     describe_session_detail, describe_session_gone, describe_session_listing, describe_shared_pid,
     held_by,
 };
+use crate::workspace::roots::KnownRoots;
 
 /// The session tools as the desktop serves them today: name, route,
 /// instructions and each tool's name, description and input schema, from
@@ -120,6 +128,8 @@ const SESSIONS_HISTORY: &str = "sessions_history";
 const SESSIONS_RESUME: &str = "sessions_resume";
 const SESSIONS_RENAME: &str = "sessions_rename";
 const PROJECTS_LIST: &str = "projects_list";
+const PROFILES: &str = "profiles";
+const WORKSPACE_CREATE: &str = "workspace_create";
 
 /// The most characters `notify_user` takes: what a phone's notification shows
 /// whole at the usual text size.
@@ -148,6 +158,11 @@ pub(crate) const HISTORY_COMMAND: &str = "floti session history";
 pub(crate) const RESUME_COMMAND: &str = "floti session resume";
 pub(crate) const RENAME_COMMAND: &str = "floti session rename";
 pub(crate) const PROJECTS_COMMAND: &str = "floti session projects";
+
+/// The commands that run `profiles` and `workspace_create` from a session's
+/// shell.
+pub(crate) const PROFILES_COMMAND: &str = "floti session profiles";
+pub(crate) const WORKSPACE_COMMAND: &str = "floti session workspace";
 
 /// How long a send with `wait` holds for its text to be delivered, where the
 /// caller's agent waits in the background: the call is answered as a stream
@@ -229,6 +244,32 @@ pub(crate) trait SessionsWorld: Send + Sync + 'static {
     /// The projects and workspaces, once new ones have been looked for with
     /// `rescan`. Blocking: a scan reads every project on the disk.
     fn projects(&self, rescan: bool) -> Result<Vec<CachedProject>, String>;
+
+    /// The saved profiles. Blocking.
+    fn profiles(&self) -> Result<Vec<Profile>, String>;
+
+    /// Saves the profile `wish` asks for, for the agent of the host's session
+    /// `me`, and answers it and whether it is new. Blocking.
+    fn save_profile(&self, me: u64, wish: &ProfileWish) -> Result<(Profile, bool), String>;
+
+    /// Deletes the profile called `name`, for the agent of the host's session
+    /// `me`, and answers its name. Blocking.
+    fn delete_profile(&self, me: u64, name: &str) -> Result<String, String>;
+
+    /// Makes the workspace `folder` from `template`, or Starter, for the agent
+    /// of the host's session `me`. Blocking.
+    fn make_workspace(
+        &self,
+        me: u64,
+        folder: &str,
+        template: Option<String>,
+    ) -> Result<CreateWorkspaceOutcome, String>;
+
+    /// What the host shares now. Blocking.
+    fn shared(&self) -> SharesState;
+
+    /// The sessions of the host's session `sender`'s family. Blocking.
+    fn family(&self, sender: u64) -> Vec<u64>;
 
     /// Sends `text` from the host's session `sender` to its user's phones,
     /// who `asked` for it or not, or says why it was not sent. Blocking: it
@@ -318,7 +359,10 @@ impl ToolFamily for SessionTools {
     /// `share_stop` ends that. What `sessions_history` and `projects_list`
     /// answer the user's own window lists, and `sessions_resume` and
     /// `sessions_rename` do what the user asked for, held to the caller's
-    /// permission mode and shown to them. So each is allowed at launch, each as a rule of
+    /// permission mode and shown to them. `profiles` saves none that gives more
+    /// than the caller has and shows each change with its Undo, and
+    /// `workspace_create` makes only a new folder where the caller may write.
+    /// So each is allowed at launch, each as a rule of
     /// its own, beside the tools that only look. A user's deny
     /// rule for any of them still wins.
     fn allowed_tools(&self) -> Vec<String> {
@@ -332,6 +376,8 @@ impl ToolFamily for SessionTools {
         allowed.push(SESSIONS_RESUME.to_owned());
         allowed.push(SESSIONS_RENAME.to_owned());
         allowed.push(PROJECTS_LIST.to_owned());
+        allowed.push(PROFILES.to_owned());
+        allowed.push(WORKSPACE_CREATE.to_owned());
         allowed
     }
 
@@ -346,6 +392,8 @@ impl ToolFamily for SessionTools {
             RESUME_COMMAND,
             RENAME_COMMAND,
             PROJECTS_COMMAND,
+            PROFILES_COMMAND,
+            WORKSPACE_COMMAND,
         ]
         .map(str::to_owned)
         .to_vec()
@@ -380,6 +428,8 @@ impl ToolFamily for SessionTools {
                 SESSIONS_RESUME => past::resume(world, me, &arguments).await,
                 SESSIONS_RENAME => past::rename(world, me, &arguments).await,
                 PROJECTS_LIST => past::projects(world, &arguments).await,
+                PROFILES => making::profiles(world, me, &arguments).await,
+                WORKSPACE_CREATE => making::workspace(world, me, &arguments).await,
                 other => problem(&format!("{} has no tool named {other}.", TABLE.name)),
             }
         })
@@ -388,6 +438,12 @@ impl ToolFamily for SessionTools {
 
 /// How the tools name sessions while this host runs.
 static HANDLES: LazyLock<SessionHandles> = LazyLock::new(SessionHandles::new);
+
+/// The handle `sessions_history` gives the past session of `conversation`.
+#[cfg(test)]
+pub(crate) fn handle_of(conversation: &str) -> String {
+    HANDLES.of_past(conversation)
+}
 
 /// `sessions_list`: the listing as of now, the caller marked by its token.
 async fn list(world: Arc<dyn SessionsWorld>, me: Option<u64>) -> CallToolResult {
@@ -606,6 +662,12 @@ async fn share(
     let Some(me) = me else {
         return problem(NO_LIVE_SESSION);
     };
+    if on && arguments.values().all(Value::is_null) {
+        return match tokio::task::spawn_blocking(move || (world.shared(), world.family(me))).await {
+            Ok((shared, family)) => text(describe_shared(&shared, &family)),
+            Err(_) => problem(STILL_STARTING),
+        };
+    }
     let of = match shared_of(arguments) {
         Ok(of) => of,
         Err(why) => return problem(why),
@@ -631,6 +693,59 @@ async fn share(
     match said {
         Ok(said) => text(said),
         Err(said) => problem(&said),
+    }
+}
+
+/// What is shared of the sessions in `family`, and the artifacts, which every
+/// session has alike: one line a link.
+fn describe_shared(shared: &SharesState, family: &[u64]) -> String {
+    if !shared.on {
+        return SHARING_OFF.to_owned();
+    }
+    let phase = |phase: SharePhase, address: Option<&str>| match (phase, address) {
+        (SharePhase::Shared, Some(address)) => address.to_owned(),
+        _ => "not up yet".to_owned(),
+    };
+    let mut lines = Vec::new();
+    for share in &shared.shares {
+        let ShareSource::SessionPort { session, port } = share.source;
+        if !family.contains(&session) {
+            continue;
+        }
+        if share.address.is_some() {
+            lines.push(format!(
+                "port {port}, on the tailnet: {}",
+                phase(share.phase, share.address.as_deref())
+            ));
+        }
+        if let Some(public) = share.public.as_ref().filter(|link| link.address.is_some()) {
+            lines.push(format!(
+                "port {port}, for anyone with the link: {}",
+                phase(public.phase, public.address.as_deref())
+            ));
+        }
+    }
+    for share in &shared.artifacts {
+        for (whom, link) in [
+            ("on the tailnet", &share.tailnet),
+            ("for anyone with the link", &share.public),
+        ] {
+            if let Some(link) = link
+                .as_ref()
+                .filter(|link| link.phase != SharePhase::Private)
+            {
+                lines.push(format!(
+                    "artifact {}, {whom}: {}",
+                    share.artifact,
+                    phase(link.phase, link.address.as_deref())
+                ));
+            }
+        }
+    }
+    if lines.is_empty() {
+        "Nothing of yours is shared.".to_owned()
+    } else {
+        lines.join("\n")
     }
 }
 
@@ -909,6 +1024,9 @@ pub(crate) struct HostWorld {
     pub shares: Shares,
     pub past: HistoryHandle,
     pub projects: ProjectsHandle,
+    pub profiles: ProfilesHandle,
+    pub workspaces: WorkspacesHandle,
+    pub roots: Weak<KnownRoots>,
 }
 
 impl HostWorld {
@@ -1037,6 +1155,92 @@ impl SessionsWorld for HostWorld {
 
     fn projects(&self, rescan: bool) -> Result<Vec<CachedProject>, String> {
         self.projects.list(rescan)
+    }
+
+    fn profiles(&self) -> Result<Vec<Profile>, String> {
+        self.profiles.list()
+    }
+
+    fn save_profile(&self, me: u64, wish: &ProfileWish) -> Result<(Profile, bool), String> {
+        let (hosted, me) = self.caller(me)?;
+        let roots = self
+            .roots
+            .upgrade()
+            .ok_or_else(|| STILL_STARTING.to_owned())?;
+        let writer = hosted.writer_of(me)?;
+        let own = hosted.folder_of(me)?;
+        let folder = |path: &str| {
+            let path = path_from(path, &own);
+            roots.holding(&path).map(|_| path)
+        };
+        let (profile, before) = self.profiles.save(
+            &wish.name,
+            |stored| {
+                if stored.is_some() {
+                    hosted.has_window()?;
+                }
+                judged(wish, stored, writer, folder)
+            },
+            |profile, before| {
+                let did = AgentDid::ProfileSaved {
+                    profile: Box::new(profile.clone()),
+                    before: before.cloned().map(Box::new),
+                };
+                if before.is_some() {
+                    return hosted.show_user(me, &did);
+                }
+                hosted.tell_user(me, did);
+                Ok(())
+            },
+        )?;
+        Ok((profile, before.is_none()))
+    }
+
+    fn delete_profile(&self, me: u64, name: &str) -> Result<String, String> {
+        let (hosted, me) = self.caller(me)?;
+        self.profiles.delete(
+            name,
+            |profile| {
+                may_delete(profile)?;
+                hosted.has_window()
+            },
+            |profile| {
+                let profile = Box::new(profile.clone());
+                hosted.show_user(me, &AgentDid::ProfileDeleted { profile })
+            },
+        )
+    }
+
+    fn make_workspace(
+        &self,
+        me: u64,
+        folder: &str,
+        template: Option<String>,
+    ) -> Result<CreateWorkspaceOutcome, String> {
+        let (hosted, id) = self.caller(me)?;
+        let folder = path_from(folder, &hosted.folder_of(id)?);
+        let made = self.workspaces.make(&folder, template, |path| {
+            session_may_write(&hosted, me, path)
+        })?;
+        if let Some(path) = &made.path {
+            // The user's own lists it at once, and so does this.
+            if let Err(err) = self.projects.list(true) {
+                log_line!("floti host: a new workspace is listed at the next scan: {err}");
+            }
+            hosted.tell_user(id, AgentDid::WorkspaceMade { path: path.clone() });
+        }
+        Ok(made)
+    }
+
+    fn shared(&self) -> SharesState {
+        self.shares.state()
+    }
+
+    fn family(&self, sender: u64) -> Vec<u64> {
+        self.hosted
+            .upgrade()
+            .map(|hosted| hosted.family_of(sender))
+            .unwrap_or_default()
     }
 
     fn notify(&self, sender: u64, text: String, asked: bool) -> Result<(), Unsent> {

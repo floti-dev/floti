@@ -7,7 +7,8 @@ import type {
   BrowserLayerContent,
   BrowserLayerRect,
   BrowserShare,
-  BrowserState
+  BrowserState,
+  BrowserWidth
 } from '../../../shared/ipc'
 import { desktop } from './bridge'
 import { createPageCovers, NO_STILLS, type Stills, type SuppressReason } from './pageCovers'
@@ -91,6 +92,7 @@ export interface BrowserPanesState {
   find: (id: number, query: string, forward: boolean) => void
   stopFind: (id: number) => void
   zoom: (id: number, level: number) => void
+  width: (id: number, width: BrowserWidth) => void
   clearStorage: (id: number) => void
   /** The sessions a page can be shared with now. Asked as the Share menu opens. */
   shareTargets: () => Promise<BrowserShare[]>
@@ -393,6 +395,12 @@ export function useBrowsers(): BrowserPanesState {
     },
     [remember, failed]
   )
+  const width = useCallback(
+    (id: number, wanted: BrowserWidth) => {
+      void desktop.invoke('browser:width', { id, width: wanted }).then(remember).catch(failed(id, 'change its width'))
+    },
+    [remember, failed]
+  )
   const clearStorage = useCallback(
     (id: number) => {
       void desktop
@@ -505,6 +513,7 @@ export function useBrowsers(): BrowserPanesState {
     find,
     stopFind,
     zoom,
+    width,
     clearStorage,
     shareTargets,
     share,

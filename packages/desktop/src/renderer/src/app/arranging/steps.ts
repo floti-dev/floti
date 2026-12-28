@@ -24,6 +24,10 @@ export interface Step {
   root?: string
   address?: string
   artifact?: string
+  /** The folder a new terminal starts in, whole. */
+  terminal?: string
+  /** A plugin by its id, or one of its pages as `id/page`. */
+  plugin?: string
   width?: number
   height?: number
 }
@@ -36,7 +40,7 @@ const STEPS = {
   group_order: { needs: ['groups'], takes: [] },
   group_add: { needs: ['group', 'sessions'], takes: [] },
   group_take_out: { needs: ['group', 'sessions'], takes: [] },
-  open: { needs: [], takes: ['file', 'root', 'address', 'artifact', 'panel', 'beside', 'side', 'into', 'ref', 'group', 'session'] },
+  open: { needs: [], takes: ['file', 'root', 'address', 'artifact', 'terminal', 'plugin', 'panel', 'beside', 'side', 'into', 'ref', 'group', 'session'] },
   move: { needs: ['panel'], takes: ['side', 'beside', 'into', 'alone', 'group', 'session'] },
   size: { needs: ['panel'], takes: ['width', 'height', 'group', 'session'] },
   zoom: { needs: ['panel'], takes: ['group', 'session'] },
@@ -81,6 +85,8 @@ const FIELDS: Record<Exclude<keyof Step, 'do'>, { is: (value: unknown) => boolea
   root: TEXT,
   address: TEXT,
   artifact: TEXT,
+  terminal: TEXT,
+  plugin: TEXT,
   width: SHARE,
   height: SHARE
 }
@@ -101,8 +107,8 @@ function problemOf(raw: unknown): string | null {
   }
   if (step['group'] !== undefined && step['session'] !== undefined) return 'it takes a group or a session, not both'
   if (name === 'open') {
-    const opens = ['file', 'address', 'artifact', 'panel'].filter((field) => step[field] !== undefined)
-    if (opens.length !== 1) return 'it opens one thing: a file, an address, an artifact or a session’s panel'
+    const opens = ['file', 'address', 'artifact', 'terminal', 'plugin', 'panel'].filter((field) => step[field] !== undefined)
+    if (opens.length !== 1) return 'it opens one thing: a file, an address, an artifact, a terminal, a plugin’s page or a session’s panel'
     if (step['file'] !== undefined && step['root'] === undefined) return 'Floti could not read which file it is'
     if (step['beside'] !== undefined && step['side'] === undefined) return 'it needs the side of the panel it is beside'
   }

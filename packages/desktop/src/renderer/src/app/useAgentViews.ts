@@ -10,8 +10,8 @@ export type AgentView =
   | { view: 'newest'; ref: ArtifactRef }
   /** The folder `path` is open in the tree of the project at `root`. */
   | { view: 'folder'; host: string; root: string; path: string }
-  /** The user is offered History, with `search` typed in. */
-  | { view: 'history'; host: string; session: number; search: string }
+  /** The user is offered History, with `search` typed in, or one conversation of it. */
+  | { view: 'history'; host: string; session: number; search: string; conversation?: string }
   | { view: 'section'; section: SettingsSectionId }
 
 export interface AgentViewsDeps {

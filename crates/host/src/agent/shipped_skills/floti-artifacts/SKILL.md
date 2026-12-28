@@ -48,7 +48,7 @@ Compile,2.1,1.5
 
 ## Change
 
-`artifact_edit` {id} puts the newest source in your folder and gives its path and version. Edit only what changes, then `artifact_publish` {path, id, from: that version}. If it is refused for a newer version, move your copy away, call `artifact_edit` again and make your change there. A change is a new version, never a new artifact.
+`artifact_edit` {id} puts the newest source in your folder and gives its path and version. Edit only what changes, then `artifact_publish` {path, id, from: that version}. If it is refused for a newer version, move your copy away, call `artifact_edit` again and make your change there. A change is a new version, never a new artifact. `artifact_delete` {id} deletes one, only when the user asks.
 
 ## Share
 

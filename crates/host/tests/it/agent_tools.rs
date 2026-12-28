@@ -934,7 +934,9 @@ async fn s9_switching_floti_sessions_off_takes_its_route_away_at_once_and_on_giv
             "sessions_history",
             "sessions_resume",
             "sessions_rename",
-            "projects_list"
+            "projects_list",
+            "profiles",
+            "workspace_create"
         ]
     );
 
@@ -1834,9 +1836,9 @@ async fn s13_the_browser_tools_route_refuses_as_the_desktops_listener_does_and_o
 
 /// What floti-sessions lets a launch do without asking: title itself, message
 /// another session, notify the user, share a server of its own and stop, look
-/// in History and at the projects, and resume and rename a past session, by
-/// its tools and from its shell, each a rule of its own.
-const SESSION_RULES: [&str; 18] = [
+/// in History and at the projects, resume and rename a past session, save a
+/// profile and make a workspace, by its tools and from its shell, each a rule of its own.
+const SESSION_RULES: [&str; 22] = [
     "mcp__floti-sessions__session_title",
     "mcp__floti-sessions__sessions_send",
     "mcp__floti-sessions__notify_user",
@@ -1846,6 +1848,8 @@ const SESSION_RULES: [&str; 18] = [
     "mcp__floti-sessions__sessions_resume",
     "mcp__floti-sessions__sessions_rename",
     "mcp__floti-sessions__projects_list",
+    "mcp__floti-sessions__profiles",
+    "mcp__floti-sessions__workspace_create",
     "Bash(floti session title:*)",
     "Bash(floti session send:*)",
     "Bash(floti session notify:*)",
@@ -1855,6 +1859,8 @@ const SESSION_RULES: [&str; 18] = [
     "Bash(floti session resume:*)",
     "Bash(floti session rename:*)",
     "Bash(floti session projects:*)",
+    "Bash(floti session profiles:*)",
+    "Bash(floti session workspace:*)",
 ];
 
 /// The tools a launch's argv allows without asking.

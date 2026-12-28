@@ -58,6 +58,10 @@ describe('desktop_open in the window', () => {
     const history = await openForAgent(call({ view: 'history', search: 'login bug' }, 'build-box'), window)
     expect(done).toContainEqual(['show', { view: 'history', host: 'build-box', session: 7, search: 'login bug' }, 'build-box', 7])
     expect(texts(history)[0]).toBe('Gave the user a notice whose Show opens History, searching for “login bug”.')
+
+    const past = await openForAgent(call({ view: 'history', search: '', conversation: 'c-1' }), window)
+    expect(done.at(-1)).toEqual(['show', { view: 'history', host: 'local', session: 7, search: '', conversation: 'c-1' }, 'local', 7])
+    expect(texts(past).join(' ')).not.toContain('c-1')
   })
 
   it('opens an artifact beside the session that published it, on its newest version', async () => {

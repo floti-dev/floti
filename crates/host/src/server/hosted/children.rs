@@ -60,6 +60,7 @@ mod inbox;
 mod news;
 mod notices;
 mod own;
+mod own_profiles;
 mod peer;
 mod pictures;
 mod prompts;
@@ -79,6 +80,7 @@ use inbox::StoppedBy;
 pub(crate) use inbox::{EventKind, Facts, News};
 use notices::StartLimit;
 pub(crate) use own::{AgentDid, OwnResumed};
+pub(crate) use own_profiles::{ProfileWish, judged, may_delete};
 pub(crate) use peer::{PeerSent, PeerState, SendPeer, WaitCut};
 #[cfg(test)]
 pub(crate) use queue::Hold;
@@ -956,8 +958,9 @@ impl Hosted {
         // session with no parent link that children_of never finds.
         if let Some(runs) = self.running_with(&conversation_id)? {
             return Err(format!(
-                "{name} is already running as \"{}\", so it was not resumed. No agent was started.",
-                self.name_for_agents(runs.id).unwrap_or_default()
+                "{name} is already running as \"{}\" (session {}), so it was not resumed. No agent was started.",
+                self.name_for_agents(runs.id).unwrap_or_default(),
+                runs.id
             ));
         }
         let backend_id = BackendId::new(&child.backend);

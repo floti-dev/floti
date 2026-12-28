@@ -448,6 +448,11 @@ impl Shares {
         self.count.fetch_add(1, Ordering::SeqCst) + 1
     }
 
+    /// What is shared now, as every client is told it.
+    pub fn state(&self) -> SharesState {
+        lock(&self.shown.state).clone()
+    }
+
     /// Does what an agent wants of `of`, a port being one of a server in
     /// `sessions`, and what became of it. A public link that is not there by
     /// then is called off, so that nothing goes public after the agent was

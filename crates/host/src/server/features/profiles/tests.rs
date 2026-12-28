@@ -8,8 +8,8 @@ use floti_protocol::channels::common::PermissionMode;
 use floti_protocol::channels::sessions::ImportProfileResult;
 use floti_protocol::channels::sessions::{
     EffortLevel, PinProfilesRequest, Profile, ProfileDelete, ProfileDeleted, ProfileDocument,
-    ProfileDraft, ProfileExport, ProfileImport, ProfileList, ProfilePin, ProfileRef, ProfileSave,
-    SaveProfileRequest, SaveProfileResult,
+    ProfileDraft, ProfileExport, ProfileImport, ProfileList, ProfilePin, ProfileRef,
+    ProfileRestore, ProfileSave, SaveProfileRequest, SaveProfileResult,
 };
 use floti_protocol::channels::workspace::AppMode;
 use floti_protocol::message::Request;
@@ -246,4 +246,141 @@ async fn an_export_is_the_profiles_yaml_document_and_an_import_is_validated_befo
         world.ask::<ProfileExport>(&ProfileRef { id: 404 }),
         Err("That profile no longer exists.".to_owned())
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_an_agent_saves_or_deletes_stands_once_it_is_seen_and_is_as_it_was_where_it_is_not() {
+    let world = World::new();
+    let profiles = world.features.profiles();
+    let mut heard_by = world.listen(1);
+    let unseen = || Err("Nobody saw it.".to_owned());
+
+    let (made, before) = profiles
+        .save(
+            "Night",
+            |stored| {
+                assert!(stored.is_none());
+                Ok(world.draft("Night"))
+            },
+            |_, _| Ok(()),
+        )
+        .unwrap();
+    assert!(before.is_none());
+    assert_eq!(heard(&mut heard_by), [["Night"]]);
+    world
+        .ask::<ProfilePin>(&PinProfilesRequest { ids: vec![made.id] })
+        .unwrap();
+    let kept = world.snapshot();
+
+    let changed = |stored: Option<&Profile>| {
+        assert_eq!(stored, kept.first());
+        Ok(ProfileDraft {
+            opening_prompt: None,
+            ..world.draft("Night")
+        })
+    };
+    assert_eq!(
+        profiles.save("night", changed, |now, before| {
+            assert_eq!(now.opening_prompt, None);
+            assert_eq!(before, kept.first());
+            // The user unpins it meanwhile, and that stays.
+            world
+                .ask::<ProfilePin>(&PinProfilesRequest { ids: Vec::new() })
+                .unwrap();
+            unseen()
+        }),
+        Err("Nobody saw it.".to_owned())
+    );
+    assert_eq!(
+        profiles.save("Day", |_| Ok(world.draft("Day")), |_, _| unseen()),
+        Err("Nobody saw it.".to_owned())
+    );
+    let unpinned = world.snapshot();
+    assert!(profiles.delete("Night", |_| Ok(()), |_| unseen()).is_err());
+    let now = world.snapshot();
+    assert_eq!(now, unpinned, "the same profile, with its id and times");
+    let facts = |listed: &[Profile]| {
+        listed
+            .iter()
+            .map(|each| (each.id, each.name.clone(), each.opening_prompt.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(facts(&now), facts(&kept));
+    assert_eq!(now[0].pinned_order, None);
+
+    // One the user saves while the window is asked is theirs.
+    let theirs = |id| {
+        world
+            .ask::<ProfileSave>(&SaveProfileRequest {
+                id: Some(id),
+                draft: ProfileDraft {
+                    opening_prompt: Some("theirs".into()),
+                    ..world.draft("Night")
+                },
+            })
+            .unwrap()
+            .profile
+            .unwrap()
+    };
+    let refused = profiles.save(
+        "Night",
+        |_| Ok(world.draft("Night")),
+        |saved, _| {
+            // Until the clock's stamp is another one.
+            while theirs(saved.id).updated_at == saved.updated_at {}
+            unseen()
+        },
+    );
+    assert!(refused.is_err());
+    assert_eq!(
+        world.snapshot()[0].opening_prompt.as_deref(),
+        Some("theirs")
+    );
+
+    let no = profiles.delete("Night", |_| Err("Not that one.".to_owned()), |_| Ok(()));
+    assert_eq!(no, Err("Not that one.".to_owned()));
+    assert!(profiles.delete("Gone", |_| Ok(()), |_| Ok(())).is_err());
+    assert_eq!(
+        profiles.delete("Night", |_| Ok(()), |_| Ok(())),
+        Ok("Night".to_owned())
+    );
+    assert!(world.snapshot().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deleted_profile_is_restored_as_it_was_under_its_id_and_every_subscriber_hears_it() {
+    let world = World::new();
+    let night = world.save("Night").profile.unwrap();
+    let deleted = |id| {
+        let deleted = world.ask::<ProfileDelete>(&ProfileRef { id }).unwrap();
+        assert!(deleted.deleted);
+    };
+    deleted(night.id);
+    let day = world.save("Day").profile.unwrap();
+    let mut listener = world.listen(1);
+
+    let back = world.ask::<ProfileRestore>(&night).unwrap();
+    assert_eq!(back.profile.as_ref(), Some(&night));
+    assert_eq!(heard(&mut listener), [["Day", "Night"]]);
+
+    // Not over one that is there, one with its name, or as one there never was.
+    deleted(night.id);
+    world.save("NIGHT");
+    for (profile, why) in [
+        (&day, "there already"),
+        (&night, "already exists"),
+        (
+            &Profile {
+                id: 99,
+                name: "Never".into(),
+                ..night.clone()
+            },
+            "no such profile",
+        ),
+    ] {
+        let refused = world.ask::<ProfileRestore>(profile).unwrap();
+        assert_eq!(refused.profile, None);
+        assert!(refused.problems[0].contains(why), "{refused:?}");
+    }
+    assert_eq!(names(&world.snapshot()), ["Day", "NIGHT"]);
 }

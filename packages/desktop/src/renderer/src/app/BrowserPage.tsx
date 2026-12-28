@@ -54,6 +54,7 @@ export function BrowserPage({ page, browsers, onToggleConsole, ...rest }: Browse
       onFind={(query, forward) => browsers.find(id, query, forward)}
       onStopFind={() => browsers.stopFind(id)}
       onZoom={(level) => browsers.zoom(id, level)}
+      onWidth={(width) => browsers.width(id, width)}
       onClearStorage={() => browsers.clearStorage(id)}
       onEvaluate={(source) => browsers.evaluate(id, source)}
       onToggleConsole={() => onToggleConsole(id)}

@@ -1,9 +1,10 @@
-import type { RemoteHostConnection } from '@floti/core/types'
+import { LOCAL_HOST_KEY, type RemoteHostConnection } from '@floti/core/types'
 import type { LocalHostStep, OwnLogTail } from '../../../shared/ipc'
 import type { DesktopCall, DesktopToolResult } from './host/desktopTools'
 
 /**
- * `desktop_status` and `desktop_log`, as the window answers its part of them.
+ * `desktop_status`, `desktop_log` and `desktop_retry`, as the window answers
+ * its part of them.
  *
  * The host answers its own part with no window (its versions, agent CLIs,
  * folders, plugins, tool families, limits and its own log) and asks the
@@ -34,6 +35,15 @@ export interface DesktopDiagnosisWindow {
   hosts(): readonly DiagnosedHost[]
   /** Main's log: its path and latest lines (`ownLog:tail`). */
   mainLog(lines: number, word?: string): Promise<OwnLogTail>
+}
+
+/** What the window does for `desktop_retry`, given by the app. */
+export interface DesktopRetryWindow extends Pick<DesktopDiagnosisWindow, 'hosts'> {
+  /** Connects again to a host, as its own Reconnect does. */
+  reconnect(host: string): void
+  sessionName(host: string, session: number): string
+  /** Tells the user in a toast whose Show leads to that part of Settings. */
+  tell(title: string, detail: string, shows: 'plugins' | 'hosts'): void
 }
 
 /** How many lines of main's log are read when the host does not say. */
@@ -158,4 +168,22 @@ export async function logForAgent(call: DesktopCall, window: DesktopDiagnosisWin
         ? `main.log (${tail.path}) has no lines${holding}.`
         : `main.log (${tail.path}), its last ${String(tail.lines.length)} lines${holding}:\n${tail.lines.join('\n')}`
   return answered(sentence, { path: tail.path, lines: tail.lines ?? [] })
+}
+
+/** Answers `desktop_retry`: connects again to a host, or tells the user of the plugin that the host read again. */
+export function retryForAgent(call: DesktopCall, window: DesktopRetryWindow): Promise<DesktopToolResult> {
+  const asked = (call.arguments ?? {}) as { host?: unknown; plugin?: unknown }
+  const who = window.sessionName(call.host, call.session)
+  if (typeof asked.plugin === 'string') {
+    window.tell(`${who} reloaded a plugin`, asked.plugin, 'plugins')
+    return Promise.resolve(answered('Told the user.', { plugin: asked.plugin }))
+  }
+  const host = window.hosts().find((each) => each.id === asked.host)
+  const refuse = (text: string): Promise<DesktopToolResult> => Promise.resolve({ content: [{ type: 'text', text }], isError: true })
+  if (host === undefined) return refuse(`There is no host ${String(asked.host)} here: desktop_status lists them by id.`)
+  if (host.state === 'connected') return refuse(`${host.name} is connected already.`)
+  if (host.id === LOCAL_HOST_KEY) return refuse('Floti starts this computer’s host again by itself.')
+  window.reconnect(host.id)
+  window.tell(`${who} is connecting to a host again`, host.name, 'hosts')
+  return Promise.resolve(answered(`Connecting to ${host.name} again: desktop_status says how it went.`, { host: host.id }))
 }

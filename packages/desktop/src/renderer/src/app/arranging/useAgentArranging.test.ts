@@ -101,6 +101,8 @@ const letGo = vi.fn()
 const goTo = vi.fn()
 const openPage = vi.fn(async ({ url }: { url?: string }) => ({ id: 7, url }) as BrowserState | null)
 const closePage = vi.fn()
+let terminal = 0
+const nextTerminal = (): number => (terminal += 1)
 const floatQuietly = vi.fn(async (_ids: readonly string[], commit: () => void) => (commit(), true))
 /** What the web page says it is called. */
 let pageTitle = 'A page'
@@ -135,7 +137,17 @@ async function start() {
       arrangements,
       onProblem: () => undefined
     })
-    const toast = useAgentToast()
+    const { toasts, raise, runUndo, close } = useAgentToast()
+    /** The newest toast: the last call's. */
+    const newest = toasts.at(-1) ?? null
+    const toast = {
+      toast: newest,
+      raise,
+      runUndo: () => runUndo(newest!.key),
+      close: () => {
+        if (newest !== null) close(newest.key)
+      }
+    }
     const tools = useArrangingTools()
     const [closed, setClosed] = useState<readonly PanelRef[]>([])
     useAgentArranging(tools, {
@@ -158,6 +170,8 @@ async function start() {
       sessionOf: ({ id }) => SESSIONS.find((each) => each.id === id),
       lineOf: (on, id) => [sessionRef(id, on)],
       hasArtifact: () => false,
+      nextTerminal,
+      pluginOf: () => undefined,
       settings: { browserReach: 'web', browserMcpLocalOnly: false },
       keyboardToPanel: () => goTo(null),
       raiseToast: toast.raise,
@@ -223,6 +237,18 @@ it('makes a group of three with one on the right in one call, and one Undo takes
   expect(letGo).not.toHaveBeenCalled()
 })
 
+it('opens a terminal under one number however often the step is planned, and Undo takes it away', async () => {
+  terminal = 0
+  const app = await start()
+  const before = layout(app)
+  expect((await app.arrange({ do: 'open', terminal: '/work' }, { do: 'open', terminal: '/work' })).isError).toBeUndefined()
+  expect(panelsAt(app, 'session:1').filter((id) => id.startsWith('terminal'))).toHaveLength(2)
+  expect(terminal).toBe(2)
+  await waitFor(() => expect(app.result.current.toast.toast).not.toBeNull())
+  await undo(app)
+  await waitFor(() => expect(layout(app)).toBe(before))
+})
+
 it('puts a removed group, a name, an order and a session taken out back', async () => {
   const app = await start()
   await app.arrange({ do: 'group_make', name: 'A', sessions: [2, 3] }, { do: 'group_make', name: 'B', sessions: [4] }, { do: 'group_make', name: 'C' })
@@ -235,7 +261,7 @@ it('puts a removed group, a name, an order and a session taken out back', async 
     { do: 'group_order', groups: [c!.id] }
   )
   await waitFor(() => expect(app.host.has()).toEqual([['Last', ['t3']], ['A', ['t2']]]))
-  // The call before it had a toast too, which is on show until this one is drawn.
+  // The call before it had a toast too, which is the newest until this one is drawn.
   await waitFor(() => expect(app.result.current.toast.toast?.detail).toContain('Took s3 out of A'))
   await undo(app)
   await waitFor(() => expect(app.host.has().map(([name, sessions]) => [name, [...sessions].sort()])).toEqual([['A', ['t2', 't3']], ['B', ['t4']], ['C', []]]))
@@ -256,7 +282,7 @@ it('puts a session back in its group when Undo comes before the host has let it 
   expect(panelsAt(app, groupKey('local', a!.id))).toEqual(['session:2'])
   letsGo()
   await undone
-  await waitFor(() => expect(app.result.current.toast.toast).toBeNull())
+  await waitFor(() => expect(app.result.current.toast.toast?.detail).toContain('Made the group A'))
   expect(app.host.has()).toEqual([['A', ['t2', 't3']]])
   expect(panelsAt(app, groupKey('local', a!.id))).toEqual(['session:2', 'session:3'])
 })

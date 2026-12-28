@@ -121,12 +121,14 @@ pub use artifacts::{
 pub(crate) use blocking::{BlockingRoutes, Earlier, InFlight};
 pub(crate) use discovery::ProjectsHandle;
 pub(crate) use history::HistoryHandle;
+pub(crate) use profiles::ProfilesHandle;
 pub use resources::ResourcesHandle;
 pub(crate) use sessions::{ACTIVITY_POLL, ActivityHandle};
 #[cfg(test)]
 pub(crate) use shares::Reach as Audience;
 pub(crate) use shares::{LinkWish, ShareLink, ShareOf, Shares};
 pub use shares::{TailscaleAt, TailscaleProgram};
+pub(crate) use templates::WorkspacesHandle;
 pub(crate) use update::Updates;
 pub(crate) use workspace::WorkspaceContext;
 
@@ -332,6 +334,8 @@ pub(crate) struct Features {
     plugins: crate::plugins::Registry,
     past: HistoryHandle,
     projects: ProjectsHandle,
+    profiles: ProfilesHandle,
+    workspaces: WorkspacesHandle,
 }
 
 impl Features {
@@ -384,6 +388,10 @@ impl Features {
         let carry = carry::Carry::new(&context, past.clone());
         let discovery = discovery::Discovery::new(&context)?;
         let projects = discovery.handle();
+        let saved_profiles = profiles::Profiles::new(&context)?;
+        let profiles = saved_profiles.handle();
+        let templates = templates::Templates::new(&context)?;
+        let workspaces = templates.handle();
         let forwards = forwards::Forwards::new(&context, handle.clone());
         let mut features: Vec<Box<dyn Feature>> = vec![
             Box::new(sessions),
@@ -396,8 +404,8 @@ impl Features {
             Box::new(resources),
             Box::new(workspace::Workspace::new(&context)?),
             Box::new(discovery),
-            Box::new(profiles::Profiles::new(&context)?),
-            Box::new(templates::Templates::new(&context)?),
+            Box::new(saved_profiles),
+            Box::new(templates),
             Box::new(content::Content::new(&context)?),
             Box::new(files::Files::new(&context)?),
             Box::new(worktrees::Worktrees::new(&context)?),
@@ -449,6 +457,8 @@ impl Features {
             plugins: plugin_registry,
             past,
             projects,
+            profiles,
+            workspaces,
         })
     }
 
@@ -496,6 +506,16 @@ impl Features {
     /// The projects and workspaces, for the tool that lists them.
     pub fn projects(&self) -> &ProjectsHandle {
         &self.projects
+    }
+
+    /// The saved profiles, for the tool that lists and saves them.
+    pub fn profiles(&self) -> &ProfilesHandle {
+        &self.profiles
+    }
+
+    /// Making a workspace, for the tool that does.
+    pub fn workspaces(&self) -> &WorkspacesHandle {
+        &self.workspaces
     }
 
     /// The folders the host knows, for what checks a path is under one.

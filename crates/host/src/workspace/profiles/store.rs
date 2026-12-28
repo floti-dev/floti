@@ -6,10 +6,11 @@
 use std::io;
 
 use floti_protocol::channels::sessions::{Profile, ProfileDraft};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, ToSql, params};
 use serde::Serialize;
 
 use super::choices::{saved_choices, to_column};
+use super::document::profile_draft;
 use crate::server::records::{PROFILE_COLUMNS, profile_row};
 use crate::{Error, Result};
 
@@ -81,38 +82,49 @@ pub fn unique_name(conn: &Connection, base: &str) -> Result<String> {
     unreachable!("an unbounded range always finds a free name")
 }
 
+/// The columns a draft fills, in the order of [`Values::params`].
+const CHOICES: &str = "name, root, overlays, access, models, efforts, \
+     permission_mode, agent, mcp, opening_prompt, pinned_order, session_agents, \
+     remote_control, backend";
+
 /// Adds a profile. A name another profile has is refused by the table's
 /// unique index. A draft that sends no choices by backend gives its own
 /// backend's model and effort.
 pub fn create(conn: &Connection, draft: &ProfileDraft) -> Result<Profile> {
-    let values = Values::of(draft);
     conn.query_row(
         &format!(
-            "INSERT INTO profiles (name, root, overlays, access, models, efforts, \
-             permission_mode, agent, mcp, opening_prompt, pinned_order, session_agents, \
-             remote_control, backend) \
+            "INSERT INTO profiles ({CHOICES}) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) \
              RETURNING {PROFILE_COLUMNS}"
         ),
-        params![
-            values.name,
-            draft.root,
-            values.overlays,
-            values.access,
-            values.models,
-            values.efforts,
-            values.permission_mode,
-            draft.agent,
-            values.mcp,
-            draft.opening_prompt,
-            draft.pinned_order,
-            values.session_agents,
-            values.remote_control,
-            values.backend,
-        ],
+        &Values::of(draft).params(draft)[..],
         profile_row,
     )
     .map_err(sql("save a profile"))
+}
+
+/// Adds `profile`, which was deleted, under the id and with the times it had,
+/// or `None` for an id no profile ever had.
+pub fn put_back(conn: &Connection, profile: &Profile) -> Result<Option<Profile>> {
+    let Ok(id) = i64::try_from(profile.id) else {
+        return Ok(None);
+    };
+    let draft = profile_draft(profile);
+    let values = Values::of(&draft);
+    let mut params = values.params(&draft).to_vec();
+    params.extend([&id as &dyn ToSql, &profile.created_at, &profile.updated_at]);
+    conn.query_row(
+        &format!(
+            "INSERT INTO profiles ({CHOICES}, id, created_at, updated_at) \
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17 \
+             WHERE EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'profiles' AND seq >= ?15) \
+             RETURNING {PROFILE_COLUMNS}"
+        ),
+        &params[..],
+        profile_row,
+    )
+    .optional()
+    .map_err(sql("put back a profile"))
 }
 
 /// Rewrites profile `id` from `draft` and stamps `updated_at`, or `None`
@@ -124,31 +136,16 @@ pub fn update(conn: &Connection, id: u64, draft: &ProfileDraft) -> Result<Option
         return Ok(None);
     };
     let values = Values::of(draft);
+    let mut params = values.params(draft).to_vec();
+    params.push(&id);
     conn.query_row(
         &format!(
-            "UPDATE profiles SET name = ?1, root = ?2, overlays = ?3, access = ?4, \
-             models = ?5, efforts = ?6, permission_mode = ?7, agent = ?8, mcp = ?9, \
-             opening_prompt = ?10, pinned_order = ?11, session_agents = ?12, \
-             remote_control = ?13, backend = ?14, updated_at = ({NOW}) \
+            "UPDATE profiles SET ({CHOICES}) = \
+             (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14), \
+             updated_at = ({NOW}) \
              WHERE id = ?15 RETURNING {PROFILE_COLUMNS}"
         ),
-        params![
-            values.name,
-            draft.root,
-            values.overlays,
-            values.access,
-            values.models,
-            values.efforts,
-            values.permission_mode,
-            draft.agent,
-            values.mcp,
-            draft.opening_prompt,
-            draft.pinned_order,
-            values.session_agents,
-            values.remote_control,
-            values.backend,
-            id,
-        ],
+        &params[..],
         profile_row,
     )
     .optional()
@@ -229,6 +226,27 @@ impl Values {
                 .map(|id| id.as_str().trim().to_owned())
                 .filter(|id| !id.is_empty()),
         }
+    }
+
+    /// The values of `draft`, which these were read from, in the order of
+    /// [`CHOICES`].
+    fn params<'a>(&'a self, draft: &'a ProfileDraft) -> [&'a dyn ToSql; 14] {
+        [
+            &self.name,
+            &draft.root,
+            &self.overlays,
+            &self.access,
+            &self.models,
+            &self.efforts,
+            &self.permission_mode,
+            &draft.agent,
+            &self.mcp,
+            &draft.opening_prompt,
+            &draft.pinned_order,
+            &self.session_agents,
+            &self.remote_control,
+            &self.backend,
+        ]
     }
 }
 

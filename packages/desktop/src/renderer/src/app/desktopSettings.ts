@@ -27,7 +27,9 @@ import type { DesktopCall, DesktopToolResult } from './host/desktopTools'
  * which the page draws its labels and hints from. Plugins' switches are not
  * app settings but each host's plugin state, so they are listed beside them
  * as `plugin.<id>.on` and `plugin.<id>.tools` and changed through the host's
- * own `plugins:setEnabled` and `plugins:setTools`.
+ * own `plugins:setEnabled` and `plugins:setTools`. What a plugin's own page in
+ * Settings sets is `plugin.<id>.settings.<key>`, but for its secrets, which are
+ * in no list and are only the user's to type.
  *
  * A set is judged whole before anything is written: every name must be a
  * setting, every value one it takes, and a setting that decides what agents,
@@ -63,10 +65,15 @@ export interface DesktopSettingsWindow {
   save(host: string, patch: Partial<AppSettings>): Promise<void>
   /** Turns a plugin (`on`) or its tools (`tools`) on or off on `host`, as Settings does. */
   setPlugin(host: string, path: string, which: PluginSwitch, on: boolean): Promise<void>
+  /** Sets a value on a plugin's page in Settings, or with null goes back to its default. */
+  setPluginSetting(host: string, plugin: string, key: string, value: PluginSettingValue): Promise<void>
   /** What the window calls session `session` of `host`. */
   sessionName(host: string, session: number): string
-  /** Shows the toast saying what changed, with its Undo: null once Undo put it back, else why not. */
-  raise(title: string, detail: string | null, undo: () => Promise<string | null>): void
+  /**
+   * Shows the toast saying what changed, with its Undo: null once Undo put it
+   * back, else why not. The next toast `about` the same settings takes its place.
+   */
+  raise(title: string, detail: string | null, undo: () => Promise<string | null>, about: string): void
 }
 
 export type PluginSwitch = 'on' | 'tools'
@@ -75,6 +82,7 @@ export type PluginSwitch = 'on' | 'tools'
 type SessionMayWords = 'change' | 'narrow' | 'nothing'
 
 const PLUGIN_NAME = /^plugin\.(.+)\.(on|tools)$/
+const PLUGIN_SETTING = /^plugin\.(.+?)\.settings\.(.+)$/
 
 const BOOLEAN: SettingValues = { kind: 'boolean' }
 
@@ -116,6 +124,66 @@ function pluginSwitches(plugins: readonly PluginInfo[]): Map<string, PluginSwitc
     }
   }
   return switches
+}
+
+type PluginSettingSpec = PluginInfo['settings'][number]
+export type PluginSettingValue = PluginInfo['settingValues'][string]
+
+/** One value of a plugin's own settings on one host. */
+interface PluginSettingOn {
+  plugin: PluginInfo & { id: string }
+  spec: Exclude<PluginSettingSpec, { type: 'secret' }>
+  value: PluginSettingValue
+}
+
+/** What `plugins` have on their pages in Settings, by name, without the secrets. */
+function pluginSettings(plugins: readonly PluginInfo[]): Map<string, PluginSettingOn> {
+  const settings = new Map<string, PluginSettingOn>()
+  for (const plugin of plugins) {
+    if (plugin.id === null) continue
+    const named = plugin as PluginInfo & { id: string }
+    for (const spec of plugin.settings) {
+      if (spec.type === 'secret') continue
+      settings.set(`plugin.${plugin.id}.settings.${spec.key}`, { plugin: named, spec, value: plugin.settingValues[spec.key] ?? null })
+    }
+  }
+  return settings
+}
+
+const pluginSettingLabel = ({ plugin, spec }: PluginSettingOn): string => `${plugin.name}: ${spec.label}`
+
+const pluginDefault = ({ spec }: PluginSettingOn): PluginSettingValue => spec.default ?? null
+
+/** The values one takes, in words. */
+function pluginValues({ spec }: PluginSettingOn): string {
+  switch (spec.type) {
+    case 'text':
+      return 'text'
+    case 'toggle':
+      return 'true or false'
+    case 'select':
+      return spec.options.map(({ value }) => JSON.stringify(value)).join(', ')
+    case 'number': {
+      const from = spec.min === undefined ? '' : ` from ${String(spec.min)}`
+      const to = spec.max === undefined ? '' : ` up to ${String(spec.max)}`
+      return `a number${from}${to}`
+    }
+  }
+}
+
+/** Whether one takes `value`; null goes back to its default. The host judges it again. */
+function takesValue({ spec }: PluginSettingOn, value: unknown): value is PluginSettingValue {
+  if (value === null) return true
+  switch (spec.type) {
+    case 'text':
+      return typeof value === 'string'
+    case 'toggle':
+      return typeof value === 'boolean'
+    case 'select':
+      return spec.options.some((option) => option.value === value)
+    case 'number':
+      return typeof value === 'number' && Number.isFinite(value) && value >= (spec.min ?? -Infinity) && value <= (spec.max ?? Infinity)
+  }
 }
 
 const pluginLabel = (each: PluginSwitchOn): string =>
@@ -203,6 +271,21 @@ function listedPlugins(reads: readonly HostRead[]): Listed[] {
       listed.byHost = { ...listed.byHost, [read.host.id]: each.value }
       byName.set(name, listed)
     }
+    for (const [name, each] of pluginSettings(read.plugins ?? [])) {
+      const listed = byName.get(name) ?? {
+        name,
+        label: pluginSettingLabel(each),
+        section: 'plugins',
+        description: each.spec.description ?? '',
+        values: `${pluginValues(each)}, or null for its default`,
+        default: pluginDefault(each),
+        scope: 'host' as const,
+        session: 'change' as const,
+        byHost: {}
+      }
+      listed.byHost = { ...listed.byHost, [read.host.id]: each.value }
+      byName.set(name, listed)
+    }
   }
   return [...byName.values()]
 }
@@ -257,14 +340,23 @@ export async function listSettings(call: DesktopCall, window: DesktopSettingsWin
 type Change =
   | { kind: 'setting'; entry: SettingEntry; from: unknown; to: unknown }
   | { kind: 'plugin'; name: string; each: PluginSwitchOn; to: boolean }
+  | { kind: 'pluginSetting'; name: string; each: PluginSettingOn; from: PluginSettingValue; to: PluginSettingValue }
 
-const changeLabel = (change: Change): string =>
-  change.kind === 'setting' ? change.entry.label : pluginLabel(change.each)
+function changeLabel(change: Change): string {
+  if (change.kind === 'setting') return change.entry.label
+  return change.kind === 'plugin' ? pluginLabel(change.each) : pluginSettingLabel(change.each)
+}
 
 const changeName = (change: Change): string => (change.kind === 'setting' ? change.entry.key : change.name)
 
-const changeWords = (change: Change): string =>
-  change.kind === 'setting' ? settingValueWords(change.entry.values, change.to) : change.to ? 'on' : 'off'
+function changeWords(change: Change): string {
+  if (change.kind === 'setting') return settingValueWords(change.entry.values, change.to)
+  if (change.kind === 'plugin' || typeof change.to === 'boolean') return change.to ? 'on' : 'off'
+  return change.to === null || change.to === '' ? 'its default' : String(change.to)
+}
+
+/** What it was before. */
+const changeFrom = (change: Change): unknown => (change.kind === 'plugin' ? change.each.value : change.from)
 
 /** Whether `value` reads as an object of names to values. */
 const isChanges = (value: unknown): value is Record<string, unknown> =>
@@ -275,9 +367,17 @@ function judge(
   name: string,
   to: unknown,
   settings: AppSettings,
-  switches: ReadonlyMap<string, PluginSwitchOn>,
+  plugins: readonly PluginInfo[],
   host: SettingsHost
 ): Change | string {
+  if (PLUGIN_SETTING.test(name)) {
+    const settings = pluginSettings(plugins)
+    const each = settings.get(name)
+    if (each === undefined) return `${name} is not a plugin’s setting on ${host.name} that a session may set: desktop_settings lists them.`
+    if (!takesValue(each, to)) return `${name} (${pluginSettingLabel(each)}) takes ${pluginValues(each)}; ${JSON.stringify(to)} is not one.`
+    return { kind: 'pluginSetting', name, each, from: same(each.value, pluginDefault(each)) ? null : each.value, to: same(to, pluginDefault(each)) ? null : to }
+  }
+  const switches = pluginSwitches(plugins)
   const plugin = PLUGIN_NAME.exec(name)
   if (plugin !== null) {
     const each = switches.get(name)
@@ -315,7 +415,7 @@ const hostKept = (key: string): boolean => (HOST_WORKSPACE_KEYS as readonly stri
 
 /** Where `change` lands: this device, or `host` for what a host keeps and for its plugins. */
 function landing(change: Change, host: SettingsHost): string {
-  if (change.kind === 'plugin' || hostKept(change.entry.key)) return `on ${host.name}`
+  if (change.kind !== 'setting' || hostKept(change.entry.key)) return `on ${host.name}`
   return change.entry.scope === 'host' ? `on this device, for ${host.name}` : 'on this device'
 }
 
@@ -346,7 +446,7 @@ async function write(
   const steps: Change[][] = [
     settingChanges.filter((change) => !hostKept(change.entry.key)),
     settingChanges.filter((change) => hostKept(change.entry.key)),
-    ...changes.filter((change) => change.kind === 'plugin').map((change) => [change])
+    ...changes.filter((change) => change.kind !== 'setting').map((change) => [change])
   ].filter((step) => step.length > 0)
   const done: Change[] = []
   let current = settings
@@ -355,6 +455,8 @@ async function write(
       const first = step[0]
       if (first?.kind === 'plugin') {
         await window.setPlugin(host, first.each.plugin.path, first.each.which, first.to)
+      } else if (first?.kind === 'pluginSetting') {
+        await window.setPluginSetting(host, first.each.plugin.id, first.each.spec.key, first.to)
       } else {
         let patch: Partial<AppSettings> = {}
         for (const change of step) {
@@ -374,7 +476,7 @@ async function write(
 /** The same changes, back to what each was. */
 const reversed = (changes: readonly Change[]): Change[] =>
   changes.map((change) =>
-    change.kind === 'setting' ? { ...change, from: change.to, to: change.from } : { ...change, to: change.each.value }
+    change.kind === 'plugin' ? { ...change, to: change.each.value } : ({ ...change, from: change.to, to: change.from } as Change)
   )
 
 /**
@@ -398,22 +500,20 @@ export async function setSettings(call: DesktopCall, window: DesktopSettingsWind
     )
   }
   const names = Object.keys(args.changes)
-  const needsPlugins = names.some((name) => PLUGIN_NAME.test(name))
+  const needsPlugins = names.some((name) => name.startsWith('plugin.'))
   let settings: AppSettings
-  let switches: Map<string, PluginSwitchOn>
+  let plugins: readonly PluginInfo[]
   try {
     settings = await window.settingsOn(host.id)
-    switches = needsPlugins ? pluginSwitches(await window.pluginsOn(host.id)) : new Map()
+    plugins = needsPlugins ? await window.pluginsOn(host.id) : []
   } catch (error) {
     return refused(`Floti’s window could not read the settings on ${named(host)}: ${readable(error)}. Nothing was changed.`)
   }
 
-  const judged = names.map((name) => judge(name, (args.changes as Record<string, unknown>)[name], settings, switches, host))
+  const judged = names.map((name) => judge(name, (args.changes as Record<string, unknown>)[name], settings, plugins, host))
   const refusals = judged.filter((each): each is string => typeof each === 'string')
   if (refusals.length > 0) return refused(`${refusals.join(' ')} Nothing was changed on ${named(host)}.`)
-  const changes = (judged as Change[]).filter((change) =>
-    change.kind === 'setting' ? !same(change.from, change.to) : change.to !== change.each.value
-  )
+  const changes = (judged as Change[]).filter((change) => !same(changeFrom(change), change.to))
   if (changes.length === 0) {
     return answered(
       `Nothing to change on ${named(host)}: ${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} already as asked.`,
@@ -443,7 +543,8 @@ export async function setSettings(call: DesktopCall, window: DesktopSettingsWind
       }
       const back = await write(window, host.id, reversed(done), now)
       return back.failed === null ? null : back.failed.problem
-    }
+    },
+    JSON.stringify([host.id, ...done.map(changeName).sort()])
   )
 
   const changed = done.map((change) => `${changeLabel(change)}: ${changeWords(change)} (${changeName(change)}) ${landing(change, host)}`)
@@ -458,7 +559,7 @@ export async function setSettings(call: DesktopCall, window: DesktopSettingsWind
   return answered(`Changed for ${named(host)}: ${changed.join('; ')}. The user sees a toast naming your session, with Undo.${follows}`, {
     changed: done.map((change) => ({
       name: changeName(change),
-      from: change.kind === 'setting' ? change.from : change.each.value,
+      from: changeFrom(change),
       to: change.to,
       landed: landing(change, host)
     })),

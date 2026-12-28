@@ -15,6 +15,7 @@ pub(super) fn declare(catalogue: &mut Catalogue) {
         .request::<ProfileList>()
         .request::<ProfileSave>()
         .request::<ProfileDelete>()
+        .request::<ProfileRestore>()
         .request::<ProfilePin>()
         .request::<ProfileExport>()
         .request::<ProfileImport>()
@@ -34,6 +35,13 @@ request_channel! {
 
 request_channel! {
     ProfileDelete = "profile:delete", ProfileRef => ProfileDeleted
+}
+
+request_channel! {
+    /// Puts back a deleted profile as it was, under its own id, so that the
+    /// sessions started from it find it (protocol 4.35). Refused with the
+    /// problems, as a save is, where its name was taken since.
+    ProfileRestore = "profile:restore", Profile => SaveProfileResult
 }
 
 request_channel! {
