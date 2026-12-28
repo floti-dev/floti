@@ -124,6 +124,101 @@ fn a_launch_gives_pi_flotis_extension_and_a_conversation_and_writes_only_in_its_
     assert_eq!(std::fs::read_dir(&cwd).unwrap().count(), 0);
 }
 
+/// What the profile and the role give, as Pi is given it, and nothing of it
+/// for a launch with none.
+#[test]
+fn pis_options_are_flags_of_one_launch_with_flotis_extension_last() {
+    let dirs = TestDirs::new();
+    let fake = FakePi::install(&dirs);
+    let cwd = dirs.folder("my project");
+    let owned = |list: &[&str]| list.iter().map(|&item| item.to_owned()).collect();
+    let started = |pi: PiOptions| {
+        let composition = Composition {
+            pi,
+            ..Composition::default()
+        };
+        launch_with(&fake, &dirs, &cwd, None, composition).unwrap()
+    };
+    let launch = started(PiOptions {
+        extensions: owned(&["npm:pi-notes@1.2.0", "git:github.com/example/a, b"]),
+        tools: owned(&["-bash", "+grep"]),
+        models: owned(&["anthropic/*:high", "openai-codex/gpt-6-luna"]),
+    });
+    let extensions = given(&launch, "-e");
+    assert_eq!(
+        extensions[..2],
+        ["npm:pi-notes@1.2.0", "git:github.com/example/a, b"]
+    );
+    assert_eq!(extensions.len(), 3);
+    let folder = launch.spec.launch_folder.as_ref().unwrap();
+    assert!(Path::new(&extensions[2]).starts_with(folder));
+    assert_eq!(given(&launch, "--tools"), ["-bash,+grep"]);
+    assert_eq!(
+        given(&launch, "--models"),
+        ["anthropic/*:high,openai-codex/gpt-6-luna"]
+    );
+    assert_eq!(std::fs::read_dir(fake.agent_dir()).unwrap().count(), 0);
+
+    let plain = started(PiOptions::default());
+    assert_eq!(given(&plain, "-e").len(), 1);
+    for flag in ["--tools", "--models"] {
+        assert!(plain.spec.args.iter().all(|arg| arg != flag), "{flag}");
+    }
+}
+
+/// The fake takes the flags the real one does, and loads each extension.
+#[test]
+fn pi_starts_with_its_options_and_loads_an_extension_of_the_projects() {
+    use std::io::{Read, Write};
+    use std::process::{Command, Stdio};
+
+    let dirs = TestDirs::new();
+    let fake = FakePi::install(&dirs);
+    let cwd = dirs.folder("my project");
+    let own = "./my tools/own.ts";
+    std::fs::create_dir(cwd.join("my tools")).unwrap();
+    std::fs::write(
+        cwd.join(own),
+        "import { writeFileSync } from 'node:fs'\nexport default (_pi: unknown): void => writeFileSync('loaded', '')\n",
+    )
+    .unwrap();
+    let composition = Composition {
+        pi: PiOptions {
+            extensions: vec![own.to_owned()],
+            tools: vec!["-bash".to_owned()],
+            models: vec!["openai-codex/*".to_owned()],
+        },
+        ..Composition::default()
+    };
+    let spec = launch_with(&fake, &dirs, &cwd, None, composition)
+        .unwrap()
+        .spec;
+    let mut child = Command::new(&spec.program)
+        .args(&spec.args)
+        .current_dir(&spec.cwd)
+        .envs(spec.env)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    // It shows its prompt once it has started.
+    let mut screen = child.stdout.take().unwrap();
+    let mut shown = Vec::new();
+    while !shown.ends_with(b"> ") {
+        let mut byte = [0];
+        assert_eq!(screen.read(&mut byte).unwrap(), 1, "it ended: {shown:?}");
+        shown.push(byte[0]);
+    }
+    child.stdin.take().unwrap().write_all(b"/exit\r").unwrap();
+    std::io::copy(&mut screen, &mut std::io::sink()).unwrap();
+    assert!(child.wait().unwrap().success());
+    assert!(cwd.join("loaded").is_file());
+    let logs = fake.logs();
+    assert_eq!(logs.len(), 1);
+    assert_eq!(logs[0]["extensions"][0], own);
+}
+
 #[test]
 fn what_is_composed_comes_after_the_additions_pi_would_have_read_itself() {
     let dirs = TestDirs::new();
@@ -270,6 +365,10 @@ async fn a_changed_file_of_pis_has_its_models_read_again_and_nothing_else_does()
         .collect();
     assert_eq!(levels, ["minimal", "low", "medium", "high"]);
     assert_eq!(backend.favorite_models(), ["openai-codex/two"]);
+
+    fake.write("settings.json", r#"{ "packages": ["npm:pi-notes"] }"#);
+    let known = || (backend.packages() == ["npm:pi-notes"]).then_some(());
+    eventually("an installed package to be known", known).await;
 }
 
 #[test]

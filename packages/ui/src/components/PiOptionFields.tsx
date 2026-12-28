@@ -6,6 +6,7 @@ import { FIELD, FIELD_LABEL, TextInput } from './Field'
 import { CaretIcon, PlusIcon } from './icons'
 import { ListWell } from './ListWell'
 import { ModelsPicker } from './ModelPicker'
+import { SectionLabel } from './SectionLabel'
 
 type List = 'extensions' | 'tools' | 'models'
 
@@ -27,7 +28,10 @@ export interface PiOptionFieldsProps {
 /**
  * Pi's own options in a profile's form and a role's: what its launches load
  * beside the user's extensions, the tools they turn on or off, and the models
- * they cycle through. Only a form whose program is Pi shows them.
+ * they cycle through. Only a form whose program is Pi shows them, folded
+ * under one label until one is set: most people never set any. Setting one
+ * from elsewhere, a role's source say, unfolds them too, and a problem with
+ * one keeps them in sight.
  */
 export function PiOptionFields({
   program,
@@ -41,59 +45,74 @@ export function PiOptionFields({
   readOnly = false
 }: PiOptionFieldsProps): JSX.Element {
   const suggested = readOnly ? [] : (program?.packages ?? []).filter((each) => !extensions.includes(each))
+  const set = extensions.length + tools.length + models.length > 0
+  const [wasSet, setWasSet] = useState(set)
+  const [unfolded, setUnfolded] = useState(set)
+  if (set !== wasSet) {
+    setWasSet(set)
+    if (set) setUnfolded(true)
+  }
+  const open = unfolded || Object.values(problems ?? {}).some((each) => each.length > 0)
   return (
-    <div data-pi-options className="flex flex-col gap-4">
-      <Part label="Pi extensions" problems={problems?.extensions}>
-        <ListWell
-          data-agent-field="pi_extensions"
-          label="Add a Pi extension"
-          placeholder="Path, npm: or git:"
-          items={extensions}
-          onChange={onExtensions}
-          readOnly={readOnly}
-          invalid={(problems?.extensions.length ?? 0) > 0}
-        />
-        {suggested.length > 0 && (
-          <div role="group" aria-label="Installed packages" className="-mx-1 mt-1.5 flex max-h-[76px] flex-wrap gap-1 overflow-y-auto">
-            {suggested.map((each) => (
-              <Button
-                key={each}
-                kind="quiet"
-                size="xs"
-                icon={<PlusIcon width={10} height={10} className="shrink-0" />}
-                title={each}
-                aria-label={`Add ${each}`}
-                onClick={() => onExtensions([...extensions, each])}
-                className="max-w-full font-mono"
-              >
-                <span className="min-w-0 truncate">{each}</span>
-              </Button>
-            ))}
-          </div>
-        )}
-      </Part>
-      <Part label="Pi tools" problems={problems?.tools}>
-        <Tools tools={tools} onChange={onTools} readOnly={readOnly} />
-      </Part>
-      <Part label="Models to cycle" problems={problems?.models}>
-        <ModelsPicker
-          label="Models to cycle"
-          program={program}
-          value={models}
-          onChange={onModels}
-          disabled={readOnly}
-          invalid={(problems?.models.length ?? 0) > 0}
-        />
-        {models.length > 1 && (
-          <ol aria-label="Models, in order" className="mt-1.5 flex flex-col gap-0.5 font-mono text-meta text-fg-muted">
-            {models.map((model) => (
-              <li key={model} className="truncate" title={model}>
-                {model}
-              </li>
-            ))}
-          </ol>
-        )}
-      </Part>
+    <div data-pi-options role="group" aria-label="Pi options" className="flex min-w-0 flex-col gap-1.5">
+      <SectionLabel fold={{ folded: !open, onToggle: () => setUnfolded(!open) }} className="px-0">
+        Pi options
+      </SectionLabel>
+      {open && (
+        <div className="flex flex-col gap-4">
+          <Part label="Extensions" problems={problems?.extensions}>
+            <ListWell
+              data-agent-field="pi_extensions"
+              label="Add an extension"
+              placeholder="Path, npm: or git:"
+              items={extensions}
+              onChange={onExtensions}
+              readOnly={readOnly}
+              invalid={(problems?.extensions.length ?? 0) > 0}
+            />
+            {suggested.length > 0 && (
+              <div role="group" aria-label="Installed packages" className="-mx-1 mt-1.5 flex max-h-[76px] flex-wrap gap-1 overflow-y-auto">
+                {suggested.map((each) => (
+                  <Button
+                    key={each}
+                    kind="quiet"
+                    size="xs"
+                    icon={<PlusIcon width={10} height={10} className="shrink-0" />}
+                    title={each}
+                    aria-label={`Add ${each}`}
+                    onClick={() => onExtensions([...extensions, each])}
+                    className="max-w-full font-mono"
+                  >
+                    <span className="min-w-0 truncate">{each}</span>
+                  </Button>
+                ))}
+              </div>
+            )}
+          </Part>
+          <Part label="Tools" problems={problems?.tools}>
+            <Tools tools={tools} onChange={onTools} readOnly={readOnly} />
+          </Part>
+          <Part label="Models to cycle" problems={problems?.models}>
+            <ModelsPicker
+              label="Models to cycle"
+              program={program}
+              value={models}
+              onChange={onModels}
+              disabled={readOnly}
+              invalid={(problems?.models.length ?? 0) > 0}
+            />
+            {models.length > 1 && (
+              <ol aria-label="Models, in order" className="mt-1.5 flex flex-col gap-0.5 font-mono text-meta text-fg-muted">
+                {models.map((model) => (
+                  <li key={model} className="truncate" title={model}>
+                    {model}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </Part>
+        </div>
+      )}
     </div>
   )
 }
@@ -147,7 +166,7 @@ function Tools({
           </span>
           <span className="relative w-[92px] shrink-0">
             <select
-              aria-label={`Pi tool ${name}`}
+              aria-label={`Tool ${name}`}
               value={piToolState(tools, name) ?? ''}
               disabled={readOnly}
               onChange={(e) => {
@@ -171,7 +190,7 @@ function Tools({
       {!readOnly && (
         <TextInput
           mono
-          aria-label="Add a Pi tool"
+          aria-label="Add a tool"
           placeholder="Another tool"
           value={typed}
           spellCheck={false}

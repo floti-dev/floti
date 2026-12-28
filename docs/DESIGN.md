@@ -468,6 +468,9 @@ the same look.
   whose items are small filled chips, each with a cross, then a place to type
   the next, taken on Enter or on leaving it. Backspace in an empty one takes
   the last away.
+- **Pi options** (`PiOptionFields`): a profile's and a role's extensions,
+  tools and models to cycle, where Pi is the program. They are folded under
+  one section label, which starts unfolded only where one of them is set.
 - **Menu** (`Menu.tsx`): a list that drops from a control or opens at the
   pointer - a panel's More, the rail's right-click, the tabs a row has no room for. A `popup` with 6px of padding; rows 32px, `text-body`, `fill` under the
   pointer or the keys, a tick column only where something is ticked. Arrows, Home and End,

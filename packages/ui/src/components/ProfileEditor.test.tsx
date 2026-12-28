@@ -359,31 +359,41 @@ describe('ProfileEditor', () => {
       fireEvent.click(screen.getByRole('button', { name: /^Save/ }))
     }
 
-    it('shows them for Pi alone and keeps them while another program is picked', () => {
+    it('shows them for Pi alone, unfolded where one is set, and keeps them while another program is picked', () => {
       const { onSave } = renderEditor({ backends: [CLAUDE, PI], initial: { ...BLANK, name: 'Notes', root: HUB, backend: 'pi', pi } })
-      expect(screen.getByRole('group', { name: 'Pi extensions' })).toBeTruthy()
+      expect(screen.getByRole('group', { name: 'Extensions' })).toBeTruthy()
       choose('Program', 'claude-code')
-      expect(screen.queryByRole('group', { name: 'Pi extensions' })).toBeNull()
+      expect(screen.queryByRole('group', { name: 'Pi options' })).toBeNull()
       save()
       expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ backend: 'claude-code', pi }))
       choose('Program', 'pi')
-      expect(screen.getByRole('button', { name: 'Remove npm:pi-notes' })).toBeTruthy()
+      // Letting go of the last one folds nothing under the pointer; the label does.
+      fireEvent.click(screen.getByRole('button', { name: 'Remove npm:pi-notes' }))
+      choose('Tool bash', '')
+      fireEvent.click(screen.getByRole('combobox', { name: 'Models to cycle' }))
+      fireEvent.click(screen.getByRole('option', { name: 'gpt' }))
+      expect(screen.getByRole('group', { name: 'Extensions' })).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Pi options' }))
+      expect(screen.queryByRole('group', { name: 'Extensions' })).toBeNull()
     })
 
     it('takes an installed package or one that is typed, tools on or off, and several models in order', () => {
       const { onSave } = renderEditor({ backends: [CLAUDE, PI], initial: { ...BLANK, name: 'Notes', root: HUB, backend: 'pi' } })
+      // Folded while none is set.
+      expect(screen.queryByRole('group', { name: 'Extensions' })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Pi options' }))
       fireEvent.click(screen.getByRole('button', { name: 'Add npm:pi-review' }))
       expect(screen.queryByRole('button', { name: 'Add npm:pi-review' })).toBeNull()
-      type('Add a Pi extension', 'git:github.com/example/tools')
-      fireEvent.keyDown(screen.getByRole('textbox', { name: 'Add a Pi extension' }), { key: 'Enter' })
+      type('Add an extension', 'git:github.com/example/tools')
+      fireEvent.keyDown(screen.getByRole('textbox', { name: 'Add an extension' }), { key: 'Enter' })
 
-      choose('Pi tool grep', 'on')
-      choose('Pi tool bash', 'off')
-      choose('Pi tool read', 'on')
-      choose('Pi tool read', '')
-      type('Add a Pi tool', 'deploy')
-      fireEvent.keyDown(screen.getByRole('textbox', { name: 'Add a Pi tool' }), { key: 'Enter' })
-      expect((screen.getByRole('combobox', { name: 'Pi tool deploy' }) as HTMLSelectElement).value).toBe('on')
+      choose('Tool grep', 'on')
+      choose('Tool bash', 'off')
+      choose('Tool read', 'on')
+      choose('Tool read', '')
+      type('Add a tool', 'deploy')
+      fireEvent.keyDown(screen.getByRole('textbox', { name: 'Add a tool' }), { key: 'Enter' })
+      expect((screen.getByRole('combobox', { name: 'Tool deploy' }) as HTMLSelectElement).value).toBe('on')
 
       fireEvent.click(screen.getByRole('combobox', { name: 'Models to cycle' }))
       const list = screen.getByRole('listbox', { name: 'Models' })
