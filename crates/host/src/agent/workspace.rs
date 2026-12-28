@@ -302,6 +302,28 @@ pub struct LayerProject {
     pub project: WorkspaceProject,
 }
 
+/// The `.agents/skills` of each project in `overlays` that has one: the
+/// project, and the folder's path inside it.
+pub fn shared_skill_folders(overlays: &[PathBuf]) -> Vec<(PathBuf, PathBuf)> {
+    skill_folders_in(overlays, |project| project.shared_skills.as_ref())
+}
+
+/// The skills folder `of` finds in each project in `overlays`, as
+/// [`shared_skill_folders`] answers them.
+pub fn skill_folders_in(
+    overlays: &[PathBuf],
+    of: impl Fn(&WorkspaceProject) -> Option<&PathBuf>,
+) -> Vec<(PathBuf, PathBuf)> {
+    overlays
+        .iter()
+        .filter_map(|path| {
+            let project = WorkspaceProject::read(path);
+            let inside = of(&project)?.strip_prefix(&project.path).ok()?.to_owned();
+            Some((project.path, inside))
+        })
+        .collect()
+}
+
 /// The portable layer of one launch: the workspace projects composed in, and
 /// the project the session runs in.
 #[derive(Debug, Clone, PartialEq, Eq)]

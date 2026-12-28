@@ -203,6 +203,7 @@ impl Hosted {
                 })
                 .await?
             };
+            self.children.news.message_settled();
             let delivery = self.deliver_locked(recipient, Some(id)).await;
             let ahead = self.ahead_of(recipient, id).await?;
             (id, delivery, ahead)

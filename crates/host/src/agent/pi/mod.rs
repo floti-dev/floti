@@ -82,14 +82,16 @@ use super::workspace::{PortableLayer, launch_instructions};
 use super::{
     AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, ConfigSource, Conversation,
     Delivery, EventFormat, ExecutableFixes, ExecutableSetup, HistorySource, HookBinding,
-    HookCommand, Launch, LaunchFolder, LaunchRequest, LaunchSpec, Permissions, PictureInput,
-    PortableDelivery, PromptKeys, Registration, ResumeRequest, Resumer, SignIn, SignInCheck,
-    StatusOrigin, TestedVersions, ToolRule, Transcript, Version, WhereaboutsRead,
+    HookCommand, HookStatus, Launch, LaunchFolder, LaunchRequest, LaunchSpec, Permissions,
+    PictureInput, PortableDelivery, PromptKeys, Registration, ResumeRequest, Resumer, SignIn,
+    SignInCheck, StatusOrigin, TestedVersions, ToolRule, ToolSupport, Transcript, Version,
+    WhereaboutsRead,
 };
 use crate::agent_config::EffectiveInput;
 use crate::platform::command_shell::ShellFamily;
 use crate::platform::folders::UserEnv;
 use crate::platform::launcher::{self, FileIdentity, Program, ProgramLauncher, batch};
+use crate::session::{ReportState, ReportedStatus};
 use crate::{Error, Result};
 
 /// The backend's id.
@@ -117,6 +119,9 @@ const PI_SESSION_DIR: &str = "PI_CODING_AGENT_SESSION_DIR";
 /// Has Pi report its status with OSC 7501 without asking the terminal first
 /// whether it takes the reports.
 const REPORT_ENV: (&str, &str) = ("PI_PROGRAM_STATUS", "1");
+
+/// What Pi's report says first of a `/compact` that came to nothing.
+const COMPACT_FAILED: &str = "Compaction failed: ";
 
 /// The composed instructions, in the launch folder.
 pub const INSTRUCTIONS_FILE: &str = "instructions.md";
@@ -656,6 +661,35 @@ impl AgentBackend for PiBackend {
     /// process.
     fn status_origin(&self) -> StatusOrigin {
         StatusOrigin::OwnReports
+    }
+
+    /// A `/compact` that Pi refuses, as with too little said, or that fails
+    /// changes nothing, so the session is at rest as it was. One of Pi's own in
+    /// a turn ends the turn, and says so in other words.
+    fn read_status_report(
+        &self,
+        mut report: ReportedStatus,
+        _hook: Option<&HookStatus>,
+    ) -> ReportedStatus {
+        let said = &mut report.report;
+        if said.state == ReportState::Error && said.message.starts_with(COMPACT_FAILED) {
+            said.state = ReportState::Idle;
+            said.message.clear();
+        }
+        report
+    }
+
+    /// Pi keeps an MCP call open in its turn, and each progress notification
+    /// starts its time limit again. A command in its shell that finishes wakes
+    /// nothing.
+    fn tool_support(&self) -> ToolSupport {
+        ToolSupport {
+            backgrounds_long_calls: false,
+            keeps_long_calls: true,
+            background_command_wakes: false,
+            mcp_tasks: false,
+            mcp_tools: true,
+        }
     }
 
     fn hook(&self) -> Option<&dyn HookBinding> {

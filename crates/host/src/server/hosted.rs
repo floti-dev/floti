@@ -1460,7 +1460,7 @@ impl Hosted {
         };
         // A launch whose rules the hook decides is given them in its launch
         // folder, from the composition as it now stands.
-        let hook_rules = backend.hook().map(|_| {
+        let hook_rules = backend.hook().map(|binding| {
             let home = std::env::home_dir().unwrap_or_else(|| folder.clone());
             let (working, mut composition) = (folder.clone(), composition.clone());
             // A launch that names no mode runs in the one the agent's own
@@ -1470,7 +1470,10 @@ impl Hosted {
             if composition.permission_mode.is_none() && backend.has_auto() {
                 composition.permission_mode = Some(PermissionMode::Auto);
             }
-            move |launch_folder: &Path| launch_rules(&working, launch_folder, &composition, &home)
+            move |launch_folder: &Path| {
+                let skills = binding.skill_folders(&working, launch_folder, &composition.overlays);
+                launch_rules(&working, launch_folder, &composition, &skills, &home)
+            }
         });
         let reopened = resume.clone();
         let started = match resume {

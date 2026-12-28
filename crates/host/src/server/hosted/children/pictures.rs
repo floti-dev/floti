@@ -30,15 +30,12 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use floti_protocol::channels::sessions::{PICTURE_PIECE_LEN, SessionPictureRequest};
 use serde::{Deserialize, Serialize};
 
-use crate::agent::pictures::{Format, HEAD_CHARS};
+use crate::agent::pictures::{Format, HEAD_CHARS, SENT_FOLDER as FOLDER};
 use crate::agent::{fill_random, hex};
 use crate::conversation::picture::MOST_BYTES;
 use crate::platform::links;
 use crate::platform::private_files::{Native as NativeFiles, PrivateFiles as _};
 use crate::session::SessionId;
-
-/// The folder of a session's pictures in its launch folder.
-const FOLDER: &str = "pictures";
 
 /// The most pictures one message carries.
 pub(super) const MOST_IN_A_MESSAGE: usize = 10;

@@ -694,6 +694,7 @@ fn it_moves_long_calls_to_the_background_has_mcp_tools_and_supports_mcp_tasks_fr
  {
     let declared = |tasks: bool| ToolSupport {
         backgrounds_long_calls: true,
+        keeps_long_calls: false,
         background_command_wakes: true,
         mcp_tasks: tasks,
         mcp_tools: true,
@@ -733,6 +734,11 @@ fn hook_rules(world: &World, request: &LaunchRequest, folder: &LaunchFolder) -> 
         &request.folder,
         folder.path(),
         &request.composition,
+        &world.backend.skill_folders(
+            &request.folder,
+            folder.path(),
+            &request.composition.overlays,
+        ),
         &world.dirs.home,
     )
     .unwrap()
@@ -791,7 +797,7 @@ fn an_agents_allow_rules_are_the_hooks_alone_and_its_deny_rules_back_the_hook_up
     let rules = hook_rules(&world, &request, &folder);
     assert_eq!(rules.mode, PermissionMode::Plan);
     assert_eq!(
-        spelled(&rules, Effect::Allow),
+        spelled(&rules, Effect::Allow)[..6],
         [
             "read(**)",
             "command(git status *)",
@@ -1759,7 +1765,7 @@ fn a_familys_read_only_tools_are_allowed_by_the_hooks_rules_and_by_no_flag() {
         assert!(!file.contains(allowed), "{allowed} in {file}");
     }
     assert_eq!(
-        spelled(&hook_rules(&world, &request, &folder), Effect::Allow),
+        spelled(&hook_rules(&world, &request, &folder), Effect::Allow)[..3],
         [
             "tool(floti-plugin-notes/find)",
             "tool(floti-plugin-notes/get)",

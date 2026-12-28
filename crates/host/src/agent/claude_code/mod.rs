@@ -661,6 +661,7 @@ impl AgentBackend for ClaudeCodeBackend {
     fn tool_support(&self) -> ToolSupport {
         ToolSupport {
             backgrounds_long_calls: true,
+            keeps_long_calls: false,
             background_command_wakes: true,
             mcp_tasks: self
                 .version_check()
@@ -880,6 +881,17 @@ impl HookBinding for ClaudeCodeBackend {
     fn give(&self, hook: &HookCommand, folder: &LaunchFolder) -> Result<Registration> {
         folder.write(SETTINGS_FILE, launch_settings(Some(hook)))?;
         Ok(Registration::default())
+    }
+
+    /// Its plugin folders link to the projects' skills, so it may name one by
+    /// either path.
+    fn skill_folders(
+        &self,
+        cwd: &Path,
+        launch_folder: &Path,
+        overlays: &[PathBuf],
+    ) -> Vec<(PathBuf, PathBuf)> {
+        overlay::skill_folders(cwd, launch_folder, overlays)
     }
 }
 

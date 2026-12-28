@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use super::*;
 use crate::agent::AgentInstructions;
+use crate::session::StatusReport;
 use crate::testkit::{FakePi, TestDirs, eventually};
 
 fn launch_with(
@@ -476,6 +477,54 @@ fn its_version_is_told_from_its_tested_range_and_it_is_found_on_the_path() {
 
 /// Providers take letters, digits, `_`, `.` and `-` in a parameter's name. Pi
 /// keeps a tool with any other from its model.
+#[test]
+fn a_compact_that_came_to_nothing_is_a_rest_and_any_other_error_stays_one() {
+    let dirs = TestDirs::new();
+    let pi = FakePi::install(&dirs).backend();
+    let reported = |state, message: &str| ReportedStatus {
+        report: StatusReport {
+            state,
+            kind: None,
+            progress: None,
+            id: String::new(),
+            app: "pi".into(),
+            title: String::new(),
+            message: message.into(),
+        },
+        since_ms: 7,
+    };
+    for why in [
+        "Nothing to compact (session too small)",
+        "Already compacted",
+        "fetch failed",
+    ] {
+        let failed = reported(ReportState::Error, &format!("Compaction failed: {why}"));
+        let read = pi.read_status_report(failed, None);
+        assert_eq!(read, reported(ReportState::Idle, ""), "{why}");
+    }
+    for other in [
+        reported(ReportState::Error, "Auto-compaction failed: fetch failed"),
+        reported(ReportState::Error, "401 Unauthorized"),
+        reported(ReportState::Working, "Compacting context"),
+        reported(ReportState::Done, "Compaction failed: a session's name"),
+    ] {
+        assert_eq!(pi.read_status_report(other.clone(), None), other);
+    }
+}
+
+#[test]
+fn pi_keeps_a_long_call_open_and_its_parents_are_told_a_wait_holds_up_the_turn() {
+    let dirs = TestDirs::new();
+    let pi = FakePi::install(&dirs).backend();
+    let support = pi.tool_support();
+    assert!(support.keeps_long_calls && support.mcp_tools);
+    assert!(!support.backgrounds_long_calls && !support.background_command_wakes);
+    assert_eq!(
+        pi.waiting_guidance(),
+        crate::agent::guidance::HOLDS_THE_TURN
+    );
+}
+
 #[test]
 fn every_parameter_of_flotis_tools_has_a_name_pi_declares() {
     fn check(tool: &str, schema: &Value) {

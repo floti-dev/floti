@@ -1003,6 +1003,7 @@ mod tests {
             world.backend.tool_support(),
             ToolSupport {
                 backgrounds_long_calls: false,
+                keeps_long_calls: false,
                 background_command_wakes: false,
                 mcp_tasks: false,
                 mcp_tools: true,

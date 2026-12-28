@@ -234,7 +234,7 @@ fn a_family_tool_a_deny_rule_names_is_not_approved_and_the_hook_refuses_it_befor
 
     // Codex goes ahead on any PreToolUse answer short of a refusal, so the
     // hook refuses the denied tool there, whatever the mode.
-    let rules = launch_rules(&cwd, &dirs.folder("launch"), &composition, dirs.root()).unwrap();
+    let rules = launch_rules(&cwd, &dirs.folder("launch"), &composition, &[], dirs.root()).unwrap();
     let event = serde_json::json!({
         "session_id": "c-1",
         "cwd": cwd.to_string_lossy(),

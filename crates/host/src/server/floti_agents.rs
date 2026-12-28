@@ -243,7 +243,7 @@ impl ToolFamily for FlotiAgents {
     }
 
     /// A wait, or a start that waits, holds where the caller's agent can wait
-    /// in the background (`Hosted::waits_hold`).
+    /// in the background or keeps a long call open (`Hosted::waits_hold`).
     fn holds(&self, caller: Caller, name: &str, arguments: &JsonObject) -> bool {
         // A run that waits from the caller's shell holds whatever its agent
         // can do: the command `floti agent run --wait` is what holds, and it
@@ -1253,6 +1253,12 @@ fn waited_text(waited: &Waited) -> String {
     if waited.end == WaitEnd::TakenBack {
         lines.push("You took the message back, so there is nothing to wait for.".to_owned());
     }
+    if waited.end == WaitEnd::MessageWaits {
+        lines.push(
+            "A message waits for your turn to end. End your turn to be given it, and wait again after."
+                .to_owned(),
+        );
+    }
     if waited.end == WaitEnd::Typed {
         lines.push(
             "Someone typed into your terminal, so this wait ended early. Wait again when you are ready."
@@ -1269,6 +1275,7 @@ fn waited_json(waited: &Waited) -> Value {
         WaitEnd::Idle => "idle",
         WaitEnd::NothingNew => "nothingNew",
         WaitEnd::Typed => "typed",
+        WaitEnd::MessageWaits => "messageWaits",
         WaitEnd::TakenBack => "takenBack",
         WaitEnd::CallerEnded => "callerEnded",
     };
@@ -1733,6 +1740,12 @@ mod tests {
         };
         assert!(waited_text(&typed).contains("typed into your terminal"));
         assert_eq!(waited_json(&typed)["ended"], "typed");
+        let message = Waited {
+            end: WaitEnd::MessageWaits,
+            ..typed
+        };
+        assert!(waited_text(&message).contains("End your turn to be given it"));
+        assert_eq!(waited_json(&message)["ended"], "messageWaits");
     }
 
     #[test]

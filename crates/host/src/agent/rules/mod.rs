@@ -12,7 +12,7 @@
 //! | Plan | allow inside the session's folders, else ask | deny | deny | ask | ask |
 //! | Manual (Ask) | allow inside, else ask | ask | ask | ask | ask |
 //! | AcceptEdits | allow inside, else ask | allow inside, else ask | ask | ask | ask |
-//! | DontAsk | deny | deny | deny | deny | deny |
+//! | DontAsk | allow inside, else deny | deny | deny | deny | deny |
 //! | BypassPermissions | allow | allow | allow | allow | allow |
 //! | Auto | defer | defer | defer | defer | defer |
 //!
@@ -251,8 +251,10 @@ fn mode_default(mode: PermissionMode, kind: Kind, inside: Option<bool>) -> Decis
     match (mode, kind) {
         (PermissionMode::Auto, _) => Defer,
         (PermissionMode::BypassPermissions, _) => Allow,
-        (PermissionMode::DontAsk, _) => Deny,
+        // No mode asks before a read in the session's own folders, so Don't
+        // ask, which refuses what would be asked, does not refuse it either.
         (_, Kind::Read) if inside == Some(true) => Allow,
+        (PermissionMode::DontAsk, _) => Deny,
         (PermissionMode::Plan, Kind::Write | Kind::Command) => Deny,
         (PermissionMode::AcceptEdits, Kind::Write) if inside == Some(true) => Allow,
         _ => Ask,

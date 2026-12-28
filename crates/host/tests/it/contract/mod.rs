@@ -107,6 +107,12 @@ macro_rules! contract_suite {
             }
 
             #[tokio::test(flavor = "multi_thread")]
+            async fn a_wait_that_holds_up_a_turn_gives_way_to_a_message_and_a_stop_leaves_none_behind()
+            {
+                scenarios::wait_that_holds_up_a_turn::<$subject>().await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
             async fn a_claude_code_session_starts_a_child_on_it_from_an_agent_file_and_sends_waits_and_stops()
              {
                 scenarios::child_from_an_agent_file::<$subject>().await;

@@ -297,7 +297,7 @@ fn a_launch_writes_tools_owner_only_rules_linked_skills_and_settings() {
 }
 
 #[test]
-fn a_shipped_skill_is_linked_and_said_to_be_flotis_unless_a_project_has_one_by_its_name() {
+fn a_shipped_skill_is_linked_unless_a_project_has_one_by_its_name() {
     let dirs = TestDirs::new();
     let cwd = dirs.folder("my app");
     let skill = |folder: PathBuf| {
@@ -314,20 +314,28 @@ fn a_shipped_skill_is_linked_and_said_to_be_flotis_unless_a_project_has_one_by_i
     let overlay = dirs.folder("shared tools");
     skill(overlay.join(".agents/skills/floti-artifacts"));
 
+    let resolved = |path: &Path| std::fs::canonicalize(path).unwrap();
     let linked = |name: &str, overlays: &[PathBuf]| {
         let layer = PortableLayer::read(overlays, &cwd)
             .walked_from(cwd.clone())
             .with_shipped(Some(&shipped));
         let folder = dirs.folder(name);
         let links = link_skills(&folder, &layer).unwrap();
-        assert!(is_link(&folder.join(".agents/skills/floti-artifacts")));
-        links
+        // Each link is answered once, whoever's skill it leads to.
+        assert_eq!(
+            links,
+            [Path::new(".agents").join("skills").join("floti-artifacts")]
+        );
+        resolved(&folder.join(&links[0]))
     };
     assert_eq!(
         linked("launches/one", &[]),
-        [Path::new(".agents").join("skills").join("floti-artifacts")]
+        resolved(&dirs.root().join("floti-app/skills/floti-artifacts"))
     );
-    assert!(linked("launches/two", &[overlay]).is_empty());
+    assert_eq!(
+        linked("launches/two", std::slice::from_ref(&overlay)),
+        resolved(&overlay.join(".agents/skills/floti-artifacts"))
+    );
 }
 
 /// Writes `text` as `project`'s `.agents/mcp_config.json`.

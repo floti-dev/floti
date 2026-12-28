@@ -562,7 +562,8 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   host restart. A child runs in its agent's mode, else its profile's, else
   auto (where its backend has auto), else dont-ask where `floti hook` decides
   its backend's rules, so it runs on its agent's rules and anything they do
-  not allow is refused rather than left on a prompt. A parent caps it only
+  not allow, but for a read in its own folders, is refused rather than left on
+  a prompt. A parent caps it only
   when the parent was launched in plan or dont-ask, and bypass-permissions
   reaches a child only when its parent was launched in it; a parent
   launched in no mode or in manual does not hold its children to manual
@@ -780,7 +781,10 @@ The queue below also carries the peer messages of `sessions_send`
   news at once, in order, and holds for the next only where the caller's
   backend can: `backgrounds_long_calls` for the tool, and
   `background_command_wakes` with the shell header for `floti agent wait`.
-  Anywhere else it answers at once, saying nothing is new yet and to call
+  Pi keeps a long call open in its turn (`keeps_long_calls`), so its wait
+  holds up the turn, and ends as well once a message waits in the parent's own
+  queue (`messageWaits`), which only the turn's end delivers. Its guide says
+  so. Anywhere else it answers at once, saying nothing is new yet and to call
   again after the next piece of work. Antigravity is one of those: agy 1.6.0
   held a 90-second MCP call in its turn to the end and moved nothing to the
   background, so a held wait would hold up its turn, and its children's
@@ -825,7 +829,8 @@ The queue below also carries the peer messages of `sessions_send`
   agent's, with the `agents_report` sentence only where the child has the tool),
   the title section for a session given `floti-sessions`, and the guide
   to the family with its backend's lines on waiting (`waiting_guidance`:
-  wait in a task or a background command where the backend can, call
+  wait in a task or a background command where the backend can, do other work
+  first where the wait holds up the turn, call
   `agents_wait` again where it answers at once, and every line that runs
   `floti agent wait` as a background command passes `--background`) and on
   messaging a child its own way

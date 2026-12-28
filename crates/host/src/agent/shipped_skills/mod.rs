@@ -15,8 +15,9 @@
 //! through the portable layer ([`super::workspace::PortableLayer::shipped`]):
 //! as a line of the skill index, or for Antigravity as a link in the launch's
 //! `.agents/skills`. A read of it raises no question in any mode
-//! ([`read_rules`]), and the rules name the very folders Floti gave, since a
-//! launch folder also links into the repositories composed into it.
+//! ([`read_rules`]), nor does one of a composed project's skills, and the rules
+//! name the very folders Floti gave, since a launch folder also links into the
+//! repositories composed into it.
 //!
 //! A skill's name and description are in every session's context, so the
 //! description stays one short line, and what it says is loaded only when used.
@@ -97,16 +98,16 @@ pub fn artifacts_folder() -> PathBuf {
     Path::new(PLUGIN).join("skills").join(ARTIFACTS)
 }
 
-/// The rules that let an agent read what is in `given` unasked: a folder of
-/// the launch folder `launch_folder`, by its path inside it, that Floti itself
-/// made there. There is one, and a second where the launch folder resolves to
+/// The rules that let an agent read what is in `given` unasked: a folder Floti
+/// gave the launch, by its path inside `folder`, the launch folder or a project
+/// composed in. There is one, and a second where `folder` resolves to
 /// another path (a link or a Windows short name above it), which is how some
 /// agents name what they read.
-pub fn read_rules(launch_folder: &Path, given: &Path) -> Vec<String> {
-    let mut folders = vec![launch_folder.to_path_buf()];
-    if let Ok(resolved) = std::fs::canonicalize(launch_folder) {
+pub fn read_rules(folder: &Path, given: &Path) -> Vec<String> {
+    let mut folders = vec![folder.to_path_buf()];
+    if let Ok(resolved) = std::fs::canonicalize(folder) {
         let resolved = crate::plugins::exec::program::plain(&resolved);
-        if resolved != launch_folder {
+        if resolved != folder {
             folders.push(resolved);
         }
     }

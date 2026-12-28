@@ -957,7 +957,8 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   no pasted path, as `@<path>` lines before the text in one paste; or for Pi,
   whose `read` tool opens it, as lines of the bare paths. Pi's record keeps a
   copy of what `read` opened, which its message shows from then on, as the file
-  goes with the session. One submit key follows. After the first paste the gates
+  goes with the session. Every launch's rules let its agent read the folder
+  of them unasked, in every mode. One submit key follows. After the first paste the gates
   are looked at again before each: once a person types or a prompt opens,
   nothing more is typed, and the message is told as one that may not have been
   sent (`unsure`). So is one a host or the computer went down in, with pictures
@@ -1260,8 +1261,10 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   a folder given with `--skill`. The
   launch does not list it among its overlays. Every mode may read it, by an
   allow rule that names the folder Floti wrote and, for Antigravity, the link
-  Floti made, never a skill of that name in a composed project. What its pages may name, `floti/page.css` and
-  `floti/chart.js`, is in `server/features/artifacts/shipped`.
+  Floti made. The skills of the projects composed in are read unasked the same
+  way, by rules that name each folder as the agent is given it
+  (`HookBinding::skill_folders`); a deny rule still wins. What
+  an artifact's pages may name, `floti/page.css` and `floti/chart.js`, is in `server/features/artifacts/shipped`.
 - Launch folders are swept only at host start, and only where every owning
   process is provably dead. `EPERM` counts as alive; unknown means keep.
 - Templates live in `templates` in the host's config folder: for the
@@ -1447,7 +1450,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   might cover it, with "Write to a literal path instead.", a line it cannot
   read with the splitter's reason, or the mode by its UI name (Plan refuses
   writes and commands no rule allows; Don't ask refuses what no rule
-  allows, an ask rule's actions included). A quoted action is cut to 160
+  allows, an ask rule's actions included, but for a read in the session's own
+  folders, which no mode asks about). A quoted action is cut to 160
   characters. The hook's own refusals (an event or rules it cannot read, a
   fault) say so instead. An answer it cannot write whole, an allow too, ends
   it with the exit code the agent takes as a refusal
@@ -1508,7 +1512,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     Unknown.
   - Version: `pi --version` against `TESTED_VERSIONS` (1.11.0 up to 1.13.0).
   - Status is its own OSC 7501 reports, which it writes because the launch
-    sets `PI_PROGRAM_STATUS=1`.
+    sets `PI_PROGRAM_STATUS=1`. A `/compact` that Pi refuses or that fails
+    reads as idle.
   - Setup (`agent/pi/setup`, `piSetup:*`): the servers in `models.json`, the
     choices in `settings.json` and Pi's packages, changed only when the user
     or an agent of theirs asks. A change reads the file afresh, edits only the

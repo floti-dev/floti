@@ -29,7 +29,10 @@
 use std::path::{Path, PathBuf};
 
 use crate::agent::LaunchFolder;
-use crate::agent::workspace::{LayerProject, Skills, WorkspaceProject, project_names, same_folder};
+use crate::agent::workspace::{
+    LayerProject, Skills, WorkspaceProject, project_names, same_folder, shared_skill_folders,
+    skill_folders_in,
+};
 use crate::platform::links::{FolderLinks, Native as Links};
 use crate::{Error, Result};
 
@@ -115,6 +118,32 @@ pub(super) fn build_overlays(
         overlays,
         project_skills,
     })
+}
+
+/// Where Claude Code finds the skills [`build_overlays`] gives a launch: the
+/// `skills` of each plugin folder, and the project folders they link to.
+pub(super) fn skill_folders(
+    cwd: &Path,
+    launch_folder: &Path,
+    overlays: &[PathBuf],
+) -> Vec<(PathBuf, PathBuf)> {
+    let mut named: Vec<PathBuf> = overlays
+        .iter()
+        .filter(|path| path.exists())
+        .cloned()
+        .collect();
+    let mut given = shared_skill_folders(&named);
+    given.extend(skill_folders_in(&named, |project| {
+        project.claude_skills.as_ref()
+    }));
+    named.push(cwd.to_path_buf());
+    given.extend(project_names(&named).into_iter().map(|name| {
+        (
+            launch_folder.to_path_buf(),
+            Path::new(OVERLAYS_DIR).join(name).join("skills"),
+        )
+    }));
+    given
 }
 
 fn shadowed(skill: &str, project: &Path) -> String {

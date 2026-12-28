@@ -180,7 +180,7 @@ fn every_mode_gives_the_tables_answer_for_an_unnamed_action() {
         (Plan,              [Allow, Ask,   Deny,  Deny,  Deny,  Deny,  Ask,  Ask,  Ask,  Ask]),
         (Manual,            [Allow, Ask,   Ask,   Ask,   Ask,   Ask,   Ask,  Ask,  Ask,  Ask]),
         (AcceptEdits,       [Allow, Ask,   Allow, Allow, Ask,   Ask,   Ask,  Ask,  Ask,  Ask]),
-        (DontAsk,           [Deny,  Deny,  Deny,  Deny,  Deny,  Deny,  Deny, Deny, Deny, Deny]),
+        (DontAsk,           [Allow, Deny,  Deny,  Deny,  Deny,  Deny,  Deny, Deny, Deny, Deny]),
         (BypassPermissions, [Allow, Allow, Allow, Allow, Allow, Allow, Allow, Allow, Allow, Allow]),
         (Auto,              [Defer, Defer, Defer, Defer, Defer, Defer, Defer, Defer, Defer, Defer]),
     ];
@@ -850,10 +850,10 @@ fn a_path_that_cannot_be_placed_meets_deny_rules_and_no_allow_rule() {
     );
     assert_eq!(
         decide(
-            &rules("allow: read(src/*/../x)"),
+            &rules("allow: write(src/*/../x)"),
             DontAsk,
             &f,
-            &read("src/a/x")
+            &write("src/a/x")
         ),
         Deny
     );
@@ -1042,7 +1042,6 @@ fn an_empty_rule_set_leaves_everything_to_the_mode() {
         assert_eq!(
             decide(&RuleSet::default(), mode, &posix(), &read("a")),
             match mode {
-                DontAsk => Deny,
                 Auto => Defer,
                 _ => Allow,
             }
@@ -1198,7 +1197,7 @@ fn the_mode_that_refused_is_named_as_the_ui_names_it() {
     );
     assert_eq!(
         refusal("", DontAsk, &read("/anywhere")),
-        "Floti refused it: Don't ask mode allows only what a rule allows: reading /anywhere."
+        "Floti refused it: Don't ask mode allows no read outside the session's folders that no rule allows: reading /anywhere."
     );
     assert_eq!(
         refusal("", DontAsk, &served("x", "y")),
