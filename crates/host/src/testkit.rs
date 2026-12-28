@@ -45,6 +45,7 @@ mod node;
 mod other_agent;
 #[path = "../testkit/owner.rs"]
 pub mod owner;
+mod pi;
 pub mod pictures;
 mod process;
 mod push_relay;
@@ -58,6 +59,7 @@ pub use other_agent::{
     HookEnd, HookRun, OTHER_AGENT_HOME_VAR, OtherAgent, OtherAgentBackend, OtherAgentRecord,
     OtherAgentServer, Pasted, ShellRun, launch_rules_in,
 };
+pub use pi::FakePi;
 pub use process::{
     HostCrash, HostProcess, host_key_when_made, path_without_agents, raw_connection,
     read_until_closed, run_floti,

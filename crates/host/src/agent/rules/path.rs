@@ -511,7 +511,7 @@ fn segments_match(segments: &[Segment], names: &[String]) -> bool {
 
 /// Whether `text` matches `pattern`, where `*` is any run of characters and,
 /// with `question`, `?` is any one character.
-pub(super) fn glob_match(pattern: &str, text: &str, question: bool) -> bool {
+pub(crate) fn glob_match(pattern: &str, text: &str, question: bool) -> bool {
     let pattern: Vec<char> = pattern.chars().collect();
     let text: Vec<char> = text.chars().collect();
     let (mut p, mut t) = (0, 0);

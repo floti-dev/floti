@@ -1,0 +1,1161 @@
+// A stand-in for Pi (`pi`), shaped as 1.12.0 was measured: everything a test
+// can observe of it, deterministically and with no network, so the host's
+// tests never run the real one.
+//
+// - It refuses to start without FLOTI_PI_AGENT_DIR, the folder a test gives it
+//   in place of `~/.pi/agent`, and with a PI_CODING_AGENT_DIR that names
+//   another, so no test can reach the real one. Its run log is
+//   `<folder>/fake-agent/<pid>.json`, in the shared shape (`common.mjs`).
+// - `--version` prints `1.12.0` (a `fake-version` file in the folder, else
+//   `FAKE_AGENT_VERSION`, changes it). `--help` lists the flags Floti passes.
+// - `--list-models` prints its table of models, or what a `fake-models.txt`
+//   file holds. With a `fake-signed-out` file it prints `No models
+//   available`, exit 0. While a `fake-models-hang` file is there it never
+//   answers, and starts a process that holds its output open; it writes its
+//   own pid and that one's to `fake-models-hang.pids`. Each question put to it
+//   is a line of `fake-asks.log`.
+// - A flag Pi does not have is refused: `Error: Unknown option: <it>`, exit 1.
+//
+// It loads each `-e` extension as Pi does, the TypeScript as it is, and gives
+// it Pi's API: `on`, `registerMcpServer` and `getCommands`. So Floti's own
+// extension runs here, and through it the real `floti hook pi`. Every run of
+// that hook is logged in `hooks` as `{ event, answer, runs }`, read from the
+// process the extension starts. A `hook-delay-ms` file makes each run take
+// that much longer, after the hook has done its work.
+//
+// What it loads, as Pi orders it: each `--append-system-prompt` (a file's text
+// or the text itself), one instruction file for its own folder and for each
+// folder from the top of the drive down to the working one (the first there of
+// CONTEXT_FILES), and the skills: `--skill`, its own folder's and, once the
+// project is trusted, the project's.
+//
+// A project with something of its own (`.pi`, or `.agents/skills` at or above
+// it) has to be trusted: the extensions are asked, then the person.
+//
+// A tool of a registered MCP server is `mcp__<server>__<tool>`, every
+// character but letters, digits and `_` turned into `_`. A tool with a
+// parameter name providers reject is not declared: it is reachable from
+// `codemode` alone, and the TUI says so.
+//
+// Its session file is Pi's JSONL, version 3, and is there from the first
+// message on. `--session-id` reopens the session of that id of this folder or
+// begins one; `--session <path>` opens that file, in the session's own folder,
+// and begins one there when it is missing, without a word.
+//
+// With PI_PROGRAM_STATUS=1 it reports itself with OSC 7501: `idle`, `working`,
+// `blocked:kind=permission` with the dialog's title, `done`, and `clear` as it
+// ends. Otherwise it only asks the terminal whether it takes them.
+//
+// Its input: bracketed paste, submitted by CR.
+//   - Enter in a turn hands the text to that turn: it is taken before the turn
+//     ends, which is still one turn.
+//   - Escape aborts the turn, and puts what was handed to it and not taken
+//     back into the editor, an empty line between each. The next text joins it.
+//   - Ctrl+C clears the editor, and stops nothing. Twice in half a second
+//     quits. Ctrl+D on an empty editor quits.
+//   - Enter before the session has started sends nothing: the text stays.
+//   - A dialog is Yes, highlighted, over No: Enter answers yes, Down and Enter
+//     or Escape no. `y` and `n` answer it too, as at the other fakes.
+//
+// Commands typed at its prompt, as the other fakes have them:
+//   /exit, /crash [code], /busy <ms>|hold, /idle [text], /flood <n>,
+//   /shell <cmd>, /report <state> [text], /reload
+//   /wait        a turn in which an extension asks the person
+//   /act <kind> <target>  one of its tools as its model would call it:
+//                `read`, `write`, `edit` (of what `write` wrote), `run <command
+//                line>` (bash) or `fetch <address>` (`web_fetch`, a tool some
+//                extension has given it). Logged in `actions` as
+//                `{ kind, target, answer, outcome, asked }`.
+//   /mcp <server> <tool> [json]  a tool of a registered server; logged in
+//                `mcpCalls`.
+//   anything else  a prompt: a turn, recorded and answered
+
+import childProcess from 'node:child_process'
+import { randomBytes, randomUUID } from 'node:crypto'
+import { EventEmitter } from 'node:events'
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  statSync,
+  writeFileSync
+} from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+import { basename, dirname, join, resolve } from 'node:path'
+import { PassThrough } from 'node:stream'
+import { pathToFileURL } from 'node:url'
+import {
+  ENABLE_BRACKETED_PASTE,
+  fakeVersion,
+  holdWhile,
+  InputReader,
+  parseArgv,
+  RunLog,
+  runShell,
+  UsageError,
+  watchOwner
+} from './common.mjs'
+
+const BACKEND = 'pi'
+const FOLDER_ENV = 'FLOTI_PI_AGENT_DIR'
+const DEFAULT_VERSION = '1.12.0'
+/** The one instruction file Pi reads of a folder: the first there. */
+const CONTEXT_FILES = ['AGENTS.override.md', 'AGENTS.md', 'AGENTS.MD', 'CLAUDE.md', 'CLAUDE.MD']
+const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+const SESSION_ID = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/
+/** The parameter names every provider takes. */
+const PARAMETER_NAME = /^[A-Za-z0-9_.-]+$/
+const QUIT_WITHIN_MS = 500
+
+const argv = process.argv.slice(2)
+const out = (text) => process.stdout.write(text)
+const fail = (message, code = 1) => {
+  process.stderr.write(`${message}\n`)
+  process.exit(code)
+}
+
+const OPTION_SPEC = (() => {
+  const options = {}
+  const add = (arity, ...flags) => {
+    for (const [key, ...spellings] of flags) {
+      for (const spelling of spellings) options[spelling] = { key, arity }
+    }
+  }
+  add(
+    'flag',
+    ['version', '--version', '-v'],
+    ['help', '--help', '-h'],
+    ['offline', '--offline'],
+    ['noSession', '--no-session'],
+    ['noTools', '--no-tools', '-nt'],
+    ['noBuiltinTools', '--no-builtin-tools', '-nbt'],
+    ['noExtensions', '--no-extensions', '-ne'],
+    ['noMcp', '--no-mcp'],
+    ['noSkills', '--no-skills', '-ns'],
+    ['noContextFiles', '--no-context-files', '-nc'],
+    ['approve', '--approve', '-a'],
+    ['noApprove', '--no-approve', '-na'],
+    ['verbose', '--verbose']
+  )
+  add(
+    'value',
+    ['agentDir', '--agent-dir'],
+    ['provider', '--provider'],
+    ['model', '--model'],
+    ['models', '--models'],
+    ['thinking', '--thinking'],
+    ['name', '--name', '-n'],
+    ['session', '--session'],
+    ['sessionId', '--session-id'],
+    ['sessionDir', '--session-dir'],
+    ['systemPrompt', '--system-prompt'],
+    ['tools', '--tools', '-t'],
+    ['excludeTools', '--exclude-tools', '-xt']
+  )
+  add(
+    'repeat',
+    ['appendSystemPrompt', '--append-system-prompt'],
+    ['skill', '--skill'],
+    ['extension', '--extension', '-e']
+  )
+  add('optional', ['listModels', '--list-models'])
+  return { options }
+})()
+
+let parsed
+try {
+  parsed = parseArgv(argv, OPTION_SPEC)
+} catch (err) {
+  if (!(err instanceof UsageError)) throw err
+  fail(`Error: ${err.message.replace(/^unknown option '(.*)'$/, 'Unknown option: $1')}`)
+}
+const opts = parsed.options
+
+const agentDir = (process.env[FOLDER_ENV] ?? '').trim()
+const own = (name) => join(agentDir, name)
+const holds = (name) => agentDir !== '' && existsSync(own(name))
+
+/** Notes a question Floti put to it, for a test that counts them. */
+function noteAsked(words) {
+  if (agentDir === '') return
+  mkdirSync(agentDir, { recursive: true })
+  appendFileSync(own('fake-asks.log'), `${words}\n`)
+}
+
+const VERSION = (holds('fake-version') ? readFileSync(own('fake-version'), 'utf8').trim() : '') || fakeVersion(DEFAULT_VERSION)
+
+if (opts.version) {
+  noteAsked('--version')
+  out(`${VERSION}\n`)
+  process.exit(0)
+}
+if (opts.help) {
+  out(
+    [
+      'pi - AI coding assistant with read, bash, edit, write tools',
+      '',
+      'Usage:',
+      '  pi [options] [--] [@files...] [messages...]',
+      '',
+      'Options:',
+      '  --model <pattern>              Model pattern or ID',
+      '  --thinking <level>             off, minimal, low, medium, high, xhigh, max',
+      '  --session <path|id>            Use a session file or id',
+      '  --session-id <id>              Use this session id, creating it if missing',
+      '  --append-system-prompt <text>  Append text or a file to the system prompt',
+      '  --skill <path>                 Load a skill file or directory',
+      '  --extension, -e <path>         Load an extension file',
+      '  --list-models [search]         List available models',
+      '  --offline                      Disable startup network operations',
+      ''
+    ].join('\n')
+  )
+  process.exit(0)
+}
+
+if (agentDir === '') fail(`Error: the fake pi runs only with ${FOLDER_ENV} set, so it never reads ~/.pi`)
+const asked = opts.agentDir ?? process.env.PI_CODING_AGENT_DIR
+if (asked === undefined || resolve(asked) !== resolve(agentDir)) {
+  fail(`Error: the fake pi was pointed at another folder than ${FOLDER_ENV}`)
+}
+
+// ---------------------------------------------------------------------------
+// Its models
+// ---------------------------------------------------------------------------
+
+/** Provider, model, context, most output, thinking and images, as Pi lists them. */
+const CATALOG = [
+  ['ollama', 'demo-model:7b', '128K', '16.4K', 'no', 'no'],
+  ['openai-codex', 'gpt-6-luna', '272K', '128K', 'yes', 'yes'],
+  ['openai-codex', 'gpt-6.3-astra', '272K', '128K', 'yes', 'yes']
+]
+
+/** `rows` as `--list-models` prints them: columns two spaces apart, padded at the end too. */
+function table(rows) {
+  const all = [['provider', 'model', 'context', 'max-out', 'thinking', 'images'], ...rows]
+  const widths = all[0].map((_, column) => Math.max(...all.map((row) => row[column].length)))
+  return all.map((row) => row.map((cell, column) => cell.padEnd(widths[column])).join('  ')).join('\n')
+}
+
+if (opts.listModels !== undefined) {
+  noteAsked('--list-models')
+  if (holds('fake-models-hang')) {
+    const held = childProcess.spawn(process.execPath, ['-e', 'setInterval(() => {}, 60000)'], {
+      stdio: ['ignore', 'inherit', 'inherit'],
+      windowsHide: true
+    })
+    writeFileSync(own('fake-models-hang.pids'), `${process.pid}\n${held.pid}\n`)
+    // Never answers: nothing after this runs.
+    await new Promise(() => setInterval(() => {}, 60000))
+  }
+  if (holds('fake-signed-out')) {
+    out('No models available. Use /login to log into a provider via OAuth or API key.\n')
+  } else {
+    out(`${holds('fake-models.txt') ? readFileSync(own('fake-models.txt'), 'utf8').trimEnd() : table(CATALOG)}\n`)
+  }
+  process.exit(0)
+}
+
+// ---------------------------------------------------------------------------
+// Its session
+// ---------------------------------------------------------------------------
+
+if (opts.sessionId !== undefined && opts.session !== undefined) {
+  fail('Error: --session-id cannot be combined with --session')
+}
+if (opts.sessionId !== undefined && !SESSION_ID.test(opts.sessionId)) {
+  fail(`Error: Invalid session id '${opts.sessionId}'`)
+}
+
+/** A file's entries, one JSON object a line, or none where there is no file. */
+function entriesOf(file) {
+  try {
+    return readFileSync(file, 'utf8')
+      .split('\n')
+      .filter((line) => line.trim() !== '')
+      .map((line) => JSON.parse(line))
+  } catch {
+    return []
+  }
+}
+
+const listDir = (folder) => {
+  try {
+    return readdirSync(folder, { withFileTypes: true })
+  } catch {
+    return []
+  }
+}
+
+/** Where the sessions of `folder` are: one folder for all, where Pi was given it. */
+function sessionsFolder(folder) {
+  const given = opts.sessionDir ?? process.env.PI_CODING_AGENT_SESSION_DIR
+  if (given) return resolve(given)
+  return own(join('sessions', `--${resolve(folder).replace(/^[/\\]/, '').replace(/[/\\:]/g, '-')}--`))
+}
+
+const started = new Date().toISOString()
+const newSession = (id, file) => ({ id, cwd: process.cwd(), entries: [], file })
+
+function openSession() {
+  if (opts.session !== undefined) {
+    const file = resolve(opts.session)
+    const [header, ...entries] = entriesOf(file)
+    if (header === undefined) return newSession(randomUUID(), file)
+    return { id: header.id, cwd: header.cwd, entries, file }
+  }
+  const id = opts.sessionId ?? randomUUID()
+  const folder = sessionsFolder(process.cwd())
+  for (const entry of listDir(folder)) {
+    if (!entry.name.endsWith(`_${id}.jsonl`)) continue
+    const file = join(folder, entry.name)
+    const [header, ...entries] = entriesOf(file)
+    if (header?.id === id && resolve(header.cwd) === process.cwd()) return { id, cwd: header.cwd, entries, file }
+  }
+  if (opts.sessionId !== undefined) {
+    process.stderr.write(
+      `Warning: No project session found with id '${id}'; creating a new session with that id.\n`
+    )
+  }
+  return newSession(id, join(folder, `${started.replace(/[:.]/g, '-')}_${id}.jsonl`))
+}
+
+const session = openSession()
+const resumed = session.entries.length > 0
+process.chdir(session.cwd)
+const cwd = process.cwd()
+
+let leaf = session.entries.at(-1)?.id ?? null
+/** What waits for the first message to be written with. */
+const held = []
+
+/** Adds an entry, the file being made with the first message. */
+function record(type, fields) {
+  const entry = { type, id: randomBytes(4).toString('hex'), parentId: leaf, timestamp: new Date().toISOString(), ...fields }
+  leaf = entry.id
+  held.push(entry)
+  if (type !== 'message' && !existsSync(session.file)) return
+  mkdirSync(dirname(session.file), { recursive: true })
+  if (!existsSync(session.file)) {
+    held.unshift({ type: 'session', version: 3, id: session.id, timestamp: started, cwd })
+  }
+  appendFileSync(session.file, held.splice(0).map((line) => `${JSON.stringify(line)}\n`).join(''))
+}
+
+const recordUser = (text) =>
+  record('message', { message: { role: 'user', content: [{ type: 'text', text }], timestamp: Date.now() } })
+
+/** A model's answer: `content`, and why it stopped. */
+function recordAnswer(content, stopReason) {
+  const [provider, ...model] = (opts.model ?? 'openai-codex/gpt-6-luna').split('/')
+  record('message', {
+    message: {
+      role: 'assistant',
+      content,
+      api: 'fake',
+      provider,
+      model: model.join('/'),
+      usage: { input: 1000, output: 10, cacheRead: 0, cacheWrite: 0, totalTokens: 1010 },
+      stopReason,
+      timestamp: Date.now()
+    }
+  })
+}
+
+const recordText = (text, stopReason = 'stop') => recordAnswer([{ type: 'text', text }], stopReason)
+
+const recordResult = (id, toolName, text, isError) =>
+  record('message', {
+    message: { role: 'toolResult', toolCallId: id, toolName, content: [{ type: 'text', text }], isError, timestamp: Date.now() }
+  })
+
+// ---------------------------------------------------------------------------
+// The run log
+// ---------------------------------------------------------------------------
+
+const PI_OWN = /^(PI_|AI_AGENT$|OSC7577_TOKEN$)/i
+const runLog = new RunLog(agentDir, {
+  backend: BACKEND,
+  argv,
+  conversation: session.id,
+  sessionFile: session.file,
+  resumed,
+  model: opts.model ?? null,
+  effort: opts.thinking ?? null,
+  instructions: '',
+  skills: {},
+  extensions: opts.extension ?? [],
+  // What it was given of its own variables, before it sets any itself.
+  given: Object.fromEntries(Object.entries(process.env).filter(([name]) => PI_OWN.test(name))),
+  trustAsked: false,
+  trusted: null,
+  launchDir: (process.env.FLOTI_LAUNCH_DIR ?? '').trim() || null,
+  reports: process.env.PI_PROGRAM_STATUS === '1',
+  hooks: [],
+  actions: [],
+  mcpCalls: [],
+  mcpTools: {},
+  codemodeOnly: [],
+  notices: []
+})
+const log = runLog.data
+const saveLog = () => runLog.save()
+saveLog()
+
+process.env.AI_AGENT = 'pi'
+process.env.PI_CODING_AGENT = 'true'
+
+// ---------------------------------------------------------------------------
+// The screen and its status
+// ---------------------------------------------------------------------------
+
+let buffer = ''
+const b64 = (text) => Buffer.from(text, 'utf8').toString('base64')
+
+/** Writes an OSC 7501 report of its own, where it was told the terminal takes them. */
+function report(fields, message = null) {
+  if (!log.reports) return
+  const all = [...fields, ...(fields[0] === 'clear' ? [] : ['app=pi'])]
+  if (message !== null) all.push(`msg=${b64(message)}`)
+  out(`\x1b]7501;${all.join(':')}\x07`)
+}
+
+const drawPrompt = () => out(`\r\x1b[2K> ${buffer.replaceAll('\n', '\r\n  ')}`)
+
+function answer(text) {
+  out(`\r\n${text}\r\n\r\n`)
+  drawPrompt()
+}
+
+let exiting = false
+/** Ends it: the extensions hear of it first, but where it crashes. */
+async function exit(code, { crash = false } = {}) {
+  if (exiting) return
+  exiting = true
+  if (!crash) {
+    await emit('session_shutdown', { reason: 'quit' })
+    report(['clear'])
+  }
+  log.exitCode = code
+  saveLog()
+  process.exit(code)
+}
+
+// ---------------------------------------------------------------------------
+// The hook, as an extension starts it
+// ---------------------------------------------------------------------------
+
+/** The call whose hook is running, which its answer is noted on. */
+let calling = null
+/** The runs that have not ended. */
+const hookRuns = new Set()
+
+const hookDelayMs = () => (holds('hook-delay-ms') ? Number(readFileSync(own('hook-delay-ms'), 'utf8').trim()) || 0 : 0)
+
+/** What the hook printed as an answer: `allow`, `ask`, `deny` or `none`. */
+function answerIn(printed) {
+  try {
+    const said = JSON.parse(printed).answer
+    return ['allow', 'ask', 'deny'].includes(said) ? said : 'none'
+  } catch {
+    return 'none'
+  }
+}
+
+/** The child of one run of the hook, seen from between it and the extension. */
+class HookChild extends EventEmitter {
+  constructor(child) {
+    super()
+    this.stdin = new PassThrough()
+    this.stdout = new PassThrough()
+    this.kill = () => child.kill()
+    let input = ''
+    let printed = ''
+    this.stdin.on('data', (chunk) => {
+      input += chunk
+    })
+    this.stdin.pipe(child.stdin)
+    // Its own input is closed when it ends without reading it.
+    child.stdin.on('error', () => {})
+    child.stdout.on('data', (chunk) => {
+      printed += chunk
+    })
+    child.stdout.pipe(this.stdout)
+    let error = null
+    child.on('error', (problem) => {
+      error = String(problem.message)
+      this.ended(input, printed, null, error)
+      this.emit('error', problem)
+    })
+    child.on('close', (code) => {
+      if (error !== null) return
+      setTimeout(() => {
+        this.ended(input, printed, code, null)
+        this.emit('close', code)
+      }, hookDelayMs())
+    })
+    hookRuns.add(this)
+  }
+
+  ended(input, printed, code, error) {
+    hookRuns.delete(this)
+    let event = null
+    try {
+      event = JSON.parse(input).event
+    } catch {
+      // It never got its input.
+    }
+    const said = answerIn(printed)
+    log.hooks.push({ event, answer: said, runs: [{ code, stderr: '', error }] })
+    if (event === 'tool_call' && calling !== null) calling.answer = said
+    saveLog()
+    this.emit('logged')
+  }
+}
+
+const realSpawn = childProcess.spawn
+childProcess.spawn = (program, args, options) => {
+  const child = realSpawn(program, args, options)
+  return Array.isArray(args) && args[0] === 'hook' ? new HookChild(child) : child
+}
+syncBuiltinESMExports()
+
+/** Waits for every run of the hook there is. */
+async function hooksEnded() {
+  // An extension starts the next as the one before it ends.
+  await new Promise(setImmediate)
+  while (hookRuns.size > 0) {
+    await new Promise((done) => [...hookRuns][0].once('logged', done))
+    await new Promise(setImmediate)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Its extensions
+// ---------------------------------------------------------------------------
+
+let handlers = []
+let servers = {}
+let aborting = new AbortController()
+
+const ctx = {
+  cwd,
+  hasUI: true,
+  get signal() {
+    return aborting.signal
+  },
+  sessionManager: { getSessionId: () => session.id, getSessionFile: () => session.file },
+  getContextUsage: () => ({ tokens: 1000 * log.prompts.length, contextWindow: 272000, percent: null }),
+  ui: {
+    confirm,
+    notify(message) {
+      log.notices.push(message)
+      saveLog()
+      answer(message)
+    }
+  }
+}
+
+const commands = () => [
+  { name: 'mcp', description: 'Manage MCP servers', source: 'extension' },
+  ...Object.keys(log.skills).map((name) => ({ name: `skill:${name}`, description: name, source: 'skill' }))
+]
+
+/** Tells every extension of `event`, and answers what each said that said something. */
+async function emit(event, fields = {}) {
+  const said = []
+  for (const [on, handler] of handlers) {
+    if (on !== event) continue
+    const result = await handler({ type: event, ...fields }, ctx)
+    if (result !== undefined) said.push(result)
+  }
+  return said
+}
+
+let loads = 0
+async function loadExtensions() {
+  handlers = []
+  servers = {}
+  loads += 1
+  for (const file of opts.extension ?? []) {
+    const path = resolve(file)
+    if (!existsSync(path)) fail(`Error: Failed to load extension "${path}": it does not exist`)
+    const loaded = await import(`${pathToFileURL(path).href}?load=${String(loads)}`)
+    await loaded.default({
+      on: (event, handler) => void handlers.push([event, handler]),
+      registerMcpServer(name, config) {
+        if (servers[name] !== undefined) throw new Error(`MCP server "${name}" is registered already`)
+        // Pi reads the variables a header names, and refuses one that is not set.
+        const header = String(config.headers?.Authorization ?? '').replace(/\$\{(\w+)\}/g, (_, variable) => {
+          const value = process.env[variable]
+          if (value === undefined) throw new Error(`${variable} is not set`)
+          return value
+        })
+        servers[name] = { url: config.url, bearer: header.replace(/^Bearer /, ''), exposure: config.exposure }
+      },
+      getCommands: commands
+    })
+  }
+  log.mcpServers = Object.fromEntries(Object.entries(servers).map(([name, { url, bearer }]) => [name, { url, bearer }]))
+  saveLog()
+}
+
+// ---------------------------------------------------------------------------
+// Its dialogs
+// ---------------------------------------------------------------------------
+
+/** The dialog that is open: `pressed(key)` answers whether it took the key. */
+let dialog = null
+
+/** Opens a dialog, Yes over No, and answers what was chosen. */
+function choose(title, message) {
+  out(`\r\n${title}\r\n${message.replaceAll('\n', '\r\n')}\r\n > Yes\r\n   No`)
+  return new Promise((chosen) => {
+    let yes = true
+    dialog = (key) => {
+      if (key === 'down' || key === 'up') yes = key === 'up'
+      else if (['\r', 'y', 'n', 'escape'].includes(key)) {
+        dialog = null
+        log.answers.push(key)
+        saveLog()
+        out('\r\n')
+        chosen(key === 'y' || (key === '\r' && yes))
+      }
+    }
+  })
+}
+
+/** `ctx.ui.confirm`, which the extensions and the terminal are told of. */
+async function confirm(title, message, { signal } = {}) {
+  if (signal?.aborted) return false
+  await emit('ui_prompt_start', { kind: 'confirm' })
+  if (calling !== null) {
+    calling.asked = true
+    saveLog()
+  }
+  const chosen = choose(title, message)
+  report(['state=blocked', 'kind=permission'], title)
+  const yes = await chosen
+  if (inTurn) report(['state=working'])
+  await emit('ui_prompt_end', { kind: 'confirm' })
+  return yes
+}
+
+// ---------------------------------------------------------------------------
+// What it loads
+// ---------------------------------------------------------------------------
+
+/** The folders from the top of the drive down to the working folder. */
+function foldersAbove() {
+  const folders = []
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    folders.unshift(dir)
+    if (dirname(dir) === dir) return folders
+  }
+}
+
+const isDir = (path) => {
+  try {
+    return statSync(path).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+/** The project's own things, for which it has to be trusted. */
+const needsTrust = () =>
+  ['settings.json', 'extensions', 'skills', 'prompts', 'themes', 'mcp.json', 'SYSTEM.md', 'APPEND_SYSTEM.md'].some((name) =>
+    existsSync(join(cwd, '.pi', name))
+  ) || foldersAbove().some((folder) => existsSync(join(folder, '.agents', 'skills')))
+
+async function decideTrust() {
+  if (!needsTrust() || opts.approve) return true
+  if (opts.noApprove) return false
+  const said = (await emit('project_trust', { cwd })).find(({ trusted }) => trusted !== 'undecided')
+  if (said !== undefined) return said.trusted === 'yes'
+  log.trustAsked = true
+  saveLog()
+  return choose('Trust this project?', cwd)
+}
+
+/** Loads the skills in `path`, a skill's folder or one of such folders. */
+function loadSkills(path, seen, lines) {
+  if (!isDir(path)) return
+  const file = join(path, 'SKILL.md')
+  if (!existsSync(file)) {
+    for (const entry of listDir(path)) {
+      if (!entry.name.startsWith('.') && entry.name !== 'node_modules') loadSkills(join(path, entry.name), seen, lines)
+    }
+    return
+  }
+  const fields = {}
+  for (const line of (/^---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync(file, 'utf8'))?.[1] ?? '').split(/\r?\n/)) {
+    const pair = /^([A-Za-z_-]+):\s*(.*)$/.exec(line)
+    if (pair !== null) fields[pair[1]] = pair[2].trim()
+  }
+  const real = realpathSync.native(file)
+  const name = fields.name ?? basename(path)
+  if (seen.has(real) || !fields.description) return
+  seen.add(real)
+  if (name in log.skills) return
+  log.skills[name] = file
+  lines.push(
+    `  <skill>\n    <name>${name}</name>\n    <description>${fields.description}</description>\n    <location>${file}</location>\n  </skill>`
+  )
+}
+
+function loadAll() {
+  const parts = []
+  const appended = (opts.appendSystemPrompt ?? []).map((given) =>
+    existsSync(given) ? readFileSync(given, 'utf8') : given
+  )
+  if (appended.length === 0) {
+    const file = [...(log.trusted ? [join(cwd, '.pi', 'APPEND_SYSTEM.md')] : []), own('APPEND_SYSTEM.md')].find((path) =>
+      existsSync(path)
+    )
+    if (file !== undefined) appended.push(readFileSync(file, 'utf8'))
+  }
+  if (appended.length > 0) {
+    log.composedInstructions = appended.join('\n\n')
+    parts.push(`<addendum>\n${log.composedInstructions}\n</addendum>`)
+  }
+
+  const context = []
+  for (const folder of opts.noContextFiles ? [] : [agentDir, ...foldersAbove()]) {
+    const name = CONTEXT_FILES.find((candidate) => existsSync(join(folder, candidate)))
+    if (name === undefined) continue
+    const file = join(folder, name)
+    log.instructionFiles.push(file)
+    context.push(`<project_instructions path="${file}">\n${readFileSync(file, 'utf8')}\n</project_instructions>`)
+  }
+  if (context.length > 0) parts.push(`<project_context>\n${context.join('\n\n')}\n</project_context>`)
+
+  const seen = new Set()
+  const lines = []
+  if (!opts.noSkills) {
+    if (log.trusted) {
+      loadSkills(join(cwd, '.pi', 'skills'), seen, lines)
+      for (const folder of foldersAbove().reverse()) {
+        loadSkills(join(folder, '.agents', 'skills'), seen, lines)
+        if (existsSync(join(folder, '.git'))) break
+      }
+    }
+    loadSkills(own('skills'), seen, lines)
+  }
+  for (const path of opts.skill ?? []) {
+    if (!existsSync(path)) log.notices.push(`skill path does not exist: ${path}`)
+    loadSkills(resolve(path), seen, lines)
+  }
+  if (lines.length > 0) parts.push(`<skills>\n<available_skills>\n${lines.join('\n')}\n</available_skills>\n</skills>`)
+  log.instructions = parts.join('\n\n')
+  saveLog()
+}
+
+// ---------------------------------------------------------------------------
+// Turns
+// ---------------------------------------------------------------------------
+
+/** Whether a turn runs, from its first message to where it settles. */
+let inTurn = false
+/** What `/busy` holds open: `{ held, timer }`. */
+let busy = null
+/** What was entered in a turn, for the turn to take. */
+const steering = []
+
+async function turnBegan(line) {
+  recordUser(line)
+  if (inTurn) return
+  inTurn = true
+  aborting = new AbortController()
+  report(['state=working'])
+  await emit('agent_start')
+}
+
+/** The answer to what the turn was on; it settles unless it was handed more. */
+async function turnEnded() {
+  await emit('turn_end')
+  const next = steering.shift()
+  if (next !== undefined) return run(next)
+  await emit('agent_settled', { aborted: false })
+  // Told before the terminal is, so that nothing is typed while the hook runs.
+  await hooksEnded()
+  inTurn = false
+  report(['state=done'], 'Done.')
+  holdWhile(own('hold-reading'))
+  // What was entered while the turn settled begins the next one.
+  const late = steering.shift()
+  if (late !== undefined) return run(late)
+}
+
+/** Escape in a turn. */
+async function abort() {
+  log.interrupts += 1
+  saveLog()
+  if (busy?.timer) clearTimeout(busy.timer)
+  busy = null
+  aborting.abort()
+  recordText('Working on', 'aborted')
+  inTurn = false
+  buffer = [...steering.splice(0), buffer].filter((text) => text !== '').join('\n\n')
+  report(['state=idle'])
+  answer('Operation aborted')
+  holdWhile(own('hold-reading'))
+  await emit('agent_settled', { aborted: true })
+}
+
+function submit(line, key) {
+  log.received.push(line)
+  log.submitKeys.push(key)
+  if (inTurn && !(busy !== null && /^\/idle\b/.test(line.trim()))) {
+    steering.push(line)
+    log.queued.push(line)
+    saveLog()
+    out(`\r\nSteering: ${line.replaceAll('\n', '\r\n')}\r\n`)
+    return
+  }
+  saveLog()
+  void run(line)
+}
+
+// ---------------------------------------------------------------------------
+// Its tools
+// ---------------------------------------------------------------------------
+
+/**
+ * One tool call as a turn: the extensions are asked first, and each may stop
+ * it. `perform` carries it out, and `settled(result)` hears what came of it.
+ */
+async function useTool({ line, toolName, input, entry, perform, settled }) {
+  await turnBegan(line)
+  const id = `call_${randomUUID()}`
+  recordAnswer([{ type: 'toolCall', id, name: toolName, arguments: input }], 'toolUse')
+  calling = entry
+  const blocked = (await emit('tool_call', { toolCallId: id, toolName, input })).find((said) => said?.block === true)
+  calling = null
+  let result
+  if (blocked !== undefined) {
+    entry.outcome = entry.asked ? 'declined' : 'refused'
+    result = { text: blocked.reason, isError: true }
+  } else {
+    result = await Promise.resolve()
+      .then(perform)
+      .catch((error) => ({ text: String(error?.message ?? error), isError: true }))
+    entry.outcome = entry.asked ? 'allowed' : 'ran'
+  }
+  settled(result)
+  saveLog()
+  recordResult(id, toolName, result.text, result.isError)
+  recordText(result.text)
+  answer(result.text)
+  await turnEnded()
+}
+
+/** `/act <kind> <target>`: one of its own tools. */
+function act(line, rest) {
+  const [, kind = '', target = ''] = /^(\S+)\s*([\s\S]*)$/.exec(rest) ?? []
+  const tools = {
+    read: ['read', { path: target }],
+    write: ['write', { path: target, content: `written by ${BACKEND}\n` }],
+    edit: ['edit', { path: target, edits: [{ oldText: `written by ${BACKEND}`, newText: `edited by ${BACKEND}` }] }],
+    run: ['bash', { command: target }],
+    fetch: ['web_fetch', { url: target }]
+  }
+  const tool = tools[kind]
+  if (tool === undefined || target === '') return answer('usage: /act read|write|edit|run|fetch <target>')
+  const [toolName, input] = tool
+  const entry = { kind, target, answer: null, outcome: null, asked: false }
+  log.actions.push(entry)
+  saveLog()
+  return useTool({
+    line,
+    toolName,
+    input,
+    entry,
+    perform() {
+      if (kind === 'write') writeFileSync(resolve(cwd, target), input.content)
+      if (kind === 'edit') writeFileSync(resolve(cwd, target), `edited by ${BACKEND}\n`)
+      return { text: 'Done.', isError: false }
+    },
+    settled() {}
+  })
+}
+
+/** Puts one JSON-RPC request to `server`, and answers what it answered. */
+async function askServer(server, method, params) {
+  const response = await fetch(server.url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      authorization: `Bearer ${server.bearer}`
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
+  })
+  const body = await response.text()
+  // One JSON body, or events with one in the data of each.
+  const messages = (response.headers.get('content-type') ?? '').includes('text/event-stream')
+    ? body.split(/\r?\n\r?\n/).map((event) =>
+        event
+          .split(/\r?\n/)
+          .filter((line) => line.startsWith('data:'))
+          .map((line) => line.slice('data:'.length).trim())
+          .join('')
+      )
+    : [body]
+  for (const text of messages) {
+    try {
+      const message = JSON.parse(text)
+      if (message.id !== 1) continue
+      if (message.error !== undefined) throw new Error(String(message.error.message))
+      return message.result
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error
+    }
+  }
+  throw new Error(`The server answered ${String(response.status)}.`)
+}
+
+const toolNameOf = (server, tool) => `mcp__${server}__${tool}`.replace(/[^A-Za-z0-9_]/g, '_')
+
+/** Whether every parameter in `schema` has a name providers take. */
+function isDeclarable(schema) {
+  if (Array.isArray(schema)) return schema.every(isDeclarable)
+  if (typeof schema !== 'object' || schema === null) return true
+  return Object.entries(schema).every(([key, value]) => {
+    if (key === 'properties' && typeof value === 'object' && value !== null && !Array.isArray(value)) {
+      return Object.entries(value).every(([name, property]) => PARAMETER_NAME.test(name) && isDeclarable(property))
+    }
+    return ['const', 'enum', 'default', 'examples'].includes(key) || isDeclarable(value)
+  })
+}
+
+/** Reads each server's tools, and says which its model is not given. */
+async function listTools() {
+  const problems = []
+  await Promise.all(
+    Object.entries(servers).map(async ([name, server]) => {
+      let tools
+      try {
+        tools = (await askServer(server, 'tools/list', {})).tools
+      } catch (error) {
+        problems.push(`${name}: failed: ${String(error?.message ?? error)}`)
+        return
+      }
+      const demoted = tools.filter((tool) => server.exposure === 'direct' && !isDeclarable(tool.inputSchema))
+      log.mcpTools[name] = tools.filter((tool) => !demoted.includes(tool)).map((tool) => toolNameOf(name, tool.name))
+      if (demoted.length === 0) return
+      log.codemodeOnly.push(...demoted.map((tool) => toolNameOf(name, tool.name)))
+      const names = demoted.map((tool) => tool.name).join(', ')
+      problems.push(`${name}: ${names} only reachable from codemode (parameter names providers reject)`)
+    })
+  )
+  if (problems.length > 0) {
+    ctx.ui.notify(`MCP servers need attention:\n${problems.map((line) => `  ${line}`).join('\n')}\nRun /mcp to fix.`)
+  }
+  saveLog()
+}
+
+/** `/mcp <server> <tool> [json]`: a tool of a server an extension registered. */
+function mcp(line, rest) {
+  const words = /^(\S+)\s+(\S+)\s*([\s\S]*)$/.exec(rest)
+  if (words === null) return answer('usage: /mcp <server> <tool> [json]')
+  const [, name, tool, given] = words
+  let input = {}
+  try {
+    if (given.trim() !== '') input = JSON.parse(given)
+  } catch {
+    return answer(`mcp: the arguments are not JSON: ${given}`)
+  }
+  const entry = { server: name, tool, arguments: input, answer: null, outcome: null, asked: false, isError: null, text: null }
+  log.mcpCalls.push(entry)
+  saveLog()
+  const toolName = toolNameOf(name, tool)
+  return useTool({
+    line,
+    toolName,
+    input,
+    entry,
+    async perform() {
+      if (servers[name] === undefined) return { text: `Tool ${toolName} not found`, isError: true }
+      if (log.codemodeOnly.includes(toolName)) {
+        return { text: `Tool ${toolName} is not available as a direct tool call`, isError: true }
+      }
+      const result = await askServer(servers[name], 'tools/call', { name: tool, arguments: input })
+      return { text: (result.content ?? []).map((block) => block.text ?? '').join('\n'), isError: result.isError === true }
+    },
+    settled({ text, isError }) {
+      entry.isError = isError
+      entry.text = text
+    }
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Its commands
+// ---------------------------------------------------------------------------
+
+async function run(line) {
+  const trimmed = line.trim()
+  const [command, arg] = trimmed.split(/\s+/, 2)
+  const rest = trimmed.slice(command.length).trim()
+  switch (command) {
+    case '':
+      return drawPrompt()
+    case '/exit':
+      return exit(0)
+    case '/crash':
+      return exit(/^-?[0-9]+$/.test(arg ?? '') ? Number(arg) : 3, { crash: true })
+    case '/busy':
+      busy = { held: arg === 'hold', timer: null }
+      if (!busy.held) busy.timer = setTimeout(() => void idle('Done.'), Number(arg) || 1000)
+      return turnBegan(line)
+    case '/idle':
+      return busy === null ? answer('no turn is held') : idle(rest || 'Done.')
+    case '/wait':
+      await turnBegan(line)
+      answer((await confirm('Run this command?', 'make')) ? 'Allowed.' : 'Denied.')
+      recordText('Done.')
+      return turnEnded()
+    case '/act':
+      return act(line, rest)
+    case '/mcp':
+      return mcp(line, rest)
+    case '/shell':
+      process.env.PI_SESSION_ID = session.id
+      process.env.PI_SESSION_FILE = session.file
+      return runShell(rest, log, saveLog, (ran) => answer(`shell ${String(ran.code)}`))
+    case '/reload':
+      await emit('session_shutdown', { reason: 'reload' })
+      await loadExtensions()
+      await emit('session_start', { reason: 'reload' })
+      return answer('Reloaded.')
+    case '/report': {
+      const text = rest.slice((arg ?? '').length).trim()
+      const blocked = arg === 'blocked' && text !== ''
+      report([`state=${arg ?? ''}`, ...(blocked ? [`kind=${text}`] : [])], blocked || text === '' ? null : text)
+      return answer(`reported ${arg ?? ''}`)
+    }
+    case '/flood':
+      for (let n = 0; n < (Number(arg) || 1000); n += 1) {
+        out(`flood ${String(n).padStart(6, '0')} ${'.'.repeat(50)}\r\n`)
+      }
+      return answer('flood done')
+    default:
+      log.prompts.push(line)
+      saveLog()
+      await turnBegan(line)
+      recordText(`Noted: ${line}`)
+      answer(`Noted: ${line}`)
+      return turnEnded()
+  }
+}
+
+/** Ends the turn `/busy` holds, answering `text`. */
+function idle(text) {
+  if (busy?.timer) clearTimeout(busy.timer)
+  busy = null
+  recordText(text)
+  answer(text)
+  return turnEnded()
+}
+
+// ---------------------------------------------------------------------------
+// Its input
+// ---------------------------------------------------------------------------
+
+/** Whether the session has started: Enter sends nothing before. */
+let ready = false
+let clearedAt = -Infinity
+
+function onStop() {
+  if (dialog !== null) dialog('escape')
+  else if (inTurn && busy !== null) void abort()
+}
+
+function onSequence(sequence) {
+  if (dialog === null) return
+  if (sequence === '\x1b[A') dialog('up')
+  if (sequence === '\x1b[B') dialog('down')
+}
+
+function onPaste(text, withSubmit) {
+  log.pastes.push({ text, withSubmit })
+  saveLog()
+  if (dialog !== null) return
+  buffer += withSubmit ? `${text}\n` : text
+  drawPrompt()
+}
+
+function onKey(key) {
+  if (dialog !== null) return dialog(key)
+  if (key === '\x03') {
+    if (performance.now() - clearedAt < QUIT_WITHIN_MS) return void exit(0)
+    clearedAt = performance.now()
+    buffer = ''
+    return drawPrompt()
+  }
+  if (key === '\x04') return buffer === '' ? void exit(0) : undefined
+  if (key === '\r') {
+    if (!ready) return answer('Startup is still in progress')
+    const line = buffer
+    buffer = ''
+    return submit(line, key)
+  }
+  if (key === '\x7f' || key === '\b') {
+    buffer = buffer.slice(0, -1)
+    return drawPrompt()
+  }
+  if (key >= ' ' || key === '\n') {
+    buffer += key
+    drawPrompt()
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Its start
+// ---------------------------------------------------------------------------
+
+const fileArgs = parsed.positionals.filter((given) => given.startsWith('@')).map((given) => resolve(given.slice(1)))
+for (const file of fileArgs) if (!existsSync(file)) fail(`Error: File not found: ${file}`)
+if (opts.thinking !== undefined && !THINKING_LEVELS.includes(opts.thinking)) {
+  process.stderr.write(`Warning: Invalid thinking level "${opts.thinking}". Valid values: ${THINKING_LEVELS.join(', ')}\n`)
+}
+
+process.on('SIGINT', () => void exit(130))
+process.on('SIGTERM', () => void exit(143))
+watchOwner(agentDir, () => process.exit(0))
+
+if (process.stdin.isTTY) process.stdin.setRawMode(true)
+process.stdin.setEncoding('utf8')
+const input = new InputReader({ submitKey: '\r', stopKey: '\x1b', onKey, onPaste, onStop, onSequence })
+process.stdin.on('data', (chunk) => input.feed(chunk))
+process.stdin.on('end', () => void exit(0))
+
+out(`pi ${VERSION} (fake)\r\n  ${cwd}\r\n\r\n`)
+out(ENABLE_BRACKETED_PASTE)
+await loadExtensions()
+log.trusted = await decideTrust()
+loadAll()
+for (const { message } of session.entries) {
+  for (const block of message?.content ?? []) if (block.type === 'text') out(`${block.text}\r\n`)
+}
+if (log.reports) report(['state=idle'])
+else out('\x1b]7501;?\x07')
+
+const [opening, ...more] = parsed.positionals.filter((given) => !given.startsWith('@'))
+log.openingPrompt = opening ?? null
+saveLog()
+await emit('session_start', { reason: 'startup' })
+await listTools()
+ready = true
+log.listening = true
+saveLog()
+if (opening === undefined) drawPrompt()
+else {
+  out(`> ${opening}\r\n`)
+  steering.push(...more)
+  void run(opening)
+}

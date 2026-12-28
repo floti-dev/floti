@@ -9,6 +9,9 @@
 //!   host started from inside a session would hand them on, and the hosted
 //!   `claude` would decide it is a nested child and stop saving its
 //!   transcript. The Electron and Node variables leak from a dev toolchain.
+//!   `AI_AGENT` names the agent a program runs under, and `OSC7577_TOKEN` is
+//!   the key of the terminal an agent was started in: both are another
+//!   session's.
 //! - `FLOTI_LAUNCH_DIR` ([`LAUNCH_DIR_ENV`]) names a session's own launch
 //!   folder to `floti hook`, and the host sets it for each launch that runs
 //!   the hook; one the host inherited, a parent session's, is removed, so a
@@ -68,6 +71,8 @@ pub const STRIPPED_ENV: &[&str] = &[
     "CLAUDE_CODE_BRIDGE_SESSION_ID",
     "CLAUDE_CODE_ENTRYPOINT",
     "CLAUDE_PID",
+    "AI_AGENT",
+    "OSC7577_TOKEN",
     "NO_COLOR",
     LAUNCH_DIR_ENV,
     SESSION_ENV,
@@ -79,8 +84,11 @@ pub const STRIPPED_ENV: &[&str] = &[
 /// at launch, never a parent's passed on; and what Antigravity sets for the
 /// programs it runs (`ANTIGRAVITY_CONVERSATION_ID` among them) names its
 /// conversation, so a session started from inside one, of any agent, would
-/// otherwise be taken for part of it.
-pub const STRIPPED_PREFIXES: &[&str] = &["FLOTI_AGENT_", "ANTIGRAVITY_"];
+/// otherwise be taken for part of it. What Pi sets for the programs it runs
+/// (`PI_SESSION_ID`, `PI_SESSION_FILE`) does the same, and a `PI_*` of the
+/// user's own (`PI_CODING_AGENT_DIR`) is given back to a Pi session alone, by
+/// its launch.
+pub const STRIPPED_PREFIXES: &[&str] = &["FLOTI_AGENT_", "ANTIGRAVITY_", "PI_"];
 
 /// Variables every session gets, replacing any the host had.
 pub const TERMINAL_ENV: &[(&str, &str)] = &[
@@ -259,6 +267,30 @@ mod tests {
         assert!(value(&env, "ANTIGRAVITY_CONVERSATION_ID").is_empty());
         assert!(value(&env, "ANTIGRAVITY_ANYTHING").is_empty());
         assert_eq!(value(&env, "ANTIGRAVITYX").len(), 1);
+    }
+
+    #[test]
+    fn what_pi_set_for_its_programs_never_reaches_a_session_and_its_launchs_own_does() {
+        let outside = pairs(&[
+            ("PI_SESSION_ID", "a parent's conversation"),
+            ("pi_coding_agent_dir", "the user's"),
+            ("AI_AGENT", "pi"),
+            ("OSC7577_TOKEN", "the outer terminal's"),
+            ("PIP_INDEX_URL", "kept: not a PI_ name"),
+        ]);
+        let env = session_env(outside.clone(), Vec::new());
+        for name in [
+            "PI_SESSION_ID",
+            "PI_CODING_AGENT_DIR",
+            "AI_AGENT",
+            "OSC7577_TOKEN",
+        ] {
+            assert!(value(&env, name).is_empty(), "{name}");
+        }
+        assert_eq!(value(&env, "PIP_INDEX_URL").len(), 1);
+        let given = pairs(&[("PI_CODING_AGENT_DIR", "the user's")]);
+        let env = session_env(outside, given);
+        assert_eq!(value(&env, "PI_CODING_AGENT_DIR"), ["the user's"]);
     }
 
     #[test]

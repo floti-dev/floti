@@ -57,34 +57,46 @@ pub fn write(folder: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// What the extension is told of a launch in `mode`, run with `hook` and given
-/// the families `servers`. The launch folder is not here: the host names it to
-/// every launch that runs the hook. The session's token has a variable of its
-/// own, which Pi itself puts in a request's header.
-pub fn env(
-    hook: &HookCommand,
-    mode: PermissionMode,
-    unattended: bool,
-    servers: &[AgentToolServer],
-) -> Vec<(OsString, OsString)> {
-    let flag = |on: bool| OsString::from(if on { "1" } else { "0" });
+/// Names `hook`'s program to the extension.
+pub fn hook_env(hook: &HookCommand) -> (OsString, OsString) {
+    (HOOK_ENV.into(), hook.program.clone().into_os_string())
+}
+
+/// Names the tool families `servers` to the extension. The session's token has
+/// a variable of its own, which Pi itself puts in a request's header.
+pub fn families_env(servers: &[AgentToolServer]) -> Vec<(OsString, OsString)> {
     let families: serde_json::Map<String, serde_json::Value> = servers
         .iter()
         .map(|server| (server.name.clone(), server.url.clone().into()))
         .collect();
-    let mut env = vec![
-        (HOOK_ENV.into(), hook.program.clone().into_os_string()),
-        (DONT_ASK_ENV.into(), flag(mode == PermissionMode::DontAsk)),
-        (UNATTENDED_ENV.into(), flag(unattended)),
-        (
-            FAMILIES_ENV.into(),
-            serde_json::Value::Object(families).to_string().into(),
-        ),
-    ];
+    let mut env = vec![(
+        FAMILIES_ENV.into(),
+        serde_json::Value::Object(families).to_string().into(),
+    )];
     // Every family of a session takes the same token.
     if let Some(server) = servers.first() {
         env.push((TOKEN_VAR.into(), server.token.clone().into()));
     }
+    env
+}
+
+/// What the extension is told of a launch in `mode` given the families
+/// `servers`. The hook ([`hook_env`]) and the launch folder are not here: the
+/// host gives those to a launch that runs the hook.
+pub fn env(
+    mode: Option<PermissionMode>,
+    unattended: bool,
+    servers: &[AgentToolServer],
+) -> Vec<(OsString, OsString)> {
+    let flag = |on: bool| OsString::from(if on { "1" } else { "0" });
+    let mut env = vec![
+        (
+            DONT_ASK_ENV.into(),
+            flag(mode == Some(PermissionMode::DontAsk)),
+        ),
+        (UNATTENDED_ENV.into(), flag(unattended)),
+    ];
+    env.extend(families_env(servers));
     env
 }
 
@@ -125,8 +137,8 @@ mod tests {
     fn it_is_told_the_launch_and_the_token_only_in_its_own_variable() {
         let hook = HookCommand::new("/a b/floti", &PiFormat);
         let servers = [server("floti-agents"), server("floti-sessions")];
-        let env = super::env(&hook, PermissionMode::DontAsk, true, &servers);
-        assert_eq!(told(&env, HOOK_ENV).as_deref(), Some("/a b/floti"));
+        let env = super::env(Some(PermissionMode::DontAsk), true, &servers);
+        assert_eq!(hook_env(&hook), (HOOK_ENV.into(), "/a b/floti".into()));
         assert_eq!(told(&env, DONT_ASK_ENV).as_deref(), Some("1"));
         assert_eq!(told(&env, UNATTENDED_ENV).as_deref(), Some("1"));
         let families: serde_json::Value =
@@ -145,7 +157,7 @@ mod tests {
             .collect();
         assert_eq!(holding, [TOKEN_VAR]);
 
-        let none = super::env(&hook, PermissionMode::Manual, false, &[]);
+        let none = super::env(Some(PermissionMode::Manual), false, &[]);
         assert_eq!(told(&none, DONT_ASK_ENV).as_deref(), Some("0"));
         assert_eq!(told(&none, UNATTENDED_ENV).as_deref(), Some("0"));
         assert_eq!(told(&none, FAMILIES_ENV).as_deref(), Some("{}"));

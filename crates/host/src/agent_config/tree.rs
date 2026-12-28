@@ -146,11 +146,12 @@ mod tests {
 
     /// Every backend's markers.
     fn every_backends() -> Vec<String> {
-        use crate::agent::{antigravity, claude_code, codex};
+        use crate::agent::{antigravity, claude_code, codex, pi};
         markers(&[
             claude_code::workspace_support(),
             codex::workspace_support(),
             antigravity::workspace_support(),
+            pi::workspace_support(),
         ])
     }
 
@@ -185,6 +186,7 @@ mod tests {
             "GEMINI.md",
             ".agent/",
             "_agents/",
+            ".pi/",
         ] {
             assert!(exists_with(&dirs, entry, &every), "{entry}");
         }

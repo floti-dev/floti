@@ -18,7 +18,7 @@
 </p>
 
 Floti is a desktop app for coding-agent sessions, such as
-[Claude Code](https://claude.com/claude-code), Codex and Antigravity. It runs each program's
+[Claude Code](https://claude.com/claude-code), Codex, Antigravity and Pi. It runs each program's
 own terminal in a panel, keeps your sessions running when the app closes, and
 shows the ones on your servers and WSL distros beside the ones on this PC.
 
@@ -45,7 +45,7 @@ Floti is Old Norse for a fleet, said FLOH-tee.
 ## Install
 
 You need [Claude Code](https://claude.com/claude-code) installed and signed in.
-Codex and Antigravity (`agy`) are optional: Floti offers each once it is
+Codex, Antigravity (`agy`) and Pi are optional: Floti offers each once it is
 installed and signed in, and Antigravity once you have run `agy` once to
 finish its own setup.
 
@@ -166,7 +166,7 @@ public link is made only when you or an agent asks for one, and anyone on the
 internet who has it can open that server until it ends, or that artifact until
 the link is stopped.
 
-Floti never reads your Claude Code, Codex, Antigravity or GitHub credentials. The details are in
+Floti never reads your Claude Code, Codex, Antigravity, Pi or GitHub credentials. The details are in
 [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Uninstall

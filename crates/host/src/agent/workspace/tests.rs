@@ -302,6 +302,39 @@ fn an_agent_is_not_given_a_file_its_own_walk_reads() {
     assert!(text.contains("# elsewhere agents"), "{text}");
 }
 
+#[test]
+fn an_agent_that_reads_one_file_of_a_folder_is_given_the_others() {
+    let dirs = TestDirs::new();
+    let project = dirs.folder("workspace/repo");
+    let workspace = project.parent().unwrap().to_path_buf();
+    fs::write(workspace.join("CLAUDE.md"), "# workspace claude\n").unwrap();
+    fs::write(project.join("AGENTS.md"), "# project agents\n").unwrap();
+    fs::write(
+        project.join("CLAUDE.md"),
+        "@AGENTS.md\n\n# project claude\n",
+    )
+    .unwrap();
+    let reads = ["AGENTS.md".to_owned(), "CLAUDE.md".to_owned()];
+    let read = || {
+        PortableLayer::read(std::slice::from_ref(&workspace), &project)
+            .reading_first_only()
+            .instructions(&reads)
+    };
+
+    // The workspace's one file, and the project's first, it reads itself.
+    let text = read().unwrap();
+    assert!(text.contains("# project claude"), "{text}");
+    assert!(!text.contains("# workspace claude"), "{text}");
+    assert!(!text.contains("# project agents"), "{text}");
+    assert!(!text.contains("@AGENTS.md"), "{text}");
+
+    // With an AGENTS.md there too, its CLAUDE.md is the one left over.
+    fs::write(workspace.join("AGENTS.md"), "# workspace agents\n").unwrap();
+    let text = read().unwrap();
+    assert!(text.contains("# workspace claude"), "{text}");
+    assert!(!text.contains("# workspace agents"), "{text}");
+}
+
 /// Whether `text` holds a `CLAUDE.md` block for the project at `path`.
 fn has_claude_md_block(text: &str, path: &Path) -> bool {
     text.contains(&format!("## Project instructions: {}\n", path.display()))

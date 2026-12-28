@@ -8,6 +8,7 @@ import { openStore, readSettings, writeSettings, type AppSettings } from '@floti
 import {
   ANTIGRAVITY_STATE_ENV,
   DRIVE_AGENT_ENV,
+  PI_AGENT_ENV,
   type DevHostSettings,
   devHostDatabase,
   forgetDriveAgents,
@@ -64,7 +65,13 @@ describe('the agents a driven dev window runs', () => {
 
     const drive = prepareDriveAgents(root, dataDir, { fresh: false })
 
-    expect(drive.agents.map((agent) => agent.backend)).toEqual(['claude-code', 'codex', 'antigravity', 'other-agent'])
+    expect(drive.agents.map((agent) => agent.backend)).toEqual([
+      'claude-code',
+      'codex',
+      'antigravity',
+      'pi',
+      'other-agent'
+    ])
     const [claude] = drive.agents
     if (claude === undefined) throw new Error('no fake claude')
     expect(under(join(root, 'fake-agents'), claude.program)).toBe(true)
@@ -132,6 +139,28 @@ describe('the agents a driven dev window runs', () => {
     expect(version).toBe('1.6.0\n')
   })
 
+  it("writes Pi in npm's layout with a folder of its own beside the fakes, and chooses it", () => {
+    const { root, dataDir } = devRun()
+
+    const drive = prepareDriveAgents(root, dataDir, { fresh: false })
+
+    const pi = drive.agents.find((agent) => agent.backend === 'pi')
+    if (pi === undefined) throw new Error('no fake pi')
+    expect(under(join(root, 'fake-agents'), pi.program)).toBe(true)
+    const own = join(root, 'fake-agents', 'bin', 'node_modules', '@earendil-works', 'pi-coding-agent')
+    expect(existsSync(join(own, 'dist', 'bundle', 'cli.js'))).toBe(true)
+    expect(settingsIn(dataDir).backendPaths['pi']).toBe(pi.program)
+    expect(under(join(root, 'fake-agents'), drive.piAgentDir)).toBe(true)
+    expect(existsSync(drive.piAgentDir)).toBe(true)
+    const env: NodeJS.ProcessEnv = { ...process.env, [PI_AGENT_ENV]: drive.piAgentDir }
+    delete env['FAKE_AGENT_VERSION']
+    const version =
+      process.platform === 'win32'
+        ? execSync(`"${pi.program}" --version`, { encoding: 'utf8', env })
+        : execFileSync(pi.program, ['--version'], { encoding: 'utf8', env })
+    expect(version).toBe('1.12.0\n')
+  })
+
   it('gives Claude Code a signed-in config folder of its own beside the fakes', () => {
     const { root, dataDir } = devRun()
 
@@ -142,6 +171,7 @@ describe('the agents a driven dev window runs', () => {
       CLAUDE_CONFIG_DIR: drive.claudeConfigDir,
       CODEX_HOME: drive.codexHome,
       [ANTIGRAVITY_STATE_ENV]: drive.antigravityState,
+      [PI_AGENT_ENV]: drive.piAgentDir,
       [DRIVE_AGENT_ENV]: drive.otherAgentHome
     })
     expect(JSON.parse(readFileSync(join(drive.claudeConfigDir, '.claude.json'), 'utf8'))).toMatchObject({
@@ -265,7 +295,7 @@ describe('the agents a plain dev window runs after a driven one', () => {
 
     const { dropped, through } = await forgetDriveAgents(dataDir, base, NO_HOST)
 
-    expect(dropped.sort()).toEqual(['antigravity', 'claude-code', 'codex', 'other-agent'])
+    expect(dropped.sort()).toEqual(['antigravity', 'claude-code', 'codex', 'other-agent', 'pi'])
     expect(through).toBe('database')
     expect(hostRows(dataDir)).toEqual({ backendPaths: { 'my-agent': real }, updateCheck: false })
     expect((await forgetDriveAgents(dataDir, base, NO_HOST)).dropped).toEqual([])
@@ -314,7 +344,7 @@ describe('the agents a plain dev window runs after a driven one', () => {
 
     const forgotten = await forgetDriveAgents(dataDir, base, { reach: host.reach })
 
-    expect(forgotten).toEqual({ dropped: ['claude-code', 'antigravity', 'other-agent'], through: 'host' })
+    expect(forgotten).toEqual({ dropped: ['claude-code', 'antigravity', 'pi', 'other-agent'], through: 'host' })
     expect(host.chosen).toEqual([{ codex: real }])
     expect(host.closed()).toBe(true)
     expect(hostRows(dataDir)).toEqual({ backendPaths: held })

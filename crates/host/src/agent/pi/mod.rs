@@ -1,9 +1,732 @@
-//! Pi (`pi`), as Floti binds to it, from the proof recorded against Pi 1.8.0.
+//! Pi (`pi`), the fourth agent backend, from the proof recorded against Pi
+//! 1.12.0.
 //!
 //! Pi has no hooks file, no permission modes and no judge of its own: what it
-//! has is extensions. Floti gives a launch one of its own ([`extension`]),
-//! which puts every tool call to `floti hook pi` ([`hook`]) and does what it
-//! answers, by the launch's rules and Floti's mode table.
+//! has is extensions. Everything Floti gives a launch is on its command line,
+//! in its environment or in its launch folder, and nothing is written under
+//! Pi's own folder (`~/.pi/agent`) or into the repository:
+//!
+//! - Floti's extension ([`extension`]), given with `-e`, puts every tool call
+//!   to `floti hook pi` ([`hook`]) and does what it answers, by the launch's
+//!   rules and Floti's mode table. Pi has no mode that judges for itself, so
+//!   Auto is not offered.
+//! - The same extension registers Floti's tool families as MCP servers for
+//!   the session, with the session's token in `FLOTI_AGENT_TOKEN`. Pi names
+//!   their tools `mcp__floti_agents__<tool>`, which the rules read as
+//!   `floti-agents/<tool>`.
+//! - Pi reads one instruction file of each folder from the top of the drive
+//!   down to its working folder, `AGENTS.md` before `CLAUDE.md`. What it does
+//!   not read there goes in a file of the launch folder, given with
+//!   `--append-system-prompt` ([`INSTRUCTIONS_FILE`]). Given one, Pi no longer
+//!   looks for an `APPEND_SYSTEM.md`, so the one it would have read is named
+//!   before it.
+//! - The skills of the projects composed in, and Floti's own, are folders
+//!   given with `--skill`. Those of the working folder and above it Pi finds
+//!   itself, once the project is trusted, which the extension answers.
+//! - Its status is the OSC 7501 reports it writes itself, asked for with
+//!   `PI_PROGRAM_STATUS` ([`StatusOrigin::OwnReports`]). Floti picks the
+//!   conversation's id (`--session-id`), and the hook's record names its file.
+//! - Its models are `pi --offline --list-models` ([`models`]), read off the
+//!   host's start and kept until the file Pi runs, or one of the files its
+//!   list depends on, changes. It is signed in where that lists a model.
+//!
+//! Pi is an npm package, whose shim on Windows the platform launcher runs as
+//! Node on its script, so no argument passes through `cmd.exe`. The variables
+//! that move Pi's folders, `PI_CODING_AGENT_DIR` and
+//! `PI_CODING_AGENT_SESSION_DIR`, are the user's: no session inherits them,
+//! and every run of Pi is given them back.
 
 pub mod extension;
 pub mod hook;
+pub mod models;
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::time::Duration;
+
+use floti_protocol::channels::common::PermissionMode;
+use floti_protocol::channels::sessions::EffortLevel;
+use floti_protocol::{BackendId, Knowable, WorkspacePart, WorkspaceSupport};
+
+use super::ask;
+use super::availability;
+use super::catalogs::{self, Catalogs};
+use super::rules::Rule;
+use super::shipped_skills;
+use super::workspace::{PortableLayer, launch_instructions};
+use super::{
+    AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Delivery, EventFormat,
+    ExecutableFixes, ExecutableSetup, HookBinding, HookCommand, Launch, LaunchFolder,
+    LaunchRequest, LaunchSpec, Permissions, PortableDelivery, Registration, SignIn, SignInCheck,
+    StatusOrigin, TestedVersions, ToolRule, Version,
+};
+use crate::platform::command_shell::ShellFamily;
+use crate::platform::folders::UserEnv;
+use crate::platform::launcher::{self, FileIdentity, ProgramLauncher};
+use crate::{Error, Result};
+
+/// The backend's id.
+pub const ID: &str = "pi";
+
+/// The versions this backend was tested against: 1.11.0, the first whose file
+/// tools take a path as it is written, through 1.12.0, which the proof was
+/// recorded on.
+pub const TESTED_VERSIONS: TestedVersions = TestedVersions {
+    min: Version(1, 11, 0),
+    below: Version(1, 13, 0),
+};
+
+/// Moves Pi's folder for a test and a `pnpm dev --drive` window. The fake
+/// refuses to start without it, so nothing it writes lands in the real one,
+/// and a real launch never sets it.
+pub const AGENT_DIR_ENV: &str = "FLOTI_PI_AGENT_DIR";
+
+/// Pi's own variable for its folder.
+const PI_AGENT_DIR: &str = "PI_CODING_AGENT_DIR";
+
+/// Pi's own variable for the folder it keeps its conversations in.
+const PI_SESSION_DIR: &str = "PI_CODING_AGENT_SESSION_DIR";
+
+/// Has Pi report its status with OSC 7501 without asking the terminal first
+/// whether it takes the reports.
+const REPORT_ENV: (&str, &str) = ("PI_PROGRAM_STATUS", "1");
+
+/// The composed instructions, in the launch folder.
+pub const INSTRUCTIONS_FILE: &str = "instructions.md";
+
+/// What a person adds to Pi's instructions, in a project's `.pi` or in Pi's
+/// folder.
+const APPEND_FILE: &str = "APPEND_SYSTEM.md";
+
+/// How long to wait between the end of a paste and the submit key: a chosen
+/// default, as Claude Code's is.
+pub const INPUT_PAUSE: Duration = Duration::from_millis(250);
+
+/// How long its reports may take to show the turn a submit key began: a
+/// chosen default.
+pub const TURN_SHOWS_WITHIN: Duration = Duration::from_secs(2);
+
+/// What a person does to sign Pi in.
+const SIGN_IN_COMMAND: &str = "pi, then /login";
+
+/// Where Pi is and where it keeps its state.
+#[derive(Debug, Clone)]
+pub struct PiSettings {
+    /// `pi`, by path or by name on `PATH`.
+    pub program: OsString,
+    /// Its folder: `PI_CODING_AGENT_DIR`, or `~/.pi/agent`.
+    pub agent_dir: PathBuf,
+    /// What every run of Pi is given: its own variables that the user set.
+    pub env: Vec<(OsString, OsString)>,
+    /// Folders `program`, when it is a bare name, is looked for in before
+    /// `PATH`.
+    pub search_first: Vec<PathBuf>,
+    /// The `PATH` the user's environment gives, which a bare `program` is
+    /// looked for on after `search_first`; `None` looks on none.
+    pub path: Option<OsString>,
+    /// How long one question put to Pi may take: [`ask::ASK_WITHIN`].
+    pub ask_within: Duration,
+}
+
+impl PiSettings {
+    /// `pi` in the user's program folders or on `PATH`, with the folder the
+    /// user's environment gives it, or [`AGENT_DIR_ENV`] where a test or a
+    /// `--drive` window names one. `None` without a home folder.
+    pub fn from_env(env: &UserEnv) -> Option<Self> {
+        let home = env.home.as_ref()?;
+        let mut given = Vec::new();
+        let agent_dir = if let Some(dir) = env.absolute_var(AGENT_DIR_ENV) {
+            given = Self::moved_to(&dir);
+            dir
+        } else if let Some(dir) = env.absolute_var(PI_AGENT_DIR) {
+            given.push((PI_AGENT_DIR.into(), dir.clone().into_os_string()));
+            dir
+        } else {
+            home.join(".pi").join("agent")
+        };
+        if let Some(dir) = env.absolute_var(PI_SESSION_DIR) {
+            given.push((PI_SESSION_DIR.into(), dir.into_os_string()));
+        }
+        Some(Self {
+            program: "pi".into(),
+            agent_dir,
+            env: given,
+            search_first: launcher::Native.user_bin_folders(home),
+            path: env.var_any_case("PATH").cloned(),
+            ask_within: ask::ASK_WITHIN,
+        })
+    }
+
+    /// The variables that have the fake keep its state in `agent_dir`.
+    pub fn moved_to(agent_dir: &Path) -> Vec<(OsString, OsString)> {
+        [AGENT_DIR_ENV, PI_AGENT_DIR]
+            .map(|name| (name.into(), agent_dir.as_os_str().to_owned()))
+            .to_vec()
+    }
+}
+
+/// The Pi backend.
+pub struct PiBackend {
+    id: BackendId,
+    settings: PiSettings,
+    /// The executable the user chose in setup, run in place of the one
+    /// `settings` name.
+    chosen: RwLock<Option<PathBuf>>,
+    /// The list of models and the version of the executable launched last,
+    /// for the file it runs.
+    catalogs: Arc<Catalogs<models::Catalog>>,
+    /// Pi's files as the list was last read beside them.
+    files: Mutex<Option<(models::Stamp, models::Files)>>,
+}
+
+impl PiBackend {
+    pub fn new(settings: PiSettings) -> Self {
+        Self {
+            id: BackendId::new(ID),
+            catalogs: Catalogs::new(settings.ask_within, catalogs::RETRY_AFTER),
+            settings,
+            chosen: RwLock::new(None),
+            files: Mutex::new(None),
+        }
+    }
+
+    pub fn settings(&self) -> &PiSettings {
+        &self.settings
+    }
+
+    /// The executable the user chose in setup, there or not.
+    fn chosen(&self) -> Option<PathBuf> {
+        self.chosen
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// The executable a launch runs, as availability names it
+    /// ([`availability::executable_of`]). `None` when the chosen one has gone
+    /// or there is none, and nothing is run to ask it anything.
+    fn executable_found(&self) -> Option<PathBuf> {
+        let chosen = self.chosen();
+        let chosen = chosen.as_deref().map(Path::to_string_lossy);
+        availability::executable_of(self, chosen.as_deref())
+            .0
+            .map(|(path, _)| path)
+    }
+
+    /// The executable launched now: the one found, else a chosen one that has
+    /// gone, for the OS to refuse rather than run another in its place, else
+    /// the bare name.
+    fn executable_now(&self) -> OsString {
+        self.executable_found()
+            .or_else(|| self.chosen())
+            .map_or_else(|| self.settings.program.clone(), PathBuf::into_os_string)
+    }
+
+    /// Reads Pi's files again where one has changed, and has the list of
+    /// `executable` read again with them. A change while the list is being
+    /// read is left for the next look, as that read may have begun before it.
+    fn look_at_files(&self, executable: &OsString) {
+        let stamp = models::Stamp::of(&self.settings.agent_dir);
+        let mut files = self.files.lock().unwrap_or_else(PoisonError::into_inner);
+        if files.as_ref().is_some_and(|(kept, _)| *kept == stamp) {
+            return;
+        }
+        if self.catalogs.outdate(executable) {
+            *files = Some((stamp, models::Files::read(&self.settings.agent_dir)));
+        }
+    }
+
+    /// What a launcher offers of `catalog`.
+    fn choices(&self, catalog: models::Catalog) -> models::Choices {
+        let files = self.files.lock().unwrap_or_else(PoisonError::into_inner);
+        match files.as_ref() {
+            Some((_, files)) => models::Choices::new(catalog, files),
+            None => models::Choices::new(catalog, &models::Files::default()),
+        }
+    }
+
+    /// Its list of models, waiting for it to be read; `None` with no Pi to
+    /// ask, or one that gave no list.
+    fn listed(&self) -> Option<models::Catalog> {
+        let executable = self.executable_found()?;
+        let identity = FileIdentity::of(&executable);
+        let executable = executable.into_os_string();
+        // A list in flight is waited for first, so that a file changed since
+        // it began has it read again.
+        self.catalogs.wait(&executable, self.settings.ask_within);
+        self.look_at_files(&executable);
+        self.catalogs
+            .read(&executable, identity, self.settings.env.clone())
+    }
+
+    /// [`Self::listed`], as a launcher offers it.
+    fn choices_now(&self) -> Option<models::Choices> {
+        self.listed().map(|catalog| self.choices(catalog))
+    }
+
+    /// What a launcher is offered as far as the list has been read, without
+    /// waiting; a read is started where one is due.
+    fn choices_known(&self) -> Option<models::Choices> {
+        let executable = self.executable_found()?;
+        let identity = FileIdentity::of(&executable);
+        let executable = executable.into_os_string();
+        self.look_at_files(&executable);
+        self.catalogs
+            .read_ahead(&executable, identity, self.settings.env.clone());
+        self.catalogs
+            .known(&executable)
+            .map(|catalog| self.choices(catalog))
+    }
+
+    /// The user's favorites among [`AgentBackend::models`], in their order.
+    pub fn favorite_models(&self) -> Vec<String> {
+        self.choices_known()
+            .map(|choices| choices.favorites())
+            .unwrap_or_default()
+    }
+
+    /// Why a launch of `model` cannot be given `effort`, or `None` when it
+    /// can: the model's own levels, or with no model named those of every
+    /// model Pi lists.
+    fn effort_refused(&self, model: Option<&str>, effort: &EffortLevel) -> Option<String> {
+        let takes = match model {
+            Some(model) => self.efforts_of(model),
+            None => self.efforts_for_start(),
+        };
+        catalogs::refusal(self.name(), model, effort, &takes)
+    }
+
+    /// The files whose text a launch adds to Pi's instructions: with
+    /// `composed`, the `APPEND_SYSTEM.md` Pi would otherwise have looked for
+    /// itself, and then that; none without it.
+    fn appended(&self, cwd: &Path, composed: Option<PathBuf>) -> Vec<PathBuf> {
+        let Some(composed) = composed else {
+            return Vec::new();
+        };
+        [
+            cwd.join(".pi").join(APPEND_FILE),
+            self.settings.agent_dir.join(APPEND_FILE),
+        ]
+        .into_iter()
+        .find(|file| file.is_file())
+        .into_iter()
+        .chain([composed])
+        .collect()
+    }
+
+    /// Composes one launch of a new conversation in `cwd`.
+    fn compose(
+        &self,
+        cwd: &Path,
+        prompt: Option<&str>,
+        composition: &Composition,
+        folder: &LaunchFolder,
+    ) -> Result<Launch> {
+        let mut warnings = Vec::new();
+        let model = composition
+            .model
+            .as_deref()
+            .map(str::trim)
+            .filter(|model| !model.is_empty());
+        if let Some(effort) = &composition.effort
+            && let Some(refused) = self.effort_refused(model, effort)
+        {
+            return Err(Error::Refused(refused));
+        }
+        self.check_rules(&composition.tool_lists())?;
+        let overlays = existing(&composition.overlays, |path| {
+            warnings.push(format!(
+                "Project skipped: {} is not there any more.",
+                path.display()
+            ));
+        });
+        let shipped = shipped_skills::write(folder, composition)?;
+        let layer = PortableLayer::read(&overlays, cwd)
+            .reading_first_only()
+            .with_shipped(shipped.as_ref());
+        let instructions = launch_instructions(self, &layer, composition);
+        let written = instructions
+            .as_deref()
+            .map(|text| folder.write(INSTRUCTIONS_FILE, text))
+            .transpose()?;
+        let skills: Vec<PathBuf> = layer
+            .overlays
+            .iter()
+            .filter_map(|overlay| overlay.project.shared_skills.clone())
+            .chain(
+                shipped
+                    .is_some()
+                    .then(|| folder.path().join(shipped_skills::artifacts_folder())),
+            )
+            .collect();
+        let conversation = super::new_conversation_id();
+        let args = argv(&Argv {
+            conversation: &conversation,
+            extension: &extension::write(folder.path())?,
+            appended: &self.appended(cwd, written),
+            skills: &skills,
+            model,
+            effort: composition.effort.as_ref(),
+            prompt,
+        });
+        let program = launcher::Native.resolve(&self.executable_now(), &args);
+        let mut env = self.settings.env.clone();
+        env.push((REPORT_ENV.0.into(), REPORT_ENV.1.into()));
+        env.extend(extension::env(
+            composition.permission_mode,
+            composition.unattended,
+            &composition.agent_tools,
+        ));
+        env.extend(program.env);
+        Ok(Launch {
+            spec: LaunchSpec {
+                program: program.program,
+                args: program.args,
+                cwd: cwd.to_path_buf(),
+                env,
+                conversation_id: Some(conversation),
+                launch_folder: Some(folder.path().to_path_buf()),
+            },
+            overlays: super::workspace::project_names(&overlays),
+            composed_instructions: instructions.is_some(),
+            warnings,
+            not_taken: layer.not_taken(&self.workspace()),
+        })
+    }
+}
+
+/// What one launch's command line is made of.
+struct Argv<'a> {
+    conversation: &'a str,
+    extension: &'a Path,
+    appended: &'a [PathBuf],
+    skills: &'a [PathBuf],
+    model: Option<&'a str>,
+    effort: Option<&'a EffortLevel>,
+    prompt: Option<&'a str>,
+}
+
+/// Pi's arguments. The prompt comes last, behind `--`, so that one beginning
+/// with a dash is no option. Pi takes one beginning with `@` for a file even
+/// there, so a space goes before it.
+fn argv(launch: &Argv) -> Vec<OsString> {
+    let mut args: Vec<OsString> = vec!["--session-id".into(), launch.conversation.into()];
+    let mut each = |flag: &str, paths: &[PathBuf]| {
+        for path in paths {
+            args.extend([flag.into(), path.clone().into_os_string()]);
+        }
+    };
+    each("-e", &[launch.extension.to_path_buf()]);
+    each("--append-system-prompt", launch.appended);
+    each("--skill", launch.skills);
+    if let Some(model) = launch.model {
+        args.extend(["--model".into(), model.into()]);
+    }
+    if let Some(effort) = launch.effort {
+        args.extend(["--thinking".into(), effort.as_str().into()]);
+    }
+    if let Some(prompt) = launch.prompt.filter(|prompt| !prompt.trim().is_empty()) {
+        let space = if prompt.starts_with('@') { " " } else { "" };
+        args.extend(["--".into(), format!("{space}{prompt}").into()]);
+    }
+    args
+}
+
+/// The paths that are still there, calling `gone` for each that is not.
+fn existing(paths: &[PathBuf], mut gone: impl FnMut(&Path)) -> Vec<PathBuf> {
+    paths
+        .iter()
+        .filter(|path| {
+            let there = path.exists();
+            if !there {
+                gone(path);
+            }
+            there
+        })
+        .cloned()
+        .collect()
+}
+
+/// How Pi takes a workspace: it reads `AGENTS.md`, or `CLAUDE.md` where a
+/// folder has none, and the portable skills. What it keeps in a project is
+/// `AGENTS.md`, the shared `.agents/` folder and its own `.pi/`.
+pub fn workspace_support() -> WorkspaceSupport {
+    WorkspaceSupport::taking(
+        ["AGENTS.md", "CLAUDE.md"],
+        [WorkspacePart::Instructions, WorkspacePart::Skills],
+    )
+    .keeping(["AGENTS.md", ".agents/", ".pi/"])
+}
+
+impl AgentBackend for PiBackend {
+    fn id(&self) -> &BackendId {
+        &self.id
+    }
+
+    fn name(&self) -> &str {
+        "Pi"
+    }
+
+    fn launch(&self, request: &LaunchRequest, folder: &LaunchFolder) -> Result<Launch> {
+        self.compose(
+            &request.folder,
+            request.prompt.as_deref(),
+            &request.composition,
+            folder,
+        )
+    }
+
+    /// Its own OSC 7501 reports, with the hook naming its conversation and
+    /// process.
+    fn status_origin(&self) -> StatusOrigin {
+        StatusOrigin::OwnReports
+    }
+
+    fn hook(&self) -> Option<&dyn HookBinding> {
+        Some(self)
+    }
+
+    fn agent_tools(&self) -> Option<&dyn AgentTools> {
+        Some(self)
+    }
+
+    fn permissions(&self) -> Option<&dyn Permissions> {
+        Some(self)
+    }
+
+    fn executable(&self) -> Option<&dyn ExecutableSetup> {
+        Some(self)
+    }
+
+    fn sign_in(&self) -> Option<&dyn SignInCheck> {
+        Some(self)
+    }
+
+    /// The models Pi lists, in its order, as far as the list has been read:
+    /// none until it has.
+    fn models(&self) -> Vec<String> {
+        self.choices_known()
+            .map(|choices| choices.names())
+            .unwrap_or_default()
+    }
+
+    /// The levels some model takes, as far as the list has been read; every
+    /// level until it has, or with no list to read, and Pi decides.
+    fn efforts(&self) -> Vec<EffortLevel> {
+        self.choices_known()
+            .map_or_else(models::every_level, |choices| choices.efforts())
+    }
+
+    fn model_efforts(&self) -> Vec<(String, Vec<EffortLevel>)> {
+        self.choices_known()
+            .map(|choices| choices.model_efforts())
+            .unwrap_or_default()
+    }
+
+    /// The model's own levels, waiting for the list to be read; every level
+    /// for a model that is not on it, which Pi may still know.
+    fn efforts_of(&self, model: &str) -> Vec<EffortLevel> {
+        self.choices_now()
+            .and_then(|choices| choices.efforts_of(model))
+            .unwrap_or_else(models::every_level)
+    }
+
+    fn efforts_for_start(&self) -> Vec<EffortLevel> {
+        self.choices_now()
+            .map_or_else(models::every_level, |choices| choices.efforts())
+    }
+
+    fn read_choices_ahead(&self) {
+        let _ = self.choices_known();
+    }
+
+    fn choices_read_within(&self, within: Duration) {
+        if let Some(executable) = self.executable_found() {
+            self.catalogs.wait(&executable.into_os_string(), within);
+        }
+    }
+
+    /// The keys and sign-ins of its providers, and of the MCP servers the
+    /// user signed in to.
+    fn credential_paths(&self) -> Vec<PathBuf> {
+        ["auth.json", "mcp-auth.json"]
+            .map(|name| self.settings.agent_dir.join(name))
+            .to_vec()
+    }
+
+    fn tested_range(&self) -> Option<TestedVersions> {
+        Some(TESTED_VERSIONS)
+    }
+
+    /// The composed instructions are a file of the launch folder, and the
+    /// skills folders of their own.
+    fn portable(&self) -> Option<PortableDelivery> {
+        Some(PortableDelivery {
+            instructions: Delivery::Folder,
+            skills: Delivery::Folder,
+        })
+    }
+
+    /// A bracketed paste, submitted by Enter (CR) after [`INPUT_PAUSE`], and
+    /// stopped by Escape. Escape puts what was entered during the turn, and
+    /// not taken yet, back into Pi's editor, where the next text joins it:
+    /// only a person enters anything then, as Floti waits for the turn's end,
+    /// and it is left to them. Ctrl+C would clear it, and quits Pi when
+    /// pressed twice in half a second, so it is never sent. Its prompts are
+    /// answered in its terminal.
+    fn input(&self) -> Option<AgentInput> {
+        Some(
+            AgentInput::bracketed(b"\r", Some(b"\x1b"), INPUT_PAUSE, TURN_SHOWS_WITHIN)
+                .with_commands('/'),
+        )
+    }
+
+    fn workspace(&self) -> WorkspaceSupport {
+        workspace_support()
+    }
+}
+
+/// `floti hook pi`, which the extension runs: its program is named in the
+/// environment, and nothing is added to the command line.
+impl HookBinding for PiBackend {
+    fn format(&self) -> &'static dyn EventFormat {
+        &hook::PiFormat
+    }
+
+    fn give(&self, hook: &HookCommand, _folder: &LaunchFolder) -> Result<Registration> {
+        Ok(Registration {
+            args: Vec::new(),
+            env: vec![extension::hook_env(hook)],
+        })
+    }
+}
+
+/// Whether Pi lists a model: it lists those of the providers that are set up,
+/// by a sign-in, a key or a server of the user's own.
+impl SignInCheck for PiBackend {
+    fn signed_in(&self) -> SignIn {
+        let (signed_in, signal) = match self.listed() {
+            Some(list) if list.models.is_empty() => (
+                Knowable::Known(false),
+                "Pi has no model to run. Run pi in a terminal, then /login.",
+            ),
+            Some(_) => (Knowable::Known(true), "pi --list-models lists its models"),
+            None => (Knowable::Unknown, "pi --list-models gave no list"),
+        };
+        SignIn {
+            signed_in,
+            signal: signal.to_owned(),
+        }
+    }
+
+    fn sign_in_command(&self) -> &str {
+        SIGN_IN_COMMAND
+    }
+}
+
+impl AgentTools for PiBackend {
+    /// The families in the environment, where the extension reads them: what
+    /// a launch is given beside its mode.
+    fn register(
+        &self,
+        servers: &[AgentToolServer],
+        _folder: &LaunchFolder,
+    ) -> Result<Registration> {
+        Ok(Registration {
+            args: Vec::new(),
+            env: extension::families_env(servers),
+        })
+    }
+
+    /// Floti's own grammar, which the hook decides by.
+    fn tool_rule(&self, server: &str, tool: &str) -> String {
+        format!("tool({server}/{tool})")
+    }
+
+    fn command_rule(&self, command: &str) -> String {
+        format!("command({command} *)")
+    }
+}
+
+impl Permissions for PiBackend {
+    /// None: its modes are Floti's, and the hook answers by them.
+    fn arguments(&self, _mode: PermissionMode) -> Vec<OsString> {
+        Vec::new()
+    }
+
+    /// Every mode but Auto, which Pi has nothing to judge by, and every rule
+    /// Floti's grammar reads.
+    fn can_enforce(&self, rule: &ToolRule) -> bool {
+        match rule {
+            ToolRule::PermissionMode(mode) => *mode != PermissionMode::Auto,
+            ToolRule::AllowedTool(tool) | ToolRule::DisallowedTool(tool) => {
+                Rule::parse(tool).is_ok()
+            }
+        }
+    }
+}
+
+/// `pi` as setup finds it: a bare name in the user's program folders first,
+/// then on `PATH`; a path where it names one.
+impl ExecutableSetup for PiBackend {
+    fn discovered(&self) -> Option<PathBuf> {
+        let program = &self.settings.program;
+        let bare =
+            Path::new(program).components().count() == 1 && !Path::new(program).is_absolute();
+        if !bare {
+            return launcher::Native.find(program);
+        }
+        let on_path = self
+            .settings
+            .path
+            .iter()
+            .flat_map(std::env::split_paths)
+            .filter(|folder| folder.is_absolute());
+        self.settings
+            .search_first
+            .iter()
+            .cloned()
+            .chain(on_path)
+            .find_map(|folder| launcher::Native.find(folder.join(program).as_os_str()))
+    }
+
+    /// Kept while the file it runs is unchanged, beside its list of models, so
+    /// a list kept for another version is not served after this one was seen.
+    fn version(&self, chosen: Option<&Path>) -> Option<String> {
+        let executable = chosen
+            .map(Path::to_path_buf)
+            .or_else(|| self.executable_found())?;
+        let identity = FileIdentity::of(&executable);
+        self.catalogs
+            .version(&executable.into_os_string(), identity, &self.settings.env)
+    }
+
+    fn version_command(&self) -> &str {
+        "pi --version"
+    }
+
+    fn use_executable(&self, chosen: Option<PathBuf>) {
+        *self.chosen.write().unwrap_or_else(PoisonError::into_inner) = chosen;
+    }
+
+    fn config_dir(&self) -> Option<PathBuf> {
+        Some(self.settings.agent_dir.clone())
+    }
+
+    /// npm's global install, in either kind of shell, and Pi's own updater.
+    fn fixes(&self, _shell: ShellFamily) -> ExecutableFixes {
+        let install = "npm install -g --ignore-scripts @earendil-works/pi-coding-agent";
+        ExecutableFixes {
+            program: "pi".to_owned(),
+            looked_in: self.settings.search_first.clone(),
+            install: install.to_owned(),
+            update: "pi update".to_owned(),
+            downgrade: format!("{install}@{}", TESTED_VERSIONS.min),
+            newer: None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

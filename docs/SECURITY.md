@@ -48,7 +48,13 @@ together. The agent tools listener's token and origin rules are in
   which agy's own walk stops short of), headers and environment included,
   as the user wrote them. The remedy for "not signed
   in" is a sentence naming the agent's login command (`claude` for Claude
-  Code, `codex login` for Codex, `agy login` for Antigravity).
+  Code, `codex login` for Codex, `agy login` for Antigravity, `pi` and then
+  `/login` for Pi). Pi has no status command: it is signed in where
+  `pi --offline --list-models` lists a model. Its credentials are `auth.json`
+  and `mcp-auth.json` in its folder (`~/.pi/agent`), never opened; only the
+  time `auth.json` last changed is looked at. Its `models.json` may hold a key
+  beside the models: Floti reads the models' thinking levels there and
+  nothing else, and keeps and logs none of the rest.
 - `~/.claude/sessions` keeps a `<pid>.<sha256>.key` credential beside every
   `<pid>.json`. The host's Claude Code status reader
   (`agent/claude_code/status.rs`) reads `.json` files only; never widen it.

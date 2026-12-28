@@ -1251,7 +1251,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   artifacts tools, with or without a profile, never into a project or an
   agent's config. Claude Code is given it as one more plugin folder, named
   `floti-app`, a name no composed project takes; Codex as a line of the skill
-  index; Antigravity as a link in the launch folder's `.agents/skills`. The
+  index; Antigravity as a link in the launch folder's `.agents/skills`; Pi as
+  a folder given with `--skill`. The
   launch does not list it among its overlays. Every mode may read it, by an
   allow rule that names the folder Floti wrote and, for Antigravity, the link
   Floti made, never a skill of that name in a composed project. What its pages may name, `floti/page.css` and
@@ -1312,7 +1313,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   7501 reports fill in only while it says nothing, and a session with none of
   them shows no state. For Claude Code the source is
   `~/.claude/sessions/<pid>.json`. An agent that writes OSC 7501 itself
-  (`StatusOrigin::OwnReports`, Codex and Antigravity) is what it reports, from
+  (`StatusOrigin::OwnReports`, Codex, Antigravity and Pi) is what it reports, from
   the `idle` it writes once it takes input; its hook's record
   names its conversation and agent pid, and says its state only until the
   agent has reported anything. Such an agent says nothing more while it rests,
@@ -1432,7 +1433,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   agent's own bookkeeping tools, which never reach the matcher. A deny says
   why in one sentence, in the reason field each format has (Claude Code's
   and Codex's `permissionDecisionReason`, Codex's permission-request
-  `message`, Antigravity's `reason`, the `floti` format's `reason`):
+  `message`, Antigravity's and Pi's `reason`, the `floti` format's `reason`):
   "Floti refused it: <action> <cause>." The matcher (`rules::judge`) gives
   the first refused part of the action (one command of a line as written,
   the path read or written, the tool, the web action) and what refused it:
@@ -1474,6 +1475,36 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   terminal or nothing in `.pi` starts a program, else it is Pi's to ask. What
   only an extension can learn, the context's tokens and window and Pi's
   commands, it keeps in the launch folder's `pi.json`.
+- How Pi binds to the rest of the contract (`agent/pi`):
+  - A launch is `pi --session-id <id> -e <launch>/floti.ts`, with the id
+    Floti picked, then `--append-system-prompt`, `--skill`, `--model
+    <provider>/<model>` and `--thinking <level>` where there is something to
+    give, and the prompt behind `--`. Its folder, `~/.pi/agent`, is read-only
+    to Floti.
+  - Modes: Floti's table through the hook. Pi has nothing that judges a call
+    for Auto, so Auto is not offered, and a child nobody attends runs in
+    Don't ask.
+  - Instructions: Pi reads one file of each folder from the top of the drive
+    down to its working folder, `AGENTS.md` before `CLAUDE.md`. The rest is
+    composed into a file of the launch folder. Given an addition, Pi no longer
+    looks for an `APPEND_SYSTEM.md`, so the launch names the one it would have
+    read first. Skills it does not find itself are folders given with
+    `--skill`.
+  - Models: `pi --offline --list-models` (`models.rs`), kept as Codex's
+    catalog is and read again when `models.json`, `models-store.json`,
+    `auth.json` (its time alone) or `settings.json` in its folder changes. The
+    levels of a model come from the first two; `enabledModels` in its settings
+    are the user's favorites. A list with a model in it is Pi signed in.
+  - Version: `pi --version` against `TESTED_VERSIONS` (1.11.0 up to 1.13.0).
+  - Status is its own OSC 7501 reports, which it writes because the launch
+    sets `PI_PROGRAM_STATUS=1`.
+  - Turns: a bracketed paste, a 250 ms pause and Enter; one Escape stops.
+    Ctrl+C is never sent.
+  - No session inherits a `PI_*` variable, so one started from inside Pi is
+    not taken for part of it. A Pi launch is given the user's own
+    `PI_CODING_AGENT_DIR` and `PI_CODING_AGENT_SESSION_DIR` back. Tests move
+    its folder with `FLOTI_PI_AGENT_DIR`, without which the fake refuses to
+    start.
 - Claude Code is hook-bound (`agent/claude_code`). Its binding writes the
   launch's `--settings` file, `settings.json` in the launch folder, with
   `floti hook claude-code` on SessionStart, UserPromptSubmit, PreToolUse,
@@ -1804,7 +1835,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   (and the settings and hooks in it), `CLAUDE.md` and `.mcp.json`; Codex's
   `AGENTS.md`, `.agents/` and `.codex/`; Antigravity's `AGENTS.md`,
   `GEMINI.md` and `.agents/` (and `.agent/` and `_agents/`, which agy reads
-  as the same folder). Discovery takes a folder as a project
+  as the same folder); Pi's `AGENTS.md`, `.agents/` and `.pi/`. Discovery takes a folder as a project
   for `.git` or any of those at its top level, from every backend the host
   runs (`discovery/inventory.rs`, `AgentProjects`), and never lists inside a
   marker. The inventory carries one `BackendInventory` for each backend with
