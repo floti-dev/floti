@@ -22,6 +22,8 @@ export interface SessionPanelProps extends Pick<SessionCapsulesProps, 'family' |
   host: string
   session: SessionRecord
   /** Its keyboard is here. */
+  /** The project it runs in, by its name. */
+  project: string
   focused: boolean
   view: SessionView
   /** What the terminal is given beside its session. */
@@ -63,6 +65,7 @@ export function SessionPanel(props: SessionPanelProps): JSX.Element {
 function ChatView({
   host,
   session,
+  project,
   focused,
   terminal,
   activity,
@@ -106,6 +109,7 @@ function ChatView({
     host,
     session,
     agent: { backend, name: backend === PLAIN_BACKEND ? (session.agent ?? agentCliName(backend)) : agentCliName(backend) },
+    project,
     activity,
     since: nowOf(session).since,
     artifacts: useMemo(() => (artifacts === undefined ? null : new Map(artifacts.map((each) => [each.id, each.title]))), [artifacts]),

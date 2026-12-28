@@ -225,10 +225,7 @@ export function confirmRows(
     id: child.id,
     name: sessionLabel(child),
     mark,
-    meta:
-      mark.glyph === 'command'
-        ? `command · ${child.command ?? ''}`
-        : [child.agent, child.branch].filter((part) => part != null && part !== '').join(' · ')
+    facts: (mark.glyph === 'command' ? ['command', child.command] : [child.agent, child.branch]).filter((part): part is string => part !== null && part !== undefined && part !== '')
   })
   return { ends: plan.ends.map(row), outlives: plan.outlives.map(row) }
 }

@@ -57,7 +57,7 @@ describe('a conversation read back', () => {
   it('folds a run of tool calls into one line, counting repeats', () => {
     const turns = readAsTurns(MESSAGES)
     expect(turns.map((turn) => turn.kind)).toEqual(['message', 'tools', 'message', 'message'])
-    expect(summariseTools(['Read', 'Read', 'Grep'])).toBe('Read ×2 · Grep')
+    expect(summariseTools(['Read', 'Read', 'Grep'])).toBe('Read ×2, Grep')
   })
 
   it('is named by its title, says it is read only, and draws each turn with who said it', () => {
@@ -67,19 +67,19 @@ describe('a conversation read back', () => {
     expect(document.body.textContent).toContain('214 messages')
     expect(document.body.textContent).toContain(`archived ${historyMoment(Date.parse('2026-11-06T17:30:00Z'))}`)
     expect(document.querySelectorAll('[data-transcript-message="user"]')).toHaveLength(1)
-    expect(document.querySelector('[data-transcript-tools]')?.textContent).toBe('Read ×2 · Grep')
+    expect(document.querySelector('[data-transcript-tools]')?.textContent).toBe('Read ×2, Grep')
   })
 
   it('names its agent turns for the backend that recorded them, and says Agent where none is known', () => {
     renderTab({ backend: 'codex' })
     const speakers = [...document.querySelectorAll('[data-transcript-message="assistant"]')].map((el) => el.textContent ?? '')
     expect(speakers.length).toBeGreaterThan(0)
-    expect(speakers.every((text) => text.startsWith('Codex ·'))).toBe(true)
+    expect(speakers.every((text) => text.startsWith('Codex '))).toBe(true)
   })
 
   it('calls an agent turn Agent when the host did not name the backend', () => {
     renderTab()
-    expect(document.querySelector('[data-transcript-message="assistant"]')?.textContent).toMatch(/^Agent ·/)
+    expect(document.querySelector('[data-transcript-message="assistant"]')?.textContent).toMatch(/^Agent /)
   })
 
   it('opens at the line it was asked for, counts the matches, and steps through them', async () => {

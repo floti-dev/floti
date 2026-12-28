@@ -64,7 +64,7 @@ describe('RestorePane', () => {
     screen.getByRole('region', { name: '3 sessions were running when Floti closed' })
 
     expect(within(row(4)).getByRole('checkbox', { name: 'tab baseline' })).toHaveProperty('checked', true)
-    expect(text(4)).toContain('floti · feat/tab-baseline')
+    expect(text(4)).toContain('floti feat/tab-baseline')
     expect(text(4)).toContain('dev')
     expect(text(4)).toContain(
       new Date(EARLIER).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
@@ -148,7 +148,7 @@ describe('RestorePane', () => {
     expect(box).toHaveProperty('checked', false)
     expect(box).toHaveProperty('disabled', false)
     expect(text(5)).toContain(`${problem} You can resume this session without its role.`)
-    expect(text(5)).not.toContain('research · main')
+    expect(text(5)).not.toContain('research main')
 
     await userEvent.click(button('Resume 1 session'))
     expect(props.onResume).toHaveBeenLastCalledWith([{ id: 4 }])

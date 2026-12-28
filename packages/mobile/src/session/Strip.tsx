@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { BackgroundTask } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { waitsOnLine } from '../../../core/src/attention/waits'
 import { OnSheet } from '../components/ground'
+import { Facts } from '../components/Facts'
 import { BackendMark, Icon } from '../components/Icon'
 import { glyphTone, STATE_WORDS, StateDot } from '../components/Marks'
 import { RowAnswers } from '../components/RowAnswers'
@@ -254,7 +255,7 @@ function Line({ panel, on, live, now, onPress }: LineProps) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[name, says, time].filter(Boolean).join(', ')}
+      accessibilityLabel={[name, ...says, time].filter(Boolean).join(', ')}
       accessibilityState={{ selected: on }}
       onPress={onPress}
       style={[styles.line, { paddingLeft: space.xl + panel.depth * INDENT }]}
@@ -277,9 +278,7 @@ function Line({ panel, on, live, now, onPress }: LineProps) {
           </Text>
           <View style={styles.doing}>
             {live && session !== null && !isCommand && !isTop && <StateDot session={session} />}
-            <Text size="small" tone={live && session?.state === 'waiting' ? 'fg' : 'fgMuted'} numberOfLines={1} style={styles.shrinks}>
-              {says}
-            </Text>
+            <Facts size="small" tone={live && session?.state === 'waiting' ? 'fg' : 'fgMuted'} facts={says} />
           </View>
           {time !== null && (
             <Text size="small" tone="fgMuted">
@@ -294,18 +293,18 @@ function Line({ panel, on, live, now, onPress }: LineProps) {
 }
 
 /** What a page is or does, after its name. */
-function saysOf(panel: Panel, live: boolean): string {
-  if (panel.kind === 'artifact') return `${kindOf(panel)} · Version ${panel.artifact.version}`
+function saysOf(panel: Panel, live: boolean): readonly string[] {
+  if (panel.kind === 'artifact') return [kindOf(panel), `Version ${panel.artifact.version}`]
   // A terminal is called by what runs in it.
-  if (panel.kind !== 'session') return kindOf(panel)
+  if (panel.kind !== 'session') return [kindOf(panel)]
   const { session, parent, was } = panel
-  if (session === null) return was ? 'Session · Ended' : ''
+  if (session === null) return was ? ['Session', 'Ended'] : []
   const word = capital(doingOf(session))
   const kind = session.command !== null || parent === null ? kindOf(panel) : null
-  if (kind) return live ? `${kind} · ${session.state === 'waiting' ? STATE_WORDS.waiting : word}` : kind
-  if (!live) return kindOf(panel)
-  if (session.state === 'waiting') return STATE_WORDS.waiting
-  return (session.state === 'error' ? session.detail : session.state === 'working' ? session.title : null) ?? word
+  if (kind) return live ? [kind, session.state === 'waiting' ? STATE_WORDS.waiting : word] : [kind]
+  if (!live) return [kindOf(panel)]
+  if (session.state === 'waiting') return [STATE_WORDS.waiting]
+  return [(session.state === 'error' ? session.detail : session.state === 'working' ? session.title : null) ?? word]
 }
 
 /** The glyph of each page that is not a session's. */

@@ -12,8 +12,8 @@ use std::path::PathBuf;
 
 use floti_protocol::channels::sessions::{
     BackgroundTask, BackgroundTaskKind, BlockBody, ConversationBlock, EDIT_LINES_BYTES, FileEdit,
-    PublishedArtifact, TOOL_OUTPUT_BYTES, TOOL_SUMMARY_CHARS, TodoItem, TodoState, ToolOutput,
-    ToolState,
+    ModelUse, PublishedArtifact, TOOL_OUTPUT_BYTES, TOOL_SUMMARY_CHARS, TodoItem, TodoState,
+    ToolOutput, ToolState,
 };
 use serde_json::Value;
 
@@ -59,6 +59,13 @@ pub trait RecordReader: Send {
     /// `None`, the default, for an agent whose records do not say.
     fn background(&self) -> Option<Vec<Background>> {
         None
+    }
+
+    /// The model the lines taken say the conversation is on, and how much of
+    /// its context it takes. A subagent's never count. Nothing is known, the
+    /// default, for an agent whose records do not say.
+    fn using(&self) -> ModelUse {
+        ModelUse::default()
     }
 }
 

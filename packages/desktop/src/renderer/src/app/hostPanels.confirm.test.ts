@@ -44,16 +44,16 @@ describe('the close question as the window draws it', () => {
     expect(hostQuestionMessage('Quitting ends 3 sessions.', 'build box')).toBe('Quitting ends 3 sessions.')
   })
 
-  it('S18: rows each child with its mark, name and what it is, a command as command · its command line', () => {
+  it('S18: rows each child with its mark, name and what it is, a command by its command line', () => {
     const records = [
       { ...child(8), agent: 'reviewer', branch: 'main', cwd: '/r', name: 'rev', label: null },
       { ...child(10, { command: 'npm test' }), agent: null, branch: 'main', cwd: '/r', name: 'tests', label: null }
     ] as unknown as Array<SessionRecord & ChildMember>
     const plan = confirmChildren({ endingIds: [8, 10] }, records, () => 'busy')
     const rows = confirmRows(plan)
-    expect(rows.ends.map(({ id, mark, meta }) => [id, mark.glyph, meta])).toEqual([
-      [8, 'dot', 'reviewer · main'],
-      [10, 'command', 'command · npm test']
+    expect(rows.ends.map(({ id, mark, facts }) => [id, mark.glyph, facts])).toEqual([
+      [8, 'dot', ['reviewer', 'main']],
+      [10, 'command', ['command', 'npm test']]
     ])
     expect(rows.outlives).toEqual([])
   })
@@ -63,6 +63,6 @@ describe('the close question as the window draws it', () => {
       { ...child(10, { command: 'npm test', exitCode: -1073741819, status: 'exited' }), agent: null, branch: 'main', cwd: '/r', name: 'tests', label: null }
     ] as unknown as Array<SessionRecord & ChildMember>
     const rows = confirmRows(confirmChildren({ endingIds: [10] }, records, () => 'ended'))
-    expect(rows.ends.map(({ mark, meta }) => [mark, meta])).toEqual([[{ glyph: 'command', state: 'failed' }, 'command · npm test']])
+    expect(rows.ends.map(({ mark, facts }) => [mark, facts])).toEqual([[{ glyph: 'command', state: 'failed' }, ['command', 'npm test']]])
   })
 })

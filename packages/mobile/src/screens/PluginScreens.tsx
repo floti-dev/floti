@@ -166,7 +166,7 @@ function Page({ plugins, host, state, route, plugin, page, current }: PageOnHost
   const inHeader = page.actions.length <= ACTIONS_IN_HEADER ? page.actions : []
   return (
     <View style={styles.fill}>
-      <PageHeader title={title} detail={`${plugin.name} · ${host.name}`}>
+      <PageHeader title={title} facts={[plugin.name, host.name]}>
         {inHeader.map((each) => (
           <IconButton key={each.id} icon={ACTION_ICONS[each.icon]} label={each.title} onPress={() => action(each.id)} />
         ))}
@@ -287,7 +287,7 @@ export function PluginMenuSheet({ navigation, route }: PageProps<'PluginMenu'>) 
     )
   }
   return (
-    <Sheet title={title} detail={[plugin.name, plugin.version, `· ${host.name}`].filter(Boolean).join(' ')} mark={<PluginIcon icon={plugin.icon} />}>
+    <Sheet title={title} detail={`${[plugin.name, plugin.version].filter(Boolean).join(' ')} on ${host.name}`} mark={<PluginIcon icon={plugin.icon} />}>
       <View>
         {actions.length > ACTIONS_IN_HEADER &&
           actions.map((each) => (

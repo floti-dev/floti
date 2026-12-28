@@ -25,11 +25,16 @@
 //! **A script in the background** is a call whose output says it is running
 //! with a cell's id. It ended once a `wait` for that cell answers anything
 //! else, or the turn was interrupted.
+//!
+//! **The model** is in each turn's `turn_context`, and **the context** in the
+//! `token_count` after each answer, with the window Codex gives the model.
+//! After a compaction nothing is known of it until the next one.
 
 use std::collections::HashMap;
 
 use floti_protocol::channels::sessions::{
-    ArchiveRole, BackgroundTaskKind, BlockBody, ConversationBlock, EditChange, FileEdit, TodoItem,
+    ArchiveRole, BackgroundTaskKind, BlockBody, ContextUse, ConversationBlock, EditChange,
+    FileEdit, ModelUse, TodoItem,
 };
 use serde_json::{Value, json};
 
@@ -70,6 +75,7 @@ pub(super) struct Reader {
     /// The `apply_patch` calls answered before any event of their patch.
     answered: HashMap<String, ConversationBlock>,
     background: BackgroundLog,
+    using: ModelUse,
 }
 
 /// A call with no output yet.
@@ -97,6 +103,40 @@ impl Reader {
             running: HashMap::new(),
             answered: HashMap::new(),
             background: BackgroundLog::default(),
+            using: ModelUse::default(),
+        }
+    }
+
+    /// Takes what `line` says of the model and the context.
+    fn use_told(&mut self, line: &Value) {
+        let Some(payload) = line.get("payload") else {
+            return;
+        };
+        let event = payload.get("type").and_then(Value::as_str);
+        match (kind(line), event) {
+            (Some("turn_context"), _) => {
+                if let Some(model) = payload.get("model").and_then(Value::as_str) {
+                    self.using.model = Some(model.to_owned());
+                }
+            }
+            (Some("compacted"), _) => self.using.context = None,
+            (Some("event_msg"), Some("token_count")) => {
+                // One with no `info` tells the account's limits alone.
+                let Some(info) = payload.get("info") else {
+                    return;
+                };
+                let last = info
+                    .get("last_token_usage")
+                    .and_then(|usage| usage.get("total_tokens")?.as_u64());
+                if let Some(tokens) = last {
+                    let window = info.get("model_context_window").and_then(Value::as_u64);
+                    self.using.context = Some(ContextUse {
+                        tokens,
+                        window: window.filter(|window| tokens <= *window),
+                    });
+                }
+            }
+            _ => {}
         }
     }
 
@@ -126,6 +166,7 @@ impl RecordReader for Reader {
         let Some(line) = parse_line(line) else {
             return;
         };
+        self.use_told(&line);
         let id = format!("{}:{}", self.id, at.number);
         let when = line
             .get("timestamp")
@@ -280,6 +321,10 @@ impl RecordReader for Reader {
 
     fn background(&self) -> Option<Vec<Background>> {
         Some(self.background.running())
+    }
+
+    fn using(&self) -> ModelUse {
+        self.using.clone()
     }
 }
 
@@ -539,6 +584,47 @@ mod tests {
             reader.line(at, line.to_string().as_bytes(), &mut changes);
         }
         changes
+    }
+
+    #[test]
+    fn the_model_and_context_follow_each_turn_and_a_compaction() {
+        let mut reader = Reader::new("C");
+        let mut after = |lines: &[Value]| {
+            read(&mut reader, 0, lines);
+            let ModelUse { model, context } = reader.using();
+            (
+                model,
+                context.map(|context| (context.tokens, context.window)),
+            )
+        };
+        let turn = |model: &str| line("turn_context", json!({ "cwd": "/work", "model": model }));
+        let count = |tokens: u64, window: Value| {
+            let info = json!({
+                "last_token_usage": { "input_tokens": tokens - 5, "output_tokens": 5, "total_tokens": tokens },
+                "total_token_usage": { "total_tokens": 9_000_000 },
+                "model_context_window": window,
+            });
+            line("event_msg", json!({ "type": "token_count", "info": info }))
+        };
+        let limits = line("event_msg", json!({ "type": "token_count", "info": null }));
+        let model = |id: &str| Some(id.to_owned());
+
+        assert_eq!(after(&[turn("gpt-a")]), (model("gpt-a"), None));
+        let first = (model("gpt-a"), Some((84_000, Some(272_000))));
+        assert_eq!(after(&[count(84_000, json!(272_000))]), first);
+        assert_eq!(after(&[limits]), first);
+        assert_eq!(
+            after(&[turn("gpt-b"), count(90_000, json!(128_000))]),
+            (model("gpt-b"), Some((90_000, Some(128_000))))
+        );
+        assert_eq!(
+            after(&[line("compacted", json!({ "message": "" }))]),
+            (model("gpt-b"), None)
+        );
+        assert_eq!(
+            after(&[count(7_000, Value::Null)]),
+            (model("gpt-b"), Some((7_000, None)))
+        );
     }
 
     /// Each change as its block's id and text, or a tool's name, summary,

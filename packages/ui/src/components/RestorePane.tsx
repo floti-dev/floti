@@ -6,6 +6,7 @@ import { formatMoment } from '../lib/time'
 import { AgentTag } from './AgentTag'
 import { Button } from './Button'
 import { Checkbox } from './Checkbox'
+import { Facts } from './Facts'
 import { HistoryIcon } from './icons'
 
 export interface RestorePaneProps {
@@ -327,7 +328,6 @@ function Row({
   now: number
 }): JSX.Element {
   const blocked = session.blocked !== null
-  const where = [folderName(session.cwd), session.branch].filter((part) => part !== null).join(' · ')
   const agent = session.agent === undefined || session.agent === '' ? undefined : session.agent
   const problems = shortBy(session)
   return (
@@ -370,7 +370,7 @@ function Row({
               {problems}
             </span>
           ) : (
-            <span className="truncate font-mono text-[11.5px] text-fg-subtle">{where}</span>
+            <Facts facts={[folderName(session.cwd), session.branch]} title={session.cwd} className="font-mono text-[11.5px] text-fg-subtle" />
           )}
         </span>
         {session.profileProblem !== undefined ? (

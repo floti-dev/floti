@@ -2,6 +2,7 @@ import type { JSX } from 'react'
 import { useEffect, useRef } from 'react'
 import { Button } from './Button'
 import { ChildMarkIcon, type ChildMarkView } from './ChildMark'
+import { Facts } from './Facts'
 import { Overlay } from './Overlay'
 
 /** A session started by the one being ended, as the question lists it. */
@@ -11,7 +12,7 @@ export interface ConfirmChild {
   /** Its dot, or a terminal glyph for a command. */
   mark: ChildMarkView
   /** At the right, in mono: its agent and branch, or `command · ` and its command line for a command. */
-  meta: string
+  facts: readonly string[]
 }
 
 export interface ConfirmSessionDialogProps {
@@ -91,7 +92,7 @@ function ChildList({ kind, items }: { kind: 'ends'; items: readonly ConfirmChild
   const rest = items.length - listed.length
   return (
     <ul data-confirm-children={kind} className="flex flex-col gap-0.5">
-      {listed.map(({ id, name, mark, meta }) => (
+      {listed.map(({ id, name, mark, facts }) => (
         <li
           key={id}
           data-confirm-child={id}
@@ -104,13 +105,7 @@ function ChildList({ kind, items }: { kind: 'ends'; items: readonly ConfirmChild
           {/* The name keeps its room and what it is takes the rest, right-aligned: a
               command line can be any length, so it ends in an ellipsis and its
               title has it whole. */}
-          <span
-            data-confirm-child-meta
-            title={meta}
-            className="ml-auto min-w-0 truncate text-right font-mono text-meta text-fg-subtle"
-          >
-            {meta}
-          </span>
+          <Facts facts={facts} className="ml-auto font-mono text-meta text-fg-subtle" />
         </li>
       ))}
       {rest > 0 && (

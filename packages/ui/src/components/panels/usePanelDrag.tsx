@@ -94,7 +94,7 @@ function droppedOutside(view: OwnWindow, { dataTransfer, screenX: x, screenY: y 
 
 /** A panel as it follows the pointer: out of sight, for the browser to take its picture. */
 function PanelGhost({ subject, nodeRef }: { subject: PanelSubject; nodeRef: (node: HTMLElement | null) => void }): JSX.Element {
-  const place = subject.owner ?? subject.facts.at(-1)
+  const place = subject.owner ?? (subject.details ?? subject.facts).at(-1)
   return (
     <div
       ref={nodeRef}

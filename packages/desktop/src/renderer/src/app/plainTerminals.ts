@@ -109,7 +109,7 @@ export const panelOfRow = (id: string, panels: readonly TerminalRef[]): Terminal
 export const terminalOfRow = (id: string): number | null => (id.startsWith(ROW) ? Number(id.slice(ROW.length)) : null)
 
 /** A terminal as the sidebar lists it. */
-export type TerminalRow = Pick<SidebarSession, 'id' | 'name' | 'apart' | 'state' | 'note' | 'hint' | 'shown'> & {
+export type TerminalRow = Pick<SidebarSession, 'id' | 'name' | 'apart' | 'state' | 'note' | 'hint' | 'shown' | 'openedBy'> & {
   folder: string
   /** What tells it from the others of its name, which it is said with. */
   number?: number
@@ -158,7 +158,7 @@ export function terminalRows(
     const drawn = terminals?.here.has(terminal.id) === true
     if (panel === undefined && drawn) return []
     const id = panel === undefined ? `${ROW}${String(terminal.id)}` : paneId(panel)
-    const from = openedHere(terminal, terminals?.device ?? null, drawn) ? '' : (terminal.openedBy?.name ?? '')
+    const openedBy = openedHere(terminal, terminals?.device ?? null, drawn) ? undefined : terminal.openedBy?.name
     return [
       {
         folder: terminal.folder,
@@ -166,7 +166,8 @@ export function terminalRows(
         name: terminalName(terminal, view.folderName(terminal.folder)),
         apart: 'terminal',
         state: terminalState(terminal),
-        note: [terminalWord(terminal), from].filter(Boolean).join(' · '),
+        note: terminalWord(terminal) ?? '',
+        ...(openedBy !== undefined && { openedBy }),
         hint: terminalHint(`Terminal · ${terminal.folder}`, terminal),
         shown: panel === undefined ? null : view.shown(id)
       }

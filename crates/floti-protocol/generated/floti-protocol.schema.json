@@ -3793,6 +3793,29 @@
       ],
       "type": "object"
     },
+    "ContextUse": {
+      "description": "How much of its context window a conversation takes. Added in 4.38.",
+      "properties": {
+        "tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "window": {
+          "description": "The window's size in tokens, where the agent says it or its model is\nknown to have it. Left out otherwise: a share is never guessed.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "tokens"
+      ],
+      "type": "object"
+    },
     "ConversationBeforeRequest": {
       "properties": {
         "before": {
@@ -3964,7 +3987,7 @@
       "description": "What changed in a session's conversation.",
       "oneOf": [
         {
-          "description": "New blocks, in order, after every one before them.",
+          "description": "New blocks, in order, after every one before them. There are none\nwhere only `using` changed.",
           "properties": {
             "blocks": {
               "items": {
@@ -3975,6 +3998,17 @@
             "event": {
               "const": "append",
               "type": "string"
+            },
+            "using": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ModelUse"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The model and context as they are now, whole, where they changed.\nAdded in 4.38."
             }
           },
           "required": [
@@ -4106,6 +4140,17 @@
         },
         "state": {
           "$ref": "#/$defs/ConversationState"
+        },
+        "using": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ModelUse"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The model it is on and how full its context is. Left out while nothing\nis known of either, and by a host before protocol 4.38."
         }
       },
       "required": [
@@ -7914,6 +7959,29 @@
       "description": "Milliseconds, as a number that may have a fraction: a file's modification\ntime, or how long something took.\n\nDecodes from a CBOR float or integer, because a JavaScript client encodes\na whole number as an integer.",
       "format": "double",
       "type": "number"
+    },
+    "ModelUse": {
+      "description": "The model a conversation is on and what it holds of its context, as the\nagent last recorded them. What is not known is left out. Added in 4.38.",
+      "properties": {
+        "context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContextUse"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "model": {
+          "description": "The model by the id the agent records.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
     },
     "NotTakenRequest": {
       "description": "A launch a launcher is about to make, as far as what it composes in.",
@@ -17798,5 +17866,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.37"
+  "x-protocolVersion": "4.38"
 }

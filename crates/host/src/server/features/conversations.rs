@@ -36,7 +36,7 @@ use floti_protocol::channel::Router;
 use floti_protocol::channels::sessions::{
     AnsweredPrompt, CancelledMessage, ClientMessage, ConversationBefore, ConversationEvent,
     ConversationPicture, ConversationPictureRequest, ConversationSnapshot, ConversationState,
-    EnqueuedMessage, HostSessionKey, InterruptedSession, PicturePiece, ReceivedPicture,
+    EnqueuedMessage, HostSessionKey, InterruptedSession, ModelUse, PicturePiece, ReceivedPicture,
     SessionAnswerPrompt, SessionCancelQueued, SessionConversation, SessionEnqueue,
     SessionInterrupt, SessionMessages, SessionPicture, SessionTasks,
 };
@@ -280,6 +280,8 @@ pub(super) struct Followee {
     watch: Option<RecordWatch>,
     wake: Arc<Notify>,
     state: ConversationState,
+    /// The model and context its clients were told last.
+    using: ModelUse,
 }
 
 impl Followee {
@@ -290,6 +292,7 @@ impl Followee {
             watch: None,
             wake: Arc::clone(wake),
             state: ConversationState::None,
+            using: ModelUse::default(),
         }
     }
 
@@ -315,22 +318,45 @@ impl Followee {
         };
         self.state = state;
         self.watch_record();
+        let using = self.read_tail().map(Tail::using).unwrap_or_default();
+        let changed_use = (using != self.using).then(|| using.clone());
+        self.using = using;
         if before != (self.state, self.conversation()) {
             return vec![self.reset()];
         }
-        match found {
+        let mut events: Vec<ConversationEvent> = match found {
             Found::Same | Found::NoRecord => Vec::new(),
-            Found::Afresh => vec![self.reset()],
+            Found::Afresh => return vec![self.reset()],
             Found::More { new, changed } => conversation::in_messages(new)
                 .into_iter()
-                .map(|blocks| ConversationEvent::Append { blocks })
+                .map(|blocks| ConversationEvent::Append {
+                    blocks,
+                    using: None,
+                })
                 .chain(
                     changed
                         .into_iter()
                         .map(|block| ConversationEvent::Update { block }),
                 )
                 .collect(),
+        };
+        if changed_use.is_some() {
+            match events.first_mut() {
+                Some(ConversationEvent::Append { using, .. }) => *using = changed_use,
+                _ => events.push(ConversationEvent::Append {
+                    blocks: Vec::new(),
+                    using: changed_use,
+                }),
+            }
         }
+        events
+    }
+
+    /// The tail, where the conversation could be read.
+    fn read_tail(&self) -> Option<&Tail> {
+        self.tail
+            .as_ref()
+            .filter(|_| self.state == ConversationState::Ready)
     }
 
     fn read(
@@ -409,10 +435,7 @@ impl Followee {
     }
 
     fn snapshot(&self) -> ConversationSnapshot {
-        let tail = self
-            .tail
-            .as_ref()
-            .filter(|_| self.state == ConversationState::Ready);
+        let tail = self.read_tail();
         let (blocks, has_earlier) = tail.map(Tail::latest).unwrap_or_default();
         ConversationSnapshot {
             state: self.state,
@@ -420,6 +443,7 @@ impl Followee {
             blocks,
             has_earlier,
             before: tail.and_then(Tail::before),
+            using: Some(self.using.clone()).filter(|using| *using != ModelUse::default()),
         }
     }
 }
@@ -471,7 +495,7 @@ impl Followed for Messages {
 #[cfg(test)]
 mod tests {
     use base64::prelude::{BASE64_STANDARD, Engine as _};
-    use floti_protocol::channels::sessions::ConversationBlock;
+    use floti_protocol::channels::sessions::{ContextUse, ConversationBlock};
     use serde_json::json;
 
     use super::*;
@@ -512,11 +536,17 @@ mod tests {
         }
 
         fn record(&self, conversation: &str, uuid: &str, content: serde_json::Value) {
+            self.row(
+                conversation,
+                &json!({
+                    "type": "user", "uuid": uuid, "timestamp": "2026-10-09T08:53:20.000Z",
+                    "message": { "content": content },
+                }),
+            );
+        }
+
+        fn row(&self, conversation: &str, row: &serde_json::Value) {
             use std::io::Write as _;
-            let row = json!({
-                "type": "user", "uuid": uuid, "timestamp": "2026-10-09T08:53:20.000Z",
-                "message": { "content": content },
-            });
             let file = self
                 .projects
                 .join("p")
@@ -575,11 +605,81 @@ mod tests {
         );
         fx.say(ONE, "b");
         let events = fx.look(&mut topic, Some(ONE));
-        let [ConversationEvent::Append { blocks }] = &events[..] else {
+        let [ConversationEvent::Append { blocks, .. }] = &events[..] else {
             panic!("one append, not {events:?}");
         };
         assert_eq!(ids(blocks), ["b:0"]);
         assert_eq!(ids(&topic.snapshot().blocks), ["a:0", "b:0"]);
+    }
+
+    #[test]
+    fn the_model_and_context_are_told_with_the_snapshot_then_only_as_they_change() {
+        let fx = Fixture::new();
+        let answer = |uuid: &str, model: &str, tokens: u64| {
+            fx.row(
+                ONE,
+                &json!({
+                    "type": "assistant", "uuid": uuid, "timestamp": "2026-10-09T08:53:20.000Z",
+                    "message": {
+                        "model": model, "usage": { "input_tokens": tokens },
+                        "content": [{ "type": "text", "text": uuid }],
+                    },
+                }),
+            );
+        };
+        let using = |model: &str, tokens: u64, window: u64| ModelUse {
+            model: Some(model.to_owned()),
+            context: Some(ContextUse {
+                tokens,
+                window: Some(window),
+            }),
+        };
+        let mut topic = Followee::new(1, &Arc::new(Notify::new()));
+        fx.say(ONE, "a");
+        fx.look(&mut topic, Some(ONE));
+        assert_eq!(topic.snapshot().using, None);
+
+        answer("b", "claude-opus-5", 620_000);
+        let now = using("claude-opus-5", 620_000, 1_000_000);
+        let events = fx.look(&mut topic, Some(ONE));
+        let [
+            ConversationEvent::Append {
+                blocks,
+                using: told,
+            },
+        ] = &events[..]
+        else {
+            panic!("one append, not {events:?}");
+        };
+        assert_eq!((ids(blocks), told.as_ref()), (vec!["b:0"], Some(&now)));
+        assert_eq!(topic.snapshot().using, Some(now));
+
+        // Not again while they are the same.
+        answer("c", "claude-opus-5", 620_000);
+        let events = fx.look(&mut topic, Some(ONE));
+        let [ConversationEvent::Append { using: None, .. }] = &events[..] else {
+            panic!("one append with no change, not {events:?}");
+        };
+
+        // A compaction says nothing in the conversation.
+        fx.row(
+            ONE,
+            &json!({
+                "type": "system", "subtype": "compact_boundary", "uuid": "d",
+                "compactMetadata": { "preTokens": 620_000, "postTokens": 30_000 },
+            }),
+        );
+        assert_eq!(
+            fx.look(&mut topic, Some(ONE)),
+            [ConversationEvent::Append {
+                blocks: Vec::new(),
+                using: Some(using("claude-opus-5", 30_000, 1_000_000)),
+            }]
+        );
+        // Another conversation has its own.
+        fx.say(TWO, "e");
+        fx.look(&mut topic, Some(TWO));
+        assert_eq!(topic.snapshot().using, None);
     }
 
     #[test]

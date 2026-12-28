@@ -64,7 +64,7 @@ function OnHost({ of, host, state, artifact, version }: OnHostProps) {
         state={state}
         artifact={artifact}
         title={kept?.title ?? 'Artifact'}
-        detail={kept && [kept.sessionTitle, 'Artifact'].filter(Boolean).join(' · ')}
+        facts={kept && [kept.sessionTitle, 'Artifact']}
         shown={version ?? kept?.version ?? null}
         gone={current && !kept}
         onVersions={(shown) => ({ hostId: host.id, artifact, shown })}
@@ -82,7 +82,7 @@ interface ArtifactPagePartsProps {
   artifact: string
   title: string
   /** Whose it is, under its title. */
-  detail: string | null
+  facts: readonly (string | null)[] | null
   /** The version on show, or null while none is known. */
   shown: number | null
   /** It was deleted. */
@@ -94,7 +94,7 @@ interface ArtifactPagePartsProps {
 }
 
 /** An artifact's page, by itself and among those of a session: its header, its version with what can be done with it, and the page itself. */
-export function ArtifactPageParts({ of, host, state, artifact, title, detail, shown, gone, onVersions, onAskForChanges }: ArtifactPagePartsProps) {
+export function ArtifactPageParts({ of, host, state, artifact, title, facts, shown, gone, onVersions, onAskForChanges }: ArtifactPagePartsProps) {
   const styles = useStyles()
   const navigation = useAppNavigation()
   const open = isPublic(useArtifactShares(of), artifact)
@@ -103,7 +103,7 @@ export function ArtifactPageParts({ of, host, state, artifact, title, detail, sh
   return (
     <>
       <Pinned style={styles.head}>
-        <PageHeader title={title} detail={detail} />
+        <PageHeader title={title} facts={facts} />
         {shown !== null && !gone && (
           <View style={styles.bar}>
             <Pressable

@@ -314,6 +314,7 @@ mod tests {
                 .into_iter()
                 .map(|block| ConversationEvent::Append {
                     blocks: vec![block],
+                    using: None,
                 })
                 .collect())
         }
@@ -325,6 +326,7 @@ mod tests {
                 blocks: topic.1.clone(),
                 has_earlier: false,
                 before: None,
+                using: None,
             }
         }
     }

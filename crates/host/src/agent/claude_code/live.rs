@@ -40,16 +40,22 @@
 //! status is something a monitor saw. A monitor's timeout tells no status
 //! either, so one that is not persistent ends by its `timeoutMs`. A
 //! compaction adds to the same file, and loses none of it.
+//!
+//! **The model and the context** are on each answer's row: what its request
+//! read, cached or not, is what the conversation takes, as Claude Code counts
+//! it itself. A `compact_boundary` says what was left of it. No row says how
+//! large the window is ([`super::window`]).
 
 use std::collections::{HashMap, HashSet};
 
 use floti_protocol::channels::sessions::{
-    ArchiveRole, BackgroundTaskKind, BlockBody, ConversationBlock, DiffHunk, EditChange, FileEdit,
-    TodoItem, TodoState,
+    ArchiveRole, BackgroundTaskKind, BlockBody, ContextUse, ConversationBlock, DiffHunk,
+    EditChange, FileEdit, ModelUse, TodoItem, TodoState,
 };
 use serde_json::Value;
 
 use super::history::{TurnRow, row_with, turn_row};
+use super::window::window_of;
 use crate::agent::edits;
 use crate::agent::live::{
     Background, BackgroundLog, BlockChange, Called, LineAt, RecordReader, block, joined_texts,
@@ -88,6 +94,7 @@ pub(super) struct Reader {
     /// The to-dos `TaskCreate` made, each by its id, as they stand now.
     tasks: Vec<(String, TodoItem)>,
     background: BackgroundLog,
+    using: ModelUse,
 }
 
 /// A call with no result yet.
@@ -187,6 +194,51 @@ impl Reader {
         }
     }
 
+    /// Takes the model that gave the answer `value` and what its request read.
+    /// What Claude Code says in a model's place, such as an error, has neither.
+    fn answered_by(&mut self, value: &Value) {
+        let said = |key: &str| value.get("message")?.get(key);
+        let Some(model) = said("model").and_then(Value::as_str) else {
+            return;
+        };
+        if model.starts_with('<') || marked(value, "isApiErrorMessage") {
+            return;
+        }
+        let asked = value.get("requestedModel").and_then(Value::as_str);
+        let read = |key: &str| said("usage")?.get(key)?.as_u64();
+        let context = read("input_tokens").map(|fresh| {
+            let cached = ["cache_creation_input_tokens", "cache_read_input_tokens"]
+                .into_iter()
+                .filter_map(read)
+                .fold(0, u64::saturating_add);
+            let tokens = fresh.saturating_add(cached);
+            ContextUse {
+                tokens,
+                // One that holds more is not the size it is known by.
+                window: window_of(model, asked).filter(|window| tokens <= *window),
+            }
+        });
+        self.using = ModelUse {
+            model: Some(model.to_owned()),
+            context,
+        };
+    }
+
+    /// Takes what a compaction, `value`, left of the context: nothing is known
+    /// of it until the next answer where the row does not say.
+    fn compacted(&mut self, value: &Value) {
+        let left = value
+            .get("compactMetadata")
+            .and_then(|told| told.get("postTokens")?.as_u64());
+        let context = self.using.context.take();
+        self.using.context = left.map(|tokens| ContextUse {
+            tokens,
+            window: context
+                .and_then(|before| before.window)
+                .filter(|window| tokens <= *window),
+        });
+    }
+
     /// Takes the ends the notice `text` tells of: one notice may name several
     /// tasks.
     fn background_told(&mut self, text: &str) {
@@ -217,6 +269,13 @@ impl RecordReader for Reader {
             self.background_told(text);
             return;
         }
+        if value.get("subtype").and_then(Value::as_str) == Some("compact_boundary") {
+            let uuid = value.get("uuid").and_then(Value::as_str);
+            if uuid.is_none_or(|uuid| self.seen.insert(uuid.to_owned())) {
+                self.compacted(&value);
+            }
+            return;
+        }
         let Some(Given {
             row,
             sender,
@@ -232,6 +291,9 @@ impl RecordReader for Reader {
             && !self.seen.insert(queued.to_owned())
         {
             return;
+        }
+        if row.role == ArchiveRole::Assistant {
+            self.answered_by(&value);
         }
         let id = |n: usize| format!("{}:{n}", row.uuid);
         let sent = match sender {
@@ -360,6 +422,10 @@ impl RecordReader for Reader {
 
     fn background(&self) -> Option<Vec<Background>> {
         Some(self.background.running())
+    }
+
+    fn using(&self) -> ModelUse {
+        self.using.clone()
     }
 }
 
@@ -903,6 +969,73 @@ mod tests {
             &mut changes,
         );
         assert!(changes.is_empty());
+    }
+
+    /// An answer of `model`, whose request read `fresh` tokens and two cached
+    /// parts of 1000.
+    fn answer(uuid: &str, model: &str, fresh: u64) -> Value {
+        let mut row = row("assistant", uuid, json!([{ "type": "text", "text": "ok" }]));
+        row["message"]["model"] = json!(model);
+        row["message"]["usage"] = json!({
+            "input_tokens": fresh, "output_tokens": 900,
+            "cache_creation_input_tokens": 1000, "cache_read_input_tokens": 1000,
+        });
+        row
+    }
+
+    #[test]
+    fn the_model_and_context_follow_each_answer_and_a_compaction_but_no_subagent() {
+        let mut reader = Reader::default();
+        let mut after = |row: Value| {
+            read(&mut reader, &[row]);
+            let ModelUse { model, context } = reader.using();
+            (
+                model,
+                context.map(|context| (context.tokens, context.window)),
+            )
+        };
+        let at = |model: &str, tokens: u64, window: Option<u64>| {
+            (Some(model.to_owned()), Some((tokens, window)))
+        };
+        assert_eq!(after(row("user", "u1", json!("hi"))), (None, None));
+        let opus = at("claude-opus-5", 84_000, Some(1_000_000));
+        assert_eq!(after(answer("a1", "claude-opus-5", 82_000)), opus);
+
+        let mut sub = answer("s1", "claude-haiku-4-5", 1);
+        sub["isSidechain"] = json!(true);
+        assert_eq!(after(sub), opus);
+        assert_eq!(after(answer("e1", "<synthetic>", 0)), opus);
+        let mut failed = answer("e2", "claude-opus-5", 0);
+        failed["isApiErrorMessage"] = json!(true);
+        assert_eq!(after(failed), opus);
+
+        let haiku = at("claude-haiku-4-5-20251001", 100_000, Some(200_000));
+        assert_eq!(
+            after(answer("a2", "claude-haiku-4-5-20251001", 98_000)),
+            haiku
+        );
+        // A row copied from before is not the latest.
+        assert_eq!(after(answer("a1", "claude-opus-5", 82_000)), haiku);
+
+        let boundary = |uuid: &str, told: Value| {
+            json!({
+                "type": "system", "subtype": "compact_boundary", "uuid": uuid,
+                "content": "Conversation compacted", "compactMetadata": told,
+            })
+        };
+        assert_eq!(
+            after(boundary("c1", json!({ "postTokens": 9_000 }))),
+            at("claude-haiku-4-5-20251001", 9_000, Some(200_000))
+        );
+        assert_eq!(
+            after(boundary("c2", json!({ "trigger": "auto" }))),
+            (Some("claude-haiku-4-5-20251001".to_owned()), None)
+        );
+        // More than its window is said to hold.
+        assert_eq!(
+            after(answer("a3", "claude-haiku-4-5", 300_000)),
+            at("claude-haiku-4-5", 302_000, None)
+        );
     }
 
     fn queued(uuid: &str, prompt: Value, origin: Value) -> Value {

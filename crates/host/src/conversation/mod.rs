@@ -41,7 +41,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use floti_protocol::channels::sessions::{
     BlockBody, CONVERSATION_BLOCKS, ConversationBlock, ConversationPage, ConversationSnapshot,
-    DiffHunk, EarlierWork, EditChange, FileEdit, ToolState,
+    DiffHunk, EarlierWork, EditChange, FileEdit, ModelUse, ToolState,
 };
 
 use crate::agent::AgentBackend;
@@ -387,6 +387,15 @@ impl Tail {
     /// `None` where it does not say.
     pub fn background(&self) -> Option<Vec<Background>> {
         self.place.as_ref()?.reader.background()
+    }
+
+    /// The model the record says the conversation is on and how full its
+    /// context is, as far as it was read.
+    pub fn using(&self) -> ModelUse {
+        self.place
+            .as_ref()
+            .map(|place| place.reader.using())
+            .unwrap_or_default()
     }
 
     /// Where picture `index` of block `block` is, and the record it is in or

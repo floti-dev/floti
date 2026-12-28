@@ -24,6 +24,7 @@ const isMain = (name: RegExp) => screen.getByRole('button', { name }).className.
 const props = (more: Partial<SessionPanelProps> = {}): SessionPanelProps => ({
   host: 'local',
   session: lead,
+  project: 'cove',
   focused: true,
   view: 'chat',
   terminal: { windowsBuild: null, onClose: vi.fn() },

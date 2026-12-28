@@ -8,6 +8,7 @@ import Animated, {
   withRepeat,
   withTiming
 } from 'react-native-reanimated'
+import { Facts } from '../../components/Facts'
 import { StateDot } from '../../components/Marks'
 import { Text } from '../../components/Text'
 import { useNow } from '../../hosts'
@@ -27,7 +28,7 @@ export function StatusLine({ session }: { session: HostSession }) {
         <StateDot session={session} />
       </View>
       <Text size="secondary" tone="danger" style={styles.text}>
-        {['Stopped on an error', detail].filter(Boolean).join(' · ')}
+        {['Stopped on an error', detail].filter(Boolean).join(': ')}
       </Text>
     </View>
   )
@@ -41,9 +42,7 @@ function Working({ since }: { since: number | null }) {
       <View style={styles.lead}>
         <Turning />
       </View>
-      <Text size="secondary" tone="fgMuted">
-        {since === null ? 'Working' : `Working · ${lasting(now - since)}`}
-      </Text>
+      <Facts size="secondary" facts={['Working', since === null ? null : lasting(now - since)]} />
     </View>
   )
 }

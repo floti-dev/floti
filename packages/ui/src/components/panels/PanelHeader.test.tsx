@@ -10,7 +10,8 @@ const child: PanelSubject = {
   icon: { kind: 'session', backend: 'codex' },
   state: 'waiting',
   owner: 'Clip editor',
-  facts: ['Child session']
+  facts: [],
+  details: ['Child session', 'cove-web']
 }
 
 function show(more: Partial<PanelHeaderProps> = {}) {
@@ -18,20 +19,21 @@ function show(more: Partial<PanelHeaderProps> = {}) {
   return { ...calls, ...render(<PanelHeader subject={child} focused={false} carries="panel-1" {...calls} {...more} />) }
 }
 
-it('names the panel, its state and its parent', () => {
-  show()
-  screen.getByRole('heading', { name: 'Waveform' })
-  screen.getByText('Needs you · Clip editor · Child session')
+it('says a session by its name and state, and the rest of it under the pointer', () => {
+  const { container } = show()
+  const heading = screen.getByRole('heading', { name: 'Waveform' })
+  expect(heading.title).toBe('Waveform\nClip editor, Child session, cove-web')
+  expect([...container.querySelectorAll('[data-fact]')].map((fact) => fact.textContent)).toEqual(['Needs you'])
 })
 
 it('says that an artifact is public, before whose it is', () => {
   show({ subject: { name: 'Costs', icon: { kind: 'artifact' }, owner: 'CI cache', facts: ['Artifact'], isPublic: true } })
-  expect(screen.getByTitle('Public · CI cache · Artifact').textContent).toBe('PublicCI cache · Artifact')
+  expect(screen.getByTitle('CI cache, Artifact').parentElement?.textContent).toBe('PublicCI cache Artifact')
 })
 
 it('says a quiet state to a screen reader only', () => {
   show({ subject: { ...child, state: 'busy' } })
-  screen.getByText('Clip editor · Child session')
+  expect(document.querySelector('[data-fact]')).toBeNull()
   expect(screen.getByText('working').className).toContain('sr-only')
 })
 
@@ -198,7 +200,7 @@ it('draws a plugin’s icon in the header’s own colour, and a web page’s as 
 
 it('says nothing twice: not its name, nor one thing two ways', () => {
   show({ subject: { name: 'notes-app', icon: { kind: 'terminal' }, owner: 'Notes-app', facts: ['Terminal', 'notes-app', 'main', 'main'] } })
-  screen.getByText('Terminal · main')
+  screen.getByTitle('Terminal, main')
 })
 
 it('switches how it shows its thing, beside its name or from a menu in a narrower panel', async () => {

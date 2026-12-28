@@ -570,12 +570,22 @@ screen. What agents read is written for them and is not held to this.
   starting at the line column, which is what makes them read as a break in the
   file rather than as another line of it. Lines **wrap**; a horizontal scrollbar
   per file turns reading a diff into operating one.
+- **Facts** (`Facts`): what is known of a session or of what a panel shows
+  stands on one line, each fact apart by space alone, 12px of it: no dot, bar or
+  other mark between them. One that is not known is left out, never "Unknown".
+  An icon may stand before one, as the branch's does. Where there is no room the
+  longest is cut first, and all of them are in the line's title. A tooltip and
+  an accessible name, which have no space to draw, part them by commas.
 - **A panel's header** (`PanelHeader`): two lines over the panel, 12px taller
   than a strip, with a line under it. From the left: the grip it is dragged by,
   Back and Forward where its contents are replaced (dim with nowhere to go, and
   not in a session, a command or a terminal), the mark of what it is, its name in `text-heading`, and under the name one
   line in `text-secondary` - the state's mark, "Needs you", "Error", "Failed"
   or "Lost" where there is one, `Public` in `warn` on an artifact anybody can open, whose it is ("from CI cache"), then its facts.
+  **A session's header is its name with its state beside it**, on one line: the
+  mark, "Needs you" and its like, and a reported error's message. Whose it is,
+  its agent, project, branch, role and host are in its title.
+
   **Nothing is said twice.** A fact that equals the name or whose it is, or that
   stands in the line already, is left out, whatever its case (`saidOnce`). A
   file's line is `Not saved`, its project, its folder there, its host and its
@@ -1278,9 +1288,8 @@ screen. What agents read is written for them and is not held to this.
   session**, and lists the children that end with it: a 26px row each on
   `surface-raised`, `rounded-raised`, 12.5px `fg`, with the child's dot or
   terminal glyph, its name, and at the end in 12px mono `fg-subtle` its agent
-  and branch ("reviewer · main"; "command · pnpm test" for a command, with the
-  command line cut by an ellipsis where it is longer than the room and the
-  whole line in the row's title). The sentence above the list reads
+  and branch as `Facts` ("command" and the command line for a command, cut by an
+  ellipsis where it is longer than the room and whole in the row's title). The sentence above the list reads
   "Ending it stops the Claude Code session in <folder>. It also ends the 3
   sessions it started:". A child started to outlive its parent is not
   listed: one 12px `fg-muted` sentence under the list says it keeps running.
@@ -1877,7 +1886,7 @@ control is written; a component gets them through `makeStyles`.
   rows lettered in `off`, and they still open. What the tab is for
   is said only while it is empty.
 - **A plugin's page** is a sheet of `surface` from 6 under Floti's header to the
-  foot of the screen, its top corners 22. The header says "Plugin · Host" and has
+  foot of the screen, its top corners 22. The header says the plugin and the host and has
   at most two of the page's own actions; more go in its menu, over Reload page and
   Add to home screen. Until the page has painted, the empty sheet is there, with a
   spinner once it is late. It has the roles as `fitWords` leaves them, and is set
@@ -1904,8 +1913,7 @@ control is written; a component gets them through `makeStyles`.
   "Changed" or "Not sent." and why. A session has one at most, and beside it one
   for what its agent wrote to the user itself, whole, with Reply, which stays
   until the session is opened or the agent writes again. A computer's are one
-  group; its name is beside the agent's where the phone has more than one, "Claude
-  Code · studio".
+  group; its name is beside the agent's where the phone has more than one.
 - **How much of a session is told** is Every response, Only when it needs me or
   Off, chosen in the session's menu, which says what it is now and marks the default. Each computer's default is a row under the
   switch in Settings, and opens a sheet with the levels, a line on sessions that
@@ -1978,6 +1986,11 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
   are 20 in buttons of 32 and stay on its last line as the text grows. Send has the main fill once there is
   something to send, and `fill` while the agent asks, as the answer is then the one
   main action. Commands float over the box. Enter sends and Shift+Enter breaks a line.
+- **Under the box**, in its width, is one line in `text-meta` and `fg-muted`: the
+  model, the project and the branch at the left as `Facts`, and "Context 62%" at
+  the right, whole at any width. From 80% on it is in `warn`, from 90% in
+  `danger`. Where the size of the model's window is not known it is the tokens
+  used, "Context 84k". The phone has the model and the context there.
 - **A request** stands on `fill-faint`, in the side or over the box: who wants to do what, the
   command or the diff, then Allow once and Deny. One that is higher than its room
   has a down mark until its end is in sight.

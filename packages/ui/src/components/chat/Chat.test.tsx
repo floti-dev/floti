@@ -58,7 +58,7 @@ it('opens an edit onto its diff, each line with its number and sign', async () =
   screen.getByText('Diff cut. The whole change is on the computer.')
 })
 
-it('counts an edit�s lines without the side that has none', () => {
+it('counts an edit’s lines without the side that has none', () => {
   const edit = { path: 'a.ts', change: 'changed' as const, added: 2, removed: 0, truncated: false, hunks: [] }
   show({ conversation: talk([{ kind: 'edit', key: 'e', tool: { ...tool('e', 'Edit', ''), edits: [edit] } }]) })
   expect(screen.getByRole('img', { name: '2 lines added, 0 lines removed' }).textContent).toBe('+2')
@@ -241,7 +241,7 @@ it('stops the agent while it works, and says how long it has', async () => {
   vi.useFakeTimers({ toFake: ['Date'], now: 200_000 })
   const { calls } = show({ conversation: talk([said('u1', 'Go')]), status: { state: 'working', since: 15_000 }, stop: 'ready' })
   vi.useRealTimers()
-  screen.getByText('Working · 3m 05s')
+  screen.getByText('3m 05s')
   await press('Stop')
   expect(calls.onStop).toHaveBeenCalledTimes(1)
 })
@@ -269,4 +269,15 @@ it('keeps what was opened while it is away', async () => {
   first.unmount()
   render(<Chat {...props} />)
   screen.getByText('Two ends, one clip.')
+})
+
+it('says under the box which model answers, where, and how full its context is, and leaves out what is not known', () => {
+  const context = { says: 'Context 92%', tone: 'danger' as const }
+  const { rerender } = render(<Chat {...chatProps({ facts: { model: 'Opus 5.6', project: 'cove', branch: 'main', context } })} />)
+  const line = () => document.querySelector('[data-chat-facts]')
+  expect([...(line()?.querySelectorAll('[data-fact]') ?? [])].map((fact) => fact.textContent)).toEqual(['Opus 5.6', 'cove', 'main'])
+  expect(line()?.lastElementChild?.textContent).toBe('Context 92%')
+  expect(line()?.lastElementChild?.className).toContain('text-danger')
+  rerender(<Chat {...chatProps({ facts: { model: null, project: 'cove', branch: null, context: null } })} />)
+  expect(line()?.textContent).toBe('cove')
 })

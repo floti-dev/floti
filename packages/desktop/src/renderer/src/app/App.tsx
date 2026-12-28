@@ -6050,7 +6050,7 @@ change(closePage)
               panel: id,
               name: subject.name,
               icon: subject.icon,
-              what: subject.facts[0] ?? "",
+              what: (subject.details ?? subject.facts)[0] ?? "",
               isPublic: subject.isPublic,
             },
           ];
@@ -6084,6 +6084,7 @@ change(closePage)
         key={paneId(ref)}
         host={host}
         session={record}
+        project={projectNameOn(host, record.projectPath ?? record.cwd)}
         focused={focused}
         view={sessionViews.viewOf(host, record)}
         terminal={{

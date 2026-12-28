@@ -7,6 +7,7 @@ import { commandInRow } from '../hosts/asking'
 import { doingOf, rowSays } from '../session/agents'
 import { headingOf, wantsLine } from '../session/prompt'
 import { control, makeStyles, space, type } from '../theme'
+import { Facts } from './Facts'
 import { BackendMark, Icon } from './Icon'
 import { glyphTone, StateDot } from './Marks'
 import { RowAnswers } from './RowAnswers'
@@ -35,7 +36,6 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
   const { host, session, live, child, startedBy } = row
   const small = child !== false
   const isCommand = session.command !== null
-  const place = [folderName(session.folder), session.branch].filter((part) => part !== null).join(' · ')
   const wants = session.prompt ? wantsLine(session.prompt) : null
   const waitsOn = session.detail !== null && session.state === 'waiting' ? waitsOnLine(session.detail) : session.detail
   const detail = wants ?? waitsOn
@@ -99,9 +99,7 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
             </View>
             {!small && (
               <View style={styles.where}>
-                <Text size="small" tone="fgMuted" numberOfLines={1} style={styles.place}>
-                  {startedBy === null ? place : `for ${startedBy}`}
-                </Text>
+                <Facts size="small" facts={startedBy === null ? [folderName(session.folder), session.branch] : [`for ${startedBy}`]} />
                 {namesHost && (
                   <Text size="small" tone={pressed ? 'fgMuted' : 'fgSubtle'} numberOfLines={1} style={styles.host}>
                     {host.name}
@@ -162,7 +160,6 @@ const useStyles = makeStyles(({ fills }) => ({
   name: { flexShrink: 1 },
   title: { flex: 1, minWidth: 0 },
   where: { flexDirection: 'row', gap: 9 },
-  place: { flexShrink: 1 },
   // A long folder is cut before the computer's name is.
   host: { flexShrink: 0, maxWidth: '60%' },
   asked: { gap: 5, paddingTop: space.sm },

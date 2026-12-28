@@ -118,6 +118,9 @@
 //                its prompt as `/wait` does and y carries it out. Each is
 //                logged in `actions` as `{ kind, target, answer, outcome, asked }`,
 //                the outcome `ran`, `refused`, `allowed` or `declined`.
+//   /uses <tokens> [model]  a turn whose answer, and every one after it, says
+//                 its request read that many tokens, by that model
+//   /compact      its context is compacted to a tenth, as its transcript says
 //   /todo <text>  a turn that marks its last to-do done and starts one named
 //                <text>, recorded as TaskCreate and TaskUpdate calls
 //   /busy <ms>   report status "busy" for that long, or until Escape
@@ -1100,14 +1103,36 @@ function recordPrompt(text) {
   recordRow('assistant', [{ type: 'text', text: `You said: ${text}` }])
 }
 
+/** `/compact`: what the transcript says of a compaction. */
+function compact() {
+  const preTokens = using.tokens
+  using.tokens = Math.round(preTokens / 10)
+  const row = {
+    type: 'system',
+    subtype: 'compact_boundary',
+    uuid: randomUUID(),
+    sessionId,
+    cwd,
+    timestamp: new Date().toISOString(),
+    content: 'Conversation compacted',
+    compactMetadata: { trigger: 'manual', preTokens, postTokens: using.tokens }
+  }
+  mkdirSync(dirname(transcriptFile), { recursive: true })
+  appendFileSync(transcriptFile, JSON.stringify(row) + '\n')
+  answer('Compacted')
+}
+
+/** What each answer says of its model and of what its request read. */
+const using = { model: 'claude-opus-5', tokens: 10 }
+
 /**
  * One row of the conversation's transcript, as the CLI writes one. The row of
  * a tool's result holds what the tool answered in `toolUseResult` too.
  */
 function recordRow(role, content, toolUseResult) {
   const answered = {
-    model: 'claude-opus-5',
-    usage: { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
+    model: using.model,
+    usage: { input_tokens: using.tokens, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
   }
   const row = {
     type: role,
@@ -1677,6 +1702,13 @@ function run(line) {
     return
   }
   if (command === '/act') return act(line.trim().slice('/act'.length).trim())
+  if (command === '/uses') {
+    using.tokens = Number(arg)
+    using.model = line.trim().split(/\s+/)[2] ?? using.model
+    recordPrompt(line)
+    return answer(`You said: ${line}`)
+  }
+  if (command === '/compact') return compact()
   if (command === '/todo') return todo(line.trim(), line.trim().slice('/todo'.length).trim())
   if (command === '/task') {
     const [, verb, ...words] = line.trim().split(/\s+/)

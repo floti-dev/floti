@@ -33,6 +33,7 @@ fn snapshot(blocks: Vec<ConversationBlock>) -> ConversationSnapshot {
         blocks,
         has_earlier: false,
         before: None,
+        using: None,
     }
 }
 
@@ -69,6 +70,7 @@ fn a_short_conversation_and_what_comes_after_are_told_as_they_are() {
     assert_eq!(state(SessionConversation::NAME, short.clone()), short);
     let more = to_payload(&ConversationEvent::Append {
         blocks: (0..40).map(said).collect(),
+        using: None,
     })
     .unwrap();
     assert_eq!(event(SessionConversation::NAME, &more), more);

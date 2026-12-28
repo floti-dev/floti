@@ -42,6 +42,8 @@ export interface SidebarSession {
   project: string
   /** The computer it runs on, or null while there is only one. */
   computer: string | null
+  /** The other device a terminal was opened from. */
+  openedBy?: string | undefined
   kind: 'agent' | 'command' | 'terminal' | 'panel'
   /** What a row of kind `panel` shows. */
   icon?: PanelIcon | undefined

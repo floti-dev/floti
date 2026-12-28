@@ -40,7 +40,7 @@ export function ArtifactPage({ runtime, host, state, panel, panels, goTo, page, 
           state={state}
           artifact={artifact.id}
           title={nameOf(panel)}
-          detail={placeOf(panel)}
+          facts={placeOf(panel)}
           shown={version ?? artifact.version}
           gone={false}
           onVersions={(shown) => ({ hostId: host.id, artifact: artifact.id, shown, page: { ...page, panel: key } })}

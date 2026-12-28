@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { FlatList, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
 import { useKeyboardState } from 'react-native-keyboard-controller'
+import { Facts } from '../components/Facts'
 import { BackendMark, Icon } from '../components/Icon'
 import { Search } from '../components/Search'
 import { Text } from '../components/Text'
@@ -11,6 +12,8 @@ export interface Option<T> {
   readonly value: T
   readonly name: string
   readonly detail?: string
+  /** In its place, what is known of it, a fact each. */
+  readonly facts?: readonly (string | null)[]
   /** The program whose mark stands before it. */
   readonly backend?: string
   /** It cannot be chosen, for the reason in `detail`. */
@@ -29,11 +32,12 @@ export function Options<T extends string | number | null>({ options, chosen, onC
   const { height } = useWindowDimensions()
   return (
     <ScrollView nestedScrollEnabled style={[styles.options, { maxHeight: height * 0.6 }]} contentContainerStyle={styles.list}>
-      {options.map(({ value, name, detail, backend, off = false }) => (
+      {options.map(({ value, name, detail, facts, backend, off = false }) => (
         <OptionRow
           key={String(value)}
           name={name}
           detail={detail}
+          facts={facts}
           backend={backend}
           off={off}
           chosen={value === chosen}
@@ -47,6 +51,7 @@ export function Options<T extends string | number | null>({ options, chosen, onC
 interface OptionRowProps {
   name: string
   detail?: string | undefined
+  facts?: readonly (string | null)[] | undefined
   mono?: boolean
   backend?: string | undefined
   off?: boolean
@@ -54,7 +59,7 @@ interface OptionRowProps {
   onPress: () => void
 }
 
-function OptionRow({ name, detail, mono = false, backend, off = false, chosen, onPress }: OptionRowProps) {
+function OptionRow({ name, detail, facts, mono = false, backend, off = false, chosen, onPress }: OptionRowProps) {
   const styles = useStyles()
   return (
     <Pressable
@@ -78,6 +83,7 @@ function OptionRow({ name, detail, mono = false, backend, off = false, chosen, o
             {detail}
           </Text>
         )}
+        {facts !== undefined && <Facts size="small" facts={facts} />}
       </View>
       {chosen && <Icon name="check" size={18} tone={off ? 'off' : 'accent'} />}
     </Pressable>

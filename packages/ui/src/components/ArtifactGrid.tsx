@@ -5,6 +5,7 @@ import { useOwnWindow } from '../lib/ownWindow'
 import { formatAgo } from '../lib/time'
 import { Button } from './Button'
 import { EmptyState } from './EmptyState'
+import { Facts } from './Facts'
 import { Search } from './Field'
 import { agentCliName, ArtifactIcon, BackendIcon, CaretIcon } from './icons'
 import { Menu } from './Menu'
@@ -39,8 +40,7 @@ const ORDERS = [
 ] as const
 type Order = (typeof ORDERS)[number]['id']
 
-const madeWith = ({ backend, sessionTitle }: KeptArtifact, host: string | null): string =>
-  [agentCliName(backend), sessionTitle, host].filter((part) => part !== null && part !== '').join(' · ')
+const madeWith = ({ backend, sessionTitle }: KeptArtifact, host: string | null): (string | null)[] => [agentCliName(backend), sessionTitle, host]
 
 const COMPARE: Record<Order, (a: KeptArtifact, b: KeptArtifact) => number> = {
   newest: (a, b) => b.updatedAt.localeCompare(a.updatedAt),
@@ -53,7 +53,7 @@ function found(artifacts: readonly GridArtifact[], query: string, order: Order):
   const words = query.toLowerCase().split(/\s+/).filter((word) => word !== '')
   return artifacts
     .filter(({ artifact, host }) => {
-      const text = `${artifact.title}\n${artifact.summary}\n${madeWith(artifact, host)}`.toLowerCase()
+      const text = `${artifact.title}\n${artifact.summary}\n${madeWith(artifact, host).join(' ')}`.toLowerCase()
       return words.every((word) => text.includes(word))
     })
     .sort((a, b) => COMPARE[order](a.artifact, b.artifact) || a.key.localeCompare(b.key))
@@ -193,9 +193,7 @@ function Tile({ tile, onShown, onOpen }: { tile: GridArtifact } & Pick<ArtifactG
         </span>
         <span className="mt-1 flex items-center gap-1.5 text-secondary text-fg-muted">
           <BackendIcon backend={artifact.backend} width={13} height={13} className="shrink-0" />
-          <span title={by} className="min-w-0 truncate">
-            {by}
-          </span>
+          <Facts facts={by} />
         </span>
       </button>
     </li>

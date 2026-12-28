@@ -2,6 +2,7 @@ import { Keyboard, Platform, Pressable, Vibration, View } from 'react-native'
 import type { GroupInHome } from '../hosts/groups'
 import { useAppNavigation } from '../navigation/types'
 import { control, makeStyles, space, type } from '../theme'
+import { Facts } from './Facts'
 import { Icon } from './Icon'
 import { STATE_WORDS, StateDot } from './Marks'
 import { TAP } from './SessionRow'
@@ -13,12 +14,12 @@ const WAITING = { state: 'waiting' } as const
 export function GroupRow({ row: { host, group, sessions, needsYou, live }, namesHost }: { row: GroupInHome; namesHost: boolean }) {
   const styles = useStyles()
   const navigation = useAppNavigation()
-  const detail = [...(sessions.length > 0 ? sessions : ['No sessions']), ...(namesHost ? [host.name] : [])].join(' · ')
+  const facts = [sessions.length > 0 ? sessions.join(', ') : 'No sessions', ...(namesHost ? [host.name] : [])]
   const openMenu = () => navigation.navigate('GroupMenu', { hostId: host.id, group: group.id })
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[group.name, 'group', detail, needsYou && STATE_WORDS.waiting, !live && 'as it was'].filter(Boolean).join(', ')}
+      accessibilityLabel={[group.name, 'group', ...facts, needsYou && STATE_WORDS.waiting, !live && 'as it was'].filter(Boolean).join(', ')}
       accessibilityActions={[{ name: 'longpress', label: 'Open the group’s menu' }]}
       onAccessibilityAction={openMenu}
       onPress={() => {
@@ -40,9 +41,7 @@ export function GroupRow({ row: { host, group, sessions, needsYou, live }, names
         <Text size="strong" numberOfLines={1}>
           {group.name}
         </Text>
-        <Text size="small" tone="fgMuted" numberOfLines={1}>
-          {detail}
-        </Text>
+        <Facts size="small" facts={facts} />
       </View>
       {needsYou && (
         <View style={styles.needs}>

@@ -16,6 +16,7 @@ import { formatAge, formatMoment } from "../lib/time";
 import { AgentTag } from "./AgentTag";
 import { Button } from "./Button";
 import { Chip } from "./Chip";
+import { Facts } from "./Facts";
 import { IconButton } from "./IconButton";
 import { agentCliName, BranchIcon, CloseIcon, GlobeIcon, PlugIcon, TerminalIcon } from "./icons";
 import { Overlay } from "./Overlay";
@@ -101,11 +102,10 @@ export function SessionDetails(props: SessionDetailsProps): JSX.Element {
         <StateMark state={state} size={14} />
         <h2 className="min-w-0 truncate text-title text-fg">{name}</h2>
         {role !== undefined && <AgentTag name={role} />}
-        <span className="min-w-0 flex-1 truncate text-secondary text-fg-muted" title={status ?? undefined}>
-          {[SESSION_STATE_LABEL[state], status, record === null && background === null ? "outside Floti" : null, background === null ? null : BACKGROUND_LABEL, computer]
-            .filter((part) => part !== null)
-            .join(" · ")}
-        </span>
+        <Facts
+          facts={[SESSION_STATE_LABEL[state], status, record === null && background === null ? "outside Floti" : null, background === null ? null : BACKGROUND_LABEL, computer]}
+          className="flex-1 text-secondary text-fg-muted"
+        />
         {live !== null && background !== null && (
           <BackgroundActions session={live} onOpen={onOpenBackground} onStop={onStopBackground} />
         )}
@@ -114,7 +114,7 @@ export function SessionDetails(props: SessionDetailsProps): JSX.Element {
         </IconButton>
       </header>
       <div ref={bodyRef} tabIndex={-1} data-details-body className="flex min-h-0 flex-col gap-5 overflow-y-auto px-4 py-4">
-        <Facts>
+        <FactGrid>
           {record?.title !== undefined && record.title !== name && (
             <Fact label="Title">
               <span className="text-secondary text-fg-muted">{record.title}</span>
@@ -172,7 +172,7 @@ export function SessionDetails(props: SessionDetailsProps): JSX.Element {
               <span className={cn(MACHINE, "truncate select-text")}>{conversation}</span>
             </Fact>
           )}
-        </Facts>
+        </FactGrid>
         {record?.launchedAs !== undefined && (
           <Group label="Launch">
             <LaunchedAsList record={record} launched={record.launchedAs} profileNames={profileNames} />
@@ -330,13 +330,14 @@ function LaunchedAsList({
       false,
     ],
     ["Profile", profile, false],
-    ["Model · effort", `${launched.model ?? "default"} · ${launched.effort ?? "default"}`, true],
+    ["Model", launched.model ?? "default", true],
+    ["Effort", launched.effort ?? "default", true],
     [
       "Permissions",
       record.permissionMode === undefined ? "Default" : PERMISSION_WORDS[record.permissionMode],
       false,
     ],
-    ["Tools", rules.length === 0 ? "none" : rules.join(" · "), true],
+    ["Tools", rules.length === 0 ? "none" : rules.join(", "), true],
     ["Worktree", launched.worktree ? "a worktree Floti made for it" : "none", false],
   ];
   return (
@@ -356,7 +357,7 @@ function LaunchedAsList({
   );
 }
 
-function Facts({ children }: { children: ReactNode }): JSX.Element {
+function FactGrid({ children }: { children: ReactNode }): JSX.Element {
   return (
     // The container is the wrapper and the query is on the grid inside it: an
     // element cannot query the container it declares, which is the mistake this
@@ -463,8 +464,7 @@ function Ports({
               </span>
               <span className="min-w-0 flex-1 truncate font-mono text-meta text-fg-muted">
                 {port.process}
-                <span className="text-fg-subtle">
-                  {" · "}
+                <span className="ml-2 text-fg-subtle">
                   {forwards?.forwarded.has(port.port) === true
                     ? `localhost:${String(forwards.forwarded.get(port.port))}`
                     : String(port.pid)}

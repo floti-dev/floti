@@ -78,6 +78,7 @@ export const chatProps = (more: Partial<ChatProps> = {}): ChatProps => ({
   outbox: EMPTY,
   commands: [],
   takesPictures: true,
+  facts: { model: null, project: null, branch: null, context: null },
   status: null,
   stop: null,
   request: null,

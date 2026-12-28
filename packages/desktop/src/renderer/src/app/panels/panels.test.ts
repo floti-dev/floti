@@ -27,18 +27,19 @@ describe('a session’s header', () => {
       icon: { kind: 'session', backend: 'codex' },
       state: 'busy',
       owner: null,
-      facts: ['Codex', 'floti', 'main', 'reviewer', 'build-box']
+      facts: [],
+      details: ['Codex', 'floti', 'main', 'reviewer', 'build-box']
     })
   })
 
   it('says whose a child is, and that a command is one', () => {
     const child = record({ parentId: 9, parentName: 'lead' })
-    expect(sessionSubject(child, now({ message: 'No network' }), place)).toMatchObject({ owner: 'lead', facts: ['No network', 'Child session', 'floti'] })
-    expect(sessionSubject({ ...child, command: 'pnpm test' }, now(), place)).toMatchObject({ icon: { kind: 'command' }, owner: 'lead', facts: ['Command', 'floti'] })
+    expect(sessionSubject(child, now({ message: 'No network' }), place)).toMatchObject({ owner: 'lead', facts: ['No network'], details: ['Child session', 'floti'] })
+    expect(sessionSubject({ ...child, command: 'pnpm test' }, now(), place)).toMatchObject({ icon: { kind: 'command' }, owner: 'lead', details: ['Command', 'floti'] })
   })
 
   it('says a session the restore offer has by its name and project', () => {
-    expect(lostSubject({ name: 'cove-web' }, 'floti')).toMatchObject({ name: 'cove-web', state: 'lost', facts: ['floti'] })
+    expect(lostSubject({ name: 'cove-web' }, 'floti')).toMatchObject({ name: 'cove-web', state: 'lost', details: ['floti'] })
   })
 
   it('says a session its host lost is lost', () => {

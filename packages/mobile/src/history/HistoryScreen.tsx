@@ -4,6 +4,7 @@ import { Keyboard, Pressable, SectionList, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Button } from '../components/Button'
 import { Empty } from '../components/Empty'
+import { Facts } from '../components/Facts'
 import { BackendMark } from '../components/Icon'
 import { Loading } from '../components/Loading'
 import { WIDEST } from '../components/Page'
@@ -159,14 +160,7 @@ const PastRow = memo(function PastRow({ session, hostName, age, search, onOpen }
           {name}
         </Text>
         <View style={styles.where}>
-          <Text size="small" tone="fgMuted" numberOfLines={1} style={styles.place}>
-            {folderName(folder)}
-            {hostName !== null && (
-              <Text size="small" tone="fgSubtle">
-                {` · ${hostName}`}
-              </Text>
-            )}
-          </Text>
+          <Facts size="small" facts={[folderName(folder), hostName]} style={styles.place} />
           <Text size="small" tone="fgSubtle">
             {age}
           </Text>

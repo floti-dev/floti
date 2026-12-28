@@ -1,5 +1,5 @@
 import type { SessionPrompt } from '@floti/core/chat'
-import type { Command, ConversationView, Drawn, OutboxView, PictureOf, PromptState, Published, Revealing, Shown, StopStanding, Store } from '@floti/core/chat'
+import type { Command, ContextFacts, ConversationView, Drawn, OutboxView, PictureOf, PromptState, Published, Revealing, Shown, StopStanding, Store } from '@floti/core/chat'
 import type { ChatPlace } from './place'
 import type { SideActs, SideHolds } from './side/sections'
 
@@ -17,6 +17,15 @@ export interface ChatPictures {
 
 /** What the session is doing, under what was said. */
 export type ChatStatus = { readonly state: 'working'; readonly since: number | null } | { readonly state: 'error'; readonly says: string | null }
+
+/** What is said under the message box. Each is null where it is not known. */
+export interface ChatFacts {
+  /** The model that answers, as people call it. */
+  readonly model: string | null
+  readonly project: string | null
+  readonly branch: string | null
+  readonly context: ContextFacts | null
+}
 
 /** A child session the user can go to. */
 export interface ChatChild {
@@ -74,6 +83,7 @@ export interface ChatProps {
   /** The commands the session takes. */
   commands: readonly Command[]
   takesPictures: boolean
+  facts: ChatFacts
   status: ChatStatus | null
   /** Where Stop stands, or null where there is nothing to stop. */
   stop: StopStanding | null

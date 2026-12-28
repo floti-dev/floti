@@ -75,10 +75,10 @@ const group = (name: string): HTMLElement => screen.getByRole('region', { name }
 it('has a session’s launch, its processes and the ports they listen on', () => {
   show({ profileNames: new Map([[4, 'Work']]), computer: 'build-box', status: 'permission prompt' })
   screen.getByRole('dialog', { name: 'Details of shop' })
-  screen.getByText('idle · permission prompt · build-box', { exact: false })
+  screen.getByTitle('idle, permission prompt, build-box')
   expect(within(group('Launch')).getByText('Work')).toBeTruthy()
   expect(group('Launch').textContent).toContain('C:\\agents\\reviewer.md')
-  expect(group('Launch').textContent).toContain('floti-browser · disallowed Bash(rm:*)')
+  expect(group('Launch').textContent).toContain('floti-browser, disallowed Bash(rm:*)')
   expect(group('Command line').textContent).toContain('claude -n shop')
   expect(within(group('Processes')).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
     'claude.exe300claude',
@@ -118,7 +118,7 @@ it('opens a port of another computer’s session, says where it is forwarded, an
 
 it('has what is known of a session outside Floti', () => {
   show({ record: null, live: LIVE, resources: null })
-  screen.getByText('idle · outside Floti')
+  screen.getByTitle('idle, outside Floti')
   screen.getByText('5100')
   screen.getByText('C:\\work\\api')
   expect(screen.queryByRole('region', { name: 'Ports' })).toBeNull()

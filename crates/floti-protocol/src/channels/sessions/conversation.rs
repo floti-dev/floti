@@ -149,6 +149,38 @@ pub struct ConversationSnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub before: Option<EarlierWork>,
+    /// The model it is on and how full its context is. Left out while nothing
+    /// is known of either, and by a host before protocol 4.38.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub using: Option<ModelUse>,
+}
+
+/// The model a conversation is on and what it holds of its context, as the
+/// agent last recorded them. What is not known is left out. Added in 4.38.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelUse {
+    /// The model by the id the agent records.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub context: Option<ContextUse>,
+}
+
+/// How much of its context window a conversation takes. Added in 4.38.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextUse {
+    #[ts(type = "number")]
+    pub tokens: u64,
+    /// The window's size in tokens, where the agent says it or its model is
+    /// known to have it. Left out otherwise: a share is never guessed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub window: Option<u64>,
 }
 
 /// What a part of a conversation came to, for a client that has not read it.
@@ -167,8 +199,16 @@ pub struct EarlierWork {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(tag = "event", rename_all = "camelCase")]
 pub enum ConversationEvent {
-    /// New blocks, in order, after every one before them.
-    Append { blocks: Vec<ConversationBlock> },
+    /// New blocks, in order, after every one before them. There are none
+    /// where only `using` changed.
+    Append {
+        blocks: Vec<ConversationBlock>,
+        /// The model and context as they are now, whole, where they changed.
+        /// Added in 4.38.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        using: Option<ModelUse>,
+    },
     /// A block changed: a tool call's result arrived. The block may be one
     /// from before the snapshot.
     Update { block: ConversationBlock },

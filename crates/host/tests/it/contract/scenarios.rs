@@ -576,7 +576,12 @@ impl Reader {
     fn take(&mut self, event: ConversationEvent) {
         let blocks = &mut self.conversation.blocks;
         match event {
-            ConversationEvent::Append { blocks: new } => blocks.extend(new),
+            ConversationEvent::Append { blocks: new, using } => {
+                blocks.extend(new);
+                if using.is_some() {
+                    self.conversation.using = using;
+                }
+            }
             ConversationEvent::Update { block } => {
                 let held = blocks.iter_mut().find(|held| held.id == block.id);
                 *held.expect("a block given before") = block;

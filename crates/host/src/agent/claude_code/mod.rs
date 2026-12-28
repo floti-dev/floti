@@ -28,6 +28,7 @@ mod overlay;
 mod prompts;
 mod sign_in;
 mod status;
+mod window;
 
 #[cfg(test)]
 mod tests;

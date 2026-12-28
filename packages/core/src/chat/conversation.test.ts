@@ -52,6 +52,24 @@ const changedBefore = (path: string, added: number) => ({
   todos: [{ text: 'Old', state: 'now' as const }]
 })
 
+it('follows the model and its context, which change with what is said or alone', () => {
+  const { conversation, rows } = open()
+  const using = () => conversation.using.get()
+  expect(using()).toBeNull()
+  const first = { model: 'claude-opus-5', context: { tokens: 10, window: 100 } }
+  conversation.snapshot(ready([user('u1')], { using: first }))
+  expect(using()).toEqual(first)
+  conversation.event({ event: 'append', blocks: [says('a1')] })
+  expect(using()).toEqual(first)
+  const next = { model: 'claude-sonnet-5', context: { tokens: 4 } }
+  conversation.event({ event: 'append', blocks: [], using: next })
+  expect(using()).toEqual(next)
+  expect(rows()).toEqual(['u1', 'a1'])
+  // An older host, or another conversation, says nothing of it.
+  conversation.event({ event: 'reset', snapshot: ready([]) })
+  expect(using()).toBeNull()
+})
+
 describe('what a conversation came to', () => {
   const lines = (conversation: Conversation) => conversation.work.get().edits.map(({ path, added }) => `${path} ${added}`)
 
