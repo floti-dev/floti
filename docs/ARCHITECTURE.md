@@ -377,6 +377,12 @@ host up:
   (`ports.ts`), so its rules are tested by stepping a clock. One `HostRuntime`
   for each host owns its connection and everything asked through it. The
   screens read its stores and never call the core.
+- A slow link carries one thing after another, so `channels.ts` asks in turn:
+  what the session list is made of, then what the page on show follows, then the
+  chats of the pages beside it, and last what no page may show.
+- A connection is slow while something still comes by it, and dead once it is
+  silent. Every limit on one counts how long nothing has come (`heard.rs` in the
+  core, `Link.quiet` in the runtime), with 90 s at most until the welcome.
 - `src/native` is what is passed in: the core, the OS's secure storage, files,
   and the phone's network and app state.
 - `modules/push` is Android's notifications, in Kotlin, and `src/notify` their
@@ -494,6 +500,9 @@ publishing, port mapping or metrics. `crates/host/src/route` is the host's:
 - What must hold on both is in SECURITY.md.
 - A lost relay, another network and a computer that slept are iroh's to recover
   from; an endpoint that could not be opened is tried again every 15 s.
+- The phone keeps which relay led to a host last, which is no secret, and dials
+  it first. The others come in once it is late or fails. A host the route led to
+  last has the route tried at once, beside its plain address.
 - An end that falls silent is let go after 30 s by the other. On a phone whose
   processor sleeps longer than that, the watch's next wake finds the connection
   dead and makes another, as for any lost one. Nothing is kept awake for the

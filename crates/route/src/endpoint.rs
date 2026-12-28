@@ -87,12 +87,28 @@ pub fn trust(connection: &Connection) {
     connection.set_receive_window(VarInt::MAX);
 }
 
+/// What an endpoint finds out about the relays by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Asks {
+    /// Which of them is nearest, over HTTPS too: a host has to join one
+    /// wherever it is.
+    Https,
+    /// What QUIC tells of them. A phone goes to the relay its host is at,
+    /// however near another is, and asking each is much for a slow link.
+    Little,
+}
+
 /// What both ends are bound with.
-pub(crate) fn builder(relays: Vec<RelayUrl>, transport: QuicTransportConfigBuilder) -> Builder {
+pub(crate) fn builder(
+    relays: Vec<RelayUrl>,
+    transport: QuicTransportConfigBuilder,
+    asks: Asks,
+) -> Builder {
     let here = relays.iter().all(on_this_computer);
     let mut report = NetReportConfig::default();
     // It would ask a page of the relay's over plain HTTP.
     report.captive_portal_check = false;
+    report.https_probes = asks == Asks::Https;
     let builder = Endpoint::builder(presets::Minimal)
         .relay_mode(RelayMode::custom(relays))
         .dns_resolver(names::system())
@@ -136,7 +152,7 @@ pub async fn bind_host(key: &[u8; 32], relays: &[String]) -> Result<Host, String
     let transport = transport()
         .max_concurrent_bidi_streams(VarInt::from_u32(1))
         .receive_window(VarInt::from_u32(STRANGERS_WINDOW));
-    let endpoint = builder(relays, transport)
+    let endpoint = builder(relays, transport, Asks::Https)
         .secret_key(SecretKey::from_bytes(key))
         .alpns(vec![
             RouteWire::PROTOCOL.to_vec(),

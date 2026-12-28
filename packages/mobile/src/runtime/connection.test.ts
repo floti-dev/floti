@@ -325,6 +325,43 @@ test('on resume, a dead connection gives way to the one being made', async () =>
   expect(state().state).toBe('online')
 })
 
+test('on resume, a slow connection has twice its last round trip before another is begun', async () => {
+  for (const [welcome, headStart] of [
+    [50, 250],
+    [700, 1_400],
+    [9_000, 2_000]
+  ] as const) {
+    const { world, connector, clock } = begin()
+    world.link.times = { welcome }
+    await world.link.succeed()
+    connector.phoneChanged({ inFront: false, network: WIFI })
+    connector.phoneChanged({ inFront: true, network: WIFI })
+    await clock.step(headStart - 1)
+    expect(world.links).toHaveLength(1)
+    await clock.step(1)
+    expect(world.links).toHaveLength(2)
+  }
+})
+
+test('on resume, a connection by which something still comes is kept until it is silent', async () => {
+  const { world, clock, first } = await resumed()
+  let last = clock.now()
+  first.quietFor = () => clock.now() - last
+  for (let asked = 0; asked < 4; asked++) {
+    await clock.step(200)
+    last = clock.now()
+    first.probes[asked]?.(false)
+    await settle()
+  }
+  expect(first.probes).toHaveLength(5)
+  expect(world.links).toHaveLength(1)
+  await clock.step(5_000)
+  expect(world.links).toHaveLength(2)
+  first.probes[4]?.(false)
+  await settle()
+  expect(first.closed).toBe(true)
+})
+
 test('on resume, a new connection that fails leaves the old one to answer', async () => {
   const { world, clock, state, first } = await resumed()
   await clock.step(250)

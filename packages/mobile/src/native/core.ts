@@ -15,6 +15,7 @@ import {
   ConnectionState_Tags,
   OutOfDate,
   type HostCode as CoreCode,
+  type LastWay,
   Reach,
   readCode as readThere,
   RequestError,
@@ -108,7 +109,13 @@ function listenerOf(events: LinkEvents): ConnectionListener {
   }
 }
 
-function madeOf({ pins, fingerprints, flotiPath, welcomeJson }: Connected): { welcome: Welcome; known: KnownHost } {
+/** The way that led to a host last, as the core takes it. */
+function lastOf(known: KnownHost | null): LastWay {
+  const { byRoute = false, relay } = known?.way ?? {}
+  return { byRoute, relay: relay?.url, relayMs: relay?.ms }
+}
+
+function madeOf({ pins, fingerprints, flotiPath, welcomeJson, way }: Connected): { welcome: Welcome; known: KnownHost } {
   const welcome = JSON.parse(welcomeJson) as Welcome
   return {
     welcome,
@@ -116,6 +123,10 @@ function madeOf({ pins, fingerprints, flotiPath, welcomeJson }: Connected): { we
       sshHostKey: pins.sshHostKey ?? null,
       flotiHostKey: pins.flotiHostKey ?? '',
       flotiPath: flotiPath ?? null,
+      way: {
+        byRoute: way.byRoute,
+        ...(way.relay !== undefined && { relay: { url: way.relay, ms: way.relayMs ?? 0 } })
+      },
       facts: {
         sshHostKey: fingerprints.sshHostKey ?? null,
         flotiHostKey: fingerprints.flotiHostKey,
@@ -150,7 +161,8 @@ class CoreLink implements Link {
             sshHostKey: this.known?.sshHostKey ?? this.first.sshHostKey ?? undefined,
             flotiHostKey: this.known?.flotiHostKey ?? this.first.code?.flotiHostKey
           },
-          hostId: this.host.id
+          hostId: this.host.id,
+          last: lastOf(this.known)
         },
         signer,
         listenerOf(this.events)
@@ -241,6 +253,14 @@ class CoreLink implements Link {
     } catch (error) {
       throw requestFailed(error)
     }
+  }
+
+  received(): number {
+    return Number(this.#connection?.received().bytes ?? 0)
+  }
+
+  quiet(): number {
+    return Number(this.#connection?.received().quietMs ?? 0)
   }
 
   relayed(): boolean {

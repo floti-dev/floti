@@ -5,6 +5,12 @@ import type { ChannelListener, EventChannel } from './types'
 
 const link = () => new FakeLink(HOST, null, { loggedIn() {}, closed() {} }, { sshHostKey: null, code: null })
 
+/** Moves `channels` to a link whose session list has come. */
+function carryOver(channels: Channels, to: FakeLink): void {
+  channels.carryOver(to)
+  channels.listed()
+}
+
 function listener() {
   const told: unknown[] = []
   const heard: ChannelListener<EventChannel> = {
@@ -21,11 +27,11 @@ test('what is followed offline begins with a connection, and again with the next
   const { told, heard } = listener()
   channels.follow('session:conversation', { hostSessionId: 4 }, heard)
   const [first, second] = [link(), link()]
-  channels.carryOver(first)
+  carryOver(channels, first)
   first.subscriber('session:conversation').snapshot('one')
   channels.carryOver(null)
   first.subscriber('session:conversation').ended(null)
-  channels.carryOver(second)
+  carryOver(channels, second)
   first.subscriber('session:conversation').event('late')
   second.subscriber('session:conversation').snapshot('two')
   expect(second.followed[0]?.key).toEqual({ hostSessionId: 4 })
@@ -39,9 +45,9 @@ test('a channel without a state says it missed events after a reconnect', () => 
   const channels = new Channels()
   const { told, heard } = listener()
   channels.follow('session:exit', null, heard)
-  channels.carryOver(link())
+  carryOver(channels, link())
   expect(told).toEqual([])
-  channels.carryOver(link())
+  carryOver(channels, link())
   expect(told).toEqual(['missed'])
 })
 
@@ -50,9 +56,9 @@ test('a refused channel is told once and not asked for again', () => {
   const { told, heard } = listener()
   channels.follow('session:exit', null, heard)
   const [first, second] = [link(), link()]
-  channels.carryOver(first)
+  carryOver(channels, first)
   first.subscriber('session:exit').ended('not served')
-  channels.carryOver(second)
+  carryOver(channels, second)
   expect(told).toEqual([['refused', 'not served']])
   expect(second.followed).toEqual([])
 })
@@ -62,10 +68,10 @@ test('unsubscribed, it is stopped, told nothing more and not begun again', () =>
   const { told, heard } = listener()
   const following = channels.follow('session:exit', null, heard)
   const [first, second] = [link(), link()]
-  channels.carryOver(first)
+  carryOver(channels, first)
   following.unsubscribe()
   first.subscriber('session:exit').event('late')
-  channels.carryOver(second)
+  carryOver(channels, second)
   expect(first.followed[0]?.stopped).toBe(true)
   expect(second.followed).toEqual([])
   expect(told).toEqual([])
@@ -81,17 +87,17 @@ test('a stream opens again after a reconnect, before its first bytes', () => {
   })
   expect(stream.write(new Uint8Array([1]))).toBe(false)
   const [first, second] = [link(), link()]
-  channels.carryOver(first)
+  carryOver(channels, first)
   first.streams[0]?.reader.data(new Uint8Array([1]))
   expect(stream.write(new Uint8Array([7]))).toBe(true)
   channels.carryOver(null)
   first.streams[0]?.reader.ended({ by: 'connection' })
   expect(stream.write(new Uint8Array([8]))).toBe(false)
-  channels.carryOver(second)
+  carryOver(channels, second)
   first.streams[0]?.reader.data(new Uint8Array([9]))
   second.streams[0]?.reader.data(new Uint8Array([2]))
   second.streams[0]?.reader.ended({ by: 'host', reason: null })
-  channels.carryOver(link())
+  carryOver(channels, link())
   expect(first.streams[0]?.written).toEqual([7])
   expect(told).toEqual(['opened', [1], 'opened', [2], ['ended', null]])
 })
@@ -101,7 +107,7 @@ test('one that ended writes nowhere, and holds nothing of the core’s', () => {
   const listener = { opened: () => {}, shown: () => {}, ready: () => {}, sized: () => {}, ended: () => {}, letGo: () => {} }
   const terminal = channels.readTerminal({ kind: 'session', id: 4 }, 'session:data', { id: 4 }, listener)
   const only = link()
-  channels.carryOver(only)
+  carryOver(channels, only)
   only.terminals[0]?.reader.ended({ by: 'host', reason: null })
   expect(terminal.write(new Uint8Array([13]))).toBe(false)
   expect(only.terminals[0]?.written).toEqual([])
@@ -119,13 +125,79 @@ test('a terminal is read by the core on each connection, until it is let go', ()
     letGo: () => told.push('let go')
   })
   const [first, second] = [link(), link()]
-  channels.carryOver(first)
+  carryOver(channels, first)
   first.terminals[0]?.reader.shown()
-  channels.carryOver(second)
+  carryOver(channels, second)
   first.terminals[0]?.reader.sized({ cols: 80, rows: 24 })
   second.terminals[0]?.reader.sized({ cols: 50, rows: 40 })
   second.terminals[0]?.reader.letGo()
-  channels.carryOver(link())
+  carryOver(channels, link())
   expect(first.terminals[0]?.terminal).toEqual({ kind: 'session', id: 4 })
   expect(told).toEqual(['opened', 'shown', 'opened', 50, 'let go'])
+})
+
+const CHAT = 'session:conversation'
+const topics = ({ followed }: FakeLink) => followed.map(({ channel, key }) => (key ? `${channel} ${(key as { hostSessionId: number }).hostSessionId}` : channel))
+const quiet: ChannelListener<EventChannel> = { event: () => {} }
+
+test('a link carries the list first, then the page on show, those beside it, and last what no page shows', () => {
+  const channels = new Channels()
+  channels.follow('plugins:changed', null, quiet)
+  for (const session of [3, 4, 5]) {
+    channels.follow(CHAT, { hostSessionId: session }, quiet)
+    channels.follow('session:tasks', { hostSessionId: session }, quiet)
+  }
+  channels.show(4)
+  const only = link()
+  channels.carryOver(only)
+  channels.follow('session:activity', null, quiet, true)
+  expect(topics(only)).toEqual(['session:activity'])
+  channels.listed()
+  const shown = ['session:activity', `${CHAT} 4`, 'session:tasks 4']
+  expect(topics(only)).toEqual(shown)
+  only.followed[1]?.subscriber.snapshot({})
+  const beside = [...shown, `${CHAT} 3`, 'session:tasks 3', `${CHAT} 5`, 'session:tasks 5']
+  expect(topics(only)).toEqual(beside)
+  only.followed[3]?.subscriber.snapshot({})
+  expect(topics(only)).toEqual(beside)
+  only.followed[5]?.subscriber.ended('it cannot be read')
+  expect(topics(only)).toEqual([...beside, 'plugins:changed'])
+})
+
+test('a page that comes on show has its turn at once, and one that goes makes way', () => {
+  const channels = new Channels()
+  const only = link()
+  carryOver(channels, only)
+  const leave = channels.show(4)
+  const following = channels.follow(CHAT, { hostSessionId: 4 }, quiet)
+  channels.follow(CHAT, { hostSessionId: 5 }, quiet)
+  channels.follow(CHAT, { hostSessionId: 6 }, quiet)
+  expect(topics(only)).toEqual([`${CHAT} 4`])
+  channels.show(5)
+  // Who was on show before has no say any more.
+  leave()
+  expect(topics(only)).toEqual([`${CHAT} 4`, `${CHAT} 5`])
+  only.followed[1]?.subscriber.snapshot({})
+  expect(topics(only)).toEqual([`${CHAT} 4`, `${CHAT} 5`, `${CHAT} 6`])
+  following.unsubscribe()
+  expect(only.followed[0]?.stopped).toBe(true)
+})
+
+test('a chat says how long it took from the tap and what came meanwhile, the first time alone', () => {
+  let now = 1_000
+  const loads: unknown[] = []
+  const channels = new Channels(() => now, (load) => loads.push(load))
+  const [first, second] = [link(), link()]
+  first.bytes = 30_000
+  carryOver(channels, first)
+  channels.show(4)
+  channels.follow(CHAT, { hostSessionId: 4 }, quiet)
+  channels.follow(CHAT, { hostSessionId: 5 }, quiet)
+  now += 2_200
+  first.bytes += 46_000
+  first.followed[0]?.subscriber.snapshot({})
+  first.followed[1]?.subscriber.snapshot({})
+  carryOver(channels, second)
+  second.followed[0]?.subscriber.snapshot({})
+  expect(loads).toEqual([{ ms: 2_200, bytes: 46_000 }])
 })

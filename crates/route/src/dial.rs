@@ -1,23 +1,28 @@
 //! The phone's end: one connection to a host, and the one stream on it that
 //! SSH, or the host's own protocol, then has to itself.
+//!
+//! Its host is joined to one relay, and the first packets go through all that
+//! are known, so on a slow link most of what is sent is for nothing. The relay
+//! that led there last is therefore dialled first, and the others only where
+//! it does not lead there soon.
 
 use std::io;
-use std::pin::Pin;
+use std::pin::{Pin, pin};
 use std::sync::{Arc, LazyLock, OnceLock};
 use std::task::{Context, Poll};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use floti_protocol::channels::route::{HostWire, RouteAddress, RouteWire};
 use floti_protocol::phone_code::CODE_SECRET_LEN;
 use iroh::endpoint::{Connection, ConnectionError, RecvStream, SendStream, WeakConnectionHandle};
-use iroh::{Endpoint, EndpointAddr, EndpointId, RelayUrl, TransportAddr};
+use iroh::{Endpoint, EndpointAddr, EndpointId, RelayConfig, RelayUrl, TransportAddr};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
 
 use crate::endpoint::{
-    BadAddress, builder, from_hex, host_id, public_relays, relay_urls, transport,
+    Asks, BadAddress, builder, from_hex, host_id, public_relays, relay_urls, transport,
 };
 
 /// How long the relays have to be told that a connection ended.
@@ -25,6 +30,11 @@ const GOODBYE: Duration = Duration::from_secs(2);
 
 /// How long after a host has ended the stream it may take to say why.
 const REASON_WAIT: Duration = Duration::from_secs(2);
+
+/// How long the relay that led to a host last has to itself, or twice what it
+/// took then where that is longer, as the way there may only be slow.
+const HEAD_START: Duration = Duration::from_secs(2);
+const MOST_HEAD_START: Duration = Duration::from_secs(8);
 
 /// Counts the times the phone moved to another network.
 static NETWORK: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::Sender::new(0));
@@ -51,6 +61,30 @@ pub enum DialError {
     NotReached,
 }
 
+/// The relay that led to a host, and how long it took until the host answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LastRelay {
+    pub url: String,
+    pub took: Duration,
+}
+
+impl LastRelay {
+    fn head_start(&self) -> Duration {
+        (self.took * 2).clamp(HEAD_START, MOST_HEAD_START)
+    }
+}
+
+/// How one try to reach a host goes about it.
+#[derive(Clone, Copy, Default)]
+pub struct Trying<'a> {
+    /// The relay to go through first. One the address no longer has is passed
+    /// over.
+    pub last: Option<&'a LastRelay>,
+    /// Told when the host itself answers, before there is a stream to hear
+    /// more by. What a relay says is not told.
+    pub heard: Option<&'a (dyn Fn() + Sync)>,
+}
+
 /// Which way a connection goes, for as long as there is one.
 #[derive(Clone)]
 pub struct Way(WeakConnectionHandle);
@@ -69,11 +103,11 @@ impl Way {
 
 /// Reaches the SSH server of the computer whose host has `address`. The key
 /// this end has is made for this one connection.
-pub async fn dial(address: &RouteAddress) -> Result<RouteStream, DialError> {
+pub async fn dial(address: &RouteAddress, trying: Trying<'_>) -> Result<RouteStream, DialError> {
     let relays = relay_urls(&address.relays)?;
     let host = host_id(address)?;
     let secret = from_hex(&address.secret)?;
-    let (open, connection) = reach(host, relays, RouteWire::PROTOCOL).await?;
+    let (open, connection, relay) = reach(host, relays, RouteWire::PROTOCOL, trying).await?;
     let answered = async {
         let (mut send, mut recv) = connection.open_bi().await.ok()?;
         send.write_all(&secret).await.ok()?;
@@ -88,6 +122,7 @@ pub async fn dial(address: &RouteAddress) -> Result<RouteStream, DialError> {
         send,
         recv,
         connection,
+        relay,
         ended: Arc::default(),
         _open: open,
     })
@@ -104,6 +139,7 @@ pub async fn dial_host(
     endpoint: &[u8; 32],
     relays: &[String],
     code: Option<&[u8; CODE_SECRET_LEN]>,
+    trying: Trying<'_>,
 ) -> Result<RouteStream, DialError> {
     let host = EndpointId::from_bytes(endpoint).map_err(|_| BadAddress)?;
     let relays = if relays.is_empty() {
@@ -111,7 +147,7 @@ pub async fn dial_host(
     } else {
         relay_urls(relays)?
     };
-    let (open, connection) = reach(host, relays, HostWire::PROTOCOL).await?;
+    let (open, connection, relay) = reach(host, relays, HostWire::PROTOCOL, trying).await?;
     let opened = async {
         let (mut send, recv) = connection.open_bi().await.ok()?;
         match code {
@@ -128,6 +164,7 @@ pub async fn dial_host(
         send,
         recv,
         connection,
+        relay,
         ended: Arc::default(),
         _open: open,
     })
@@ -138,20 +175,105 @@ async fn reach(
     host: EndpointId,
     relays: Vec<RelayUrl>,
     protocol: &[u8],
-) -> Result<(Open, Connection), DialError> {
-    let endpoint = builder(relays.clone(), transport())
+    trying: Trying<'_>,
+) -> Result<(Open, Connection, Option<LastRelay>), DialError> {
+    let start = Instant::now();
+    let last = trying.last.filter(|_| relays.len() > 1);
+    let (first, others): (Vec<_>, Vec<_>) = relays
+        .into_iter()
+        .partition(|relay| last.is_some_and(|last| relay.as_str() == last.url));
+    // With none to go first, all do.
+    let (first, others) = if first.is_empty() {
+        (others, first)
+    } else {
+        (first, others)
+    };
+    let endpoint = builder(first.clone(), transport(), Asks::Little)
         .bind()
         .await
         .map_err(|_| DialError::NotReached)?;
     // From here on dropping it closes the endpoint.
     let open = Open::new(endpoint);
-    let through = relays.into_iter().map(TransportAddr::Relay);
-    let connection = open
-        .endpoint
-        .connect(EndpointAddr::from_parts(host, through), protocol)
-        .await
-        .map_err(|_| DialError::NotReached)?;
-    Ok((open, connection))
+    // Its own handle, as `open` is given on below.
+    let endpoint = open.endpoint.clone();
+    let connect = |relays: &[RelayUrl]| {
+        let through = relays.iter().cloned().map(TransportAddr::Relay);
+        let address = EndpointAddr::from_parts(host, through);
+        let endpoint = &endpoint;
+        async move { endpoint.connect(address, protocol).await.ok() }
+    };
+    let by_others = async {
+        for relay in &others {
+            let config = Arc::new(RelayConfig::from(relay.clone()));
+            endpoint.insert_relay(relay.clone(), config).await;
+        }
+        connect(&others).await
+    };
+    let connection = match last {
+        Some(last) if !others.is_empty() => {
+            either(connect(&first), last.head_start(), by_others).await
+        }
+        _ => connect(&first).await,
+    };
+    let connection = connection.ok_or(DialError::NotReached)?;
+    if let Some(heard) = trying.heard {
+        heard();
+    }
+    let relay = relay_of(&connection).map(|url| LastRelay {
+        url,
+        took: start.elapsed(),
+    });
+    Ok((open, connection, relay))
+}
+
+/// What `first` comes to, or `then`, whichever is there first. `then` begins
+/// once `first` has had `head_start`, or has come to nothing.
+async fn either<T>(
+    first: impl Future<Output = Option<T>>,
+    head_start: Duration,
+    then: impl Future<Output = Option<T>>,
+) -> Option<T> {
+    let mut first = pin!(first);
+    let begun = tokio::time::timeout(head_start, &mut first).await;
+    let mut going = match begun {
+        Ok(Some(there)) => return Some(there),
+        Ok(None) => false,
+        Err(_) => true,
+    };
+    let mut then = pin!(then);
+    loop {
+        tokio::select! {
+            biased;
+            there = &mut first, if going => match there {
+                Some(there) => return Some(there),
+                None => going = false,
+            },
+            there = &mut then => match there {
+                Some(there) => return Some(there),
+                None if going => return first.await,
+                None => return None,
+            },
+        }
+    }
+}
+
+/// The relay `connection` goes through, or was begun through.
+fn relay_of(connection: &Connection) -> Option<String> {
+    let paths = connection.paths();
+    let mut relays = paths.iter().filter_map(|path| match path.remote_addr() {
+        TransportAddr::Relay(url) => Some((path.is_selected(), url.to_string())),
+        _ => None,
+    });
+    let first = relays.next()?;
+    let selected = relays.find(|(selected, _)| *selected);
+    Some(
+        if first.0 {
+            first
+        } else {
+            selected.unwrap_or(first)
+        }
+        .1,
+    )
 }
 
 fn refusal(reason: Option<ConnectionError>) -> DialError {
@@ -257,6 +379,7 @@ pub struct RouteStream {
     send: SendStream,
     recv: RecvStream,
     connection: Connection,
+    relay: Option<LastRelay>,
     /// Why it had ended when it was dropped, which itself ends it for a
     /// reason of this end's own.
     ended: Arc<OnceLock<Option<ConnectionError>>>,
@@ -266,6 +389,11 @@ pub struct RouteStream {
 impl RouteStream {
     pub fn way(&self) -> Way {
         Way(self.connection.weak_handle())
+    }
+
+    /// The relay that led there.
+    pub fn relay(&self) -> Option<&LastRelay> {
+        self.relay.as_ref()
     }
 
     pub fn closing(&self) -> Closing {
@@ -313,6 +441,9 @@ impl AsyncWrite for RouteStream {
 
 #[cfg(test)]
 mod tests {
+    use std::str::FromStr;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use tokio::io::AsyncWriteExt;
 
     use super::*;
@@ -345,9 +476,102 @@ mod tests {
                 send.stopped().await.unwrap();
                 connection.close(closes.into(), b"");
             };
-            let ((), dialled) = tokio::join!(answers, dial(&address));
+            let ((), dialled) = tokio::join!(answers, dial(&address, Trying::default()));
             assert_eq!(dialled.map(drop), Err(heard));
         }
+        host.close().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_others_wait_for_the_first_to_be_late_or_to_fail() {
+        let after = async |ms, there: Option<&'static str>| {
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+            there
+        };
+        for (first, then, expected) in [
+            (
+                (1_999, Some("first")),
+                (0, Some("then")),
+                (Some("first"), 1_999),
+            ),
+            // One that is late may still be the first there.
+            (
+                (2_500, Some("first")),
+                (1_000, Some("then")),
+                (Some("first"), 2_500),
+            ),
+            (
+                (9_000, Some("first")),
+                (1_000, Some("then")),
+                (Some("then"), 3_000),
+            ),
+            ((100, None), (1_000, Some("then")), (Some("then"), 1_100)),
+            ((2_500, None), (1_000, Some("then")), (Some("then"), 3_000)),
+            (
+                (9_000, Some("first")),
+                (1_000, None),
+                (Some("first"), 9_000),
+            ),
+            ((100, None), (1_000, None), (None, 1_100)),
+        ] {
+            let start = tokio::time::Instant::now();
+            let there = either(after(first.0, first.1), HEAD_START, after(then.0, then.1)).await;
+            let took = u64::try_from(start.elapsed().as_millis()).unwrap();
+            assert_eq!((there, took), expected);
+        }
+    }
+
+    #[test]
+    fn a_relay_that_was_slow_has_longer_to_itself() {
+        for (took, head_start) in [(300, 2_000), (1_800, 3_600), (30_000, 8_000)] {
+            let last = LastRelay {
+                url: "https://relay.example/".to_owned(),
+                took: Duration::from_millis(took),
+            };
+            assert_eq!(last.head_start(), Duration::from_millis(head_start));
+        }
+    }
+
+    #[tokio::test]
+    async fn the_relay_that_led_there_is_said_and_goes_first() {
+        let (relay, other) = (Relay::start().await, Relay::start().await);
+        let host = bind_host(&KEY, &[relay.url().to_owned()]).await.unwrap();
+        let endpoint = Host::public_key(&KEY);
+        let both = [other.url().to_owned(), relay.url().to_owned()];
+        let accepting = {
+            let host = host.clone();
+            tokio::spawn(async move {
+                let mut kept = Vec::new();
+                while let Some(incoming) = host.accept().await {
+                    kept.push(incoming.await);
+                }
+            })
+        };
+        let at = |url: &str| RelayUrl::from_str(url).unwrap().to_string();
+        let answers = AtomicUsize::new(0);
+        let heard = || {
+            answers.fetch_add(1, Ordering::Relaxed);
+        };
+        // The one that led there, one that leads nowhere any more, and one the
+        // address no longer has.
+        for last in [relay.url(), other.url(), "https://gone.example/"] {
+            let last = LastRelay {
+                url: at(last),
+                took: Duration::ZERO,
+            };
+            let trying = Trying {
+                last: Some(&last),
+                heard: Some(&heard),
+            };
+            let stream = dial_host(&endpoint, &both, None, trying).await;
+            let stream = stream.map_err(|err| err.to_string()).unwrap();
+            assert_eq!(
+                stream.relay().map(|relay| relay.url.clone()),
+                Some(at(relay.url()))
+            );
+        }
+        assert_eq!(answers.load(Ordering::Relaxed), 3);
+        accepting.abort();
         host.close().await;
     }
 
@@ -394,7 +618,7 @@ mod tests {
             };
             let phone = async {
                 let endpoint = Host::public_key(&KEY);
-                let dialled = dial_host(&endpoint, &relays, code).await;
+                let dialled = dial_host(&endpoint, &relays, code, Trying::default()).await;
                 let mut stream = dialled.map_err(|err| err.to_string()).unwrap();
                 let closing = stream.closing();
                 assert_eq!(closing.refusal(), None);

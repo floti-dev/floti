@@ -217,7 +217,6 @@ test('a session renamed here has its new name at once, and its own title back fo
   await world.link.succeed()
   const titled = { title: 'Paging' }
   await say(world.link, [record(1, titled), record(2, { ...titled, parentId: 1 })])
-  await world.link.list([record(1, titled), record(2, { ...titled, parentId: 1 })])
   const called = () => host.sessions.get().list.map(calledOf)
   expect(called()).toEqual(['Paging', 'session 2'])
   for (const [typed, label, shown] of [
@@ -247,7 +246,6 @@ test('how much of a session is told shows at once where it was chosen, and at th
   const every = { level: 'every', isDefault: true, defaultLevel: 'every' } as const
   const chosen = { level: 'needsMe', isDefault: false, defaultLevel: 'every' } as const
   await say(world.link, [record(1, { notify: every }), record(2)])
-  await world.link.list([record(1, { notify: every }), record(2)])
   const told = () => host.sessions.get().list.map(({ notify }) => notify)
   expect(told()).toEqual([every, undefined])
   const choosing = host.setNotify(1, 'needsMe')
@@ -267,10 +265,11 @@ test('a connection says how long each step took once its sessions are listed', a
   await world.link.succeed()
   await world.clock.step(300)
   expect(host.tried.get()).toBeNull()
+  world.link.bytes = 21_400
   await say(world.link, [record(1)])
   expect(host.tried.get()).toMatchObject({ connected: true, times: { tcp: 800, list: 300 } })
   expect(world.noted).toEqual([
-    'Connected in 1.6 s: name lookup 0.0, TCP 0.8, key exchange 0.1, sign-in 0.2, Floti 0.1, welcome 0.1, session list 0.3'
+    'Connected in 1.6 s: name lookup 0.0, TCP 0.8, key exchange 0.1, sign-in 0.2, Floti 0.1, welcome 0.1, session list 0.3, 21 KB'
   ])
   await world.clock.step(60_000)
   expect(world.links).toHaveLength(1)
@@ -329,6 +328,63 @@ test('a way too slow for the first limit has twice as long each time, then all i
   expect(world.link.closed).toBe(false)
 })
 
+test('a connection by which something still comes is kept however long its list takes, and one gone silent is not', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  const { link } = world
+  let last = world.clock.now()
+  link.quietFor = () => world.clock.now() - last
+  for (let took = 0; took < 60_000; took += 8_000) {
+    await world.clock.step(8_000)
+    last = world.clock.now()
+  }
+  expect(link.closed).toBe(false)
+  await world.clock.step(8_999)
+  expect(link.closed).toBe(false)
+  await world.clock.step(1)
+  expect(link.closed).toBe(true)
+  expect(host.tried.get()).toMatchObject({ connected: false })
+})
+
+test('the list is asked for before anything else and once, until a session does something else', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  host.subscribe('plugins:changed', null, { event: () => {} })
+  host.subscribe('session:conversation', { hostSessionId: 1 }, { event: () => {} })
+  await world.link.succeed()
+  const { link } = world
+  expect(link.asked.map(({ channel }) => channel)).toEqual(['session:list'])
+  expect(link.followed.map(({ channel }) => channel)).toEqual(['session:activity', 'sessions:overview', 'session:exit'])
+  await say(link, [record(1)])
+  expect(link.asked).toEqual([])
+  expect(link.followed.map(({ channel }) => channel)).toContain('session:conversation')
+  const tell = (more: object) => {
+    link.subscriber('session:activity').event([{ id: 1, activity: 'busy', waitingFor: null, message: null, ...more }])
+    link.subscriber('sessions:overview').event({ sessions: [live(1, 'busy', START)], readAtMs: START })
+  }
+  tell({ progress: 40 })
+  expect(link.asked).toEqual([])
+  tell({ activity: 'idle' })
+  expect(link.asked.map(({ channel }) => channel)).toEqual(['session:list'])
+})
+
+test('a session that began while the first list was on its way is asked for', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  const { link } = world
+  link.subscriber('session:activity').snapshot([1, 2].map((id) => ({ id, activity: 'busy', waitingFor: null, message: null })))
+  link.subscriber('sessions:overview').snapshot({ sessions: [], readAtMs: START })
+  await link.list([record(1)])
+  await link.list([record(1), record(2)])
+  expect(host.sessions.get().list.map(({ id }) => id)).toEqual([1, 2])
+  expect(link.asked).toEqual([])
+})
+
 test('the time for the first answers does not run while the app is behind', async () => {
   const world = new World()
   saved(world)
@@ -353,8 +409,7 @@ test('a session renamed on its host has its new name here', async () => {
   const { host } = await open(world)
   await world.link.succeed()
   await say(world.link, [record(1)])
-  await world.link.list([record(1)])
-  world.link.subscriber('sessions:overview').event({ sessions: [live(1, 'busy', START)], readAtMs: START })
+  world.link.subscriber('sessions:overview').event({ sessions: [{ ...live(1, 'busy', START), name: 'checkout' }], readAtMs: START })
   await world.link.list([record(1, { label: 'checkout' })])
   expect(host.sessions.get().list[0]?.name).toBe('checkout')
 })
@@ -496,14 +551,15 @@ test('the way to a host’s own door is kept when the setting goes off, and foll
   byCode(world)
   await open(world)
   await world.link.succeed()
-  const say = (address: RouteState['address']) => {
+  await say(world.link, [])
+  const sayRoute = (address: RouteState['address']) => {
     world.link.subscriber('route:state').event({ address, joined: address !== null, problem: null })
     return settle()
   }
   const kept = () => world.book.get('laptop')?.host.door
-  await say(null)
+  await sayRoute(null)
   expect(kept()).toEqual(CODE.door)
-  await say({ key: CODE.door.endpoint, secret: 'bb', relays: ['https://other.example'] })
+  await sayRoute({ key: CODE.door.endpoint, secret: 'bb', relays: ['https://other.example'] })
   expect(kept()).toEqual({ endpoint: CODE.door.endpoint, relays: ['https://other.example'] })
   expect(JSON.stringify(world.book.get('laptop'))).not.toContain('"bb"')
   expect(world.links).toHaveLength(1)
@@ -722,15 +778,16 @@ test('a host says where it is from anywhere, and that is kept for the next conne
   saved(world)
   const { hosts, host } = await open(world)
   await world.link.succeed()
+  await say(world.link, [])
   const address = { key: 'aa', secret: 'bb', relays: ['https://relay.example'] }
-  const say = async (state: RouteState) => {
+  const sayRoute = async (state: RouteState) => {
     world.link.subscriber('route:state').event(state)
     await settle()
   }
   const kept = () => world.book.get(HOST.id)?.known?.route ?? null
   world.link.subscriber('route:state').snapshot({ address: null, joined: false, problem: null })
   expect(kept()).toBeNull()
-  await say({ address, joined: false, problem: null })
+  await sayRoute({ address, joined: false, problem: null })
   expect(kept()).toEqual(address)
   expect(host.route.get()?.joined).toBe(false)
 
@@ -739,16 +796,17 @@ test('a host says where it is from anywhere, and that is kept for the next conne
   await world.clock.step(1_000)
   expect(world.link.known?.route).toEqual(address)
   await world.link.succeed()
+  await say(world.link, [])
   expect(kept()).toEqual(address)
   world.link.throughRelay = true
   expect(host.relayed()).toBe(true)
 
   // Trouble is not the end of it. Turned off, it is, and so is another computer in its place.
-  await say({ address: null, joined: false, problem: 'The key cannot be read.' })
+  await sayRoute({ address: null, joined: false, problem: 'The key cannot be read.' })
   expect(kept()).toEqual(address)
-  await say({ address: null, joined: false, problem: null })
+  await sayRoute({ address: null, joined: false, problem: null })
   expect(kept()).toBeNull()
-  await say({ address, joined: true, problem: null })
+  await sayRoute({ address, joined: true, problem: null })
   await hosts.change(HOST.id, HOST.name, HOST.address)
   expect(kept()).toEqual(address)
   await hosts.change(HOST.id, HOST.name, { ...HOST.address, host: 'other.example' })
@@ -761,6 +819,7 @@ test('a host’s terminals are as it lists them, stay while it is away, and one 
   saved(world)
   const { host } = await open(world)
   await world.link.succeed()
+  await say(world.link, [])
   const terminal = (id: number) => ({ id, folder: '/work', shell: '/bin/zsh', title: null, running: [], startedAtMs: id, openedBy: null })
   const shown = () => [host.terminals.get().current, ...host.terminals.get().list.map(({ id }) => id)]
   expect(shown()).toEqual([false])

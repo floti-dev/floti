@@ -18,6 +18,7 @@ import type {
   Welcome
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { type ChannelListener, RequestFailed, type Store } from '../../../core/src/chat/host'
+import type { ChatLoad } from './channels'
 import type { Tried } from './steps'
 
 export { type ChannelListener, RequestFailed, type Store }
@@ -294,12 +295,16 @@ export interface HostRuntime {
   readonly panels: Store<HostPanels>
   /** How the last connection went, or null until one was made or failed. */
   readonly tried: Store<Tried | null>
+  /** How the last chat came that was waited for, or null while none was. */
+  readonly chat: Store<ChatLoad | null>
   /** Whether the host is reached from anywhere, as it last said; null for one that did not. */
   readonly route: Store<RouteState | null>
   /** How far the phone's clock is ahead of the host's, in ms: what a time the host gives is moved by. */
   ahead(): number
   /** Whether a relay passes the connection on now. It changes without being told. */
   relayed(): boolean
+  /** The page of `sessionId` is on show: what it follows comes before what the pages beside it do. Answers how to say that it no longer is. */
+  show(sessionId: number): () => void
   /** Tries now, whatever it is waiting for. */
   retry(): void
   /** Gives a session the name `name`, or its own title back for an empty one. Rejects with `RequestFailed`. */

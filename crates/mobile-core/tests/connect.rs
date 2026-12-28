@@ -13,9 +13,9 @@ use std::sync::Arc;
 use floti_host::testkit::PATIENCE;
 use floti_mobile_core::{
     BytesAt, CloseReason, ConnectError, ConnectOptions, Connected, Connection, ConnectionListener,
-    ConnectionState, ListenerError, Packed, Pins, Reach, RequestError, Route, SignError, SshSigner,
-    StepTimes, StreamEnd, StreamListener, SubscriptionEnd, SubscriptionListener, TerminalKey,
-    TerminalKind, TerminalListener, authorized_key, new_device_key, terminal_held,
+    ConnectionState, LastWay, ListenerError, Packed, Pins, Reach, RequestError, Route, SignError,
+    SshSigner, StepTimes, StreamEnd, StreamListener, SubscriptionEnd, SubscriptionListener,
+    TerminalKey, TerminalKind, TerminalListener, authorized_key, new_device_key, terminal_held,
 };
 use floti_route::testkit::Relay;
 use p256::ecdsa::signature::Signer;
@@ -199,6 +199,7 @@ impl Phone {
             capabilities: vec!["terminal".to_owned()],
             pins,
             host_id: None,
+            last: LastWay::default(),
         }
     }
 
@@ -267,9 +268,13 @@ async fn a_phone_lists_the_hosts_sessions_and_connects_again_by_its_pins() {
         pins,
         fingerprints,
         floti_path,
+        way,
         welcome_json,
     } = connected;
     assert_eq!(floti_path, None);
+    assert_eq!(way, LastWay::default());
+    let received = first.received().bytes;
+    assert!(received > 1_000, "{received}");
     let times = first.step_times();
     let StepTimes {
         lookup_ms,
@@ -562,8 +567,24 @@ async fn a_phone_comes_back_through_a_relay_by_the_address_the_host_told_it() {
         reach: phone.over_ssh(nothing_there, Some(route)),
         ..phone.options(nothing_there, pins)
     };
-    let (back, _) = phone.connection_with(away(route.clone(), connected.pins.clone()));
+    // The way that led there is said, and is the first to be tried from then on.
+    let led = {
+        let (once, _) = phone.connection_with(away(route.clone(), connected.pins.clone()));
+        let way = once.connect().await.unwrap().way;
+        once.close().await;
+        way
+    };
+    assert!(led.by_route && led.relay_ms.is_some());
+    assert_eq!(
+        led.relay.as_deref().map(|url| url.trim_end_matches('/')),
+        Some(relay.url())
+    );
+    let (back, _) = phone.connection_with(ConnectOptions {
+        last: led.clone(),
+        ..away(route.clone(), connected.pins.clone())
+    });
     let again = back.connect().await.unwrap();
+    assert_eq!(again.way.relay, led.relay);
     assert_eq!(again.pins, connected.pins);
     assert!(back.probe(20_000).await);
     floti_mobile_core::network_changed();

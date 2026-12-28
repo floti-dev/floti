@@ -8,13 +8,13 @@ import type {
   SessionRecord,
   SessionsOverview
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import { Channels } from './channels'
+import { Channels, type ChatLoad } from './channels'
 import { Connector, type Phone } from './connection'
 import type { KnownHost, Link, Ports, SavedHost } from './ports'
 import { sameDoor, samePlace } from './place'
 import { waitAfter } from './retries'
-import { clockAhead, crashOf, isUsersCrash, sessionsOf } from './sessions'
-import { inFull, type StepTimes, type Tried } from './steps'
+import { clockAhead, crashOf, doingIn, isUsersCrash, namesIn, sessionsOf } from './sessions'
+import { chatLine, inFull, type StepTimes, type Tried } from './steps'
 import { Cell } from './store'
 import { PanelList } from './panels'
 import { TerminalList } from './terminals'
@@ -49,7 +49,7 @@ import {
   type TerminalStream
 } from './types'
 
-/** How long a connection has to give what the list is made of. One whose path died is so made again within 10 s. */
+/** How long a connection may say nothing before it has given what the list is made of. One whose path died is so made again within 10 s. */
 const FIRST_ANSWERS = 9_000
 /** It doubles for each connection in a row it ended, as the way there may only be slow. After this many it is not limited. */
 const MOST_CUT = 3
@@ -76,11 +76,12 @@ export class OneHost implements HostRuntime {
   readonly facts: Cell<HostFacts | null>
   readonly sessions: Cell<HostSessions>
   readonly tried = new Cell<Tried | null>(null)
+  readonly chat = new Cell<ChatLoad | null>(null)
   readonly route = new Cell<RouteState | null>(null)
   readonly #terminals = new TerminalList()
   readonly #panels = new PanelList()
   readonly #ports: Ports
-  readonly #channels = new Channels()
+  readonly #channels: Channels
   readonly #connector: Connector
   #known: KnownHost | null
   /** Lets the phone in the first time, and goes with each attempt until it is in. */
@@ -139,6 +140,10 @@ export class OneHost implements HostRuntime {
     code: HostCode | null = null
   ) {
     this.#ports = ports
+    this.#channels = new Channels(() => ports.clock.now(), (load) => {
+      this.chat.set(load)
+      ports.note(chatLine(load))
+    })
     this.id = saved.host.id
     this.#inFront = phone.inFront
     this.#used = phone.inFront
@@ -178,11 +183,11 @@ export class OneHost implements HostRuntime {
         if (!link) return this.#save()
         this.#opening = { link, steps: link.steps(), since: ports.clock.now(), listed: null }
         this.#limit()
+        this.#list()
         this.#followSessions()
         this.#followTerminals()
         this.#followPanels()
         this.#followRoute()
-        this.#list()
         this.register()
         this.#sayUsed()
       }
@@ -232,7 +237,7 @@ export class OneHost implements HostRuntime {
     this.host.set(host)
     if (samePlace(before, host)) return
     // It may be another computer's by now, and this would lead to the old one.
-    if (this.#known) this.#known = { ...this.#known, route: null }
+    if (this.#known) this.#known = { ...this.#known, route: null, way: undefined }
     this.#connector.startOver()
     this.#isElsewhere = true
     this.#crashed = []
@@ -335,6 +340,10 @@ export class OneHost implements HostRuntime {
     return (await link.request(channel, payload)) as ResponseOf<C>
   }
 
+  show(sessionId: number): () => void {
+    return this.#channels.show(sessionId)
+  }
+
   ahead(): number {
     return this.#ahead
   }
@@ -428,23 +437,28 @@ export class OneHost implements HostRuntime {
   /** Follows what the list is made of. */
   #followSessions(): void {
     const active = (activity: SessionActivityState[]) => {
+      const before = this.#activity
       this.#activity = activity
       this.#answered()
-      // A session's title and its children change with what it does.
-      this.#list()
+      // A session's title and its children change with what it does. The first
+      // was asked for together with the list.
+      if (before && doingIn(before) !== doingIn(activity)) this.#list()
       this.#publish()
     }
     const overview = (read: SessionsOverview, fresh: boolean) => {
       this.#ahead = clockAhead(this.#ahead, read, this.#ports.clock.now(), fresh)
+      const before = this.#live
       this.#live = read.sessions
       this.#answered()
       // It is all that is told of a session's new name.
-      if (fresh) this.#list()
+      if (before && namesIn(before) !== namesIn(read.sessions)) this.#list()
       this.#publish()
     }
+    const first = <C extends EventChannel>(channel: C, listener: ChannelListener<C>) =>
+      this.#channels.follow(channel, null, listener as ChannelListener<EventChannel>, true)
     this.#followed = [
-      this.subscribe('session:activity', null, { snapshot: active, event: active, refused: () => active([]) }),
-      this.subscribe('sessions:overview', null, {
+      first('session:activity', { snapshot: active, event: active, refused: () => active([]) }),
+      first('sessions:overview', {
         snapshot: (read) => overview(read, false),
         event: (read) => overview(read, true),
         refused: () => {
@@ -453,7 +467,7 @@ export class OneHost implements HostRuntime {
           this.#publish()
         }
       }),
-      this.subscribe('session:exit', null, { event: (record) => this.#exited(record), missed: () => this.#missed() })
+      first('session:exit', { event: (record) => this.#exited(record), missed: () => this.#missed() })
     ]
   }
 
@@ -644,16 +658,24 @@ export class OneHost implements HostRuntime {
     })
   }
 
-  /** Gives the connection its time for what is still to come, while the app is in front: behind, no timer can be trusted. */
+  /** Gives the connection its time to say something for as long as there is more to come, while the app is in front: behind, no timer can be trusted. */
   #limit(): void {
     this.#callOffLimit()
     this.#callOffLimit = () => {}
     const opening = this.#opening
     if (!opening || !this.#inFront || this.#cut >= MOST_CUT) return
-    this.#callOffLimit = this.#ports.clock.after(FIRST_ANSWERS * 2 ** this.#cut, () => {
-      this.#cut += 1
-      this.#connector.unanswered(opening.link)
-    })
+    const { clock } = this.#ports
+    const [limit, since] = [FIRST_ANSWERS * 2 ** this.#cut, clock.now()]
+    const wait = (ms: number) => {
+      this.#callOffLimit = clock.after(ms, () => {
+        // What was silent while the app was behind says nothing of the connection.
+        const silent = Math.min(opening.link.quiet(), clock.now() - since)
+        if (silent < limit) return wait(limit - silent)
+        this.#cut += 1
+        this.#connector.unanswered(opening.link)
+      })
+    }
+    wait(limit)
   }
 
   /** One of the first answers came. */
@@ -663,7 +685,12 @@ export class OneHost implements HostRuntime {
     this.#opening = null
     this.#cut = 0
     this.#callOffLimit()
-    this.#say({ connected: true, times: { ...opening.steps, list: opening.listed - opening.since } })
+    this.#say({ connected: true, times: { ...opening.steps, list: opening.listed - opening.since }, bytes: opening.link.received() })
+    this.#channels.listed()
+    // One that began between the two was in no list, and nothing more tells of it.
+    const records = this.#records
+    const isMissing = ({ id }: SessionActivityState) => !this.#ended.has(id) && !records?.some((record) => record.id === id)
+    if (records && this.#activity.some(isMissing)) this.#list()
   }
 
   /** The connection ended before all of its first answers came. */

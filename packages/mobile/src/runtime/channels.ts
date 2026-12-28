@@ -11,6 +11,12 @@ import {
   type TerminalStream
 } from './types'
 
+/** Followed for as long as the app is open, whether or not a page shows them. */
+const LAST: ReadonlySet<string> = new Set(['plugins:changed', 'artifacts:list', 'shares:state', 'pterm:list'])
+
+/** What is large enough for the rest to wait until it has come. */
+const LARGE = 'session:conversation'
+
 interface Following {
   readonly channel: string
   readonly key: unknown
@@ -18,7 +24,22 @@ interface Following {
   /** Whether it was followed on an earlier link, and whether it was ever given a state. */
   begun: boolean
   stated: boolean
+  /** Asked for on this link, and whether that was answered. */
+  asked: 'no' | 'yes' | 'answered'
+  readonly since: Since
   stop: (() => void) | null
+}
+
+/** From when a chat is waited for: when, and how much had come by then. */
+interface Since {
+  at: number
+  bytes: number
+}
+
+/** How long a chat took to come once it was wanted, and what came meanwhile. */
+export interface ChatLoad {
+  readonly ms: number
+  readonly bytes: number
 }
 
 interface Reading {
@@ -28,31 +49,117 @@ interface Reading {
   stream: LinkStream | null
 }
 
-/** What is followed and read on a host, begun again on each link it gets. */
+/**
+ * What is followed and read on a host, begun again on each link it gets. A slow
+ * link carries one thing after another, so what is waited for goes first:
+ *
+ * 1. What is followed as `first`, which the session list is made of.
+ * 2. Once `listed()` says that it has come, what the page on show follows.
+ * 3. The chats of the pages beside it, once its own has come.
+ * 4. What no page may show, once no chat is on its way.
+ */
 export class Channels {
   readonly #following = new Set<Following>()
   readonly #reading = new Set<Reading>()
   #link: Link | null = null
+  /** The session list has come on this link. */
+  #listed = false
+  /** The session whose page is on show, or null where that is none. */
+  #shown: number | null = null
+  /** Stands for who said so last. */
+  #showing: object | null = null
 
-  /** Begins everything on `link`, or, on null, leaves it to wait for the next. */
+  constructor(
+    private readonly now: () => number = () => 0,
+    /** Told of each chat that was waited for. */
+    private readonly loaded: (load: ChatLoad) => void = () => {}
+  ) {}
+
+  /** Moves everything to `link`, where it begins once `listed()` is called, or, on null, leaves it to wait for the next. */
   carryOver(link: Link | null): void {
     this.#link = link
-    for (const each of this.#following) each.stop = null
+    this.#listed = false
+    for (const each of this.#following) {
+      each.stop = null
+      each.asked = 'no'
+      // The next link counts from nothing.
+      each.since.bytes = 0
+    }
     for (const each of this.#reading) each.stream = null
-    if (!link) return
-    for (const each of [...this.#following]) this.#follow(each, link)
-    for (const each of [...this.#reading]) this.#read(each, link)
   }
 
-  follow(channel: string, key: unknown, listener: ChannelListener<EventChannel>): Subscription {
-    const following: Following = { channel, key, listener, begun: false, stated: false, stop: null }
+  /** The session list has come: the rest begins. */
+  listed(): void {
+    const link = this.#link
+    if (!link || this.#listed) return
+    this.#listed = true
+    this.#advance()
+    for (const each of [...this.#reading]) if (this.#link === link) this.#read(each, link)
+  }
+
+  /** The page of `session` is on show. Answers how to say that it no longer is, which says nothing once another is. */
+  show(session: number): () => void {
+    const showing = {}
+    this.#showing = showing
+    this.#show(session)
+    return () => {
+      if (this.#showing === showing) this.#show(null)
+    }
+  }
+
+  #show(session: number | null): void {
+    if (this.#shown === session) return
+    this.#shown = session
+    for (const each of this.#following) {
+      if (sessionOf(each) !== session || each.asked === 'answered') continue
+      each.since.at = this.now()
+      each.since.bytes = this.#link?.received() ?? 0
+    }
+    this.#advance()
+  }
+
+  /** Follows a channel. With `first`, it is asked for before the session list has come. */
+  follow(channel: string, key: unknown, listener: ChannelListener<EventChannel>, first = false): Subscription {
+    const since = { at: this.now(), bytes: this.#link?.received() ?? 0 }
+    const following: Following = { channel, key, listener, begun: false, stated: false, asked: 'no', since, stop: null }
     this.#following.add(following)
-    if (this.#link) this.#follow(following, this.#link)
+    if (first && this.#link) this.#follow(following, this.#link)
+    this.#advance()
     return {
       unsubscribe: () => {
-        if (this.#following.delete(following)) following.stop?.()
+        if (!this.#following.delete(following)) return
+        following.stop?.()
+        this.#advance()
       }
     }
+  }
+
+  /** Begins what has its turn. */
+  #advance(): void {
+    const link = this.#link
+    if (!link || !this.#listed) return
+    const isBeside = (each: Following) => {
+      const session = sessionOf(each)
+      return this.#shown !== null && session !== null && session !== this.#shown
+    }
+    const comes = (from: (each: Following) => boolean) =>
+      [...this.#following].some((each) => each.channel === LARGE && each.asked !== 'answered' && from(each))
+    const begin = (which: (each: Following) => boolean) => {
+      for (const each of [...this.#following]) {
+        if (this.#link === link && this.#following.has(each) && each.asked === 'no' && which(each)) this.#follow(each, link)
+      }
+    }
+    begin((each) => !LAST.has(each.channel) && !isBeside(each))
+    if (comes((each) => !isBeside(each))) return
+    begin(isBeside)
+    if (!comes(() => true)) begin(() => true)
+  }
+
+  /** The host answered what `following` asked for. */
+  #answered(following: Following): void {
+    if (following.asked === 'answered') return
+    following.asked = 'answered'
+    if (following.channel === LARGE) this.#advance()
   }
 
   read(channel: string, params: unknown, listener: StreamListener): Stream {
@@ -97,7 +204,7 @@ export class Channels {
 
   #begin(reading: Reading): Stream {
     this.#reading.add(reading)
-    if (this.#link) this.#read(reading, this.#link)
+    if (this.#link && this.#listed) this.#read(reading, this.#link)
     return {
       write: (bytes) => reading.stream?.write(bytes) ?? false,
       close: () => {
@@ -113,7 +220,9 @@ export class Channels {
     const refuse = (reason: string) => {
       this.#following.delete(following)
       listener.refused?.(reason)
+      this.#answered(following)
     }
+    following.asked = 'yes'
     if (following.begun && !following.stated) listener.missed?.()
     following.begun = true
     if (!current()) return
@@ -121,8 +230,10 @@ export class Channels {
       const stop = link.subscribe(following.channel, following.key, {
         snapshot: (state) => {
           if (!current()) return
+          this.#measure(following, link)
           following.stated = true
           listener.snapshot?.(state as never)
+          this.#answered(following)
         },
         event: (event) => {
           if (current()) listener.event(event as never)
@@ -139,6 +250,12 @@ export class Channels {
     } catch (error) {
       if (current() && !wentOffline(error)) refuse(reasonOf(error))
     }
+  }
+
+  /** Tells how long the chat on show took, the first time it comes. */
+  #measure({ channel, stated, since, ...following }: Following, link: Link): void {
+    if (channel !== LARGE || stated || (this.#shown !== null && sessionOf(following) !== this.#shown)) return
+    this.loaded({ ms: this.now() - since.at, bytes: link.received() - since.bytes })
   }
 
   #read(reading: Reading, link: Link): void {
@@ -166,6 +283,12 @@ export class Channels {
     this.#reading.delete(reading)
     reading.stream = null
   }
+}
+
+/** The session whose topic it follows, or null for what is no one session's. */
+function sessionOf({ key }: Pick<Following, 'key'>): number | null {
+  const { hostSessionId } = (key ?? {}) as { hostSessionId?: number }
+  return hostSessionId ?? null
 }
 
 /** The link ended first: its end is told, and the next one begins it again. */

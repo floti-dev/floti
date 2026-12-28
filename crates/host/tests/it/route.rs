@@ -30,7 +30,7 @@ use floti_protocol::channels::sessions::SessionList;
 use floti_protocol::channels::workspace::{HostSettings, HostSettingsPatch, WriteSettings};
 use floti_protocol::message::ClientKind;
 use floti_route::testkit::{Relay, Strangers};
-use floti_route::{DialError, RouteStream, dial, dial_host};
+use floti_route::{DialError, RouteStream, Trying, dial, dial_host};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -199,7 +199,7 @@ impl World {
     }
 
     async fn dial(&self, address: &RouteAddress) -> Result<RouteStream, DialError> {
-        tokio::time::timeout(PATIENCE, dial(address))
+        tokio::time::timeout(PATIENCE, dial(address, Trying::default()))
             .await
             .expect("the dial comes to something")
     }
@@ -376,7 +376,7 @@ async fn who_is_gone_as_they_are_let_in_is_still_told_all_and_a_closed_door_take
     let heard = async || {
         let mut heard = Vec::new();
         let coming = async {
-            if let Ok(mut stream) = dial_host(&endpoint, &relays, None).await {
+            if let Ok(mut stream) = dial_host(&endpoint, &relays, None, Trying::default()).await {
                 // It ends by the stream's end or its connection's.
                 let _ = stream.read_to_end(&mut heard).await;
             }

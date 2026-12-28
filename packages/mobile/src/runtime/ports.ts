@@ -26,6 +26,16 @@ export interface KnownHost {
   readonly facts: HostFacts
   /** Its address from anywhere, as the host last said it. A secret, never logged. */
   readonly route?: RouteAddress | null
+  /** The way that led there last, to be tried first. Absent in what an older app kept. */
+  readonly way?: KnownWay | undefined
+}
+
+/** How a host was reached. */
+export interface KnownWay {
+  /** By its address from anywhere, or its own door. */
+  readonly byRoute: boolean
+  /** The relay it went through, and how long that took, in ms. */
+  readonly relay?: { readonly url: string; readonly ms: number } | undefined
 }
 
 /** A connection was not made. */
@@ -80,6 +90,10 @@ export interface Link {
   openStream(channel: string, params: unknown, reader: LinkReader): LinkStream
   /** Opens a stream that the core reads into its terminal `terminal`. */
   openTerminal(terminal: TerminalId, channel: string, params: unknown, reader: LinkTerminalReader): LinkTerminalStream
+  /** How many bytes have come from the host. */
+  received(): number
+  /** How long nothing has come from the host, in ms. */
+  quiet(): number
   /** Whether a relay passes it on now, which changes under it. */
   relayed(): boolean
   /** Whether the host still answers, within `ms`. */
