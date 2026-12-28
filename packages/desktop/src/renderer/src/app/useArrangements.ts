@@ -509,6 +509,22 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       if (latest.current.hasTold?.({ session: null, host, arrangement: EMPTY_ARRANGEMENT }) !== false) forgetLoose(host)
     }
   }, [had, window.all, forgetLoose])
+  // So with a session's. One let go of with its session gone, or before its host has told, keeps what was kept.
+  const heldBefore = useRef(window.all)
+  useEffect(() => {
+    const before = heldBefore.current
+    heldBefore.current = window.all
+    const { exists, hasTold, ownerOf } = latest.current
+    const stillHeld = new Set([...window.all.values()].map((held) => keptName(held.host, ownerOfHeld(held))))
+    for (const [key, held] of before) {
+      const { session, host } = held
+      if (window.all.has(key) || session === null || !exists(session) || hasTold?.(held) === false) continue
+      // By its row too: it may not have been saved since its conversation was learned.
+      for (const owner of [ownerOf(session), ownerName(session.id, null)]) {
+        if (!stillHeld.has(keptName(host, owner))) kept.forget(host, owner)
+      }
+    }
+  }, [window.all, ownerOfHeld, kept])
   const { loose, openBefore } = useMemo(() => {
     const leftTo = (owner: string) => (stage === 'read' ? [...kept.onHosts(owner)].filter(([host]) => !over.has(keptName(host, owner))) : [])
     const held = [...window.all].flatMap(([key, { host, arrangement }]) => (key === looseKey(host) ? [[host, arrangement] as const] : []))
