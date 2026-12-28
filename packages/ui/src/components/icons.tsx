@@ -851,9 +851,9 @@ export interface BackendIconProps extends IconProps {
 
 /**
  * The brand mark of the agent CLI a session runs on: Claude's for Claude
- * Code, OpenAI's for Codex, Antigravity's own for Antigravity. One colour, filled with `currentColor`, so the
- * caller's text token colours it and the shapes alone tell them apart. A
- * backend with no mark (one added later, the plain backend running a command
+ * Code, OpenAI's for Codex, Antigravity's and Pi's own for theirs. One
+ * colour, filled with `currentColor`, so the caller's text token colours it
+ * and the shapes alone tell them apart. A backend with no mark (one added later, the plain backend running a command
  * line, or none named) draws the generic agent icon.
  */
 export function BackendIcon({ backend, labelled = false, ...props }: BackendIconProps): JSX.Element {
