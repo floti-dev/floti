@@ -40,6 +40,9 @@ pub const FIELDS: &[&str] = &[
     "can_start",
     "allowed_tools",
     "disallowed_tools",
+    "pi_extensions",
+    "pi_tools",
+    "pi_models",
     "command",
     "submit",
     "stop",
@@ -233,6 +236,7 @@ pub fn read_agent_file(name: &str, source: &str) -> AgentFileReading {
             });
         }
     }
+    agent.pi = agent.pi.cleaned();
     // A command line runs as a plain session, which takes no profile: refused
     // here rather than dropped at launch, so the file says what is wrong.
     if agent.command_line().is_some() && agent.profile.is_some() {
@@ -377,6 +381,14 @@ fn apply(agent: &mut AgentDefinition, key: &str, value: &Value) -> Result<(), Fi
         "can_start" => agent.can_start = flag(key, value)?,
         "allowed_tools" => agent.allowed_tools = list(key, value)?,
         "disallowed_tools" => agent.disallowed_tools = list(key, value)?,
+        "pi_extensions" => agent.pi.extensions = list(key, value)?,
+        "pi_tools" => {
+            agent.pi.tools = list(key, value)?;
+            if let Some(problem) = agent.pi.tools_problem() {
+                return Err(FieldError::from(problem));
+            }
+        }
+        "pi_models" => agent.pi.models = list(key, value)?,
         "command" => agent.command = text(key, value)?,
         "submit" => agent.submit = key_word(key, value)?,
         "stop" => agent.stop = key_word(key, value)?,

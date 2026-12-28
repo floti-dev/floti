@@ -3,6 +3,7 @@ import {
   agentFileValues,
   agentNameIssue,
   applyAgentDraftChange,
+  blankAgentText,
   copyName,
   differingLines,
   listedAgentNames,
@@ -113,6 +114,32 @@ describe('applyAgentDraftChange', () => {
     expect(text).toContain('disallowed_tools: Edit, Write\n---')
     expect(text).toContain('description: "Plans: then stops"')
     expect(readAgentDraft(text).description).toBe('Plans: then stops')
+  })
+
+  it('writes Pi’s options the host reads back, a path with a comma in it whole', () => {
+    const pi = {
+      extensions: ['C:\\my ext\\a, b.ts', 'npm:pi-notes', './own.ts'],
+      tools: ['+grep', '-bash'],
+      models: ['openai/*', 'anthropic/claude:high']
+    }
+    const text = applyAgentDraftChange(
+      applyAgentDraftChange(
+        applyAgentDraftChange(blankAgentText(), { field: 'piModels', value: pi.models }),
+        { field: 'piExtensions', value: pi.extensions }
+      ),
+      { field: 'piTools', value: pi.tools }
+    )
+    expect(text.split('\n').slice(2, 8)).toEqual([
+      'pi_extensions:',
+      '  - C:\\my ext\\a, b.ts',
+      '  - npm:pi-notes',
+      '  - "./own.ts"',
+      'pi_tools: "+grep, -bash"',
+      'pi_models: openai/*, anthropic/claude:high'
+    ])
+    expect(readAgentDraft(text).pi).toEqual(pi)
+    const cleared = applyAgentDraftChange(text, { field: 'piExtensions', value: [] })
+    expect(cleared).not.toContain('pi_extensions')
   })
 
   it('leaves an absent flag out when it is turned off', () => {

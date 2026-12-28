@@ -11,6 +11,8 @@
  * refuses a text, so a bad file still shows each value as written.
  */
 
+import type { PiOptions } from '../piOptions'
+
 /** The fields an agent file has, in the order a new line is placed in. */
 export const AGENT_FILE_FIELDS = [
   'description',
@@ -23,6 +25,9 @@ export const AGENT_FILE_FIELDS = [
   'can_start',
   'allowed_tools',
   'disallowed_tools',
+  'pi_extensions',
+  'pi_tools',
+  'pi_models',
   'command',
   'submit',
   'stop'
@@ -79,6 +84,8 @@ export interface AgentDraftFields {
   canStart: boolean
   allowedTools: string[]
   disallowedTools: string[]
+  /** What it gives a launch on Pi of Pi's own options, as written. */
+  pi: PiOptions
   /** The fields it has that only Source edits (`command`, `submit`, `stop`). */
   sourceOnly: string[]
   /** The retired lines it has, by field, with their lines. */
@@ -337,6 +344,11 @@ export function readAgentDraft(text: string): AgentDraftFields {
     canStart: readFlag(value('can_start') ?? ''),
     allowedTools: readList(value('allowed_tools') ?? ''),
     disallowedTools: readList(value('disallowed_tools') ?? ''),
+    pi: {
+      extensions: readList(value('pi_extensions') ?? ''),
+      tools: readList(value('pi_tools') ?? ''),
+      models: readList(value('pi_models') ?? '')
+    },
     sourceOnly: found.map((b) => b.field).filter((f) => (SOURCE_ONLY_FIELDS as string[]).includes(f)),
     retired: found
       .filter((b) => RETIRED_AGENT_FIELDS.includes(b.field))
@@ -421,6 +433,7 @@ export type AgentDraftChange =
   | { field: 'permission'; value: string | null }
   | { field: 'worktree' | 'canStart'; value: boolean }
   | { field: 'allowedTools' | 'disallowedTools'; value: string[] }
+  | { field: 'piExtensions' | 'piTools' | 'piModels'; value: string[] }
   | { field: 'body'; value: string }
 
 function mapLines(map: Record<string, string>): string[] {
@@ -460,6 +473,13 @@ export function applyAgentDraftChange(text: string, change: AgentDraftChange): s
       return withField(text, 'allowed_tools', rendered(list(change.value)))
     case 'disallowedTools':
       return withField(text, 'disallowed_tools', rendered(list(change.value)))
+    // A path may have a comma in it, so each is on a line of its own.
+    case 'piExtensions':
+      return withField(text, 'pi_extensions', rendered(change.value.map((extension) => `- ${yamlScalar(extension)}`)))
+    case 'piTools':
+      return withField(text, 'pi_tools', rendered(list(change.value)))
+    case 'piModels':
+      return withField(text, 'pi_models', rendered(list(change.value)))
     case 'body':
       return withBody(text, change.value)
   }

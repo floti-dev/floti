@@ -805,6 +805,7 @@ async fn a_claude_code_profile_gives_a_codex_launch_and_resume_only_codexs_own_c
                 .collect(),
         ),
         efforts: Some([("claude-code".to_owned(), EffortLevel::new("xhigh"))].into()),
+        pi: None,
     };
     let profile = client
         .request::<ProfileSave>(&SaveProfileRequest {

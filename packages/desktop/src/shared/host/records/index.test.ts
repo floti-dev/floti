@@ -440,6 +440,15 @@ describe('a host profile, as the window reads it', () => {
     expect(profileDraftToHost({ ...draft, backend: null })).toMatchObject({ model: 'opus', effort: null })
   })
 
+  it('keeps Pi’s options, and sends none as empty ones, which clear what the host holds', () => {
+    const pi = { extensions: ['npm:pi-notes'], tools: ['+grep'], models: [] }
+    const { id: _id, createdAt: _made, updatedAt: _changed, ...draft } = profileFromHost(hostProfile({ pi }))
+    expect(profileDraftToHost(draft).pi).toEqual(pi)
+    const { pi: _pi, ...without } = draft
+    expect(profileDraftToHost(without).pi).toEqual({ extensions: [], tools: [], models: [] })
+    expect(profileFromHost(hostProfile({ pi: null }))).not.toHaveProperty('pi')
+  })
+
   it('keeps the choice to turn the session agents off', () => {
     expect(profileFromHost(hostProfile({ sessionAgents: false })).sessionAgents).toBe(false)
   })

@@ -461,7 +461,13 @@ the same look.
   **Other…** at its end brings the search up. The arrows, a letter, Space and
   Enter open it, but for New session, where Enter starts; Escape closes it and
   not its dialog. The phone has the same rows in the sheet
-  (`packages/core/src/modelList.ts`).
+  (`packages/core/src/modelList.ts`). For several models (`ModelsPicker`) it
+  has no Default row, stays open while they are chosen, and the field shows
+  the one chosen or how many.
+- **List in a field** (`ListWell`): a role's rules, a Pi extension. A field
+  whose items are small filled chips, each with a cross, then a place to type
+  the next, taken on Enter or on leaving it. Backspace in an empty one takes
+  the last away.
 - **Menu** (`Menu.tsx`): a list that drops from a control or opens at the
   pointer - a panel's More, the rail's right-click, the tabs a row has no room for. A `popup` with 6px of padding; rows 32px, `text-body`, `fill` under the
   pointer or the keys, a tick column only where something is ticked. Arrows, Home and End,

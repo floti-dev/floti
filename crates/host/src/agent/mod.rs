@@ -68,7 +68,9 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use floti_protocol::channels::common::PermissionMode;
-use floti_protocol::channels::sessions::{BackgroundSession, EffortLevel, SessionActivity};
+use floti_protocol::channels::sessions::{
+    BackgroundSession, EffortLevel, PiOptions, SessionActivity,
+};
 use floti_protocol::channels::workspace::ConfigFile;
 use floti_protocol::{
     BackendDescriptor, BackendFeature, BackendId, Knowable, WorkspacePart, WorkspaceSupport,
@@ -420,6 +422,12 @@ pub trait AgentBackend: Send + Sync {
         Vec::new()
     }
 
+    /// The packages the user has installed for it, each as its own launch
+    /// option takes one, for a form to suggest. None by default.
+    fn packages(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Starts reading, off the caller's thread, what [`AgentBackend::models`]
     /// and [`AgentBackend::efforts`] come from where the agent has to be
     /// asked for it; until it has been read they answer without it. Nothing
@@ -513,6 +521,7 @@ pub trait AgentBackend: Send + Sync {
         .with_workspace(self.workspace())
         .with_choices(self.models(), self.efforts(), self.has_auto())
         .with_model_groups(self.model_providers(), self.favorite_models())
+        .with_packages(self.packages())
         .with_model_efforts(self.model_efforts())
         .with_sandbox_runs_workspace_actions(self.sandbox_runs_workspace_actions())
         .with_resume_command(self.resumer().map(Resumer::command))
@@ -974,6 +983,9 @@ pub struct Composition {
     pub extra_folders: Vec<PathBuf>,
     pub model: Option<String>,
     pub effort: Option<EffortLevel>,
+    /// Pi's own options, a profile's and a role's joined. Every backend is
+    /// handed them, and one that is not Pi passes nothing and says nothing.
+    pub pi: PiOptions,
     pub permission_mode: Option<PermissionMode>,
     /// A named agent definition to run as.
     pub agent: Option<String>,

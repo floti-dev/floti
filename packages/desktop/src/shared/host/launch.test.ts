@@ -173,19 +173,22 @@ describe('launchAgentsFromHost', () => {
     expect(listed?.modelEfforts).toEqual({ 'gpt-6.3-mini': ['low', 'medium'] })
   })
 
-  it('takes the providers and favorites of a 4.39 host’s models, and has none from an older one', () => {
+  it('takes a newer host’s model providers, favorites and packages, and has none from an older one', () => {
     const now = {
       ...descriptor('pi', 'Pi', ['run', 'resume']),
       models: ['ollama/qwen2.5-coder:7b', 'gemini-pro'],
       modelProviders: { 'gemini-pro': 'Google' },
-      favoriteModels: ['gemini-pro']
+      favoriteModels: ['gemini-pro'],
+      packages: ['npm:pi-notes']
     }
     const [listed] = installedBackends([now])
     expect(listed?.modelProviders).toEqual({ 'gemini-pro': 'Google' })
     expect(listed?.favoriteModels).toEqual(['gemini-pro'])
+    expect(listed?.packages).toEqual(['npm:pi-notes'])
     const [older] = installedBackends([descriptor('pi', 'Pi', ['run', 'resume'])])
     expect(older).not.toHaveProperty('modelProviders')
     expect(older).not.toHaveProperty('favoriteModels')
+    expect(older).not.toHaveProperty('packages')
   })
 
   it('offers only the agent CLIs setup finds installed, from the listing as a host sends it', () => {

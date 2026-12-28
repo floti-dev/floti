@@ -697,7 +697,8 @@ pub fn parse_session(args: &[String]) -> Result<SessionCommand, String> {
 }
 
 /// The arguments of `profiles`: none, `save <name>` with a `--<choice> <value>`
-/// for each, `--overlay`, `--access` and `--mcp` once for each of theirs, or
+/// for each, `--overlay`, `--access`, `--mcp`, `--pi-extension`, `--pi-tool` and
+/// `--pi-model` once for each of theirs, or
 /// `delete <name>`.
 fn parse_profiles(args: &[String]) -> Result<Value, String> {
     match args {
@@ -728,6 +729,14 @@ fn parse_profiles(args: &[String]) -> Result<Value, String> {
                             save.entry(key).or_insert_with(|| json!([])).as_array_mut()
                         {
                             listed.push(json!(value));
+                        }
+                    }
+                    Some(list @ ("pi-extension" | "pi-tool" | "pi-model")) => {
+                        let key = format!("{}s", list.trim_start_matches("pi-"));
+                        let pi = save.entry("pi").or_insert_with(|| json!({}));
+                        match &mut pi[key] {
+                            Value::Array(listed) => listed.push(json!(value)),
+                            none => *none = json!([value]),
                         }
                     }
                     _ => return Err(format!("`{flag}` is not a choice of a profile.")),
@@ -1615,11 +1624,23 @@ pub(crate) mod tests {
                 "--mcp",
                 "docs",
                 "--remote-control",
-                "true"
+                "true",
+                "--pi-tool",
+                "+grep",
+                "--pi-tool",
+                "-bash",
+                "--pi-extension",
+                "npm:pi-notes",
+                "--pi-model",
+                "openai/*"
             ])),
             Ok(SessionCommand::Profiles(json!({ "save": {
                 "name": "Release", "mode": "plan", "overlays": ["a", "b"], "agents": false,
-                "mcp": ["docs"], "remote_control": true
+                "mcp": ["docs"], "remote_control": true,
+                "pi": {
+                    "tools": ["+grep", "-bash"], "extensions": ["npm:pi-notes"],
+                    "models": ["openai/*"]
+                }
             } })))
         );
         assert_eq!(

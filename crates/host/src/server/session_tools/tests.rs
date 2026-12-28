@@ -358,6 +358,7 @@ fn profile(name: &str) -> Profile {
         "createdAt": "",
         "updatedAt": "",
         "sessionAgents": false,
+        "pi": { "extensions": ["npm:pi-notes"], "tools": ["+grep", "-bash"] },
         "models": { "codex": "gpt" },
         "efforts": {}
     }))
@@ -1479,7 +1480,7 @@ async fn profiles_are_listed_with_what_they_set_and_saved_or_deleted_for_the_tok
         (failed, said.as_str()),
         (
             false,
-            "Release (/work/app): mode plan; model gpt on codex; overlays /work/tools; agents false"
+            "Release (/work/app): mode plan; model gpt on codex; overlays /work/tools; Pi extensions npm:pi-notes; Pi tools +grep, -bash; agents false"
         )
     );
     let new = json!({ "save": { "name": "New", "folder": "app", "mode": "plan" } });

@@ -201,6 +201,7 @@ pub fn fields(agent: &AgentDefinition) -> AgentFields {
         command: agent.command.clone(),
         submit: agent.submit.clone(),
         stop: agent.stop.clone(),
+        pi: agent.pi.given(),
     }
 }
 

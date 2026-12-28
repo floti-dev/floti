@@ -52,6 +52,14 @@ describe('profile CRUD', () => {
     expect(profileDraft(readProfile(store, created.id)!)).toEqual(draft())
   })
 
+  it('keeps Pi’s options, and none for empty ones', () => {
+    const pi = { extensions: ['npm:pi-notes'], tools: ['-bash'], models: ['openai/*'] }
+    const made = createProfile(store, draft({ pi }))
+    expect(profileDraft(readProfile(store, made.id)!).pi).toEqual(pi)
+    const cleared = updateProfile(store, made.id, draft({ pi: { extensions: [], tools: [], models: [] } }))
+    expect(cleared).not.toHaveProperty('pi')
+  })
+
   it('keeps a profile that turns the session agents off, and a draft that leaves the choice out follows the setting', () => {
     const off = createProfile(store, draft({ name: 'No agents', sessionAgents: false }))
     expect(readProfile(store, off.id)?.sessionAgents).toBe(false)

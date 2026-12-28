@@ -7195,8 +7195,12 @@ async fn what_an_agent_changes_with_no_window_open_is_done_and_shown_by_the_next
     let alpha = world.session(CLAUDE, &folder, "alpha").await;
     let save = |save: Value| alpha.sessions_tool("profiles", json!({ "save": save }));
     for saved in [
-        save(json!({ "name": "Night", "folder": ".", "mode": "plan" })).await,
-        save(json!({ "name": "Night", "prompt": "/recap" })).await,
+        save(json!({
+            "name": "Night", "folder": ".", "mode": "plan",
+            "pi": { "extensions": ["npm:pi-notes"], "tools": ["-bash"] }
+        }))
+        .await,
+        save(json!({ "name": "Night", "prompt": "/recap", "pi": { "tools": ["+grep"] } })).await,
         alpha
             .sessions_tool("profiles", json!({ "delete": "Night" }))
             .await,
@@ -7209,6 +7213,10 @@ async fn what_an_agent_changes_with_no_window_open_is_done_and_shown_by_the_next
     let mut window = world.window().await;
     let told = told_to(&mut window, 3).await;
     assert_eq!(told["profileDeleted"]["profile"]["openingPrompt"], "/recap");
+    assert_eq!(
+        told["profileDeleted"]["profile"]["pi"],
+        json!({ "extensions": ["npm:pi-notes"], "tools": ["+grep"], "models": [] })
+    );
     assert!(told.contains_key("profileSaved"), "{told:?}");
     host.stop(HostStopReason::Stop).await;
 }

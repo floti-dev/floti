@@ -102,6 +102,14 @@ const DRIVE_FAVORITES: [&str; 3] = [
     "openai/gpt-codex",
 ];
 
+/// The packages it says are installed in a drive window, for a form's
+/// suggestions to be looked at.
+const DRIVE_PACKAGES: [&str; 3] = [
+    "npm:pi-notes",
+    "npm:@example/pi-subagents@1.4.0",
+    "git:github.com/example/pi-review",
+];
+
 /// The file in a launch folder naming the hook program, as its
 /// `--hooks-config` takes it.
 pub const HOOKS_FILE: &str = "hooks.json";
@@ -723,6 +731,13 @@ impl AgentBackend for OtherAgentBackend {
         DRIVE_FAVORITES.map(str::to_owned).to_vec()
     }
 
+    fn packages(&self) -> Vec<String> {
+        if !self.in_drive_window() {
+            return Vec::new();
+        }
+        DRIVE_PACKAGES.map(str::to_owned).to_vec()
+    }
+
     /// A bracketed paste, submitted by LF after [`INPUT_PAUSE`] and stopped
     /// by Ctrl-X: unlike Claude Code's CR, Escape and pause, so a test can
     /// show that the keys a send presses come from the adapter.
@@ -844,7 +859,7 @@ mod tests {
             .insert(DRIVE_AGENT_ENV.into(), home.clone().into_os_string());
         let backend = OtherAgentBackend::for_drive(&env).expect("the variable names a folder");
         assert_eq!(backend.id().as_str(), OtherAgentBackend::ID);
-        assert_eq!(backend.models(), OTHER_AGENT_MODELS);
+        assert_eq!(backend.models(), DRIVE_MODELS);
         assert!(!backend.capabilities().auto);
 
         let bin = dirs.folder("bin");

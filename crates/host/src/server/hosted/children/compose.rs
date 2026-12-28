@@ -36,6 +36,7 @@ pub(in crate::server::hosted) fn agent_composition(
     if let Some(effort) = agent.effort_for(backend.id()) {
         composition.effort = Some(effort);
     }
+    composition.pi = composition.pi.joined(&agent.pi);
     composition.allowed_tools.clone_from(&agent.allowed_tools);
     composition
         .disallowed_tools
@@ -142,6 +143,7 @@ mod tests {
             // Code's.
             models: [(BackendId::CLAUDE_CODE.to_owned(), model.to_owned())].into(),
             efforts: [(BackendId::CLAUDE_CODE.to_owned(), effort)].into(),
+            pi: None,
             created_at: String::new(),
             updated_at: String::new(),
         }
@@ -261,6 +263,54 @@ disallowed_tools: frobnicate(x)
             refused.contains("effort") && refused.contains("other-agent"),
             "{refused}"
         );
+    }
+
+    #[test]
+    fn pis_options_of_the_profile_and_the_agent_reach_the_launch_and_another_backend_drops_them() {
+        use floti_protocol::channels::sessions::PiOptions;
+
+        use crate::agent::{LaunchFolder, LaunchRequest};
+
+        let dirs = TestDirs::new();
+        let other = OtherAgent::new(&dirs).backend();
+        let owned = |list: &[&str]| list.iter().map(|&item| item.to_owned()).collect();
+        let mut profile = profile("opus", EffortLevel::new("low"), PermissionMode::Manual);
+        profile.pi = Some(PiOptions {
+            extensions: owned(&["npm:pi-notes"]),
+            tools: owned(&["-bash", "+grep"]),
+            models: owned(&["openai/*"]),
+        });
+        let role = agent(
+            "---\npi_extensions: ./own.ts\npi_tools: \"+bash\"\npi_models: anthropic/claude\n---\n",
+        );
+        let composition = agent_composition(&role, &other, Some(&profile), None).unwrap();
+        assert_eq!(
+            composition.pi,
+            PiOptions {
+                extensions: owned(&["npm:pi-notes", "./own.ts"]),
+                tools: owned(&["+grep", "+bash"]),
+                models: owned(&["anthropic/claude"]),
+            }
+        );
+
+        let folder = LaunchFolder::create(&dirs.folder("floti data")).unwrap();
+        let mut request = LaunchRequest {
+            folder: dirs.folder("my project"),
+            name: "kid".into(),
+            prompt: None,
+            composition,
+        };
+        // Its launch, without the id each conversation is given.
+        let args = |request: &LaunchRequest| {
+            let launch = other.launch(request, &folder).expect("it launches");
+            let id = launch.spec.conversation_id.clone().unwrap_or_default();
+            let mut args = launch.spec.args;
+            args.retain(|arg| arg.to_string_lossy() != id);
+            args
+        };
+        let with = args(&request);
+        request.composition.pi = PiOptions::default();
+        assert_eq!(with, args(&request));
     }
 
     #[test]

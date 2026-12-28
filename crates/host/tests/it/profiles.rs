@@ -100,6 +100,7 @@ impl HostWorld {
             backend: None,
             models: None,
             efforts: None,
+            pi: None,
         }
     }
 

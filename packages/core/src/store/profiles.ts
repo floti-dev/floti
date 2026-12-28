@@ -1,5 +1,6 @@
 import { asc, eq, sql } from 'drizzle-orm'
 import type { EffortLevel, PermissionMode, Profile, ProfileDraft } from '../types'
+import { hasPiOptions } from '../piOptions'
 import type { Store } from './db'
 import { profiles } from './schema'
 
@@ -31,6 +32,7 @@ function toProfile(row: Row): Profile {
     sessionAgents: row.sessionAgents,
     remoteControl: row.remoteControl,
     backend: row.backend,
+    ...(row.pi === null ? {} : { pi: row.pi }),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt
   }
@@ -55,7 +57,8 @@ export function profileDraft(profile: Profile): ProfileDraft {
     pinnedOrder: profile.pinnedOrder,
     ...(profile.sessionAgents === false ? { sessionAgents: false } : {}),
     ...(profile.remoteControl === true ? { remoteControl: true } : {}),
-    ...(profile.backend == null ? {} : { backend: profile.backend })
+    ...(profile.backend == null ? {} : { backend: profile.backend }),
+    ...(profile.pi == null ? {} : { pi: profile.pi })
   }
 }
 
@@ -77,7 +80,8 @@ function toValues(draft: ProfileDraft): Omit<Row, 'id' | 'createdAt' | 'updatedA
     // Only the on choice is kept: off is what a profile without it already is.
     remoteControl: draft.remoteControl === true ? true : null,
     // Blank is none: the launcher's default.
-    backend: draft.backend?.trim() || null
+    backend: draft.backend?.trim() || null,
+    pi: draft.pi != null && hasPiOptions(draft.pi) ? draft.pi : null
   }
 }
 

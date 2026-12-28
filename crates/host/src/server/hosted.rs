@@ -2400,7 +2400,7 @@ struct Reopening<'a> {
 
 /// What a profile gives a launch on `backend`: its overlays, its access as
 /// further folders, its permission mode and agent, and the model and effort
-/// it keeps for that backend. Another backend's model and effort are never
+/// it keeps for that backend, and Pi's options. Another backend's model and effort are never
 /// given, so one provider's choices never reach another's CLI. No profile
 /// gives nothing.
 fn composition_of(profile: Option<&Profile>, backend: &BackendId) -> Composition {
@@ -2412,6 +2412,7 @@ fn composition_of(profile: Option<&Profile>, backend: &BackendId) -> Composition
         extra_folders: paths(&profile.access),
         model: choices::entry(&profile.models, backend).cloned(),
         effort: choices::entry(&profile.efforts, backend).cloned(),
+        pi: profile.pi.clone().unwrap_or_default(),
         permission_mode: profile.permission_mode,
         agent: profile.agent.clone(),
         // Granted per launch, in `run`: a profile names no token.

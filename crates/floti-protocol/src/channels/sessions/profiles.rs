@@ -10,6 +10,8 @@ use crate::BackendId;
 use crate::channel::Catalogue;
 use crate::channels::common::{PermissionMode, SessionRecord};
 
+use super::pi::PiOptions;
+
 pub(super) fn declare(catalogue: &mut Catalogue) {
     catalogue
         .request::<ProfileList>()
@@ -178,6 +180,11 @@ pub struct Profile {
     /// as `models` is.
     #[serde(default)]
     pub efforts: BTreeMap<String, EffortLevel>,
+    /// What its launches on Pi are given of Pi's own options (protocol
+    /// 4.40), kept whatever backend it runs on; null for none.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub pi: Option<PiOptions>,
     /// ISO 8601.
     pub created_at: String,
     /// ISO 8601.
@@ -228,6 +235,12 @@ pub struct ProfileDraft {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub efforts: Option<BTreeMap<String, EffortLevel>>,
+    /// Pi's options, replacing what the profile holds (protocol 4.40); empty
+    /// ones clear them. A client before 4.40 sends none, and they stay as
+    /// stored.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub pi: Option<PiOptions>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]

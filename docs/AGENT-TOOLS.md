@@ -421,7 +421,7 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   (`hosted/children/own_profiles.rs`). None it saves has a wider mode than the caller:
   its mode is one the caller could start a session in, judged by the same
   function. One that names no mode is judged as the user's own settings. Every
-  other choice of a profile can be set: its agent, MCP servers, Remote Control
+  other choice of a profile can be set: its agent, MCP servers, Pi's options, Remote Control
   and whether its sessions start agents too.
 - `workspace_create` (`floti session workspace <folder> [--template <name>]`)
   makes a new workspace as the user's New workspace does, where the caller's
@@ -1011,7 +1011,11 @@ The queue below also carries the peer messages of `sessions_send`
   unattended, and it counts toward no agent limit (its row has no
   `child_name`). `can_start: no` gives it no floti-agents; `worktree: yes`
   starts a new one in a new agent worktree named after the session, and
-  outside a git repository refuses it with nothing started. When the launcher
+  outside a git repository refuses it with nothing started. Its `pi_extensions`,
+  `pi_tools` (each `+name` or `-name`) and `pi_models` join the profile's Pi
+  options: extensions add up, its word on a tool wins and its models replace
+  (`PiOptions::joined`). Every launch carries them (`Composition::pi`); a
+  backend other than Pi passes none and says nothing. When the launcher
   says what it chose (`chosen`), the profile, permission, model and effort are
   the request's own, each null for none; when it does not, the agent's fill
   what the request leaves out. The agent is on the session's row, and History

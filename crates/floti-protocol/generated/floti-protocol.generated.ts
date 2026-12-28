@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 39 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 40 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -171,7 +171,12 @@ efforts: { [key in string]?: EffortLevel }, permission: PermissionMode | null, w
  * For a plain command line: the command, and the keys that submit a
  * task and stop it.
  */
-command: string | null, submit: string | null, stop: string | null, };
+command: string | null, submit: string | null, stop: string | null, 
+/**
+ * What its launches on Pi are given of Pi's own options (protocol
+ * 4.40); null for none.
+ */
+pi?: PiOptions | null, };
 
 /**
  * One agent's file.
@@ -944,6 +949,12 @@ modelProviders?: { [key in string]?: string },
  * in 4.39.
  */
 favoriteModels?: Array<string>, 
+/**
+ * The packages the user has installed for it, each as its own launch
+ * option takes one, for a form to suggest. Empty, and left out, for an
+ * agent with none or that does not say. Added in 4.40.
+ */
+packages?: Array<string>, 
 /**
  * The effort levels it takes, its own words, lowest first. Empty is an
  * agent with no effort setting, or a host before protocol 4.4, and a
@@ -3297,6 +3308,29 @@ export type PanelShows = { "kind": "file", path: string, } | { "kind": "page", a
 export type PermissionMode = "acceptEdits" | "auto" | "bypassPermissions" | "manual" | "dontAsk" | "plan";
 
 /**
+ * Options of Pi's own for one launch, kept in a profile or a role (protocol
+ * 4.40). They go with the launch alone and change none of Pi's settings;
+ * another backend's launch takes none of them.
+ */
+export type PiOptions = { 
+/**
+ * Extensions and packages loaded beside the user's own, each as Pi's
+ * `-e` takes it: a path on the host, or an `npm:` or `git:` spec.
+ */
+extensions: Array<string>, 
+/**
+ * Tools turned on (`+name`) or off (`-name`), as Pi's `--tools` takes
+ * them; any other tool stays as Pi has it. A name without a sign is
+ * refused: Pi reads a plain list as the only tools there are.
+ */
+tools: Array<string>, 
+/**
+ * The models Pi cycles through, in order, as its `--models` takes them:
+ * a model's id or a pattern. Empty leaves them to Pi's own settings.
+ */
+models: Array<string>, };
+
+/**
  * A picture, or the part of it from an offset. A client reads from
  * `offset + body.length` until it holds `totalBytes`; an offset at or past
  * the end answers an empty body. Added in 4.19.
@@ -3990,6 +4024,11 @@ models: { [key in string]?: string },
  */
 efforts: { [key in string]?: EffortLevel }, 
 /**
+ * What its launches on Pi are given of Pi's own options (protocol
+ * 4.40), kept whatever backend it runs on; null for none.
+ */
+pi?: PiOptions | null, 
+/**
  * ISO 8601.
  */
 createdAt: string, 
@@ -4047,7 +4086,13 @@ models?: { [key in string]?: string } | null,
 /**
  * Every backend's effort, by backend id, as `models` is.
  */
-efforts?: { [key in string]?: EffortLevel } | null, };
+efforts?: { [key in string]?: EffortLevel } | null, 
+/**
+ * Pi's options, replacing what the profile holds (protocol 4.40); empty
+ * ones clear them. A client before 4.40 sends none, and they stay as
+ * stored.
+ */
+pi?: PiOptions | null, };
 
 /**
  * Names one profile.

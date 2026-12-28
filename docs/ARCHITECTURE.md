@@ -1901,6 +1901,9 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   backend's levels, lowest first, and `modelEfforts` narrows them per model;
   a model it does not name takes `efforts`. A launch naming a level its
   model lacks is refused in a sentence.
+- A descriptor may name the packages installed for the program (`packages`,
+  protocol 4.40, `AgentBackend::packages`), which a form with Pi's options
+  suggests.
 - A descriptor may name each model's provider (`modelProviders`) and the
   user's favorites (`favoriteModels`), both from protocol 4.39 and left out
   where the agent does not say (`AgentBackend::model_providers`,

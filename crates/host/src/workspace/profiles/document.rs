@@ -22,7 +22,9 @@ use std::path::{Component, Path, PathBuf};
 
 use floti_protocol::BackendId;
 use floti_protocol::channels::common::PermissionMode;
-use floti_protocol::channels::sessions::{EffortLevel, Profile, ProfileDraft};
+use floti_protocol::channels::sessions::{
+    EffortLevel, PiOptions, Profile, ProfileDraft, is_tool_choice,
+};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_yaml_ng::Value;
@@ -68,6 +70,7 @@ struct Document<'a> {
     opening_prompt: Option<&'a str>,
     session_agents: Option<bool>,
     remote_control: Option<bool>,
+    pi: Option<PiOptions>,
 }
 
 /// `profile` as its YAML document. `home` is the user's home folder, which
@@ -91,6 +94,7 @@ pub fn profile_to_yaml(profile: &ProfileDraft, home: Option<&Path>) -> String {
         opening_prompt: profile.opening_prompt.as_deref(),
         session_agents: profile.session_agents,
         remote_control: profile.remote_control,
+        pi: profile.pi.as_ref().and_then(PiOptions::given),
     };
     // A struct of strings, lists of strings and plain enums always
     // serialises.
@@ -150,6 +154,7 @@ pub fn profile_from_yaml(text: &str, home: Option<&Path>) -> Result<ProfileDraft
             _ => None,
         },
         backend: nullable_string(parsed.get("backend")).map(BackendId::new),
+        pi: parsed.get("pi").and_then(pi_options),
     })
 }
 
@@ -173,6 +178,7 @@ pub fn profile_draft(profile: &Profile) -> ProfileDraft {
         backend: profile.backend.clone(),
         models: Some(profile.models.clone()),
         efforts: Some(profile.efforts.clone()),
+        pi: profile.pi.clone(),
     }
 }
 
@@ -191,6 +197,13 @@ pub fn validate_profile(draft: &ProfileDraft) -> Vec<String> {
         // Today's app resolved a relative root against its own working
         // folder, which names nothing the user chose; the host refuses it.
         problems.push("The folder must be a full path.".to_owned());
+    }
+    if let Some(problem) = draft.pi.as_ref().and_then(PiOptions::tools_problem) {
+        let mut sentence = problem;
+        if let Some(first) = sentence.get_mut(..1) {
+            first.make_ascii_uppercase();
+        }
+        problems.push(format!("{sentence}."));
     }
     problems
 }
@@ -291,6 +304,19 @@ fn by_backend<T>(
     )
 }
 
+/// Pi's options as the document has them, each as written: Pi reads a path
+/// from the folder it runs in, which is the root.
+fn pi_options(value: &Value) -> Option<PiOptions> {
+    let mut tools = string_list(value.get("tools"));
+    tools.retain(|tool| is_tool_choice(tool.trim()));
+    PiOptions {
+        extensions: string_list(value.get("extensions")),
+        tools,
+        models: string_list(value.get("models")),
+    }
+    .given()
+}
+
 fn string_list(value: Option<&Value>) -> Vec<String> {
     match value {
         Some(Value::Sequence(items)) => items
@@ -366,6 +392,7 @@ mod tests {
             backend: Some(BackendId::new("other-agent")),
             models: None,
             efforts: None,
+            pi: None,
         }
     }
 
@@ -481,6 +508,7 @@ mod tests {
             backend: None,
             models: None,
             efforts: None,
+            pi: None,
         };
         assert_eq!(
             profile_from_yaml(&profile_to_yaml(&bare, home), home).unwrap(),
