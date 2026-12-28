@@ -112,6 +112,19 @@ pub struct BackendDescriptor {
     /// own default runs.
     #[serde(default)]
     pub models: Vec<String>,
+    /// Who provides each model, by its id, for a picker to group them by.
+    /// Empty, and left out, for an agent that does not say: a picker then
+    /// takes the part of the id before `/`, where every id has one. Added in
+    /// 4.39.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(as = "Option<BTreeMap<String, String>>", optional)]
+    pub model_providers: BTreeMap<String, String>,
+    /// The user's favorites among `models`, in their order, for a picker to
+    /// put first. Empty, and left out, for an agent that keeps none. Added
+    /// in 4.39.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub favorite_models: Vec<String>,
     /// The effort levels it takes, its own words, lowest first. Empty is an
     /// agent with no effort setting, or a host before protocol 4.4, and a
     /// launch that names one is refused.
@@ -160,6 +173,8 @@ impl BackendDescriptor {
             features,
             workspace: WorkspaceSupport::default(),
             models: Vec::new(),
+            model_providers: BTreeMap::new(),
+            favorite_models: Vec::new(),
             efforts: Vec::new(),
             model_efforts: BTreeMap::new(),
             auto: false,
@@ -179,6 +194,18 @@ impl BackendDescriptor {
         self.models = models.into_iter().map(Into::into).collect();
         self.efforts = efforts.into_iter().collect();
         self.auto = auto;
+        self
+    }
+
+    /// The same backend, with `providers` who provides each model and
+    /// `favorites` the user's favorites among them.
+    pub fn with_model_groups(
+        mut self,
+        providers: impl IntoIterator<Item = (String, String)>,
+        favorites: impl IntoIterator<Item = String>,
+    ) -> Self {
+        self.model_providers = providers.into_iter().collect();
+        self.favorite_models = favorites.into_iter().collect();
         self
     }
 

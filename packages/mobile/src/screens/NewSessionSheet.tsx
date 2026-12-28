@@ -10,7 +10,7 @@ import { awayOf, isLive } from '../hosts/home'
 import { needsNewCode } from '../runtime/retries'
 import { placeOf, sameCase, shortPath } from '../launch/choices'
 import { choose, chooseOfProgram, type Draft, gridFor, MODE_NAMES, type Plan, requestOf, shellOf, terminalRequestOf } from '../launch/draft'
-import { Folders, type Option, Options } from '../launch/Options'
+import { Folders, Models, type Option, Options } from '../launch/Options'
 import { Pick, PickHere } from '../launch/Picks'
 import { whyAway, whyNotStarted } from '../launch/reasons'
 import { type NewSession, useNewSession } from '../launch/useNewSession'
@@ -377,11 +377,7 @@ function Picker({ picking, session, onDone }: PickerProps) {
       )
     case 'model':
       return (
-        <Options<string | null>
-          options={orDefault(plan.models.map((model) => ({ value: model, name: model })))}
-          chosen={plan.model}
-          onChoose={(model) => set(chooseOfProgram(draft, plan, { model }))}
-        />
+        <Models program={plan.program} chosen={plan.model} onChoose={(model) => set(chooseOfProgram(draft, plan, { model }))} />
       )
     case 'effort':
       return (

@@ -26,7 +26,7 @@ import {
  * effort levels from its descriptor, and the five modes plus Auto where it has
  * Auto. A value the backend refuses (an effort level it lacks, Auto on one
  * without it) is shown as Default and sent as none; a model it does not list
- * is kept and added to the list, since the host passes any model on. With no
+ * is kept, since the host passes any model on. With no
  * descriptor (a host that has listed no backends) the pickers offer Default
  * and the five modes only: no model, effort or Auto is assumed.
  *
@@ -96,8 +96,8 @@ export interface ResolvedLaunch {
   mode: PermissionMode | null
   /** The pickers whose value came from the agent and nobody changed. */
   fromAgent: readonly AgentField[]
-  /** The models the Model picker offers besides Default: the backend's, and the one shown when it lists none such. */
-  models: readonly string[]
+  /** The backend's descriptor, whose models the Model picker offers; null with none to choose from. */
+  descriptor: InstalledBackend | null
   /** The effort levels the Effort picker offers besides Default: the chosen model's, else the backend's. */
   efforts: readonly EffortLevel[]
   /** The modes the Permissions picker offers besides Default. */
@@ -214,9 +214,7 @@ export function resolveLaunch(options: {
   if (touchedEffort === undefined && agentsEffort !== undefined && effort !== null) fromAgent.push('effort')
   if (touched.mode === undefined && agent?.permission != null && mode !== null) fromAgent.push('permissions')
   if (touched.profile === undefined && agentsProfile !== null) fromAgent.push('profile')
-  const listed = descriptor?.models ?? []
-  const models = model !== null && !listed.includes(model) ? [...listed, model] : listed
-  return { backend, backends, profile, model, effort, mode, fromAgent, models, efforts, modes, command: null }
+  return { backend, backends, profile, model, effort, mode, fromAgent, descriptor, efforts, modes, command: null }
 }
 
 /**
@@ -226,8 +224,10 @@ export function resolveLaunch(options: {
  */
 export function effortsOf(backend: InstalledBackend | null, model: string | null): readonly EffortLevel[] {
   if (backend === null) return []
-  const own = model === null ? undefined : backend.modelEfforts?.[model.trim()]
-  return own ?? backend.efforts
+  const byModel = backend.modelEfforts ?? {}
+  const named = model?.trim() ?? ''
+  // Any text can be a model, a name every object has among them.
+  return (Object.hasOwn(byModel, named) ? byModel[named] : undefined) ?? backend.efforts
 }
 
 /** A launch of an agent file with a command line: a plain terminal, with nothing to choose. */
@@ -240,7 +240,7 @@ function plainTab(command: string): ResolvedLaunch {
     effort: null,
     mode: null,
     fromAgent: [],
-    models: [],
+    descriptor: null,
     efforts: [],
     modes: [],
     command

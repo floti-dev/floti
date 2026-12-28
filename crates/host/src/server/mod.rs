@@ -1257,9 +1257,22 @@ mod registry_tests {
             .position(|id| id == crate::testkit::OtherAgentBackend::ID)
             .unwrap_or_else(|| panic!("the other agent is listed: {listed:?}"));
         assert!(0 < other_at && other_at < listed.len() - 1, "{listed:?}");
-        // It offers its own models, no effort and no Auto.
+        // It offers its own models, with the provider and the favorites it
+        // names, no effort and no Auto.
         let other = backend(&all, crate::testkit::OtherAgentBackend::ID).capabilities();
-        assert_eq!(other.models, ["small", "large"]);
+        assert!(other.models.contains(&"ollama/qwen2.5-coder:7b".to_owned()));
+        assert_eq!(
+            other.model_providers,
+            [("in-house".to_owned(), "Company".to_owned())].into()
+        );
+        assert_eq!(
+            other.favorite_models,
+            [
+                "ollama/qwen2.5-coder:7b",
+                "anthropic/claude-large",
+                "openai/gpt-codex"
+            ]
+        );
         assert!(other.efforts.is_empty());
         assert!(!other.auto);
     }
@@ -1280,6 +1293,8 @@ mod registry_tests {
         let all = host_backends(&dirs.user_env());
         let claude = backend(&all, BackendId::CLAUDE_CODE).capabilities();
         assert_eq!(claude.models, MODELS);
+        assert!(claude.model_providers.is_empty());
+        assert!(claude.favorite_models.is_empty());
         assert_eq!(claude.efforts, claude_efforts());
         assert_eq!(claude.efforts.first(), Some(&EffortLevel::new("low")));
         assert!(claude.auto);

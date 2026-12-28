@@ -1850,6 +1850,13 @@
           },
           "type": "array"
         },
+        "favoriteModels": {
+          "description": "The user's favorites among `models`, in their order, for a picker to\nput first. Empty, and left out, for an agent that keeps none. Added\nin 4.39.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "features": {
           "description": "What it supports. A feature a newer host names and this version does\nnot know is dropped on decode, so it reads as Unknown here.",
           "items": {
@@ -1869,6 +1876,13 @@
           },
           "default": {},
           "description": "The levels of each model whose levels are not all of `efforts`, in\nthe agent's order: a model it does not name takes `efforts`. Empty\nfor an agent whose models all take the same, or a host before\nprotocol 4.7, which a client before it is never sent.",
+          "type": "object"
+        },
+        "modelProviders": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Who provides each model, by its id, for a picker to group them by.\nEmpty, and left out, for an agent that does not say: a picker then\ntakes the part of the id before `/`, where every id has one. Added in\n4.39.",
           "type": "object"
         },
         "models": {
@@ -17866,5 +17880,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.38"
+  "x-protocolVersion": "4.39"
 }

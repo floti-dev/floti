@@ -241,7 +241,7 @@ describe('resolveLaunch with no backends listed', () => {
   it('assumes no backend’s lists: Default and the five modes only, no model, effort or Auto', () => {
     const launch = resolveLaunch({ defaultBackend: CLAUDE_CODE, agent: null, installed: [], profiles: [], folderProfile: null, touched: {} })
     expect(launch.backend).toBeNull()
-    expect(launch.models).toEqual([])
+    expect(launch.descriptor).toBeNull()
     expect(launch.efforts).toEqual([])
     expect(launch.modes.map((choice) => choice.mode)).toEqual([
       'plan',
@@ -254,7 +254,7 @@ describe('resolveLaunch with no backends listed', () => {
 
   it('shows a profile’s model as it is sent, and its Auto and effort as Default', () => {
     const launch = resolveLaunch({ defaultBackend: CLAUDE_CODE, agent: null, installed: [], profiles: [folders], folderProfile: folders, touched: {} })
-    expect(launch).toMatchObject({ backend: null, model: 'sonnet', effort: null, mode: null, models: ['sonnet'] })
+    expect(launch).toMatchObject({ backend: null, model: 'sonnet', effort: null, mode: null, descriptor: null })
   })
 })
 
@@ -265,7 +265,7 @@ describe('resolveLaunch with two backends installed', () => {
     const launch = resolveLaunch({ defaultBackend: CLAUDE_CODE, agent: null, installed: [OTHER, CLAUDE], profiles: [], folderProfile: null, touched: {} })
     expect(launch.backends.map((each) => each.id)).toEqual(['other-agent', 'claude-code'])
     expect(launch.backend).toBe('claude-code')
-    expect(launch.models).toEqual(['opus', 'sonnet', 'haiku', 'fable'])
+    expect(launch.descriptor?.models).toEqual(['opus', 'sonnet', 'haiku', 'fable'])
     expect(launch.efforts).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
     expect(launch.modes.map((choice) => choice.label)).toEqual(['Plan', 'Ask first', 'Accept edits', 'Don’t ask', 'Bypass permissions', 'Auto'])
   })
@@ -279,7 +279,7 @@ describe('resolveLaunch with two backends installed', () => {
       touched: { backend: { id: 'other-agent' } }
     })
     expect(launch.backend).toBe('other-agent')
-    expect(launch.models).toEqual(['small', 'large'])
+    expect(launch.descriptor?.models).toEqual(['small', 'large'])
     expect(launch.efforts).toEqual(['low', 'medium', 'high'])
     expect(launch.modes.map((choice) => choice.mode)).toEqual([
       'plan',
@@ -313,7 +313,7 @@ describe('resolveLaunch with two backends installed', () => {
   it('chooses the default agent CLI, when it is not Claude Code, over the host’s first', () => {
     const launch = resolveLaunch({ defaultBackend: 'other-agent', agent: null, installed, profiles: [], folderProfile: null, touched: {} })
     expect(launch.backend).toBe('other-agent')
-    expect(launch.models).toEqual(['small', 'large'])
+    expect(launch.descriptor?.models).toEqual(['small', 'large'])
   })
 
   it('puts the person’s pick and the profile’s backend before the default', () => {
@@ -353,7 +353,7 @@ describe('resolveLaunch with two backends installed', () => {
     expect(launch.backend).toBe('claude-code')
   })
 
-  it('keeps a model the backend does not list, added to the list', () => {
+  it('keeps a model the backend does not list', () => {
     const launch = resolveLaunch({ defaultBackend: CLAUDE_CODE,
       agent: null,
       installed,
@@ -362,7 +362,6 @@ describe('resolveLaunch with two backends installed', () => {
       touched: { backend: { id: 'other-agent' }, model: { model: 'custom-7', backend: 'other-agent' } }
     })
     expect(launch.model).toBe('custom-7')
-    expect(launch.models).toEqual(['small', 'large', 'custom-7'])
   })
 
   it('runs an agent with a command line as a plain terminal, with nothing to choose', () => {
@@ -376,7 +375,7 @@ describe('resolveLaunch with two backends installed', () => {
       effort: null,
       mode: null,
       fromAgent: [],
-      models: [],
+      descriptor: null,
       efforts: [],
       modes: [],
       command: 'npm run watch'
@@ -410,6 +409,7 @@ describe('effortsOf', () => {
     const { modelEfforts: _unnamed, ...withoutModels } = codex
     expect(effortsOf(withoutModels, 'gpt-6.3-mini')).toEqual(codex.efforts)
     expect(effortsOf(null, 'gpt-6.3-mini')).toEqual([])
+    expect(effortsOf(codex, 'constructor')).toEqual(codex.efforts)
   })
 })
 

@@ -127,6 +127,7 @@ export * from './hostInstall'
 export * from './hostAdd'
 export * from './hostFailure'
 export * from './hostAgents'
+export * from './modelList'
 export * from './profileChoices'
 export * from './sshConfig'
 
@@ -1366,6 +1367,10 @@ export interface InstalledBackend {
   name: string
   /** The models a launch can name, in the order a picker lists them; empty offers Default alone. */
   models: string[]
+  /** Who provides each model, by its id. Absent where the agent does not say, and from a host before protocol 4.39. */
+  modelProviders?: Record<string, string>
+  /** The user's favorites among the models, in their order. Absent as `modelProviders` is. */
+  favoriteModels?: string[]
   /** The effort levels it takes, lowest first; empty offers Default alone. */
   efforts: EffortLevel[]
   /**
