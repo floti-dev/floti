@@ -25,7 +25,6 @@ import {
   closeEverywhere,
   closePage,
   groupKey,
-  groupMade,
   heldPanels,
   hold,
   isOnShowFor,
@@ -49,6 +48,7 @@ import {
   takenUp,
   type Arrangements
 } from './arrangements'
+import { groupMade } from './groups/together'
 
 const file = (path: string): PanelRef => ({ kind: 'file', root: '/work', path })
 const HERE = { host: 'local' }
@@ -252,7 +252,7 @@ describe('a web page another page opened', () => {
 describe('a group', () => {
   const same = (arrangement: Arrangement): Arrangement => arrangement
   const beside = changeOnShow(two, (now) => openPanel(openPanel(now, sessionRef(3)), file('/work/c.ts'), { maker: sessionRef(3) }))
-  const made = groupMade(beside, 'g1', () => false)
+  const made = groupMade(beside, 'session:2', 'g1', { parentOf: () => null, leftOf: () => undefined })
 
   it('is made of what is on show, and leaves the session its arrangement as it was', () => {
     expect(made.shown).toBe(groupKey('local', 'g1'))

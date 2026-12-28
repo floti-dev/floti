@@ -9,7 +9,7 @@ import {
   groupBar,
   groupRow,
   handleOf,
-  keepAsGroup,
+  nameGroup,
   keepClearOfCursor,
   keptArrangements,
   named,
@@ -124,7 +124,7 @@ test('a divider is dragged to resize the panels either side, and the arrangement
   expect(Math.abs(restored.width - after.width)).toBeLessThanOrEqual(1)
 })
 
-test('two sessions side by side are kept as a named group, which is there again with both after a restart', async ({
+test('two sessions side by side are a group, which is named as it is made and is there again with both after a restart', async ({
   desktop,
   world
 }) => {
@@ -133,11 +133,11 @@ test('two sessions side by side are kept as a named group, which is there again 
   await expect.poll(() => terminalText(desktop.window, alpha)).toContain('You said: draft the schema')
   await startSession(desktop.window, 'beta', { beside: true })
 
-  await keepAsGroup(desktop.window, 'Schema work')
+  await nameGroup(desktop.window, 'Schema work')
   await expectPanels(desktop.window, ['alpha', 'beta'])
   await expect(groupRow(desktop.window, 'Schema work')).toHaveAccessibleName('Schema work, 2 sessions')
 
-  // A session still opens on its own, and the group's row brings both back.
+  // One named by a person stays with one session, and has the other again once it is put beside it.
   await closePanel(desktop.window, 'beta')
   await expectPanels(desktop.window, ['alpha'])
   await expect(groupRow(desktop.window, 'Schema work')).toHaveAccessibleName('Schema work, 1 session')

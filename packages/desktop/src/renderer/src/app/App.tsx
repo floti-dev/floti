@@ -2,6 +2,7 @@ import type { JSX, ReactNode } from "react";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -24,7 +25,10 @@ import {
   liveSessionId,
   liveSessionsIn,
   paneId,
+  isSameSession,
   sessionLabel,
+  sessionsOf,
+  type Arrangement,
   sessionRef,
   withProjectPinned,
   isPluginRailId,
@@ -76,7 +80,6 @@ import {
   type SessionRef,
   type TerminalRef,
   panelsOf,
-  placePanel,
   focusedPanel,
   drawnPanels,
   focusPanel,
@@ -85,7 +88,6 @@ import {
   isTiled,
   isPage,
   keepPanel,
-  marksOf,
   refreshPanels,
   resizePanels,
   sessionFamilies,
@@ -165,7 +167,6 @@ import {
   EmptyState,
   GroupBar,
   GroupEmpty,
-  KeepGroupBar,
   SessionsSidebar,
   type SessionsSidebarProps,
   type HostLineProps,
@@ -303,6 +304,7 @@ import {
   notifyChoice,
   serverChoice,
   SESSION_DETAILS,
+  TAKE_OUT,
   sessionMenu,
 } from "./sessionMenu";
 import {
@@ -406,7 +408,6 @@ import {
   isHeld,
   openFromPage,
   openPage,
-  sessionsOf,
   type PageRef,
 } from "./arrangements";
 import { useArrangements } from "./useArrangements";
@@ -447,6 +448,7 @@ import { layoutMap, titleParts } from "./panels/windowTitle";
 import { requestOn, useHostAnswers } from "./panels/useAnswers";
 import {
   overRequests,
+  inNoGroup,
   sidebarGroups,
   besidePanels,
   sidebarSessions,
@@ -455,7 +457,14 @@ import {
 } from "./sidebar/sessionRows";
 import { rowMenu } from "./sidebar/rowMenu";
 import { rootOfFile, type HostFacts } from "./groups/listed";
-import { leaveGroups, useGroupLists, useGroups } from "./groups/useGroups";
+import {
+  groupsWith,
+  useGroupLists,
+  useGroups,
+  type Groups,
+} from "./groups/useGroups";
+import { useNewcomers } from "./groups/useNewcomers";
+import { useTogether } from "./groups/useTogether";
 import { useGroupResume } from "./groups/useGroupResume";
 import { chatFile } from "./chat/chatFile";
 import { shownPanels } from "./panels/shownPanels";
@@ -1401,8 +1410,47 @@ export function App(): JSX.Element {
       ? null
       : { width: box.clientWidth, height: box.clientHeight, gap: paneGap };
   }, [paneGap]);
+  /** A session a panel shows, as its host lists it. */
+  const recordOf = useCallback(
+    ({ id, host = LOCAL_HOST_KEY }: SessionRef): SessionRecord | undefined =>
+      host === LOCAL_HOST_KEY
+        ? sessionsById.get(id)
+        : hostWork.byHost.get(host)?.sessions.find((each) => each.id === id),
+    [sessionsById, hostWork.byHost],
+  );
+  const parentOf = useCallback(
+    (ref: SessionRef): SessionRef | null | undefined => {
+      const record = recordOf(ref);
+      if (record === undefined) return undefined;
+      return record.parentId == null
+        ? null
+        : sessionRef(record.parentId, hostOf(ref));
+    },
+    [recordOf],
+  );
+  const { adopt: adoptSession, recordOf: recordOrNewcomer } = useNewcomers(
+    recordOf,
+    { here: sessionState.adopt, there: hostWork.adopt },
+  );
+  /** The groups as they were drawn last, for what is above them here. */
+  const latestGroups = useRef<Groups | null>(null);
   const arrangements = useArrangements({
     exists,
+    groupsOf: useCallback(
+      (ref: SessionRef) =>
+        groupsWith(groupLists, {
+          host: hostOf(ref),
+          id: ref.id,
+          thread: recordOrNewcomer(ref)?.thread,
+        }),
+      [groupLists, recordOrNewcomer],
+    ),
+    settleGroup: useCallback(
+      (host: string, group: string, arrangement: Arrangement) =>
+        latestGroups.current?.settled(host, group, arrangement) ?? arrangement,
+      [],
+    ),
+    parentOf,
     mayReturn,
     hasTold: ({ host, group }) =>
       group === undefined
@@ -2144,8 +2192,7 @@ export function App(): JSX.Element {
           cols,
           rows,
         });
-        if (host === LOCAL_HOST_KEY) sessionState.adopt(launched.session);
-        else adoptThere(host, launched.session);
+        adoptSession(host, launched.session);
         place(launched.session.id, false, host);
       } catch (err: unknown) {
         failStart({
@@ -2158,7 +2205,7 @@ export function App(): JSX.Element {
         setLaunchingPath(null);
       }
     },
-    [sessionState, adoptThere, placeSession, beginStart, failStart],
+    [adoptSession, placeSession, beginStart, failStart],
   );
 
   /**
@@ -2205,8 +2252,7 @@ export function App(): JSX.Element {
           rows,
         });
         if (record !== null) {
-          if (on === LOCAL_HOST_KEY) sessionState.adopt(record);
-          else adoptThere(on, record);
+          adoptSession(on, record);
           placeSession(record.id, false, on);
         }
         next();
@@ -2217,8 +2263,7 @@ export function App(): JSX.Element {
     [
       frontSessionAsk,
       sessionAskState.error,
-      sessionState,
-      adoptThere,
+      adoptSession,
       placeSession,
     ],
   );
@@ -2249,11 +2294,10 @@ export function App(): JSX.Element {
   );
   const adoptResumed = useCallback(
     (on: string, record: SessionRecord) => {
-      if (on === LOCAL_HOST_KEY) sessionState.adopt(record);
-      else adoptThere(on, record);
+      adoptSession(on, record);
       placeSession(record.id, false, on);
     },
-    [sessionState, adoptThere, placeSession],
+    [adoptSession, placeSession],
   );
   /**
    * A background session's Open and Stop, in its Details. Open shows
@@ -2501,16 +2545,14 @@ export function App(): JSX.Element {
         launchBox.current,
       );
       if (launched === null) return;
-      if (on === LOCAL_HOST_KEY) sessionState.adopt(launched.session);
-      else adoptThere(on, launched.session);
+      adoptSession(on, launched.session);
       takePlace()(launched.session.id, choice.beside, on);
       firstTurn.launched(on, launched.session.id);
       newSession.hide();
     },
     [
       newSession,
-      sessionState,
-      adoptThere,
+      adoptSession,
       takePlace,
       firstTurn,
     ],
@@ -2536,15 +2578,13 @@ export function App(): JSX.Element {
         )
         .then((launched) => {
           if (launched === null) return;
-          if (host === LOCAL_HOST_KEY) sessionState.adopt(launched.session);
-          else adoptThere(host, launched.session);
+          adoptSession(host, launched.session);
           placeSession(launched.session.id, false, host);
         });
     };
   }, [
     newSession,
-    sessionState,
-    adoptThere,
+    adoptSession,
     placeSession,
   ]);
 
@@ -2754,15 +2794,15 @@ export function App(): JSX.Element {
    */
   const closeSession = useCallback(
     (id: number) => {
-      const thread = sessionsById.get(id)?.thread;
+      const leaveGroups = latestGroups.current?.closing(sessionRef(id));
       void sessionState.close(id).then((closed) => {
         if (!closed) return;
-        leaveGroups(groupLists, LOCAL_HOST_KEY, thread);
+        leaveGroups?.();
         sessionChats.close(LOCAL_HOST_KEY, id);
         change((current) => closeEverywhere(current, paneId(sessionRef(id))));
       });
     },
-    [sessionState, change, sessionsById, groupLists],
+    [sessionState, change],
   );
 
   /** Ends and forgets a session on a host on another computer; false where the answer was no. */
@@ -2785,16 +2825,16 @@ export function App(): JSX.Element {
    */
   const closeRemoteSession = useCallback(
     (host: string, id: number) => {
-      const thread = remoteSessionOf(host, id)?.thread;
+      const leaveGroups = latestGroups.current?.closing(sessionRef(id, host));
       void endRemoteSession(host, id).then((closed) => {
         if (!closed) return;
-        leaveGroups(groupLists, host, thread);
+        leaveGroups?.();
         change((current) =>
           closeEverywhere(current, paneId(sessionRef(id, host))),
         );
       });
     },
-    [endRemoteSession, change, remoteSessionOf, groupLists],
+    [endRemoteSession, change],
   );
 
   /** The version picked in each open artifact that does not show its newest, by panel. */
@@ -2856,10 +2896,7 @@ export function App(): JSX.Element {
           adopt: (_, record) => {
             const local = host === LOCAL_HOST_KEY;
             goOnInPlace(host, ended.id, record, {
-              adopt: (resumed) =>
-                local
-                  ? sessionState.adopt(resumed)
-                  : adoptThere(host, resumed),
+              adopt: (resumed) => adoptSession(host, resumed),
               isHeld: isHeld(held, panel),
               replace: (pairs, on) => {
                 wentOn(pairs, on);
@@ -2878,7 +2915,7 @@ export function App(): JSX.Element {
       resumeOnce,
       resumeConversation,
       sessionState,
-      adoptThere,
+      adoptSession,
       arrangements,
       wentOn,
       showSessionHere,
@@ -3003,8 +3040,26 @@ export function App(): JSX.Element {
   );
   /** Why the last choice in a panel's menu was not done. */
   const [menuError, setMenuError] = useState<string | null>(null);
+  /** The group a session stands for itself in, by the key of its arrangement, or null. */
+  const groupIn = (
+    key: string | null | undefined,
+    ref: SessionRef,
+  ): { host: string; group: string } | null => {
+    const at = key == null ? undefined : arrangements.all.get(key);
+    return at?.group === undefined ||
+      !sessionsOf(at.arrangement, parentOf).some((each) =>
+        isSameSession(each, ref),
+      )
+      ? null
+      : { host: at.host, group: at.group };
+  };
   const closing = useClosing({
     arrangements,
+    takeOut: (key, ref) => {
+      const at = groupIn(key, ref);
+      if (at !== null) latestGroups.current?.takeOut(at.host, at.group, ref);
+      return at !== null;
+    },
     hasEnded: useCallback(
       (ref: SessionRef) =>
         sessionOfRef({ id: ref.id, host: hostOf(ref) })?.status !== "running",
@@ -3412,8 +3467,7 @@ export function App(): JSX.Element {
             grid: historyGrid,
             adopt: (_, started) => {
               back = started.id;
-              if (host === LOCAL_HOST_KEY) sessionState.adopt(started);
-              else adoptThere(host, started);
+              adoptSession(host, started);
               placeSession(started.id, true, host);
             },
           }),
@@ -4452,8 +4506,14 @@ export function App(): JSX.Element {
           (pterm !== null && ref.kind === "terminal" && ref.pterm === pterm)),
     );
   };
-  /** A row of the sidebar, pressed. */
-  const openRow = (host: string, id: string): void => {
+  /** A row of the sidebar, pressed: one under a group goes to the session there. */
+  const openRow = (host: string, id: string, group?: string): void => {
+    const inGroup = group === undefined ? undefined : recordOfRow(host, id);
+    if (group !== undefined && inGroup !== undefined) {
+      latestGroups.current?.show(host, group, sessionRef(inGroup.id, host));
+      keyboardToPanel();
+      return;
+    }
     const loose = looseOfRow(host, id);
     if (loose !== undefined) {
       arrangements.showLoose(host, paneId(loose));
@@ -4834,11 +4894,39 @@ export function App(): JSX.Element {
       nextTerminalNumber,
     ],
   );
+  const nameOfSession = useCallback(
+    (ref: SessionRef): string => {
+      const record = recordOf(ref);
+      return record === undefined ? "" : sessionLabel(record);
+    },
+    [recordOf],
+  );
+  /** What a host's sessions are called, but those another started. */
+  const sessionNames = (host: string): string[] =>
+    (sessionsByHost.get(host) ?? [])
+      .filter(({ parentId }) => parentId == null)
+      .map(sessionLabel);
   const groups = useGroups({
     lists: groupLists,
     hasTold: hasToldAll,
     factsOf,
     arrangements,
+    sessionNames,
+    nameOf: nameOfSession,
+    onProblem: setMenuError,
+  });
+  useLayoutEffect(() => {
+    latestGroups.current = groups;
+  });
+  const together = useTogether({
+    lists: groupLists,
+    hasTold: hasToldAll,
+    arrangements,
+    threadOf: useCallback(
+      (ref: SessionRef) => recordOf(ref)?.thread,
+      [recordOf],
+    ),
+    nameOf: nameOfSession,
     onProblem: setMenuError,
   });
   /** What a session's agent sees and changes of the panels and groups (`arranging/`). */
@@ -4851,6 +4939,7 @@ export function App(): JSX.Element {
     windows: panelWindows,
     facts: panelFacts,
     sessionOf: sessionOfRef,
+    sessionNames,
     lineOf: sessionLine,
     hasArtifact: (ref) => artifactOf(ref) !== undefined,
     nextTerminal: nextTerminalNumber,
@@ -4861,21 +4950,11 @@ export function App(): JSX.Element {
     setOpening,
     setClosed: setClosedByAgent,
   });
-  const isChildSession = (ref: SessionRef): boolean => {
-    const record = sessionAt(ref)?.record;
-    // Of one a crash took only its panel says it: a session opened for another is its child.
-    return record === undefined
-      ? marksOf(onShow, paneId(ref)).maker !== null
-      : record.parentId != null;
-  };
   const resumeInGroup = useGroupResume({
     resume: historyResume,
     groups,
     grid: historyGrid,
-    adopt: (host, record) =>
-      host === LOCAL_HOST_KEY
-        ? sessionState.adopt(record)
-        : adoptThere(host, record),
+    adopt: adoptSession,
     warn: (warnings) => setResumeWarning(warnings.join(" ")),
     onProblem: setMenuError,
   });
@@ -4911,8 +4990,6 @@ export function App(): JSX.Element {
   const [carried, setCarried] = useState<{ host: string; id: string } | null>(
     null,
   );
-  /** The arrangement a group is being named for, by its key. */
-  const [naming, setNaming] = useState<string | null>(null);
   /** Whether a row's panel has a place beside another: on show are panels of its own computer, and it is not among them. */
   const canPlaceRow = (host: string, id: string): boolean => {
     if (page !== null || arrangements.host !== host) return false;
@@ -4931,7 +5008,7 @@ export function App(): JSX.Element {
     const found = refOfRow(host, id);
     if (found === undefined || !canPlaceRow(host, id)) return;
     const ref = "undrawn" in found ? refOfTerminal(host, found.undrawn) : found;
-    commit((current) => placePanel(current, ref, beside, edge));
+    arrangements.place(ref, beside, edge);
   };
   /** The dragged row, while it has a place on show. */
   const dropping =
@@ -5064,7 +5141,7 @@ export function App(): JSX.Element {
     arrangements.group === null &&
     page === null &&
     groupLists.of.has(arrangements.host);
-  const sessionsOnShow = sessionsOf(onShow, isChildSession);
+  const sessionsOnShow = sessionsOf(onShow, parentOf);
   const groupRows = sidebarGroups(
     [LOCAL_HOST_KEY, ...listedHostIds].map((host) => ({
       host,
@@ -5115,13 +5192,12 @@ export function App(): JSX.Element {
   ].find((host) => host !== null && groupLists.of.has(host));
   /** Makes a group of the sessions on show, or an empty one where they are in one already or there are none. */
   const addGroup = (host: string, name: string): void => {
-    void (canGroup && sessionsOnShow.length > 0
-      ? groups.make(host, name, (id) => isChildSession(sessionRef(id, host)))
-      : groups.makeEmpty(host, name));
+    if (canGroup && sessionsOnShow.length > 0) together.makeOf(name);
+    else void groups.makeEmpty(host, name);
   };
   const giveAnswer = useHostAnswers(
     [
-      overRequests(groupRows, sidebarRows),
+      overRequests(groupRows, inNoGroup(sidebarRows, groupRows)),
       ...sidebarPrompts.map(
         ({ host, id, prompt }) => `${host} ${id} ${prompt.id}`,
       ),
@@ -6217,8 +6293,18 @@ change(closePage)
         .then((record) => adoptThere(host, record));
   };
 
+  /** Takes a session out of the group its row stands under. */
+  const takeOutRow = (host: string, group: string, id: string): void => {
+    const record = recordOfRow(host, id);
+    if (record !== undefined)
+      groups.takeOut(host, group, sessionRef(record.id, host));
+  };
   /** What a right-click on a row of the sidebar offers. */
-  const rowEntries = (host: string, id: string): MenuEntry[] => {
+  const rowEntries = (
+    host: string,
+    id: string,
+    group?: string,
+  ): MenuEntry[] => {
     const record = recordOfRow(host, id);
     const kind = sidebarRows.find(
       (row) => row.host === host && row.id === id,
@@ -6235,12 +6321,21 @@ change(closePage)
             record !== undefined &&
             (endedConversation(record) !== null ||
               mayReturn(sessionRef(record.id, host))),
+          inGroup: group !== undefined,
         });
   };
-  const onRowMenu = (host: string, id: string, item: string): void => {
+  const onRowMenu = (
+    host: string,
+    id: string,
+    item: string,
+    group?: string,
+  ): void => {
     const record = recordOfRow(host, id);
     const ref = refOfRow(host, id);
-    if (item === "open") openRow(host, id);
+    if (item === "open") openRow(host, id, group);
+    else if (item === TAKE_OUT) {
+      if (group !== undefined) takeOutRow(host, group, id);
+    }
     else if (item === "beside") {
       const beside = inFocus === null ? null : paneId(inFocus);
       placeRow(
@@ -6280,6 +6375,13 @@ change(closePage)
       case "session": {
         const of = { id: ref.id, host };
         const record = sessionAt(ref)?.record;
+        const id = paneId(ref);
+        const inGroup = groupIn(
+          holdsPanel(onShow, id)
+            ? arrangements.shown
+            : out.find((each) => each.id === id)?.key,
+          ref,
+        );
         if (record === undefined)
           return {
             subject,
@@ -6314,11 +6416,23 @@ change(closePage)
               ]
             : [],
           menu: {
-            entries: sessionMenu(
-              sessionOfRef(of),
-              serversUnder(host, ref.id),
-            ),
-            onSelect: (item) => onSessionMenu(of, item),
+            entries: [
+              ...(inGroup === null
+                ? []
+                : [
+                    {
+                      kind: "item",
+                      id: TAKE_OUT,
+                      label: "Take out of group",
+                    } as const,
+                  ]),
+              ...sessionMenu(sessionOfRef(of), serversUnder(host, ref.id)),
+            ],
+            onSelect: (item) => {
+              if (item === TAKE_OUT && inGroup !== null)
+                groups.takeOut(inGroup.host, inGroup.group, ref);
+              else onSessionMenu(of, item);
+            },
           },
           onRename: (label) => renameSession(host, ref.id, label),
         };
@@ -6861,12 +6975,6 @@ change(closePage)
         }
       />
     );
-  const isNaming = naming !== null && naming === arrangements.shown;
-  /** Sessions stand side by side in no group. */
-  const isKeeping =
-    canGroup &&
-    groupOnShow === undefined &&
-    (sessionsOnShow.length > 1 || isNaming);
   const groupBar =
     groupOnShow !== undefined ? (
       <GroupBar
@@ -6876,6 +6984,11 @@ change(closePage)
         sessions={sessionsOnShow.length}
         panels={panelsOf(onShow).length}
         ended={groupOnShow.ended}
+        naming={together.naming === arrangements.shown}
+        onNamed={(byKey) => {
+          together.named();
+          if (byKey) keyboardToPanel();
+        }}
         onAdd={() => openPicker("Add panel")}
         onRename={(name) =>
           groups.rename(groupOnShow.host, groupOnShow.id, name)
@@ -6884,18 +6997,6 @@ change(closePage)
           resumeInGroup(groupOnShow.host, groupOnShow.id, panel)
         }
         onRemove={() => groups.remove(groupOnShow.host, groupOnShow.id)}
-      />
-    ) : isKeeping ? (
-      <KeepGroupBar
-        key={arrangements.shown}
-        sessions={sessionsOnShow.length}
-        naming={isNaming}
-        onNaming={(wants) => setNaming(wants ? arrangements.shown : null)}
-        onKeep={(name) =>
-          groups.make(arrangements.host!, name, (id) =>
-            isChildSession(sessionRef(id, arrangements.host!)),
-          )
-        }
       />
     ) : null;
   const restorePanels = (): void =>
@@ -6944,13 +7045,8 @@ change(closePage)
           keyboardToPanel();
         }}
       />
-    ) : isKeeping || groupBar === null ? (
-      <>
-        <TitlePath parts={parts} />
-        {groupBar}
-      </>
     ) : (
-      groupBar
+      (groupBar ?? <TitlePath parts={parts} />)
     );
 
   // A fact about the machine that qualifies the whole window: the host's
@@ -7244,7 +7340,8 @@ change(closePage)
                 if (record !== undefined) renameSession(host, record.id, name);
               },
             }}
-            sessions={sidebarRows}
+            sessions={inNoGroup(sidebarRows, groupRows)}
+            onTakeOut={takeOutRow}
             onOpen={openRow}
             onOpenBeside={(host, id, panel) => {
               const record = recordOfRow(host, id);
@@ -7398,7 +7495,7 @@ change(closePage)
                 blank={blankProfile}
                 paneSize={() => launchBox.current}
                 onLaunched={(record) => {
-                  adoptThere(host.id, record);
+                  adoptSession(host.id, record);
                   placeSession(record.id, false, host.id);
                 }}
               />

@@ -1,7 +1,7 @@
 import type { SidebarGroup, SidebarSession } from '@floti/ui'
 
 export const groupRow = (id: string, more: Partial<SidebarGroup> = {}): SidebarGroup => ({
-  host: 'local', id, name: id, computer: null, sessions: 0, panels: 0, ended: [], layout: [], needsYou: false, shown: false, away: false, ...more
+  host: 'local', id, name: id, computer: null, sessions: 0, panels: 0, rows: [], ended: [], layout: [], needsYou: false, shown: false, away: false, ...more
 })
 
 export const sessionRow = (id: number, more: Partial<SidebarSession> = {}): SidebarSession => ({

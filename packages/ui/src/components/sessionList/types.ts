@@ -85,6 +85,8 @@ export interface SidebarGroup {
   sessions: number
   /** How many panels are in it, said where it has no session. */
   panels: number
+  /** Its sessions as the sidebar draws them under it. */
+  rows: readonly SidebarSession[]
   /** Its sessions that ended, to resume. */
   ended: readonly EndedSession[]
   /** Where its panels stand, which its icon draws. */

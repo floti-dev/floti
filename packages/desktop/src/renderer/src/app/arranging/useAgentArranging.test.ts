@@ -93,7 +93,7 @@ function playHost() {
       })
       return release
     },
-    has: () => groups.map(({ id, name }) => [name, panels.filter(({ group }) => group === id).map(({ panel }) => (panel.shows as { session: string }).session)] as const)
+    has: () => groups.map(({ id, name }) => [name, panels.filter(({ group }) => group === id).flatMap(({ panel: { shows } }) => (shows.kind === 'session' ? [shows.session] : []))] as const)
   }
 }
 
@@ -121,6 +121,7 @@ async function drawing<T>(run: () => Promise<T>): Promise<T> {
 /** The window with session 1 on show, wired as App wires it. */
 async function start() {
   const host = playHost()
+  const names = (): string[] => SESSIONS.map(({ id }) => `s${String(id)}`)
   const useWindow = () => {
     const lists = useGroupLists(['local'])
     const arrangements = useArrangements({
@@ -135,6 +136,8 @@ async function start() {
       hasTold: () => true,
       factsOf: (on) => ({ host: on, sessions: SESSIONS, terminals: [], awaited: [], rootOf: () => '/work', terminalId: () => 40 }),
       arrangements,
+      sessionNames: names,
+      nameOf: ({ id }) => `s${String(id)}`,
       onProblem: () => undefined
     })
     const { toasts, raise, runUndo, close } = useAgentToast()
@@ -168,6 +171,7 @@ async function start() {
         pageOf: () => ({ title: pageTitle, url: 'https://me:secret@example.com/a?token=abc#here', icon: null, sharedWith: null })
       } as unknown as PanelFacts,
       sessionOf: ({ id }) => SESSIONS.find((each) => each.id === id),
+      sessionNames: names,
       lineOf: (on, id) => [sessionRef(id, on)],
       hasArtifact: () => false,
       nextTerminal,
@@ -235,6 +239,27 @@ it('makes a group of three with one on the right in one call, and one Undo takes
   expect(layout(app)).toBe(before)
   // The file is there again, so nothing of it is let go.
   expect(letGo).not.toHaveBeenCalled()
+})
+
+it('makes a group of its session and one opened beside it, and removes it with its last pair, each with Undo', async () => {
+  const app = await start()
+  expect((await app.arrange({ do: 'open', panel: 'session:2' })).isError).toBeUndefined()
+  expect(app.host.has()).toEqual([['s1, s2', ['t1', 't2']]])
+  expect(app.window().shown).toMatch(/^group:/)
+  await waitFor(() => expect(app.result.current.toast.toast).not.toBeNull())
+  await undo(app)
+  await waitFor(() => expect(app.host.has()).toEqual([]))
+  expect([app.window().shown, panelsAt(app, 'session:1')]).toEqual(['session:1', ['session:1', paneId(file('/work/a.ts'))]])
+
+  const [made] = saidIn(await app.arrange({ do: 'open', panel: 'session:2' })).groups as Array<{ id: string }>
+  await app.arrange({ do: 'group_take_out', group: made!.id, sessions: [2] })
+  expect(app.host.has()).toEqual([])
+  expect(app.window().shown).toBe('session:1')
+  expect(panelsAt(app, 'session:1')).toEqual(['session:1', paneId(file('/work/a.ts'))])
+  await waitFor(() => expect(app.result.current.toast.toast?.detail).toContain('Took s2 out'))
+  await undo(app)
+  await waitFor(() => expect(app.host.has()).toEqual([['s1, s2', ['t1', 't2']]]))
+  expect(app.window().shown).toMatch(/^group:/)
 })
 
 it('opens a terminal under one number however often the step is planned, and Undo takes it away', async () => {

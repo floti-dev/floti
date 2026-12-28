@@ -164,10 +164,12 @@ export async function expectPanels(window: Page, names: readonly string[]): Prom
 export const page = (window: Page, name: Named): Locator =>
   window.getByRole('region', { name: named(name) }).filter({ has: window.getByRole('heading', { level: 1, name, exact: true }) })
 
-/** A session's row in the sidebar, by its name and, when it matters, the state it says. */
+/** A session's row in the sidebar, under its group or in none, by its name and, when it matters, the state it says. */
 export function sessionRow(window: Page, name: string, state?: string): Locator {
   const start = state === undefined ? `^${literal(name)}, ` : `^${literal(name)}, ${literal(state)}(,|$)`
-  return window.getByRole('navigation', { name: 'Groups and sessions' }).getByRole('button', { name: new RegExp(start) })
+  // Not a group's own row: Floti names a group after its sessions.
+  const rows = window.getByRole('navigation', { name: 'Groups and sessions' }).locator('[data-group] ul, [data-sidebar-sessions]')
+  return rows.getByRole('button', { name: new RegExp(start) })
 }
 
 /** A child session, a command or a web page among the capsules of `panel`, by its name. */
@@ -183,12 +185,12 @@ export const groupBar = (window: Page, name: string): Locator => window.getByRol
 export const groupRow = (window: Page, name: string): Locator =>
   window.getByRole('region', { name: 'Groups', exact: true }).getByRole('button', { name: new RegExp(`^${literal(name)}, `) })
 
-/** Keeps the sessions on show as a group. */
-export async function keepAsGroup(window: Page, name: string): Promise<void> {
-  const form = window.getByRole('form', { name: 'New group' })
-  await form.getByRole('button', { name: 'Keep as group' }).click()
-  await form.getByRole('textbox', { name: 'Group name' }).fill(name)
-  await form.getByRole('button', { name: 'Keep as group' }).click()
+/** Names the group that was just made, in the field that has the keyboard. */
+export async function nameGroup(window: Page, name: string): Promise<void> {
+  const field = window.getByRole('textbox', { name: 'Rename this group' })
+  await expect(field).toBeFocused()
+  await field.fill(name)
+  await field.press('Enter')
   await expect(groupBar(window, name)).toBeVisible()
 }
 

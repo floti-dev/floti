@@ -664,7 +664,8 @@ device's own.
   cleared conversation keeps it, no two sessions that run have the same, and a
   command has none. A panel names its owner, its maker and a session it shows by
   it, never by a row's id.
-- Kept: files, web addresses, terminals and borrowed sessions (`panels`). A
+- Kept: files, web addresses, terminals, and a session kept
+  beside another in no group by an earlier version (`panels`). A
   group's sessions are its panels of kind `session`, so a session is in as many
   groups as a person likes, and removing a group ends nothing.
 - Never kept, because their own rows say it: the sessions and commands a
@@ -792,6 +793,28 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   away here, and one opened or closed here is told to the host. A web page is
   left out, as each device opens its own. A session in two groups is one session
   drawn by both arrangements, of which one is on show.
+- Two sessions that stand for themselves are together only in a group. Whatever
+  puts one beside another notes in the arrangement what came with it, and
+  `app/groups/useTogether.ts` asks the host for the group; the panels stand
+  meanwhile and keep their numbers, and a refusal takes out what came and leaves
+  what was done since. It does the same for an arrangement from before with two
+  sessions as it is shown, and uses a group its host has with the same sessions.
+  Where two devices make one of the same sessions at once, both keep the first
+  the host lists, and each removes only what it made. A child is a panel like
+  any other and makes none.
+- A session's own arrangement stands behind its groups. Every change of the
+  window goes through `inStep` (`app/groups/together.ts`): a panel a session has
+  of its own that its group does not comes into the group, minimized, and one
+  closed in the group, here or on another device, is closed in the session's own.
+  What was opened for a session in a group goes back as it leaves or the group is
+  removed. Whose a panel is follows from who opened it (`whoseIs` in
+  `core/layout/arrangement/whose.ts`).
+- One rule says where a session is shown (`groupFor` and `placeOf` in
+  `app/arrangements.ts`): the group on show, else the group of it used last, else
+  its own arrangement.
+- Whether a group has the name Floti gave it is told by comparing it with its
+  sessions' names (`app/groups/naming.ts`). One whose session is called something
+  else since counts as the user's own, and stays.
 - Nothing in an arrangement is taken for gone before its host has told what is
   there: its sessions and terminals, and for a group its panels too. Until then
   the arrangement is neither changed by what is missing nor saved. A session in

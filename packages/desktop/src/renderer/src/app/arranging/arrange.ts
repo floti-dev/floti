@@ -12,6 +12,8 @@ import {
   type HeldArrangement
 } from '../arrangements'
 import { readable } from '../errors'
+import { takenBack } from '../groups/together'
+import { groupAsks } from '../groups/useGroups'
 import type { DesktopCall, DesktopToolResult } from '../host/desktopTools'
 import { answerOf, askedFor, refused, saidOf, type PanelNames } from './describe'
 import { changeGroups, heldAgain, isTold, takeBack, type ChangeWindow, type GroupWanted, type TakeBack } from './groupChanges'
@@ -93,12 +95,12 @@ export const panelsGone = (before: Arrangements, after: Arrangements): PanelRef[
 }
 
 /** The groups as a plan leaves them, for their host. */
-const wantedOf = (plan: Planned, here: Here): GroupWanted[] =>
-  plan.groups.map(({ id, name, joined }) => ({
-    id,
-    name,
-    threads: joined.flatMap((session) => here.session(session)?.thread ?? [])
-  }))
+function wantedOf(plan: Planned, here: Here): GroupWanted[] {
+  const all = [...plan.groups]
+  // Each where it is, so that the order is as it was.
+  for (const group of plan.parted) all.splice(here.groups?.findIndex(({ id }) => id === group.id) ?? 0, 0, group)
+  return all.map(({ id, name, joined }) => ({ id, name, threads: joined.flatMap((session) => here.session(session)?.thread ?? []) }))
+}
 
 /** Panels that a plan gives a window of their own, and that are drawn in Floti's window now. */
 function drawnGoingOut(before: Arrangement, after: Arrangements): string[] {
@@ -175,7 +177,7 @@ async function carriedOut(call: DesktopCall, steps: readonly Step[], first: Plan
     let before = windowBefore(now, from, last)
     // The sessions of a group that is removed stay where they are listed, as when the user removes it.
     const inRemoved = were
-      .filter(({ id }) => !plan.groups.some((group) => group.id === id))
+      .filter(({ id }) => !wanted.some((group) => group.id === id))
       .flatMap(({ arrangement }) => panelsOf(arrangement).flatMap((ref) => (ref.kind === 'session' ? [paneId(ref)] : [])))
     kept = panelsGone(before, last.window).filter((ref) => !inRemoved.includes(paneId(ref)))
     window.keepClosed(kept)
@@ -192,15 +194,31 @@ async function carriedOut(call: DesktopCall, steps: readonly Step[], first: Plan
     if (out.length === 0) commit()
     else if (!(await window.float(out, commit))) throw new Error('Floti could not make a window for that panel.')
     if (problem !== null) throw new Error(problem)
+    for (const { id } of plan.parted) {
+      try {
+        await groupAsks.remove(host, id)
+      } catch (error) {
+        window.change((current) => takenBack(current, before, [...last.keys]))
+        throw error
+      }
+      if (!(await window.until(() => hereNow().groups?.some((group) => group.id === id) !== true))) throw new Error(SLOW)
+    }
     done = {
       plan: last,
       before: { window: before, groups: were },
-      groups: wanted.map(({ id, name }) => ({ id: byName.get(id) ?? id, name })),
+      groups: plan.groups.map(({ id, name }) => ({ id: byName.get(id) ?? id, name })),
       kept
     }
   } catch (error) {
     const isBack = await takeBack(back, (met) => window.until(() => met(hereNow().groups ?? [])))
     for (const page of pages.values()) window.closePage(page)
+    // A session's own arrangement that was only held for this call goes again.
+    window.change((now) =>
+      [...first.held].reduce(
+        (all, [key, held]) => (held.group === undefined && all.shown !== key && layoutOf(all.all.get(key)) === layoutOf(held) ? without(all, key) : all),
+        now
+      )
+    )
     window.letGo(kept)
     throw isBack ? error : new HalfDone(readable(error))
   }
@@ -228,7 +246,7 @@ function windowBefore(now: Arrangements, from: Here, plan: Planned): Arrangement
   for (const { id } of from.groups ?? []) {
     const key = groupKey(from.host, id)
     const held = from.window.all.get(key)
-    if (held === undefined || plan.groups.some((group) => group.id === id)) continue
+    if (held === undefined || [...plan.groups, ...plan.parted].some((group) => group.id === id)) continue
     before = { ...before, all: new Map(before.all).set(key, held) }
   }
   return before
@@ -347,9 +365,10 @@ function undoOf({ host, session }: DesktopCall, { plan, before, groups }: Done, 
         }, remade)
         const { shown, page } = before.window
         if (shown === null || shown === after.shown || settled.shown !== after.shown) return settled
-        const front = before.window.all.get(shown)!.arrangement
+        const { group, arrangement: front } = before.window.all.get(shown)!
+        const remadeAs = group === undefined ? undefined : again.get(group)
         const focused = front.tiled.places.find(({ id }) => id === front.tiled.focused)?.ref
-        return { ...showHeld(settled, shown, focused && paneId(focused)), page }
+        return { ...showHeld(settled, remadeAs === undefined ? shown : groupKey(host, remadeAs), focused && paneId(focused)), page }
       })
       isDone = true
       return left > 0 ? PARTLY : null

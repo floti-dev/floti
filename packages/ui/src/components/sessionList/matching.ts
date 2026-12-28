@@ -13,8 +13,12 @@ export function matchingSessions(rows: readonly SidebarSession[], query: string)
   return rows.filter(({ name, project, computer, role, asks }) => has(words, [name, project, computer, role, ...asks.map(({ child }) => child)]))
 }
 
-/** The groups that match what was typed: by name or computer. */
+/** The groups that match what was typed: by name or computer with all their sessions, else with those that match. */
 export function matchingGroups(groups: readonly SidebarGroup[], query: string): readonly SidebarGroup[] {
   const words = wordsOf(query)
-  return groups.filter(({ name, computer }) => has(words, [name, computer]))
+  return groups.flatMap((group) => {
+    if (has(words, [group.name, group.computer])) return [group]
+    const rows = matchingSessions(group.rows, query)
+    return rows.length === 0 ? [] : [{ ...group, rows }]
+  })
 }

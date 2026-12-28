@@ -24,7 +24,7 @@ const terminal: TerminalRef = { kind: 'terminal', id: 3, path: '/work/alpha', pt
 const browser: PanelRef = { kind: 'browser', page: 3 }
 
 /** The window with these panels on show, `elsewhere` in another arrangement, and `page` over it. */
-function openWindow(panels: PanelRef[], { elsewhere = [], out = [], page = null, ended = false }: { elsewhere?: PanelRef[]; out?: OutPanel[]; page?: PageRef | null; ended?: boolean } = {}) {
+function openWindow(panels: PanelRef[], { elsewhere = [], out = [], page = null, ended = false, group = false }: { elsewhere?: PanelRef[]; out?: OutPanel[]; page?: PageRef | null; ended?: boolean; group?: boolean } = {}) {
   let onShow = panels.reduce((now, ref) => openPanel(now, ref, { maker: null, keep: true }), EMPTY_ARRANGEMENT)
   let window: Arrangements = {
     all: new Map(elsewhere.map((ref) => ['other', { session: null, host: 'local', arrangement: arrangementOf(ref) }])),
@@ -33,6 +33,7 @@ function openWindow(panels: PanelRef[], { elsewhere = [], out = [], page = null,
     recent: ['other']
   }
   const closedAt: string[] = []
+  const tookOut: string[] = []
   const did = { forget: vi.fn(), closePage: vi.fn(), notNow: vi.fn(), forgetAgentPage: vi.fn(), onProblem: vi.fn() }
   const { result } = renderHook(() =>
     useClosing({
@@ -50,11 +51,15 @@ function openWindow(panels: PanelRef[], { elsewhere = [], out = [], page = null,
         },
         change: (op) => void (window = op(window))
       },
+      takeOut: (key, ref) => {
+        if (group) tookOut.push(`${key} ${paneId(ref)}`)
+        return group
+      },
       hasEnded: () => ended,
       ...did
     })
   )
-  return { did, closedAt, result, onShow: () => panelsOf(onShow), window: () => window }
+  return { did, closedAt, tookOut, result, onShow: () => panelsOf(onShow), window: () => window }
 }
 
 beforeEach(() => {

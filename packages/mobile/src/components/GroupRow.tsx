@@ -10,11 +10,12 @@ import { Text } from './Text'
 
 const WAITING = { state: 'waiting' } as const
 
-/** One group: its name, its sessions, and whether one of them needs the user. A tap opens it, and holding it opens its menu. */
-export function GroupRow({ row: { host, group, sessions, needsYou, live }, namesHost }: { row: GroupInHome; namesHost: boolean }) {
+/** One group: its name, what in it has ended, and whether one of its sessions needs the user. They stand under it. A tap opens it, and holding it opens its menu. */
+export function GroupRow({ row: { host, group, rows, ended, needsYou, live }, namesHost }: { row: GroupInHome; namesHost: boolean }) {
   const styles = useStyles()
   const navigation = useAppNavigation()
-  const facts = [sessions.length > 0 ? sessions.join(', ') : 'No sessions', ...(namesHost ? [host.name] : [])]
+  const without = ended.length > 0 ? [`${ended.join(', ')} ended`] : rows.length === 0 ? ['No sessions'] : []
+  const facts = [...without, ...(namesHost ? [host.name] : [])]
   const openMenu = () => navigation.navigate('GroupMenu', { hostId: host.id, group: group.id })
   return (
     <Pressable
@@ -41,7 +42,7 @@ export function GroupRow({ row: { host, group, sessions, needsYou, live }, names
         <Text size="strong" numberOfLines={1}>
           {group.name}
         </Text>
-        <Facts size="small" facts={facts} />
+        {facts.length > 0 && <Facts size="small" facts={facts} />}
       </View>
       {needsYou && (
         <View style={styles.needs}>

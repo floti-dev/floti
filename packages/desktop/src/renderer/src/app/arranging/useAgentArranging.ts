@@ -17,7 +17,7 @@ import type { Step } from './steps'
 
 /** The parts of the app that the tools act through: what the user's own clicks and keys call. */
 export interface ArrangingDeps {
-  arrangements: Pick<ArrangementsState, 'now' | 'leftOf' | 'change'>
+  arrangements: Pick<ArrangementsState, 'now' | 'known' | 'kin' | 'change'>
   groups: Pick<Groups, 'inside' | 'isSynced'>
   lists: GroupLists
   closing: Pick<Closing, 'letGo'>
@@ -25,6 +25,8 @@ export interface ArrangingDeps {
   windows: Pick<PanelWindows, 'floatQuietly' | 'inFrontNow' | 'raise'>
   facts: PanelFacts
   sessionOf: (ref: { id: number; host: string }) => SessionRecord | undefined
+  /** What a host's sessions are called, but those another started. */
+  sessionNames: (host: string) => readonly string[]
   /** A session and those it was started by that run, nearest first. */
   lineOf: (host: string, session: number) => SessionRef[]
   hasArtifact: (ref: ArtifactRef) => boolean
@@ -89,7 +91,9 @@ function createAgentArranging(): AgentArranging {
         const record = sessionOf({ id, host })
         return record && { name: sessionLabel(record), thread: record.thread, line: lineOf(host, id) }
       },
-      leftOf: arrangements.leftOf,
+      known: arrangements.known,
+      kin: arrangements.kin,
+      sessionNames: deps().sessionNames(host),
       hasArtifact: (artifact) => hasArtifact({ kind: 'artifact', artifact, ...(host === LOCAL_HOST_KEY ? {} : { host }) }),
       terminalFor,
       pluginPage: (named) => pluginPage(host, named, (id) => deps().pluginOf(host, id)),

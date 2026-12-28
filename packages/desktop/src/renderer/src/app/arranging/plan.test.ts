@@ -26,7 +26,7 @@ import {
   type PanelRef,
   type PaneSplit
 } from '@floti/core/types'
-import { arrangementOnShow, groupKey, hold, NO_ARRANGEMENTS, showChild, showGroup, showHeld, showSession, type Arrangements } from '../arrangements'
+import { arrangementOnShow, groupKey, hold, NO_ARRANGEMENTS, NO_GROUPS, showChild, showGroup, showHeld, showSession, type Arrangements } from '../arrangements'
 import { planned, pluginPage, type GroupHere, type Here, type Planned } from './plan'
 import { stepsOf, type Step } from './steps'
 
@@ -59,7 +59,9 @@ const HERE: Here = {
   groups: GROUPS,
   session: (id) =>
     id > 5 ? undefined : { name: `s${String(id)}`, thread: `t${String(id)}`, line: id === 5 ? [sessionRef(5), sessionRef(4)] : [sessionRef(id)] },
-  leftOf: () => undefined,
+  known: NO_GROUPS,
+  kin: { parentOf: ({ id }) => (id === 5 ? sessionRef(4) : null), leftOf: () => undefined },
+  sessionNames: ['s1', 's2', 's3', 's4'],
   hasArtifact: (id) => id === 'plan',
   hasPage: () => false,
   terminalFor: () => 9,
@@ -101,7 +103,7 @@ describe('a step on panels', () => {
       { do: 'open', file: '/work/new.ts', root: '/work', beside: main, side: 'top' },
       (now) => placePanel(now, file('/work/new.ts'), main, 'top', sessionRef(1))
     ],
-    ['opens a session beside its own', { do: 'open', panel: 'session:3' }, (now) => openPanel(now, sessionRef(3), { maker: sessionRef(1), focus: false, keep: true })],
+    ['opens another’s child beside its own', { do: 'open', panel: 'session:5' }, (now) => openPanel(now, sessionRef(5), { maker: sessionRef(1), focus: false, keep: true })],
     ['opens an artifact', { do: 'open', artifact: 'plan' }, (now) => openPanel(now, { kind: 'artifact', artifact: 'plan' }, { maker: sessionRef(1), focus: false, keep: true })],
     ['opens a terminal', { do: 'open', terminal: '/work' }, (now) => openPanel(now, { kind: 'terminal', id: 9, path: '/work' }, { maker: sessionRef(1), focus: false, keep: true })],
     [
@@ -222,7 +224,8 @@ describe('a step on groups', () => {
     ])
     expect(plan.groups.at(-1)).toMatchObject({ name: 'Checks', madeBy: 0, joined: [1, 2, 3] })
     const ids = panelsOf(at(plan, groupKey('local', plan.groups.at(-1)!.id))).map(paneId)
-    expect(ids).toHaveLength(4)
+    // Its three, the new file, and what session 1 has open.
+    expect(ids).toHaveLength(6)
     expect(plan.window.shown).toBe('session:1')
   })
 
@@ -238,6 +241,43 @@ describe('a step on groups', () => {
     expect(panelsOf(at(plan, groupKey('local', 'h'))).map(paneId)).toEqual(['session:3'])
     expect(plan.groups[0]!.joined).toEqual([3])
     expect(done([{ do: 'group_remove', group: 'g' }]).groups.map(({ id }) => id)).toEqual(['h'])
+  })
+})
+
+describe('two sessions that stand for themselves', () => {
+  it('are a group once one is opened beside the other, which later steps of the call are about', () => {
+    const plan = done([{ do: 'open', panel: 'session:3', side: 'right' }, { do: 'move', panel: main, side: 'left' }], withOne(zoomPanel(ONE, 'session:1')))
+    const made = plan.groups.at(-1)!
+    expect(made).toMatchObject({ name: 's1, s3', madeBy: 0, joined: [1, 3] })
+    expect(plan.window.shown).toBe(groupKey('local', made.id))
+    const now = arrangementOnShow(plan.window)
+    // A zoomed panel stays zoomed while others are opened and moved.
+    expect([now.zoomed, focusOf(now)]).toEqual(['session:1', 'session:1'])
+    expect(panelsOf(now)).toHaveLength(4)
+    expect(panelsOf(at(plan)).map(paneId)).toEqual(['session:1', main, notes])
+  })
+
+  it('are no group once one is taken out of theirs, but one named by a person stays', () => {
+    const named = (name: string): Planned => done([{ do: 'group_take_out', group: 'g', sessions: [3] }], { ...HERE, groups: [{ ...GROUPS[0]!, name }] })
+    expect(named('s2, s3')).toMatchObject({ groups: [], parted: [{ id: 'g' }] })
+    expect(panelsOf(at(named('s2, s3'), 'session:2')).map(paneId)).toEqual(['session:2'])
+    expect(named('Release')).toMatchObject({ groups: [{ id: 'g' }], parted: [] })
+  })
+
+  it('stay a group while a third that ended is listed in it', () => {
+    const group = { ...GROUPS[0]!, name: 's2, s3', threads: ['t2', 't3', 't9'] }
+    expect(done([{ do: 'group_take_out', group: 'g', sessions: [3] }], { ...HERE, groups: [group] })).toMatchObject({ groups: [{ id: 'g' }], parted: [] })
+  })
+
+  it('have what is closed in their group closed in what each has of its own, which Undo knows of', () => {
+    const own = openPanel(arrangementOf(sessionRef(2)), MAIN, { maker: sessionRef(2), keep: true })
+    const both = openPanel(RELEASE, MAIN, { maker: sessionRef(3), focus: false, keep: true })
+    const here: Here = { ...HERE, groups: [{ ...GROUPS[0]!, arrangement: both }], kin: { ...HERE.kin, leftOf: ({ id }) => (id === 2 ? own : undefined) } }
+    const plan = done([{ do: 'close', panel: main, group: 'g' }], here)
+    for (const key of [groupKey('local', 'g'), 'session:2']) {
+      expect(panelsOf(at(plan, key)).map(paneId)).not.toContain(main)
+      expect(plan.keys).toContain(key)
+    }
   })
 })
 
@@ -263,10 +303,6 @@ describe('what the user looks at', () => {
     expect(planned([step], here)).toMatch(/^Step 1 \(\w+\): .*(the user is in|on show)/)
   })
 
-  it('keeps a zoomed panel zoomed while others are opened and moved', () => {
-    const now = at(done([{ do: 'open', panel: 'session:3', side: 'right' }, { do: 'move', panel: main, side: 'left' }], withOne(zoomPanel(ONE, 'session:1'))))
-    expect([now.zoomed, focusOf(now)]).toEqual(['session:1', 'session:1'])
-  })
 })
 
 it.each<[Step, string]>([

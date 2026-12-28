@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import type { KeptPanel } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { HostSession, HostState } from '../runtime/types'
 import { groupsOf, isInGroup, joinable } from './groups'
-import type { HostNow } from './home'
+import { homeOf, type HostNow } from './home'
 
 const session = (id: number, parentId: number | null, state: HostSession['state'], thread: string): HostSession => ({
   id,
@@ -43,11 +43,12 @@ const now: HostNow = {
   }
 }
 
-it('names a group’s sessions as they are called now, or were, and says when one under them waits', () => {
-  expect(groupsOf([now]).map(({ group, sessions, needsYou }) => [group.name, sessions, needsYou])).toEqual([
-    ['Morning', ['agent-1', 'Audio export'], true],
-    ['Release checks', ['agent-3'], false]
+it('has a group’s sessions under it with those they started, names those that ended, and says when one waits', () => {
+  expect(groupsOf([now]).map(({ group, rows, ended, needsYou }) => [group.name, rows.map(({ session }) => session.id), ended, needsYou])).toEqual([
+    ['Morning', [1, 2], ['Audio export'], true],
+    ['Release checks', [3], [], false]
   ])
+  expect(groupsOf([now])[0]!.rows[0]!.group).toBe('m')
   // What waited when the host was last there may not wait now.
   expect(groupsOf([{ ...now, state: { state: 'connecting' } as HostState }])[0]).toMatchObject({ needsYou: false, live: false })
 })
@@ -57,6 +58,15 @@ it('finds a group by its name and by its sessions', () => {
   expect(found('morn')).toEqual(['m'])
   expect(found('AGENT-3')).toEqual(['r'])
   expect(found('nothing')).toEqual([])
+  // By a session, only that one is under it.
+  expect(groupsOf([now], 'audio').map(({ rows, ended }) => [rows.length, ended])).toEqual([[0, ['Audio export']]])
+})
+
+it('leaves the sessions that are in no group to the list below, and what waits to the top', () => {
+  const list = [...now.sessions.list, session(4, null, 'idle', 'd'), session(5, 1, 'idle', 'e')]
+  const home = homeOf([{ ...now, sessions: { ...now.sessions, list } }])
+  expect(home.hosts[0]!.rows.map(({ session: { id } }) => id)).toEqual([4])
+  expect(home.needsYou.map(({ session: { id } }) => id)).toEqual([2])
 })
 
 it('puts whole sessions in a group: no child session, no command, and none of a host that does not say what stays the same', () => {

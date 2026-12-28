@@ -67,7 +67,7 @@ function start(first: Told) {
           : ref.kind !== 'terminal' || terminals === undefined || terminals.some(({ id }) => id === ref.pterm),
       mayReturn: (ref) => ref.kind === 'session' && lost.includes(ref.id),
       hasGroup: lists.has,
-      hasTold: () => sessions !== undefined && terminals !== undefined && lists.known.has('local'),
+      hasTold: ({ group }) => sessions !== undefined && (group === undefined || (terminals !== undefined && lists.known.has('local'))),
       ownerOf: ({ id }) => `c${String(id)}`,
       sessionOf: () => null,
       earlier: { saved: null, ownerOf: () => null }
@@ -84,6 +84,8 @@ function start(first: Told) {
         terminalId: () => 40
       }),
       arrangements,
+      sessionNames: () => [],
+      nameOf: () => '',
       onProblem: () => undefined
     })
     return { ...arrangements, inside }

@@ -14,7 +14,7 @@ import {
   type PaneEdge,
   type PanelRef
 } from '@floti/core/types'
-import { keyFor, type HeldArrangement } from '../arrangements'
+import { groupFor, placeOf, type HeldArrangement } from '../arrangements'
 import type { DesktopToolResult } from '../host/desktopTools'
 import { panelName, type Here } from './plan'
 
@@ -181,11 +181,13 @@ export function askedFor(asked: { session?: number; group?: string }, here: Here
     const line = here.session(asked.session)?.line
     const [own] = line ?? []
     if (line === undefined || own === undefined) return `There is no session ${String(asked.session)} on this computer in Floti.`
+    const inGroup = groupFor(window, own, here.known)
+    if (inGroup !== null) return askedFor({ group: inGroup.group }, here)
     const held = window.all.get(paneId(own))
     if (held !== undefined) return held
-    const left = here.leftOf(own)
+    const left = here.kin.leftOf(own)
     if (left !== undefined) return { session: own, host, arrangement: left }
-    return window.all.get(keyFor(window, line) ?? '') ?? `Session ${String(asked.session)} was not opened yet, so it has no panels.`
+    return window.all.get(placeOf(window, line)?.key ?? '') ?? `Session ${String(asked.session)} was not opened yet, so it has no panels.`
   }
   const front = window.shown === null ? undefined : window.all.get(window.shown)
   return front?.host === host ? front : null

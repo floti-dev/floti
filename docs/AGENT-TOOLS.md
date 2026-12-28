@@ -272,7 +272,10 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   changed on their host, and then the arrangements change at once
   (`app/arranging/arrange.ts`). Where anything fails on the way, what the call
   had the host do is taken back, and the answer says so when the host refuses
-  that. `close` and `group_remove` end no session and no terminal. A step with
+  that. `close` and `group_remove` end no session and no terminal. A session
+  opened beside another makes a group of the two in the same call, named after
+  them, and taking one out of such a pair removes it, as the user's own drag and
+  click do. A session's panels are those of the group it is in, where it is in one. A step with
   `into` makes a tab in that panel, and `move` with `alone` takes one tab and not
   its panel. `back` and
   `forward` go along a panel's trail; in a web page, its own history is

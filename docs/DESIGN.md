@@ -1071,8 +1071,7 @@ screen. What agents read is written for them and is not held to this.
   Anywhere without a control it drags the window.
   - A session is its project, a chevron and its name (`TitlePath`).
   - A group is its icon, which draws its panels, its name, which a double click
-    renames, what it holds, its menu and Add panel (`GroupBar`). Sessions side by side
-    in no named group have their path, and at the right Keep as a group.
+    renames, what it holds, its menu and Add panel (`GroupBar`).
   - A zoomed panel adds its name, a small map of the panels with it filled,
     how many others there are, and **Restore panels** (`ZoomTitle`). The
     sidebar's button is away, as the sidebar is.
@@ -1276,7 +1275,8 @@ screen. What agents read is written for them and is not held to this.
   keyboard nor a press's place.
 
   **The switcher** (`Switcher`), S after that key, goes to any group, or any
-  running session in none, on every connected computer. It is a palette at
+  running session in none, on every connected computer; a session's name finds
+  the groups it is in. It is a palette at
   980px: the field "Find group or session" over tiles, four to a row and fewer
   in a narrow window. A tile is a small plan of the panels, 136px high, each
   where it stands, on `fill` (a terminal on `surface-sunken`), with its
@@ -1291,8 +1291,8 @@ screen. What agents read is written for them and is not held to this.
 
   **Ctrl+Shift+Down and Ctrl+Shift+Up go to the next session and the one
   before** (**Next session**, **Previous session**, General), with no list: the
-  same groups and sessions, in the sidebar's order from top to bottom, and
-  round. Held down, they go on.
+  same groups and the sessions in none, in the sidebar's order from top to
+  bottom, and round. Held down, they go on.
 
   Every divider is the gap between two panels, empty at rest, with a short grip
   in the accent under the pointer and a 9px target. Where the panels are joined it
@@ -1440,14 +1440,28 @@ screen. What agents read is written for them and is not held to this.
   a pane's (`h-strip`) names it in `text-heading` and carries its few actions as 28px icon
   buttons; the view fills the rest. The views:
 
-  **Sessions** is the groups, then the sessions, under one filter field ("Find
-  group or session"). The header's action is New session.
+  **Sessions** is the groups with their sessions, then the sessions in no
+  group, under one filter field ("Find group or session"); a session's name
+  finds its group, with that session under it. The header's action is New session.
 
   **Groups** is always there, with its +, which takes a name in place; with no
   group one quiet row says "Drag a session beside another". A **group** is one
-  line: an icon that draws its panels as they stand, its name, and at the right
-  how many sessions it has, or "3 panels", "2 ended" or "empty" where it has
-  none. Pressing it shows it as it was left.
+  line: an icon that draws its panels as they stand and its name, and at the
+  right "3 panels", "2 ended" or "empty" where it has no session. Pressing it
+  shows it as it was left. Its sessions are rows under it, 22px further in,
+  without their project and the sign of what is open beside them, those that need
+  the user first; pressing one shows the group with the keyboard in that session,
+  brought back if it was minimized. A session in two groups is under both, and
+  what it asks under the first. The group on show stands on `fill-faint` with its
+  sessions, its name at 500, and the session in focus has the chosen fill. A
+  row dragged from a group to Sessions, or its menu's **Take out of group**,
+  takes the session out.
+
+  **Two sessions are together only in a group.** Putting one beside another
+  makes it at once, by whatever way: what the session has open comes along
+  minimized, and the group is called what its sessions are ("Customer import,
+  Return labels"), with that name selected in the title bar, so that typing
+  names it and Escape or going on leaves it.
 
   A **session** is one line, `h-line` high: its state's mark, the program's,
   whose name is its tooltip, its name in `text-body`, its project in `fg-subtle`,
@@ -1456,7 +1470,7 @@ screen. What agents read is written for them and is not held to this.
   is left out where it is the name.
 
   **Needs you** is the waiting mark and those words in `fg`, medium, the same in
-  a group's row, a session's, a capsule and the status bar (`NeedsYou`); a
+  a session's row, a capsule and the status bar (`NeedsYou`); a
   session's row has the mark at its left already. The rows that need the user
   come first. What a session asks stands under its row, and what a child or a
   terminal of it asks under a ↳ and the child's name, with the answers it takes
@@ -1538,8 +1552,10 @@ screen. What agents read is written for them and is not held to this.
   its row, its name, Add panel, and a menu with Rename, its ended
   sessions to resume, and Remove group. Removing a group ends nothing and asks
   nothing. A group with no panels lists its ended sessions, each with Resume, and
-  has Add panel. Over two or more sessions that are no group the bar offers
-  **Keep as group**, which takes a name in place.
+  has Add panel. The cross of a session's panel in a group takes the session out
+  of it, with what was opened for it. With one session left, a group that still
+  has the name Floti gave it goes, and that session has what stood there; one
+  the user named stays.
 - **Open before** is the tabs an earlier version left with no session, as a group
   on this device alone, with only Open and Remove group. Once it is opened it is
   a group no more: what is in it are ordinary rows and panels.
@@ -1817,8 +1833,10 @@ control is written; a component gets them through `makeStyles`.
   where it is one, and otherwise by itself, with no strip. A shared web page's has its
   link and Open. The foot of both is the strip alone.
 - **Groups** come first in the list, while there is one or one can be made, with
-  their count and a plus. A group's row has the group glyph, its name over its
-  sessions' names, Needs you at the right when one of them does, and a chevron. The
+  their count and a plus. A group's row has the group glyph, its name with
+  what in it has ended under that, Needs you at the right when a session of it does, and a
+  chevron. Its sessions stand under it, further in, each opening the group on
+  itself; the sessions in no group are in their computer's section below. The
   plus opens a sheet with a name and the running sessions to pick. A held row opens
   its menu, with Add sessions, which picks as the plus does from those not in it
   yet, Rename, and Remove group, which asks nothing first as it ends no

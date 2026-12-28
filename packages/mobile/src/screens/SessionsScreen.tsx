@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { RefreshControl, View } from 'react-native'
 import { Button } from '../components/Button'
 import { GroupRow } from '../components/GroupRow'
@@ -51,6 +51,7 @@ export function SessionsScreen() {
   // Rows come over one that is being answered, and move it.
   let over = `${all.noNetwork} ${any} ${typed} ${groups.length} ${canGroup}`
   let first = true
+  for (const group of groups) over += ` ${group.rows.length}`
   const rows = (each: readonly HomeRow[], needsYou: boolean) =>
     each.map((row) => {
       const asks = needsYou && { over, first }
@@ -108,7 +109,10 @@ export function SessionsScreen() {
           {groups.length > 0 && (
             <Island>
               {groups.map((row) => (
-                <GroupRow key={`${row.host.id}/${row.group.id}`} row={row} namesHost={hostsNow.length > 1} />
+                <Fragment key={`${row.host.id}/${row.group.id}`}>
+                  <GroupRow row={row} namesHost={hostsNow.length > 1} />
+                  {rows(row.rows, false)}
+                </Fragment>
               ))}
             </Island>
           )}

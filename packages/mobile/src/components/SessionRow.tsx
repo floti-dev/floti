@@ -55,7 +55,7 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
       onPress={() => {
         // The search's keyboard would stay up, and type into what opens.
         Keyboard.dismiss()
-        navigation.navigate('Session', { hostId: host.id, sessionId: session.id })
+        navigation.navigate('Session', { hostId: host.id, sessionId: session.id, group: row.group })
       }}
       onLongPress={() => {
         if (!hasMenu) return

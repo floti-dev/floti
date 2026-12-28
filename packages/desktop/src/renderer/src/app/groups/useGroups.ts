@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { EMPTY_ARRANGEMENT, paneId, type Arrangement } from '@floti/core/types'
+import { EMPTY_ARRANGEMENT, holdsPanel, LOCAL_HOST_KEY, paneId, sessionsOf, type Arrangement, type PanelRef, type ParentOf, type SessionRef } from '@floti/core/types'
 import type { KeptGroup, KeptPanels } from '../../../../shared/host/protocol'
-import { groupKey } from '../arrangements'
+import { groupKey, hold } from '../arrangements'
 import { bridgeFor } from '../bridge'
 import type { ArrangementsState } from '../useArrangements'
 import { useHostStates } from '../useHostStates'
 import { endedHere, panelsHere, threadOf, type EndedInGroup, type HostFacts, type PanelHere } from './listed'
+import { isNamedByFloti } from './naming'
 import { askKey, NO_MEMORY, removalRefused, syncGroup, type GroupAsk, type GroupMemory } from './sync'
 
 /** What a host said of its groups. */
@@ -43,18 +44,18 @@ export function useGroupLists(hosts: readonly string[]): GroupLists {
   }, [listed, panels, known])
 }
 
-const panelsOfGroup = (panels: KeptPanels | undefined, group: string): KeptPanels['owners'][number] | undefined =>
+export const panelsOfGroup = (panels: KeptPanels | undefined, group: string): KeptPanels['owners'][number] | undefined =>
   panels?.owners.find(({ owner }) => owner.kind === 'group' && owner.group === group)
 
 /** The sessions a host lists in a group, by their threads. */
 export const groupThreads = (panels: KeptPanels | undefined, group: string): string[] =>
   (panelsOfGroup(panels, group)?.panels ?? []).flatMap(({ shows }) => (shows.kind === 'session' ? [shows.session] : []))
 
-/** Takes a session a person closed out of the groups of its host. One that comes back by itself, after a crash or a resume, was not closed. */
-export function leaveGroups(lists: GroupLists, host: string, thread: string | undefined): void {
+/** Takes a session a person closed out of the groups of its host. One that comes back by itself, after a crash or a resume, was not closed. `but` are groups that go whole. */
+export function leaveGroups(lists: GroupLists, host: string, thread: string | undefined, but: ReadonlySet<string> = new Set()): void {
   if (thread === undefined) return
   for (const { owner, panels } of lists.panels.get(host)?.owners ?? []) {
-    if (owner.kind !== 'group') continue
+    if (owner.kind !== 'group' || but.has(owner.group)) continue
     for (const { id, shows } of panels) {
       if (shows.kind !== 'session' || shows.session !== thread) continue
       bridgeFor(host)
@@ -62,6 +63,24 @@ export function leaveGroups(lists: GroupLists, host: string, thread: string | un
         .catch((error: unknown) => console.warn(`groups: panel ${String(id)} stays: ${(error as Error).message}`))
     }
   }
+}
+
+/** The groups a host lists a session in, in the person's order. A session a crash took is known by the row it had. */
+export function groupsWith({ of, panels }: Pick<GroupLists, 'of' | 'panels'>, { host, id, thread }: { host: string; id: number; thread: string | undefined }): string[] {
+  const has = (group: string): boolean =>
+    panelsOfGroup(panels.get(host), group)?.panels.some(
+      ({ shows, session }) => shows.kind === 'session' && (shows.session === thread || (thread === undefined && session?.id === id))
+    ) === true
+  return (of.get(host) ?? []).flatMap(({ id: group }) => (has(group) ? [group] : []))
+}
+
+/** The sessions that another device took out of a group: still there, and in no panel its host lists. One that goes on in another row has not left. */
+function sessionsLeft(before: Arrangement, after: Arrangement, here: readonly PanelHere[], facts: HostFacts, parentOf: ParentOf): SessionRef[] {
+  const stay = new Set(here.flatMap(({ ref }) => (ref.kind === 'session' ? [threadOf(facts, ref)] : [])))
+  return sessionsOf(before, parentOf).filter((session) => {
+    const thread = threadOf(facts, session)
+    return thread !== undefined && !stay.has(thread) && !holdsPanel(after, paneId(session))
+  })
 }
 
 /** What a person or an agent changes of a host's groups. Each fails with the host's sentence. */
@@ -84,7 +103,14 @@ export interface GroupsDeps {
   /** Whether a host has said which sessions and terminals it has. Until then none of a group's is taken for gone. */
   hasTold: (host: string) => boolean
   factsOf: (host: string) => HostFacts
-  arrangements: Pick<ArrangementsState, 'groups' | 'groupLeft' | 'commitAt' | 'showGroup' | 'makeGroup'>
+  arrangements: Pick<
+    ArrangementsState,
+    'groups' | 'groupLeft' | 'commitAt' | 'showGroup' | 'change' | 'now' | 'kin' | 'takeOut' | 'dissolve' | 'giveBack' | 'takeBack' | 'bringOwn'
+  >
+  /** What a host's sessions are called, but those another started. */
+  sessionNames: (host: string) => readonly string[]
+  /** What a session is called. */
+  nameOf: (session: SessionRef) => string
   onProblem: (message: string) => void
 }
 
@@ -104,20 +130,27 @@ export interface Groups {
   inside: (host: string, group: string) => GroupInside
   /** Whether a group that is held was brought together with its host's list: from then on what goes from it goes there too. */
   isSynced: (host: string, group: string) => boolean
-  show: (host: string, group: string) => void
-  /** Makes a group of what is on show on `host`. False when the host would not. */
-  make: (host: string, name: string, isChild: (id: number) => boolean) => Promise<boolean>
+  /** Shows it as it was left, or with the keyboard in panel `ref` of it. */
+  show: (host: string, group: string, ref?: PanelRef) => void
+  /** A group's arrangement brought to what its host lists. */
+  settled: (host: string, group: string, arrangement: Arrangement) => Arrangement
+  /** Takes a session out of a group, which goes as well with its last pair, unless a person named it. */
+  takeOut: (host: string, group: string, session: SessionRef) => void
+  /** What takes a session out of all its groups once it is closed. Asked before, while it still has its name. */
+  closing: (session: SessionRef) => () => void
   /** Makes a group with nothing in it, and shows it. False when the host would not. */
   makeEmpty: (host: string, name: string) => Promise<boolean>
   rename: (host: string, group: string, name: string) => void
-  /** Removes a group. It ends nothing. */
+  /** Removes a group, each session with its own arrangement again. It ends nothing. */
   remove: (host: string, group: string) => void
 }
 
 /** The window's groups: each brought together with its host's list for as long as it is held, and what a person does with one. */
-export function useGroups({ lists, hasTold, factsOf, arrangements, onProblem }: GroupsDeps): Groups {
-  const { groups, groupLeft, commitAt, showGroup, makeGroup } = arrangements
+export function useGroups({ lists, hasTold, factsOf, arrangements, sessionNames, nameOf, onProblem }: GroupsDeps): Groups {
+  const { groups, groupLeft, commitAt, showGroup, change, now, kin, takeOut, dissolve, giveBack, takeBack, bringOwn } = arrangements
   const memory = useRef(new Map<string, GroupMemory>())
+  /** The groups as they were held last. One that is gone from its host's list and not by this window has things here to give back. */
+  const heldLast = useRef<ArrangementsState['groups']>(new Map())
   /** Counts what a host refused, which is read again. */
   const [refusals, setRefusals] = useState(0)
 
@@ -153,24 +186,30 @@ export function useGroups({ lists, hasTold, factsOf, arrangements, onProblem }: 
       })
     }
     for (const key of memory.current.keys()) if (!groups.has(key)) memory.current.delete(key)
+    for (const [key, { host, group, arrangement }] of heldLast.current) if (!groups.has(key) && !lists.has(host, group)) giveBack(arrangement)
+    heldLast.current = groups
     for (const [key, { host, group, arrangement }] of groups) {
       const here = panelsIn(host, group)
       if (here === null) continue
+      const isFirst = !memory.current.has(key)
       const before = memory.current.get(key) ?? NO_MEMORY
       const facts = factsOf(host)
       const synced = syncGroup(arrangement, here, before, facts)
       memory.current.set(key, synced.memory)
+      const left = sessionsLeft(arrangement, synced.arrangement, here, facts, kin.parentOf)
+      if (left.length > 0) giveBack(arrangement, left)
       if (synced.arrangement !== arrangement) {
         // One that was changed meanwhile is brought together when it is drawn.
         commitAt(key, (now): Arrangement =>
           now.tiled.places === arrangement.tiled.places && now.marks === arrangement.marks ? syncGroup(now, here, before, facts).arrangement : now
         )
       }
+      if (isFirst) bringOwn(key)
       for (const each of synced.asks) {
         ask(key, host, group, each).catch((error: unknown) => console.warn(`groups: ${askKey(each)}: ${(error as Error).message}`))
       }
     }
-  }, [groups, panelsIn, factsOf, commitAt, refusals])
+  }, [groups, lists, panelsIn, factsOf, commitAt, giveBack, bringOwn, kin, refusals])
 
   const told = useCallback(
     (asked: Promise<unknown>): Promise<boolean> =>
@@ -183,11 +222,45 @@ export function useGroups({ lists, hasTold, factsOf, arrangements, onProblem }: 
       ),
     [onProblem]
   )
-  const show = (host: string, group: string): void =>
-    showGroup(host, group, (arrangement) => {
-      const here = panelsIn(host, group)
-      return here === null ? arrangement : syncGroup(arrangement, here, NO_MEMORY, factsOf(host)).arrangement
+  const settled = (host: string, group: string, arrangement: Arrangement): Arrangement => {
+    const here = panelsIn(host, group)
+    return here === null ? arrangement : syncGroup(arrangement, here, NO_MEMORY, factsOf(host)).arrangement
+  }
+  const show = (host: string, group: string, ref?: PanelRef): void => {
+    showGroup(host, group, (arrangement) => settled(host, group, arrangement), ref)
+  }
+  /** A group's arrangement, held from now on as one brought together with its host's list. Null while that is not known. */
+  const held = (host: string, group: string): Arrangement | null => {
+    const key = groupKey(host, group)
+    const here = panelsIn(host, group)
+    if (here === null) return null
+    const there = now().all.get(key)?.arrangement
+    if (there !== undefined) return there
+    const facts = factsOf(host)
+    const first = syncGroup(groupLeft(host, group) ?? EMPTY_ARRANGEMENT, here, NO_MEMORY, facts)
+    const { memory: seen } = syncGroup(first.arrangement, here, first.memory, facts)
+    memory.current.set(key, { ...seen, asked: new Set() })
+    change((window) => hold(window, key, { session: null, host, group, arrangement: first.arrangement }))
+    return first.arrangement
+  }
+  /** Whether a group goes as one of its sessions leaves: it is its last pair, and has the name Floti gave it. */
+  const goesWithLast = (host: string, group: string, arrangement: Arrangement): boolean => {
+    const known = lists.known.get(host)
+    const name = known?.groups.find(({ id }) => id === group)?.name
+    const inIt = sessionsOf(arrangement, kin.parentOf)
+    // Those that ended are in it too, and may be resumed there.
+    const count = Math.max(inIt.length, groupThreads(known?.panels, group).length)
+    return name !== undefined && count < 3 && isNamedByFloti(name, inIt.map(nameOf), sessionNames(host))
+  }
+  /** Asks a host to remove a group that is gone here already. Where it will not, what changed here is put back. */
+  const askRemoval = (host: string, group: string, sessions: readonly SessionRef[]): void => {
+    const was = now()
+    // It is not one that went elsewhere: its sessions have what was theirs.
+    heldLast.current = new Map([...heldLast.current].filter(([key]) => key !== groupKey(host, group)))
+    void told(groupAsks.remove(host, group)).then((isGone) => {
+      if (!isGone) takeBack(was, [groupKey(host, group), ...sessions.map(paneId)])
     })
+  }
   return {
     inside: (host, group) => {
       const facts = factsOf(host)
@@ -203,16 +276,39 @@ export function useGroups({ lists, hasTold, factsOf, arrangements, onProblem }: 
     },
     isSynced: (host, group) => memory.current.has(groupKey(host, group)),
     show,
-    make: (host, name, isChild) =>
-      told(
-        groupAsks
-          .make(host, name)
-          // Its panels are added as it is shown, each with whose it is.
-          .then((id) => makeGroup(id, (session) => isChild(session.id)))
-      ),
+    settled,
+    takeOut: (host, group, session) => {
+      const arrangement = held(host, group)
+      if (arrangement === null) return
+      const goes = goesWithLast(host, group, arrangement)
+      if (goes) askRemoval(host, group, sessionsOf(arrangement, kin.parentOf))
+      takeOut(groupKey(host, group), session, { goes })
+    },
+    closing: (session) => {
+      const { host = LOCAL_HOST_KEY, id } = session
+      const thread = threadOf(factsOf(host), session)
+      const going = groupsWith(lists, { host, id, thread }).flatMap((group) => {
+        const arrangement = held(host, group)
+        return arrangement !== null && goesWithLast(host, group, arrangement) ? [{ group, sessions: sessionsOf(arrangement, kin.parentOf) }] : []
+      })
+      return () => {
+        leaveGroups(lists, host, thread, new Set(going.map(({ group }) => group)))
+        for (const { group, sessions } of going) {
+          askRemoval(host, group, sessions)
+          takeOut(groupKey(host, group), session, { goes: true, closed: true })
+        }
+      }
+    },
     makeEmpty: (host, name) =>
       told(groupAsks.make(host, name).then((id) => show(host, id))),
     rename: (host, group, name) => void told(groupAsks.rename(host, group, name)),
-    remove: (host, group) => void told(groupAsks.remove(host, group))
+    remove: (host, group) => {
+      const key = groupKey(host, group)
+      const arrangement = held(host, group) ?? now().all.get(key)?.arrangement ?? groupLeft(host, group) ?? EMPTY_ARRANGEMENT
+      // Not held yet where its host has not said what it has: then it is as the last run left it.
+      change((window) => hold(window, key, { session: null, host, group, arrangement }))
+      askRemoval(host, group, sessionsOf(arrangement, kin.parentOf))
+      dissolve(key)
+    }
   }
 }
