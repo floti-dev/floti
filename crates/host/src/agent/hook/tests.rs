@@ -198,6 +198,7 @@ fn each_point_of_a_session_writes_its_status_and_only_a_tool_is_answered() {
             state.map(|state| HookStatus {
                 state,
                 conversation_id: Some("c-7".into()),
+                conversation_file: None,
                 agent_pid: Some(99),
                 mode: None,
                 at_ms: 1_234,
@@ -285,6 +286,7 @@ fn a_format_is_found_by_its_name() {
     assert_eq!(format("floti").unwrap().name(), "floti");
     assert_eq!(format("claude-code").unwrap().name(), "claude-code");
     assert_eq!(format("codex").unwrap().name(), "codex");
+    assert_eq!(format("pi").unwrap().name(), "pi");
     assert!(format("gemini").is_none());
     assert!(format("").is_none());
 }
@@ -925,6 +927,7 @@ fn an_answer_that_cannot_be_written_whole_is_the_agents_own_exit_code_for_a_refu
         ("floti", 2),
         ("claude-code", 2),
         ("codex", 2),
+        ("pi", 2),
         // It takes none, so this is only a failed hook to it.
         ("antigravity", 1),
     ] {
@@ -1210,6 +1213,7 @@ fn the_hook_starts_no_process_and_reaches_no_network() {
         ),
         ("codex/hook.rs", include_str!("../codex/hook.rs")),
         ("codex/patch.rs", include_str!("../codex/patch.rs")),
+        ("pi/hook.rs", include_str!("../pi/hook.rs")),
         ("edits.rs", include_str!("../edits.rs")),
         ("live.rs", include_str!("../live.rs")),
         ("launch_folder.rs", include_str!("../launch_folder.rs")),

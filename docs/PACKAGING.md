@@ -369,6 +369,11 @@ is what puts the README back. Starter, the one template Floti ships, is built
 into the host rather than written there, so it reaches a templates folder that
 already exists.
 
+Floti's Pi extension (`crates/host/src/agent/pi/extension/floti.ts`) is part
+of the floti binary on every OS, not a file beside it. The host writes it into
+the launch folder of each Pi session, under its own data folder, and nothing
+of it goes under `~/.pi` or into a repository.
+
 Where each run keeps its data, on each OS (`appMode` in `paths.ts` decides):
 
 | run | Windows | macOS | Linux |

@@ -685,6 +685,72 @@ fn antigravitys_hook_command_line_runs_through_the_system_shell_from_odd_paths()
     assert_eq!(status.conversation_id.as_deref(), Some("c-odd"));
 }
 
+/// Loads Floti's extension with a Pi that has only its API, starts a session
+/// and puts two commands to it, then prints what each came to and what was
+/// asked.
+const PI_DRIVER: &str = r#"
+import { pathToFileURL } from 'node:url'
+const { default: floti } = await import(pathToFileURL(process.argv[2]).href)
+const handlers = new Map()
+floti({ on: (event, handler) => handlers.set(event, handler), registerMcpServer() {}, getCommands: () => [] })
+const asked = []
+const ctx = {
+  cwd: process.cwd(),
+  hasUI: true,
+  sessionManager: { getSessionId: () => 'p-1', getSessionFile: () => '/sessions/p-1.jsonl' },
+  ui: { confirm: async (title, message) => (asked.push(message), false), notify() {} }
+}
+const fire = (type, more) => handlers.get(type)({ type, ...more }, ctx)
+fire('session_start')
+const calls = []
+for (const command of ['git status', 'rm -rf build', 'make']) {
+  calls.push((await fire('tool_call', { toolName: 'bash', input: { command } })) ?? null)
+}
+fire('agent_settled')
+await fire('session_shutdown')
+console.log(JSON.stringify({ calls, asked, pid: process.pid }))
+"#;
+
+#[test]
+fn flotis_pi_extension_runs_the_hook_from_a_launch_folder_and_does_what_it_answers() {
+    use floti_host::agent::hook::HookCommand;
+    use floti_host::agent::pi::{extension, hook::PiFormat};
+
+    let dirs = TestDirs::new();
+    let folder = launch_folder(&dirs, PermissionMode::Manual);
+    let written = extension::write(&folder).unwrap();
+    let driver = dirs.root().join("driver.mjs");
+    std::fs::write(&driver, PI_DRIVER).unwrap();
+    let command = HookCommand::new(env!("CARGO_BIN_EXE_floti"), &PiFormat);
+    let output = Command::new(floti_host::testkit::node())
+        .arg(&driver)
+        .arg(&written)
+        .current_dir(dirs.folder("my app"))
+        .env(LAUNCH_DIR_ENV, &folder)
+        .envs(extension::env(&command, PermissionMode::Manual, false, &[]))
+        .output()
+        .expect("run node");
+    assert!(output.status.success(), "{output:?}");
+    let said: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(said["calls"][0], Value::Null);
+    assert_eq!(said["calls"][1]["block"], true);
+    assert_eq!(
+        said["calls"][1]["reason"],
+        "Floti refused it: rm -rf build matches this session's rule command(rm *)."
+    );
+    assert_eq!(said["calls"][2]["block"], true);
+    assert_eq!(said["asked"], json!(["make"]));
+
+    let status = read_status(&folder).expect("a status");
+    assert_eq!(status.state, HookState::Idle);
+    assert_eq!(status.conversation_id.as_deref(), Some("p-1"));
+    assert_eq!(
+        status.conversation_file.as_deref(),
+        Some("/sessions/p-1.jsonl")
+    );
+    assert_eq!(status.agent_pid.map(u64::from), said["pid"].as_u64());
+}
+
 // A host whose backend's status the hook reports. That the rules are in
 // the launch folder before the agent starts, and the status through a
 // blocked prompt, are the contract's (`contract`), for every backend.
@@ -788,6 +854,7 @@ async fn the_hooks_record_names_the_sessions_conversation_in_the_listing_and_a_d
     let stale = HookStatus {
         state: HookState::Working,
         conversation_id: Some(record.conversation.clone()),
+        conversation_file: None,
         agent_pid: Some(gone_pid),
         mode: None,
         at_ms: 1,
