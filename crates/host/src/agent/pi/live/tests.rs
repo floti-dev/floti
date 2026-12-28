@@ -367,9 +367,10 @@ fn the_context_is_as_pi_says_while_it_runs_and_as_its_last_answer_said_after() {
                            "contextWindow": 272_000, "commands": [] });
         std::fs::write(note::file_in(&folder), note.to_string()).unwrap();
     };
-    note(json!(2000));
+    // Not as long as `null`: two writes in one tick of the clock still differ.
+    note(json!(20_000));
     let before = tail.counted_stamp(&running);
-    assert_eq!(tail.counted(&running), using(Some(2000), Some(272_000)));
+    assert_eq!(tail.counted(&running), using(Some(20_000), Some(272_000)));
     note(Value::Null);
     assert_ne!(tail.counted_stamp(&running), before, "it is counted again");
     assert_eq!(tail.counted(&running), using(None, None));
