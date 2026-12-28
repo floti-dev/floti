@@ -7,7 +7,7 @@ import type { DesktopCall, DesktopToolResult } from './host/desktopTools'
 
 /**
  * What a session's agent did for the user, to a session, a profile, a plugin,
- * a workspace or an artifact. The host did it and says so here (`agent_did`,
+ * a workspace, an artifact or Pi's configuration. The host did it and says so here (`agent_did`,
  * hosted/children/own.rs), at once or when the next window opens, and the
  * window shows a toast that leads to it or undoes it. No tool of that name is
  * listed to an agent.
@@ -26,6 +26,7 @@ type AgentDid =
   | { did: 'profileDeleted'; profile: Profile }
   | { did: 'workspaceMade'; path: string }
   | { did: 'artifactDeleted'; artifact: string; title: string }
+  | { did: 'piChanged'; what: string; undo: number | null }
 
 export interface AgentDidWindow {
   /** What the window calls a session. */
@@ -55,6 +56,8 @@ export interface AgentDidWindow {
   restoreProfile: (host: string, profile: Profile) => Promise<string | null>
   deleteProfile: (host: string, id: number) => Promise<string | null>
   restoreArtifact: (host: string, artifact: string) => Promise<string | null>
+  /** Undoes a change of Pi's configuration by its number: null once it is, else why not. */
+  undoPi: (host: string, undo: number) => Promise<string | null>
   /** Opens a project's page. */
   openProject: (host: string, path: string) => void
   raise: (
@@ -163,6 +166,8 @@ function read(given: unknown): AgentDid | null {
   if (told.did === 'workspaceMade' && typeof told.path === 'string') return { did: 'workspaceMade', path: told.path }
   if (told.did === 'artifactDeleted' && typeof told.artifact === 'string' && typeof told.title === 'string')
     return { did: 'artifactDeleted', artifact: told.artifact, title: told.title }
+  if (told.did === 'piChanged' && typeof told.what === 'string')
+    return { did: 'piChanged', what: told.what, undo: typeof told.undo === 'number' ? told.undo : null }
   return null
 }
 
@@ -260,6 +265,11 @@ export function showAgentDid(call: DesktopCall, window: AgentDidWindow): Promise
     case 'artifactDeleted':
       window.raise(`${who} deleted an artifact`, did.title, () => window.restoreArtifact(call.host, did.artifact))
       break
+    case 'piChanged': {
+      const { undo } = did
+      window.raise(`${who} changed Pi`, did.what, undo === null ? null : () => window.undoPi(call.host, undo))
+      break
+    }
     case 'workspaceMade':
       window.raise(`${who} made a workspace`, did.path, () => leadTo(() => window.openProject(call.host, did.path)), undefined, 'Show')
       break

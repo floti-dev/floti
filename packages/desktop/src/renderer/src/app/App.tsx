@@ -352,7 +352,7 @@ import { ConversationPane } from "./ConversationPane";
 import { useLauncher } from "./useLauncher";
 import { useProfiles } from "./useProfiles";
 import { useInstalledBackends } from "./useInstalledBackends";
-import { usePiSettings } from "./usePiSettings";
+import { undoPi, usePiSettings } from "./usePiSettings";
 import { startOrder } from "./launchBackends";
 import { useLaunchBackends } from "./useLaunchBackends";
 import { useStartFailure } from "./useStartFailure";
@@ -690,6 +690,12 @@ const NO_HOST_IDS: readonly string[] = [];
 /** How large a panel's window is that was dragged out, and where in it the pointer let go. */
 const FLOAT_SIZE = { width: 900, height: 640 };
 const FLOAT_GRIP = { x: 40, y: 24 };
+
+/** The window's own connection to a host. */
+const connectionTo = (host: string): ReturnType<typeof localHostConnection> =>
+  host === LOCAL_HOST_KEY
+    ? localHostConnection()
+    : remoteHostLinks.connection(host);
 
 /** Whether a host has Pi, whose configuration then has a page of its own. */
 const hasPi = (agents: readonly AgentSetup[] | null): boolean =>
@@ -3813,6 +3819,7 @@ export function App(): JSX.Element {
             bridgeFor(host)
               .invoke("artifacts:restore", { artifact })
               .then(() => null, readable),
+          undoPi: (host, undo) => undoPi(connectionTo(host), undo),
           openProject: (host, path) =>
             openPane({ kind: "project", path, ...(host === LOCAL_HOST_KEY ? {} : { host }) }),
           raise: raiseAgentToast,
@@ -4568,10 +4575,7 @@ export function App(): JSX.Element {
   /** Settings > Programs > Pi, read while it is on screen. */
   const piSettings = usePiSettings(
     {
-      connection: (host) =>
-        host === LOCAL_HOST_KEY
-          ? localHostConnection()
-          : remoteHostLinks.connection(host),
+      connection: connectionTo,
       models: async (host) => {
         const { backends } = await bridgeFor(host).invoke("agents:list");
         return backends.find((backend) => backend.id === "pi") ?? null;

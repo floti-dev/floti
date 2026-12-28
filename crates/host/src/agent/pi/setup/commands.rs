@@ -2,6 +2,7 @@
 //! providers they sign in to.
 
 use std::ffi::OsString;
+use std::path::Path;
 
 use floti_protocol::channels::pi_setup::PiRun;
 
@@ -22,7 +23,7 @@ pub const COMMON: [&str; 7] = [
 
 /// The providers Pi 1.12 has (its `pi-ai/dist/providers`), with the names it
 /// gives them. One a later Pi adds is listed by its id once it is signed in.
-pub const PROVIDERS: [(&str, &str); 44] = [
+pub const PROVIDERS: [(&str, &str); 45] = [
     ("anthropic", "Anthropic"),
     ("openai-codex", "OpenAI Codex"),
     ("openai", "OpenAI"),
@@ -70,6 +71,7 @@ pub const PROVIDERS: [(&str, &str); 44] = [
     ("xiaomi-token-plan-cn", "Xiaomi Token Plan CN"),
     ("xiaomi-token-plan-sgp", "Xiaomi Token Plan SGP"),
     ("zai", "Z.AI"),
+    ("zai-coding-cn", "Z.AI Coding CN"),
 ];
 
 /// The arguments of `run`, or why it is not run.
@@ -97,6 +99,15 @@ fn package(source: &str) -> Result<&str, String> {
         return Err("Type a package as a path, or npm: or git: and its name.".to_owned());
     }
     Ok(source)
+}
+
+/// The package `source` names for somebody in `folder`, as Pi takes it from
+/// any folder.
+pub fn package_from(source: &str, folder: &Path) -> String {
+    if source.starts_with('~') {
+        return source.to_owned();
+    }
+    crate::agent::pi::packages::from_anywhere(source, folder)
 }
 
 /// Whether it asks something or takes a while, so that a person watches it.

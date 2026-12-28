@@ -38,6 +38,16 @@ interface Read {
 
 const nothing = (host: string): Read => ({ host, setup: null, providers: null, models: null, problem: null, running: null })
 
+/** Undoes the change numbered `undo` of Pi's setup on `connection`'s host: null once it is, else why not. */
+export async function undoPi(connection: Promise<HostConnection>, undo: number): Promise<string | null> {
+  try {
+    await (await connection).request('piSetup:undo', { undo })
+    return null
+  } catch (error) {
+    return readable(error)
+  }
+}
+
 /** The size a terminal starts with, until its panel says its own. */
 const SIZE = { cols: 100, rows: 30 }
 
@@ -114,25 +124,11 @@ export function usePiSettings(deps: PiSettingsDeps, host: string | null): PiSett
     [host, tell]
   )
 
-  /** Undoes the change numbered `undo` on `on`. */
-  const undoOn = useCallback(
-    (on: string, undo: number) => async (): Promise<string | null> => {
-      try {
-        const setup = await (await current.current.connection(on)).request('piSetup:undo', { undo })
-        tell(on, { setup })
-        return null
-      } catch (error) {
-        return readable(error)
-      }
-    },
-    [tell]
-  )
-
   const took = useCallback(
     (on: string, title: string, undo: PiSetupWrote['undo']): void => {
-      if (undo !== null) current.current.undoable(title, undoOn(on, undo))
+      if (undo !== null) current.current.undoable(title, () => undoPi(current.current.connection(on), undo))
     },
-    [undoOn]
+    []
   )
 
   const onRun = useCallback<PiSettings['onRun']>(

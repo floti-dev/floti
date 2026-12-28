@@ -123,6 +123,7 @@ pub use artifacts::{
 pub(crate) use blocking::{BlockingRoutes, Earlier, InFlight};
 pub(crate) use discovery::ProjectsHandle;
 pub(crate) use history::HistoryHandle;
+pub(crate) use pi_setup::PiSetupHandle;
 pub(crate) use profiles::ProfilesHandle;
 pub use resources::ResourcesHandle;
 pub(crate) use sessions::{ACTIVITY_POLL, ActivityHandle, SessionChanges};
@@ -338,6 +339,7 @@ pub(crate) struct Features {
     past: HistoryHandle,
     projects: ProjectsHandle,
     profiles: ProfilesHandle,
+    pi: PiSetupHandle,
     workspaces: WorkspacesHandle,
 }
 
@@ -435,7 +437,9 @@ impl Features {
         let phones = added.phones().clone();
         features.push(Box::new(added));
         features.push(Box::new(push));
-        features.push(Box::new(pi_setup::PiSetupFeature::new(&context)));
+        let pi_setup = pi_setup::PiSetupFeature::new(&context);
+        let pi = pi_setup.handle();
+        features.push(Box::new(pi_setup));
         let kept = artifacts::Artifacts::new(&context, &data)?;
         let artifacts = Arc::clone(kept.book());
         features.push(Box::new(kept));
@@ -465,6 +469,7 @@ impl Features {
             projects,
             profiles,
             workspaces,
+            pi,
         })
     }
 
@@ -512,6 +517,11 @@ impl Features {
     /// History, for the tools that look in it and name a session of it.
     pub fn past(&self) -> &HistoryHandle {
         &self.past
+    }
+
+    /// Pi's own configuration, for the tool that changes it.
+    pub fn pi(&self) -> &PiSetupHandle {
+        &self.pi
     }
 
     /// The projects and workspaces, for the tool that lists them.

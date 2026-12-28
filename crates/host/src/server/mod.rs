@@ -917,6 +917,7 @@ fn start_agent_tools(
         settings: Arc::downgrade(features.settings()),
         plugins: features.plugins().downgrade(),
         past: features.past().clone(),
+        pi: features.pi().clone(),
         folders,
         tool_families: Box::new(move || listening.upgrade().map(|tools| tools.tool_families())),
     });

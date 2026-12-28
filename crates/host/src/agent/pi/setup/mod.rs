@@ -184,6 +184,32 @@ fn shown_address(address: &str) -> String {
     }
 }
 
+/// A package's `source` without what could sign in to its repository. The user
+/// of an `ssh:` address is no secret.
+pub fn shown_source(source: &str) -> String {
+    let (git, address) = match source.strip_prefix("git:") {
+        Some(address) => ("git:", address),
+        None => ("", source),
+    };
+    if address.starts_with("http://") || address.starts_with("https://") {
+        format!("{git}{}", shown_address(address))
+    } else {
+        source.to_owned()
+    }
+}
+
+/// The sources of `packages` in the settings, as they are written there.
+fn sources(settings: &Document) -> Vec<String> {
+    settings
+        .find(&[Key("packages")])
+        .map(Node::items)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|entry| entry.text().or_else(|| entry.get("source")?.text()))
+        .map(str::to_owned)
+        .collect()
+}
+
 /// A `compat` flag, which Pi takes as on where it is not there.
 fn compat(provider: &Node, flag: &str) -> bool {
     provider
@@ -411,11 +437,7 @@ impl SetupFiles {
             .then(|| list("defaultTools"));
         let tools = tools_on(tools.as_deref());
         let extensions = list("extensions");
-        let packages = settings
-            .file
-            .as_ref()
-            .ok()
-            .and_then(|file| file.find(&[Key("packages")]));
+        let packages = settings.file.as_ref().map(sources).unwrap_or_default();
         Ok(PiSetup {
             models_file: models.told(),
             settings_file: settings.told(),
@@ -436,14 +458,19 @@ impl SetupFiles {
                     on: !extensions.contains(&switched_off(name)),
                 })
                 .collect(),
-            packages: packages
-                .map(Node::items)
-                .unwrap_or_default()
-                .iter()
-                .filter_map(|entry| entry.text().or_else(|| entry.get("source")?.text()))
-                .map(str::to_owned)
-                .collect(),
+            packages: packages.iter().map(|source| shown_source(source)).collect(),
         })
+    }
+
+    /// The package listed as `shown`, as the settings write it; `shown` itself
+    /// where none is.
+    pub fn package_shown_as(&self, shown: &str) -> Result<String, String> {
+        let settings = self.settings()?;
+        let packages = settings.file.as_ref().map(sources).unwrap_or_default();
+        let listed = packages
+            .into_iter()
+            .find(|source| shown_source(source) == shown);
+        Ok(listed.unwrap_or_else(|| shown.to_owned()))
     }
 
     /// Adds or changes a server, and answers its id with what was written.
@@ -456,7 +483,8 @@ impl SetupFiles {
         if api.is_empty() {
             return Err("Choose how the server is spoken to.".to_owned());
         }
-        let base_url = draft.base_url.trim();
+        let base_url = probe::whole(&draft.base_url);
+        let base_url = base_url.as_str();
         probe::address(base_url)?;
         let key = draft.key.as_deref().map(given_key).transpose()?;
         let mut seen: Vec<&str> = Vec::new();

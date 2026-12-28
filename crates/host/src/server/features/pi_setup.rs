@@ -93,6 +93,11 @@ impl PiSetupFeature {
             changes: Ordered::default(),
         }
     }
+
+    /// The same, for the agents' tools.
+    pub fn handle(&self) -> PiSetupHandle {
+        self.shared.clone()
+    }
 }
 
 impl PiSetupHandle {
@@ -225,7 +230,7 @@ impl PiSetupHandle {
     pub fn run(&self, run: &PiRun) -> Result<Option<u64>, String> {
         self.with(|_, pi| {
             let had = pi.setup_files().read()?.packages;
-            let run = named_anywhere(pi, run);
+            let run = named_anywhere(pi, run)?;
             run_to_its_end(pi, &run)?;
             if run == PiRun::RefreshModels {
                 pi.forget_models();
@@ -304,13 +309,13 @@ impl PiSetupHandle {
 }
 
 /// `run` with a package named as Pi takes it from any folder.
-fn named_anywhere(pi: &PiBackend, run: &PiRun) -> PiRun {
-    match run {
+fn named_anywhere(pi: &PiBackend, run: &PiRun) -> Result<PiRun, String> {
+    Ok(match run {
         PiRun::Remove { source } => PiRun::Remove {
-            source: pi.package_from_anywhere(source),
+            source: pi.package_from_anywhere(&pi.setup_files().package_shown_as(source)?),
         },
         run => run.clone(),
-    }
+    })
 }
 
 fn run_to_its_end(pi: &PiBackend, run: &PiRun) -> Result<(), String> {

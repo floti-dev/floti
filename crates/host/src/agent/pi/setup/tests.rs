@@ -203,7 +203,7 @@ fn a_draft_with_a_key_written_out_or_a_blank_is_refused_and_nothing_is_written()
     assert!(with(|draft| draft.key = Some("sk-typed".into())).contains("Floti keeps no key"));
     assert!(!with(|draft| draft.key = Some("sk-typed".into())).contains("sk-typed"));
     assert!(with(|draft| draft.name = " ".into()).contains("name"));
-    assert!(with(|draft| draft.base_url = "lab".into()).contains("address"));
+    assert!(with(|draft| draft.base_url = "ftp://lab".into()).contains("address"));
     assert!(with(|draft| draft.models[1].id = "small".into()).contains("twice"));
     assert!(with(|draft| draft.models[1].context_window = Some(0)).contains("above 0"));
     assert!(with(|draft| draft.id = Some("gone".into())).contains("any more"));
@@ -352,6 +352,19 @@ fn a_key_is_asked_with_only_where_it_belongs() {
     assert_eq!(told_key_of("${LAB}-x"), PiKey::Set);
     assert_eq!(told_key_of("!pass lab"), PiKey::Command);
     assert_eq!(shown_address("http://me:pw@lab:1/v1"), "http://lab:1/v1");
+}
+
+#[test]
+fn a_package_is_listed_without_a_sign_in_and_still_found_by_what_is_listed() {
+    let pi = pi();
+    let source = "git:https://me:token@example.com/a/b@v1";
+    let ssh = "ssh://git@example.com/a/b";
+    let written = serde_json::json!({ "packages": [source, { "source": ssh }] });
+    pi.put("settings.json", &written.to_string());
+    let shown = "git:https://example.com/a/b@v1";
+    assert_eq!(pi.files.read().unwrap().packages, [shown, ssh]);
+    assert_eq!(pi.files.package_shown_as(shown), Ok(source.to_owned()));
+    assert_eq!(pi.files.package_shown_as("npm:a"), Ok("npm:a".to_owned()));
 }
 
 fn told_key_of(key: &str) -> PiKey {

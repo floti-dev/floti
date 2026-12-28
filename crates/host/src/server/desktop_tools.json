@@ -201,6 +201,68 @@
         },
         "additionalProperties": false
       }
+    },
+    {
+      "name": "desktop_pi",
+      "description": "Pi's own configuration on this session's host, shared with `pi` in a terminal. With nothing, how it is set up: providers and whether each is signed in, local servers, favorite models, packages, built-in extensions and default tools. Else one change a call, when the user asks; they get an Undo. Signing in is theirs, on the Pi page (desktop_open, section pi).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "findModels": {
+            "type": "object",
+            "description": "Asks a server which models it has: one Pi has by id, or a baseUrl.",
+            "properties": {
+              "id": { "type": "string" },
+              "baseUrl": { "type": "string" },
+              "api": { "type": "string" },
+              "key": { "type": "string" }
+            },
+            "additionalProperties": false
+          },
+          "saveServer": {
+            "type": "object",
+            "description": "Adds a server such as Ollama (name and baseUrl needed), or changes the one with id, where what is left out stays. models replaces the list.",
+            "properties": {
+              "id": { "type": "string" },
+              "name": { "type": "string" },
+              "baseUrl": { "type": "string", "description": "Such as http://localhost:11434/v1." },
+              "api": { "type": "string", "description": "openai-completions by default, openai-responses or anthropic-messages." },
+              "key": { "type": "string", "description": "$NAME for a variable or !command, never the key itself. Empty for none." },
+              "developerRole": { "type": "boolean" },
+              "reasoningEffort": { "type": "boolean" },
+              "models": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string" },
+                    "contextWindow": { "type": "integer" },
+                    "maxTokens": { "type": "integer" },
+                    "reasoning": { "type": "boolean" }
+                  },
+                  "required": ["id"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "removeServer": { "type": "string", "description": "A server's id." },
+          "set": {
+            "type": "object",
+            "properties": {
+              "favorites": { "type": "array", "items": { "type": "string" }, "description": "All of them, as provider/model. Empty for none." },
+              "tools": { "type": "object", "additionalProperties": { "type": "boolean" }, "description": "Default tools to turn on or off, such as {\"grep\": true}." },
+              "extensions": { "type": "object", "additionalProperties": { "type": "boolean" }, "description": "Built-in extensions to turn on or off. mcp off takes Floti's tools from Pi." }
+            },
+            "additionalProperties": false
+          },
+          "install": { "type": "string", "description": "A package: npm:name, git:host/repository or a folder." },
+          "remove": { "type": "string", "description": "A package, as listed." },
+          "update": { "type": "string", "enum": ["packages", "models"], "description": "Packages to their newest, or the providers' lists of models." }
+        },
+        "additionalProperties": false
+      }
     }
   ]
 }

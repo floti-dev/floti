@@ -28,8 +28,8 @@ use floti_host::platform::process_tree::{Native as NativeTree, ProcessTree};
 use floti_host::platform::socket::Endpoint;
 use floti_host::server::HostConfig;
 use floti_host::testkit::{
-    FakeAntigravity, FakeCodex, GitRepo, OtherAgent, OtherAgentRecord, PATIENCE, RunningHost,
-    ShellRun, TestClient, TestDirs, link_folder,
+    FakeAntigravity, FakeCodex, FakePi, GitRepo, OtherAgent, OtherAgentRecord, PATIENCE,
+    RunningHost, ShellRun, TestClient, TestDirs, link_folder,
 };
 use floti_protocol::channel::{EventChannel, from_payload, to_payload};
 use floti_protocol::channels::agent_desktop::{
@@ -40,6 +40,7 @@ use floti_protocol::channels::common::{PermissionMode, SessionRecord};
 use floti_protocol::channels::host::{
     HostQuit, HostQuitRequest, HostStop, HostStopReason, HostStopRequest,
 };
+use floti_protocol::channels::pi_setup::{PiSetupUndo, PiUndo};
 use floti_protocol::channels::sessions::{
     CloseSessionRequest, HistoryRefresh, HistoryResume, Profile, ProfileRestore,
     RemoveSessionsRequest, RestoreSessionsRequest, RestoreSessionsResult, ResumeSessionRequest,
@@ -7336,6 +7337,46 @@ async fn an_agent_adds_a_plugin_from_its_folder_and_removes_it_and_the_user_is_t
     assert_eq!(told["pluginAdded"]["name"], "Mine");
     assert_eq!(told["pluginRemoved"]["plugin"]["id"], "mine");
     assert_eq!(told["pluginRemoved"]["tools"], true);
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_sees_and_changes_pis_configuration_and_the_user_is_told_and_can_undo_it() {
+    let world = World::new();
+    let pi = FakePi::install(&world.dirs);
+    let host = world.host_with(vec![Arc::new(pi.backend())]).await;
+    let folder = world.project("a project");
+    let mut window = world.window().await;
+    let alpha = world.session(CLAUDE, &folder, "alpha").await;
+    let (url, token) = alpha.run.servers[DESKTOP].clone();
+    let pi = async |arguments: Value| called(&url, &token, "desktop_pi", arguments).await;
+
+    let saved = pi(json!({ "saveServer": {
+        "name": "Lab", "baseUrl": "localhost:8000", "models": [{ "id": "demo" }]
+    } }))
+    .await;
+    assert!(
+        !saved.failed && saved.text().contains("Added the server Lab"),
+        "{saved:?}"
+    );
+    let stands = pi(json!({})).await;
+    assert!(
+        stands.text().contains("Local servers: lab at"),
+        "{stands:?}"
+    );
+    let written = pi(json!({ "saveServer": { "id": "lab", "key": "sk-secret-text" } })).await;
+    assert!(
+        written.failed && !written.text().contains("sk-secret-text"),
+        "{written:?}"
+    );
+    let same = pi(json!({ "saveServer": { "id": "lab", "name": "Lab" } })).await;
+    assert!(same.text().contains("so already"), "{same:?}");
+
+    let told = told_to(&mut window, 1).await;
+    assert_eq!(told["piChanged"]["what"], "Added the server Lab");
+    let undo = told["piChanged"]["undo"].as_u64().expect("its undo");
+    let setup = window.request::<PiSetupUndo>(&PiUndo { undo }).await;
+    assert_eq!(setup.expect("it is undone").servers, []);
     host.stop(HostStopReason::Stop).await;
 }
 
