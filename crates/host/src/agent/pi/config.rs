@@ -291,7 +291,9 @@ impl Layer {
         let values = SHOWN_SETTINGS
             .iter()
             .filter_map(|key| {
-                let value = key.split('.').try_fold(&settings, |at, part| at.get(part))?;
+                let value = key
+                    .split('.')
+                    .try_fold(&settings, |at, part| at.get(part))?;
                 (!value.is_object() && !value.is_null()).then(|| (*key, value.to_string()))
             })
             .collect();
@@ -387,7 +389,12 @@ fn effective_mcp(
                 scope,
                 file: shown.clone(),
                 config: serde_json::to_string_pretty(&config).unwrap_or_default(),
-                transport: if server.url.is_some() { "http" } else { "stdio" }.to_owned(),
+                transport: if server.url.is_some() {
+                    "http"
+                } else {
+                    "stdio"
+                }
+                .to_owned(),
                 approved: None,
                 approved_by: None,
                 shadowed_by,
@@ -416,7 +423,7 @@ fn instructions_in(folder: &Path) -> Option<(PathBuf, u64)> {
     INSTRUCTIONS.iter().find_map(|name| {
         let path = folder.join(name);
         let meta = std::fs::metadata(&path).ok()?;
-        meta.is_file().then(|| (path, meta.len()))
+        meta.is_file().then_some((path, meta.len()))
     })
 }
 

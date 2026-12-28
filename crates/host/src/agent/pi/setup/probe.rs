@@ -31,9 +31,16 @@ const WINDOWS: [&str; 6] = [
     "/max_context_length",
 ];
 
+/// `typed` written whole: `localhost:8000` is `http://localhost:8000`.
+pub fn whole(typed: &str) -> String {
+    let typed = typed.trim();
+    let scheme = if typed.contains("://") { "" } else { "http://" };
+    format!("{scheme}{typed}")
+}
+
 /// `typed` as an address, or why it is none.
 pub fn address(typed: &str) -> Result<Url, String> {
-    let url = Url::parse(typed.trim()).map_err(|_| wrong_address())?;
+    let url = Url::parse(&whole(typed)).map_err(|_| wrong_address())?;
     let web = matches!(url.scheme(), "http" | "https") && url.has_host();
     web.then_some(url).ok_or_else(wrong_address)
 }
@@ -280,7 +287,7 @@ mod tests {
                 "http://localhost:1234/v1",
             ),
             (
-                "http://localhost:1234/v1/",
+                "localhost:1234/v1/",
                 "openai-completions",
                 "http://localhost:1234/v1/models",
                 "http://localhost:1234/v1",
@@ -295,7 +302,7 @@ mod tests {
             let (models, base) = addresses(&address(typed).unwrap(), api);
             assert_eq!((models.as_str(), base.as_str()), (asked, taken));
         }
-        for wrong in ["", "localhost:1234", "file:///etc/passwd", "ftp://a"] {
+        for wrong in ["", "two words", "file:///etc/passwd", "ftp://a"] {
             assert!(address(wrong).is_err(), "{wrong}");
         }
     }

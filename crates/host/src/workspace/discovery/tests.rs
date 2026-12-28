@@ -1274,10 +1274,7 @@ fn what_pi_keeps_in_its_own_folder_is_named_and_its_skills_there_are_counted() {
     ] {
         world.file(&format!("project/{path}"), content);
     }
-    let pi = AgentProjects::new([(
-        BackendId::new("pi"),
-        crate::agent::pi::workspace_support(),
-    )]);
+    let pi = AgentProjects::new([(BackendId::new("pi"), crate::agent::pi::workspace_support())]);
     let kept = read_inventory(&world.path("project"), &pi)
         .backends
         .unwrap();

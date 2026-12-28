@@ -15,7 +15,7 @@ import { DialogFooter, DialogHeader, DialogProblem } from './DialogParts'
 import { Field, TextInput } from './Field'
 import { ServerIcon } from './icons'
 import { Overlay } from './Overlay'
-import { Select } from './SettingsKit'
+import { Picker } from './Picker'
 
 type KeyKind = 'none' | 'variable' | 'command' | 'keep'
 
@@ -170,13 +170,13 @@ export function PiServerDialog({ server, presets, onProbe, onSave, onClose }: Pi
           {server === null && (
             <Field label="Server">
               {(control) => (
-                <Select {...control} label="Server" value={preset?.id ?? ''} onChange={choosePreset} data-pi-preset>
+                <Picker {...control} value={preset?.id ?? ''} onChange={choosePreset} data-pi-preset>
                   {presets.map((each) => (
                     <option key={each.id} value={each.id}>
                       {each.name}
                     </option>
                   ))}
-                </Select>
+                </Picker>
               )}
             </Field>
           )}
@@ -200,26 +200,26 @@ export function PiServerDialog({ server, presets, onProbe, onSave, onClose }: Pi
           </Field>
           <Field label="API">
             {(control) => (
-              <Select {...control} label="API" value={api} onChange={setApi} data-pi-server-api>
+              <Picker {...control} value={api} onChange={setApi} data-pi-server-api>
                 {api === '' && <option value="">Choose one</option>}
                 {apis.map((each) => (
                   <option key={each.id} value={each.id}>
                     {each.name}
                   </option>
                 ))}
-              </Select>
+              </Picker>
             )}
           </Field>
           <Field label="Key">
             {(control) => (
-              <Select {...control} label="Key" value={keyKind} onChange={(kind) => setKeyKind(kind as KeyKind)} data-pi-server-key>
+              <Picker {...control} value={keyKind} onChange={(kind) => setKeyKind(kind as KeyKind)} data-pi-server-key>
                 <option value="none">None</option>
                 {(had.kind === 'set' || had.kind === 'command') && (
                   <option value="keep">{had.kind === 'set' ? 'Set in models.json' : 'The command it has'}</option>
                 )}
                 <option value="variable">Environment variable</option>
                 <option value="command">{had.kind === 'command' ? 'Another command' : 'Command'}</option>
-              </Select>
+              </Picker>
             )}
           </Field>
           {keyKind === 'variable' && (

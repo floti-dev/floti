@@ -133,11 +133,20 @@ fn the_view_has_what_a_launch_is_given_and_none_of_the_secrets() {
     assert_eq!(names(&view.commands), ["draft"]);
     let theme = view.settings.iter().find(|each| each.key == "theme");
     let theme = theme.unwrap();
-    assert_eq!((theme.value.as_str(), theme.overridden), ("\"light\"", true));
+    assert_eq!(
+        (theme.value.as_str(), theme.overridden),
+        ("\"light\"", true)
+    );
     let servers: Vec<_> = view
         .mcp_servers
         .iter()
-        .map(|server| (server.name.as_str(), server.scope, server.shadowed_by.is_some()))
+        .map(|server| {
+            (
+                server.name.as_str(),
+                server.scope,
+                server.shadowed_by.is_some(),
+            )
+        })
         .collect();
     assert_eq!(
         servers,

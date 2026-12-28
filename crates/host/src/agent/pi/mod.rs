@@ -68,8 +68,8 @@ use super::rules::Rule;
 use super::shipped_skills;
 use super::workspace::{PortableLayer, launch_instructions};
 use super::{
-    AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, ConfigSource, Delivery, EventFormat,
-    ExecutableFixes, ExecutableSetup, HookBinding, HookCommand, Launch, LaunchFolder,
+    AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, ConfigSource, Delivery,
+    EventFormat, ExecutableFixes, ExecutableSetup, HookBinding, HookCommand, Launch, LaunchFolder,
     LaunchRequest, LaunchSpec, Permissions, PortableDelivery, Registration, SignIn, SignInCheck,
     StatusOrigin, TestedVersions, ToolRule, Version,
 };
