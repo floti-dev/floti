@@ -5,6 +5,7 @@ import { App } from './App'
 import { desktop, localHostStep } from './bridge'
 import { installOverlayInspector, installRoutedBridge, installTerminalInspector } from './inspect'
 import { SetupWindow } from './setup/SetupWindow'
+import { TextMenu } from './TextMenu'
 import { watchForRepaint } from './terminalRepaint'
 import { applyShape } from './theme'
 import { paintTheme } from './themePaint'
@@ -42,6 +43,9 @@ void Promise.allSettled([desktop.invoke('theme:current'), desktop.invoke('settin
   })
   .finally(() => {
     createRoot(container).render(
-      <StrictMode>{setupWindow ? <SetupWindow bridge={desktop} hostStep={localHostStep} /> : <App />}</StrictMode>
+      <StrictMode>
+        {setupWindow ? <SetupWindow bridge={desktop} hostStep={localHostStep} /> : <App />}
+        <TextMenu />
+      </StrictMode>
     )
   })

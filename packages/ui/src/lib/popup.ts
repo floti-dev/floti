@@ -1,7 +1,7 @@
 import type { RefObject } from 'react'
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { overlayMounted } from './overlay'
-import { isNode, useClosedWithWindow, useOwnWindow } from './ownWindow'
+import { isElement, isNode, useClosedWithWindow, useOwnWindow } from './ownWindow'
 
 /** Where a popup opens: at a point (a right-click), or under a control. */
 export type PopupAnchor = { x: number; y: number } | { below: DOMRect }
@@ -106,6 +106,8 @@ export function usePopup({
       if (isNode(event.target)) {
         if (ref.current?.contains(event.target)) return
         if (anchorRef?.current?.contains(event.target)) return
+        // The menu of a field in the popup.
+        if (isElement(event.target) && event.target.closest('[data-menu-of-field]') !== null) return
       }
       onDismiss()
     }

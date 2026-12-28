@@ -91,6 +91,12 @@ export interface MenuProps {
   anchorRef?: RefObject<HTMLElement | null> | undefined
   /** Draw it in the browser's menu layer, over the page, rather than in the window. Icons are not drawn there. */
   layer?: MenuLayerPort | undefined
+  /**
+   * It acts on the field that has the keyboard, which stays there: leaving a
+   * field can end what is written in it. The menu's keys are taken in the
+   * window before the field has them. Not with `layer`.
+   */
+  ofField?: boolean | undefined
   onSelect: (id: string) => void
   onDismiss: () => void
 }
@@ -124,6 +130,7 @@ function PopupMenu({
   stayOpen = false,
   minWidth = 180,
   anchorRef,
+  ofField = false,
   onSelect,
   onDismiss
 }: MenuProps): JSX.Element {
@@ -141,7 +148,8 @@ function PopupMenu({
       // Focus moves in once the menu is placed. Not before: it is drawn hidden
       // for the frame it is measured in, and a hidden element refuses focus -
       // so focusing it on mount left the keys going to the control that opened it.
-      focus={place !== null}
+      focus={place !== null && !ofField}
+      ofField={ofField}
       onSelect={onSelect}
       onDismiss={onDismiss}
       style={{
@@ -395,6 +403,8 @@ export interface MenuListProps {
   focus: boolean
   /** Whether a row is lit before the pointer or the keys are on one. */
   lit?: boolean
+  /** Leaves the keyboard in the field it acts on, and takes the keys from there (`MenuProps`). */
+  ofField?: boolean
   onSelect: (id: string) => void
   /** Escape or Tab, or a row picked in a menu that does not stay open. */
   onDismiss: (why: 'escape' | 'pick') => void
@@ -414,6 +424,7 @@ export function MenuList({
   stayOpen,
   focus,
   lit = true,
+  ofField = false,
   onSelect,
   onDismiss,
   className,
@@ -458,7 +469,7 @@ export function MenuList({
     return from
   }
 
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+  const onKeyDown = (event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'altKey' | 'metaKey' | 'preventDefault' | 'stopPropagation'>): void => {
     const key = event.key
     if (key === 'Escape' || key === 'Tab') {
       event.preventDefault()
@@ -499,6 +510,18 @@ export function MenuList({
     }
   }
 
+  useEffect(() => {
+    const within = menuRef.current?.ownerDocument
+    if (!ofField || within === undefined) return
+    const take = (event: globalThis.KeyboardEvent): void => {
+      event.preventDefault()
+      event.stopPropagation()
+      onKeyDown(event)
+    }
+    within.addEventListener('keydown', take, true)
+    return () => within.removeEventListener('keydown', take, true)
+  })
+
   // Which row the keyboard counts each item as, worked out before drawing:
   // separators and headings are in `entries` but are not stops.
   const stop = new Map(items.map((item, at) => [item.id, at]))
@@ -510,7 +533,9 @@ export function MenuList({
       aria-activedescendant={active >= 0 ? `${ids}-${String(active)}` : undefined}
       tabIndex={-1}
       onKeyDown={onKeyDown}
+      onMouseDown={ofField ? (event) => event.preventDefault() : undefined}
       onContextMenu={(event) => event.preventDefault()}
+      data-menu-of-field={ofField ? '' : undefined}
       data-menu={label}
       style={style}
       className={className}

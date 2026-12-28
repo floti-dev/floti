@@ -25,6 +25,7 @@ import type { LastUse } from './lastUse'
 import type { PanelKeys } from './panelKeys'
 import type { PanelDrag } from './panelDrag'
 import type { PanelWindows } from './panelWindows'
+import { actOnText } from './textMenu'
 import type { BrowserMcpHost } from './browser-mcp'
 import type { FilesService } from './files'
 import { applyWindowTheme } from './chrome'
@@ -583,6 +584,10 @@ export function registerIpc(ctx: IpcContext): void {
     'panelWindow:show': ({ name, quiet }) => ctx.panelWindows.show(name, quiet === true),
     'panelWindow:close': ({ name }) => ctx.panelWindows.close(name),
     'panelWindow:drag': ({ at }) => ctx.panelDrag.follow(at),
+    'textMenu:act': ({ window, act }, event) => {
+      const contents = window === undefined ? event.sender : ctx.panelWindows.find(window)?.webContents
+      if (contents !== undefined && !contents.isDestroyed()) actOnText(contents, act)
+    },
     'browser:forget': ({ url }) => {
       ctx.browsers.forget(url)
     },

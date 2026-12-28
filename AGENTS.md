@@ -248,7 +248,8 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
 - The network posture is stated identically in README, docs/PACKAGING.md, the
   network posture comment in `shared/ipc.ts` and SPEC 5; change all four
   together. The host's update check is the only request Floti makes on its own
-  initiative; the app itself contacts nothing.
+  initiative, but for the spelling dictionary the app downloads once where the
+  system has no checker for the language.
 - The push relay (`crates/host/src/push`) is contacted only while a phone is
   registered for notifications, and gets only the phone's push address and a
   message sealed for that phone (`floti_protocol::push`). No push address,
