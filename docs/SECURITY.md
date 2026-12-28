@@ -50,7 +50,8 @@ together. The agent tools listener's token and origin rules are in
   in" is a sentence naming the agent's login command (`claude` for Claude
   Code, `codex login` for Codex, `agy login` for Antigravity, `pi` and then
   `/login` for Pi). Pi has no status command: it is signed in where
-  `pi --offline --list-models` lists a model. Its credentials are `auth.json`
+  `pi --offline --list-models` lists a model or a provider is, and Unknown
+  otherwise. Its credentials are `auth.json`
   and `mcp-auth.json` in its folder (`~/.pi/agent`), never opened; only the
   time `auth.json` last changed is looked at. Whether a provider is signed in
   is `pi auth check --no-refresh`, never with `--credentials`, and signing in

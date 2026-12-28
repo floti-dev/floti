@@ -281,10 +281,20 @@ fn a_conversation_that_goes_back_is_read_again_on_the_way_it_took() {
 }
 
 #[test]
-fn a_picture_is_read_from_a_result_and_from_the_file_a_message_names() {
+fn a_picture_a_message_names_is_the_file_until_pi_has_read_it_and_then_the_records_copy() {
     let fx = Fixture::new();
     let file = fx.dirs.root().join("a picture.png");
-    fx.says("u1", None, &format!("{}\nlook", file.display()));
+    let other = fx.dirs.root().join("another.png");
+    fx.says(
+        "u1",
+        None,
+        &format!("{}\n{}\nlook", file.display(), other.display()),
+    );
+    let block = |id: &str| format!("{ID}:{id}");
+    let mut tail = fx.tail();
+    tail.read().unwrap();
+    let named = |tail: &Tail, index| tail.picture(&block("u1"), index).unwrap().1;
+    assert_eq!(named(&tail, 0), PictureAt::File(file.clone()));
     fx.message(
         "a1",
         Some("u1"),
@@ -298,24 +308,32 @@ fn a_picture_is_read_from_a_result_and_from_the_file_a_message_names() {
         json!({ "role": "toolResult", "toolCallId": "c1", "isError": false,
                 "content": [{ "type": "text", "text": "Read image file" }, image] }),
     );
-    let mut tail = fx.tail();
-    tail.read().unwrap();
-    let blocks = tail.latest().0;
-    assert_eq!(
-        blocks[0].body,
-        BlockBody::User {
-            text: "look".into()
-        }
-    );
-    let block = |id: &str| format!("{ID}:{id}");
-    let (_, named) = tail.picture(&block("u1"), 0).unwrap();
-    assert_eq!(named, pictures::PictureAt::File(file));
-    assert_eq!(blocks[1].pictures[0].width, Some(8));
-    let (_, recorded) = tail.picture(&block("a1.0"), 0).unwrap();
-    let pictures::PictureAt::Recorded { pointer, .. } = recorded else {
-        panic!("{recorded:?} is not in the record");
+    let Found::More { changed, .. } = tail.read().unwrap() else {
+        panic!("nothing more");
     };
-    assert_eq!(pointer, "/message/content/1/data");
+    assert_eq!(changed[0].id, block("u1"));
+    // One that follows the conversation and one that opens it now see the same.
+    let mut opened = fx.tail();
+    opened.read().unwrap();
+    for tail in [&tail, &opened] {
+        let blocks = tail.latest().0;
+        assert_eq!(
+            blocks[0].body,
+            BlockBody::User {
+                text: "look".into()
+            }
+        );
+        let widths: Vec<_> = blocks[0].pictures.iter().map(|p| p.width).collect();
+        assert_eq!(widths, [Some(8), None]);
+        assert_eq!(blocks[1].pictures[0].width, Some(8));
+        let (_, recorded) = tail.picture(&block("a1.0"), 0).unwrap();
+        let PictureAt::Recorded { pointer, .. } = &recorded else {
+            panic!("{recorded:?} is not in the record");
+        };
+        assert_eq!(pointer, "/message/content/1/data");
+        assert_eq!(named(tail, 0), recorded);
+        assert_eq!(named(tail, 1), PictureAt::File(other.clone()));
+    }
 }
 
 #[test]

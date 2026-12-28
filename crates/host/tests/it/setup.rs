@@ -54,7 +54,7 @@ use floti_host::setup::{
     SetupOutcome, WHEN_NEEDED_LINE, parse, setup,
 };
 use floti_host::testkit::{
-    FakeAgent, FakeCodex, PATIENCE, RunningHost, TestClient, TestDirs, run_floti,
+    FakeAgent, FakeCodex, FakePi, PATIENCE, RunningHost, TestClient, TestDirs, run_floti,
 };
 use floti_host::this_computer::{Finding, SETUP_FIX, sign_in_finding, start_at_sign_in};
 use floti_host::update::signature::TEST_UPDATE_MARKER;
@@ -1381,6 +1381,40 @@ fn setup_says_what_to_run_for_codex_signed_out_and_outside_the_tested_range() {
             "Codex 0.181.2 is newer than Floti was tested with 0.174.0 up to but not including 0.181.0; it still launches; to fix it, run: npm install -g @openai/codex@0.174.0",
             "Codex is not signed in; to fix it, run: codex login",
         ]
+    );
+}
+
+/// Pi, installed as npm installs it on the user's `PATH`, with a folder of the
+/// test's own, beside the fake Claude Code.
+#[test]
+fn setup_lists_pi_with_its_version_and_says_what_it_can_tell_of_its_sign_in() {
+    let dirs = TestDirs::new();
+    let pi = FakePi::install(&dirs);
+    let mut env = user_with_claude(&dirs, "2.1.300");
+    let folder = pi.program().parent().unwrap();
+    env.vars
+        .insert("PATH".into(), folder.as_os_str().to_owned());
+    env.vars.insert(
+        "FLOTI_PI_AGENT_DIR".into(),
+        pi.agent_dir().as_os_str().to_owned(),
+    );
+    assert_eq!(
+        sentences_of(&env, "Pi"),
+        ["Pi 1.12.0 is installed and signed in."]
+    );
+
+    pi.sign_out();
+    pi.report_version("1.14.0");
+    let said = agent_sentences(&env);
+    let of_pi: Vec<&String> = said.iter().filter(|line| line.contains("Pi ")).collect();
+    let [listed, version, sign_in] = of_pi.as_slice() else {
+        panic!("{said:?}");
+    };
+    assert_eq!(*listed, "Pi 1.14.0 is installed.");
+    assert!(version.starts_with("Pi 1.14.0 is newer than Floti was tested with 1.11.0"));
+    assert_eq!(
+        *sign_in,
+        "Could not tell whether Pi is signed in: Pi has no provider set up. Run pi in a terminal, then /login."
     );
 }
 

@@ -955,15 +955,16 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   (`AgentInput::pictures`): each as a paste of its path alone, which Claude Code
   and Codex attach, before the text's paste; or for Antigravity, which attaches
   no pasted path, as `@<path>` lines before the text in one paste; or for Pi,
-  whose `read` tool opens it, as lines of the bare paths. One submit
-  key follows. After the first paste the gates are looked at again before each:
-  once a person types or a prompt opens, nothing more is typed, and the message
-  is told as one that may not have been sent (`unsure`). So is one a host or
-  the computer went down in, with pictures or without: its row says that its
-  typing began, and the next host never types it again.
-  `session:interrupt` stops the session's turn with the agent's own stop key,
-  pressed only while the agent's signals have it in a turn with no prompt
-  open.
+  whose `read` tool opens it, as lines of the bare paths. Pi's record keeps a
+  copy of what `read` opened, which its message shows from then on, as the file
+  goes with the session. One submit key follows. After the first paste the gates
+  are looked at again before each: once a person types or a prompt opens,
+  nothing more is typed, and the message is told as one that may not have been
+  sent (`unsure`). So is one a host or the computer went down in, with pictures
+  or without: its row says that its typing began, and the next host never types
+  it again. `session:interrupt` stops the session's turn with the agent's own
+  stop key, pressed only while the agent's signals have it in a turn with no
+  prompt open.
 - A client is shown the permission prompt a session waits on (`prompt` in
   `session:activity`) and answers it on `session:answerPrompt`: allow once or
   deny, with the agent's own key (`server/hosted/children/prompts.rs`). The
@@ -1502,7 +1503,9 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     catalog is and read again when `models.json`, `models-store.json`,
     `auth.json` (its time alone) or `settings.json` in its folder changes. The
     levels of a model come from the first two; `enabledModels` in its settings
-    are the user's favorites. A list with a model in it is Pi signed in.
+    are the user's favorites. A list with a model in it is Pi signed in; with
+    none, a provider `pi auth check` says is ready is, and otherwise it is
+    Unknown.
   - Version: `pi --version` against `TESTED_VERSIONS` (1.11.0 up to 1.13.0).
   - Status is its own OSC 7501 reports, which it writes because the launch
     sets `PI_PROGRAM_STATUS=1`.

@@ -29,13 +29,17 @@ describe('BackendIcon', () => {
     }
   })
 
-  it('draws Antigravity’s own mark, on its own viewBox, named by its name', () => {
-    const { container } = render(<BackendIcon backend="antigravity" labelled />)
-    expect(svg(container).getAttribute('data-backend-mark')).toBe('antigravity')
+  it.each([
+    ['antigravity', 'Antigravity'],
+    ['pi', 'Pi']
+  ])('draws the own mark of %s, on its own viewBox, named by its name', (backend, name) => {
+    const { container } = render(<BackendIcon backend={backend} labelled />)
+    expect(svg(container).getAttribute('data-backend-mark')).toBe(backend)
     expect(svg(container).getAttribute('fill')).toBe('currentColor')
+    expect(svg(container).getAttribute('viewBox')).not.toBe('0 0 24 24')
     expect(svg(container).querySelectorAll('path')).toHaveLength(1)
-    expect(svg(container).getAttribute('aria-label')).toBe('Antigravity')
-    expect(agentCliName('antigravity')).toBe('Antigravity')
+    expect(svg(container).getAttribute('aria-label')).toBe(name)
+    expect(agentCliName(backend)).toBe(name)
   })
 
   it('draws no mark for an id that names a property of every object', () => {

@@ -14,6 +14,10 @@
 //! prompt or an answer comes never finished. An `edit`'s result has its
 //! unified diff; a `write`'s call the whole new text.
 //!
+//! **A picture sent from Floti** is a path in its message, to a file that goes
+//! with the session's launch folder. Pi reads it with its `read` tool, whose
+//! result keeps a copy, and from then on the message shows that one.
+//!
 //! **The model and the context** are on each answer. How large the window is,
 //! and that a compaction made the count unknown, the launch folder's note says
 //! while the session runs ([`counted`]). Nothing says what runs in the
@@ -33,7 +37,7 @@ use crate::agent::live::{
     BlockChange, LaunchedWith, LineAt, RecordReader, block, parse_line, prompt, report, tell,
     tool_call, tool_failed, tool_result, tool_subject, with_edits,
 };
-use crate::agent::pictures;
+use crate::agent::pictures::{self, Picture, PictureAt};
 
 /// What says what a tool was called on, the most telling first.
 const SUBJECT_KEYS: [&str; 6] = ["command", "path", "pattern", "url", "query", "task"];
@@ -44,7 +48,23 @@ pub(super) struct Reader {
     branched: bool,
     /// The last answer's calls that have no result yet.
     running: Vec<Call>,
+    /// The messages with a picture the record has no copy of yet.
+    named: Vec<Named>,
     using: ModelUse,
+}
+
+/// A message with pictures that are files it names.
+struct Named {
+    block: ConversationBlock,
+    pictures: Vec<Picture>,
+}
+
+impl Named {
+    fn is_waiting(&self) -> bool {
+        self.pictures
+            .iter()
+            .any(|picture| matches!(picture.at, PictureAt::File(_)))
+    }
 }
 
 /// A call with no result yet.
@@ -64,6 +84,7 @@ impl Reader {
             branch: Branch::read(file).unwrap_or_default(),
             branched: false,
             running: Vec::new(),
+            named: Vec::new(),
             using: ModelUse::default(),
         }
     }
@@ -91,12 +112,15 @@ impl Reader {
                 self.give_up(changes);
                 let Sent { words, pictures } = entries::sent(content, at);
                 if !words.is_empty() || !pictures.is_empty() {
-                    tell(
-                        BlockChange::New,
-                        prompt(id, when, &words),
+                    let sent = Named {
+                        block: prompt(id, when, &words),
                         pictures,
-                        changes,
-                    );
+                    };
+                    let (block, pictures) = (sent.block.clone(), sent.pictures.clone());
+                    tell(BlockChange::New, block, pictures, changes);
+                    if sent.is_waiting() {
+                        self.named.push(sent);
+                    }
                 }
             }
             Some("assistant") => {
@@ -205,7 +229,33 @@ impl Reader {
             edits.into_iter().collect(),
         );
         let pictures = pictures::recorded_in(content, "/message/content", "/data", at);
+        if let ("read", Some(path), [copy]) = (
+            call.name.as_str(),
+            text(&call.arguments, "path"),
+            pictures.as_slice(),
+        ) {
+            self.copied(Path::new(path), copy, changes);
+        }
         tell(BlockChange::Changed, block, pictures, changes);
+    }
+
+    /// The record has `copy` of the file at `path`: the messages that name it
+    /// show that.
+    fn copied(&mut self, path: &Path, copy: &Picture, changes: &mut Vec<BlockChange>) {
+        for sent in &mut self.named {
+            let mut names_it = false;
+            for picture in &mut sent.pictures {
+                if matches!(&picture.at, PictureAt::File(file) if file == path) {
+                    *picture = copy.clone();
+                    names_it = true;
+                }
+            }
+            if names_it {
+                let (block, pictures) = (sent.block.clone(), sent.pictures.clone());
+                tell(BlockChange::Changed, block, pictures, changes);
+            }
+        }
+        self.named.retain(Named::is_waiting);
     }
 }
 
