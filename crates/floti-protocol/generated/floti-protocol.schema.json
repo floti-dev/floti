@@ -8399,6 +8399,111 @@
       ],
       "type": "string"
     },
+    "PiFile": {
+      "description": "One of Pi's files.",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "problem": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PiFileProblem"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why Pi ignores it, or null where it does not. Nothing is written to it\nmeanwhile, and what it holds is not listed."
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "PiFileProblem": {
+      "properties": {
+        "line": {
+          "description": "The line it is on, from 1, or null for the whole file.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "message": {
+          "description": "What is wrong, as a sentence. It quotes nothing of the file but names.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "type": "object"
+    },
+    "PiKey": {
+      "description": "A server's key, as far as anybody is told it.",
+      "oneOf": [
+        {
+          "description": "It needs none.",
+          "properties": {
+            "kind": {
+              "const": "none",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "It is in the environment variable `name`.",
+          "properties": {
+            "kind": {
+              "const": "variable",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A command prints it.",
+          "properties": {
+            "kind": {
+              "const": "command",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "It is written in the file.",
+          "properties": {
+            "kind": {
+              "const": "set",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "PiOptions": {
       "description": "Options of Pi's own for one launch, kept in a profile or a role (protocol\n4.40). They go with the launch alone and change none of Pi's settings;\nanother backend's launch takes none of them.",
       "properties": {
@@ -8427,6 +8532,573 @@
           "type": "array"
         }
       },
+      "type": "object"
+    },
+    "PiPreset": {
+      "description": "What a form for a server starts from.",
+      "properties": {
+        "api": {
+          "type": "string"
+        },
+        "baseUrl": {
+          "description": "Where it listens unless it was told otherwise; empty for none.",
+          "type": "string"
+        },
+        "developerRole": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "reasoningEffort": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "baseUrl",
+        "api",
+        "developerRole",
+        "reasoningEffort"
+      ],
+      "type": "object"
+    },
+    "PiProbeRequest": {
+      "properties": {
+        "api": {
+          "type": "string"
+        },
+        "baseUrl": {
+          "type": "string"
+        },
+        "id": {
+          "description": "The server being changed, whose key is used where `key` is null and\nthe address is still on its host; null for a new one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "key": {
+          "description": "As in [`PiServerDraft`].",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "baseUrl",
+        "api"
+      ],
+      "type": "object"
+    },
+    "PiProbed": {
+      "description": "What a server answered.",
+      "properties": {
+        "baseUrl": {
+          "description": "The address as Pi takes it.",
+          "type": "string"
+        },
+        "models": {
+          "description": "Its models, each with the context window where the server says it.",
+          "items": {
+            "$ref": "#/$defs/PiServerModel"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "baseUrl",
+        "models"
+      ],
+      "type": "object"
+    },
+    "PiProvider": {
+      "description": "A provider Pi knows by itself.",
+      "properties": {
+        "common": {
+          "description": "Whether a list shows it before the rest.",
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "signedIn": {
+          "description": "Whether it is signed in, by an account or a key; null where Pi could\nnot say.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "common"
+      ],
+      "type": "object"
+    },
+    "PiRan": {
+      "properties": {
+        "terminal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PiTerminal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The plain terminal it runs in, or null where it has ended."
+        },
+        "undo": {
+          "description": "What `piSetup:undo` takes, or null where it cannot be undone.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "PiRun": {
+      "description": "One of Pi's own commands.",
+      "oneOf": [
+        {
+          "description": "`pi auth login <provider>`, in a terminal.",
+          "properties": {
+            "command": {
+              "const": "signIn",
+              "type": "string"
+            },
+            "provider": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "command",
+            "provider"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "`pi install <source>`, in a terminal.",
+          "properties": {
+            "command": {
+              "const": "install",
+              "type": "string"
+            },
+            "source": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "command",
+            "source"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "`pi remove <source>`.",
+          "properties": {
+            "command": {
+              "const": "remove",
+              "type": "string"
+            },
+            "source": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "command",
+            "source"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "`pi update --extensions`, in a terminal.",
+          "properties": {
+            "command": {
+              "const": "updatePackages",
+              "type": "string"
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "`pi update --models`.",
+          "properties": {
+            "command": {
+              "const": "refreshModels",
+              "type": "string"
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PiRunRequest": {
+      "properties": {
+        "cols": {
+          "description": "The size of the terminal it may run in.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rows": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "run": {
+          "$ref": "#/$defs/PiRun"
+        }
+      },
+      "required": [
+        "run",
+        "cols",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "PiServer": {
+      "description": "A server of the user's own in `models.json`.",
+      "properties": {
+        "api": {
+          "description": "How it is spoken to, as Pi names it: `openai-completions`,\n`anthropic-messages`. Empty where the file does not say.",
+          "type": "string"
+        },
+        "baseUrl": {
+          "description": "Its address, without a password one may hold.",
+          "type": "string"
+        },
+        "developerRole": {
+          "description": "Whether it takes system messages in OpenAI's `developer` role.",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "Its key in the file, which its models' names begin with.",
+          "type": "string"
+        },
+        "key": {
+          "$ref": "#/$defs/PiKey"
+        },
+        "models": {
+          "description": "Its chat models.",
+          "items": {
+            "$ref": "#/$defs/PiServerModel"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "reasoningEffort": {
+          "description": "Whether it takes OpenAI's `reasoning_effort`.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "baseUrl",
+        "api",
+        "key",
+        "developerRole",
+        "reasoningEffort",
+        "models"
+      ],
+      "type": "object"
+    },
+    "PiServerDraft": {
+      "description": "A server to add or change.",
+      "properties": {
+        "api": {
+          "type": "string"
+        },
+        "baseUrl": {
+          "type": "string"
+        },
+        "developerRole": {
+          "type": "boolean"
+        },
+        "id": {
+          "description": "The one it changes, or null for a new one, whose id is made of its\nname.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "key": {
+          "description": "`$NAME` for a variable, `!command` for a command, or empty for none;\nnull keeps the one it has. Anything else is refused: Floti takes no\nkey.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "models": {
+          "description": "All its chat models: one left out is taken away.",
+          "items": {
+            "$ref": "#/$defs/PiServerModel"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "reasoningEffort": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "baseUrl",
+        "api",
+        "developerRole",
+        "reasoningEffort",
+        "models"
+      ],
+      "type": "object"
+    },
+    "PiServerModel": {
+      "description": "One model of a server.",
+      "properties": {
+        "contextWindow": {
+          "description": "In tokens; null leaves it to Pi, which takes 128000.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "maxTokens": {
+          "description": "The longest answer, in tokens; null leaves it to Pi, which takes 16384.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "reasoning": {
+          "description": "Whether it thinks.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "reasoning"
+      ],
+      "type": "object"
+    },
+    "PiServerNamed": {
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "PiSettingsPatch": {
+      "description": "A change to `settings.json`: what is null stays.",
+      "properties": {
+        "extensions": {
+          "default": null,
+          "items": {
+            "$ref": "#/$defs/PiSwitch"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "favorites": {
+          "default": null,
+          "description": "The models Pi switches between, whole; empty for all of them.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "tools": {
+          "default": null,
+          "items": {
+            "$ref": "#/$defs/PiSwitch"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "PiSetup": {
+      "description": "Pi's configuration as its files have it.",
+      "properties": {
+        "extensions": {
+          "description": "Pi's built-in extensions.",
+          "items": {
+            "$ref": "#/$defs/PiSwitch"
+          },
+          "type": "array"
+        },
+        "favorites": {
+          "description": "The models Pi switches between, as written: ids or patterns.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "modelsFile": {
+          "$ref": "#/$defs/PiFile",
+          "description": "`models.json`, which holds the servers."
+        },
+        "packages": {
+          "description": "The packages installed for the user, as written.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "presets": {
+          "description": "The kinds of server a form starts from.",
+          "items": {
+            "$ref": "#/$defs/PiPreset"
+          },
+          "type": "array"
+        },
+        "servers": {
+          "description": "The servers of the user's own, in the file's order.",
+          "items": {
+            "$ref": "#/$defs/PiServer"
+          },
+          "type": "array"
+        },
+        "settingsFile": {
+          "$ref": "#/$defs/PiFile",
+          "description": "`settings.json`, which holds the rest."
+        },
+        "tools": {
+          "description": "Pi's built-in tools, each on or off for a new session.",
+          "items": {
+            "$ref": "#/$defs/PiSwitch"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "modelsFile",
+        "settingsFile",
+        "servers",
+        "presets",
+        "favorites",
+        "tools",
+        "extensions",
+        "packages"
+      ],
+      "type": "object"
+    },
+    "PiSetupWrote": {
+      "description": "What a change came to.",
+      "properties": {
+        "setup": {
+          "$ref": "#/$defs/PiSetup"
+        },
+        "undo": {
+          "description": "What `piSetup:undo` takes, or null where nothing changed.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "setup"
+      ],
+      "type": "object"
+    },
+    "PiSwitch": {
+      "description": "Something that is on or off.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "on"
+      ],
+      "type": "object"
+    },
+    "PiTerminal": {
+      "description": "A plain terminal, as `pterm:list` names it.",
+      "properties": {
+        "folder": {
+          "description": "The folder it is in.",
+          "type": "string"
+        },
+        "id": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "startedAtMs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "startedAtMs",
+        "folder"
+      ],
+      "type": "object"
+    },
+    "PiUndo": {
+      "properties": {
+        "undo": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "undo"
+      ],
       "type": "object"
     },
     "PicturePiece": {
@@ -16532,6 +17204,106 @@
     {
       "capability": null,
       "kind": "request",
+      "name": "piSetup:change",
+      "request": {
+        "$ref": "#/$defs/PiSettingsPatch"
+      },
+      "response": {
+        "$ref": "#/$defs/PiSetupWrote"
+      }
+    },
+    {
+      "capability": null,
+      "event": {
+        "type": "null"
+      },
+      "kind": "event",
+      "name": "piSetup:changed",
+      "snapshot": null
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "piSetup:get",
+      "request": {
+        "type": "null"
+      },
+      "response": {
+        "$ref": "#/$defs/PiSetup"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "piSetup:probe",
+      "request": {
+        "$ref": "#/$defs/PiProbeRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/PiProbed"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "piSetup:providers",
+      "request": {
+        "type": "null"
+      },
+      "response": {
+        "items": {
+          "$ref": "#/$defs/PiProvider"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "piSetup:removeServer",
+      "request": {
+        "$ref": "#/$defs/PiServerNamed"
+      },
+      "response": {
+        "$ref": "#/$defs/PiSetupWrote"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "piSetup:run",
+      "request": {
+        "$ref": "#/$defs/PiRunRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/PiRan"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "piSetup:saveServer",
+      "request": {
+        "$ref": "#/$defs/PiServerDraft"
+      },
+      "response": {
+        "$ref": "#/$defs/PiSetupWrote"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "piSetup:undo",
+      "request": {
+        "$ref": "#/$defs/PiUndo"
+      },
+      "response": {
+        "$ref": "#/$defs/PiSetup"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
       "name": "plugins:add",
       "request": {
         "$ref": "#/$defs/PluginAddRequest"
@@ -17946,5 +18718,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.40"
+  "x-protocolVersion": "4.41"
 }

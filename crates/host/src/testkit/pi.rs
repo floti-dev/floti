@@ -108,6 +108,12 @@ impl FakePi {
         self.write("fake-models.txt", &table);
     }
 
+    /// Signs it in to `providers` and to nothing else.
+    pub fn sign_in_to(&self, providers: &[&str]) {
+        let ready = serde_json::to_string(providers).expect("a list");
+        self.write("fake-ready.json", &ready);
+    }
+
     /// Leaves it with no provider set up, and so no model.
     pub fn sign_out(&self) {
         self.write("fake-signed-out", "");
@@ -122,6 +128,12 @@ impl FakePi {
     pub fn write(&self, name: &str, text: &str) {
         std::fs::write(self.agent_dir.join(name), text)
             .unwrap_or_else(|err| panic!("write {name}: {err}"));
+    }
+
+    /// What `name` in its folder holds.
+    pub fn read(&self, name: &str) -> String {
+        std::fs::read_to_string(self.agent_dir.join(name))
+            .unwrap_or_else(|err| panic!("read {name}: {err}"))
     }
 
     /// Each question Floti put to it (`--version`, `--list-models`), in the

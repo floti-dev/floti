@@ -16,7 +16,7 @@
 
 use std::collections::HashMap;
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -109,6 +109,20 @@ impl SessionLedger for TerminalLedger {
         self.changed.send_replace(());
         Ok(())
     }
+}
+
+/// A program the host runs in a plain terminal of its own, for a person to
+/// watch and answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShownCommand {
+    /// What the terminal is called.
+    pub name: String,
+    pub program: OsString,
+    pub args: Vec<OsString>,
+    /// Added to what every terminal has.
+    pub env: Vec<(OsString, OsString)>,
+    pub folder: PathBuf,
+    pub size: TermSize,
 }
 
 /// The plain terminals the host runs.
@@ -324,7 +338,19 @@ impl Terminals {
             .or_else(|| lock(&self.chosen).clone())
             .unwrap_or_else(|| self.default_shell());
         let size = TermSize::new(request.cols, request.rows);
-        let spawn = |shell: &str| self.spawn(shell, &folder, size, client, opened_by.clone());
+        let spawn = |shell: &str| {
+            let program = PathBuf::from(shell);
+            let command = ShownCommand {
+                // A terminal goes by the shell it runs.
+                name: shell.to_owned(),
+                args: shell_args(&program),
+                program: program.into_os_string(),
+                env: Vec::new(),
+                folder: folder.clone(),
+                size,
+            };
+            self.start(command, client, opened_by.clone())
+        };
         let (session, shell, requested, problem) = match spawn(&wanted) {
             Ok(session) => (session, wanted, None, None),
             Err(first) => {
@@ -388,15 +414,15 @@ impl Terminals {
         }
     }
 
-    fn spawn(
+    /// Runs `command` in a terminal of its own for `client`, kept as opened by
+    /// the device `opened_by`. It is no folder's own shell.
+    pub fn start(
         &self,
-        shell: &str,
-        folder: &Path,
-        size: TermSize,
+        command: ShownCommand,
         client: ClientId,
         opened_by: Option<TerminalOpener>,
     ) -> Result<Arc<Session>> {
-        let program = PathBuf::from(shell);
+        let folder = command.folder.to_string_lossy().into_owned();
         let started_at_ms = now_ms();
         let (ended_by, opened_as) = opened_by
             .as_ref()
@@ -404,16 +430,15 @@ impl Terminals {
             .map_or((None, None), |(ended_by, how)| (ended_by, Some(how)));
         let session = self.host.start(StartSession {
             spec: LaunchSpec {
-                args: shell_args(&program),
-                program: program.into_os_string(),
-                cwd: folder.to_path_buf(),
-                env: Vec::new(),
+                args: command.args,
+                program: command.program,
+                cwd: command.folder,
+                env: command.env,
                 conversation_id: None,
                 launch_folder: None,
             },
-            // A terminal goes by the shell it runs.
-            name: shell.to_owned(),
-            size,
+            name: command.name,
+            size: command.size,
             client: Some(client),
             conversation_id: None,
             backend: BackendId::new("shell"),
@@ -424,7 +449,7 @@ impl Terminals {
         self.tell_of(
             &session,
             About {
-                folder: folder.to_string_lossy().into_owned(),
+                folder,
                 started_at_ms: Some(started_at_ms),
                 opened_by,
             },
@@ -492,6 +517,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
     use crate::platform::process_tree;
     use crate::testkit::{PATIENCE, TestDirs};

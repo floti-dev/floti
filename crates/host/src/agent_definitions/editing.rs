@@ -39,6 +39,7 @@ use super::seed::SHIPPED_AGENTS;
 use super::versions::{self, Reason, Renamed, Version};
 use super::{AgentDefinition, DEFAULT_AGENT_NAME, FolderDefinitions, is_default_name};
 use crate::agent_config::sha256_hex;
+use crate::platform::held_files::{self, HeldFiles as _};
 use crate::platform::links::is_link;
 
 /// Why a host whose config folder is another host's to write refuses every
@@ -766,7 +767,10 @@ fn create_file(path: &Path, text: &str) -> io::Result<()> {
 }
 
 /// [`create_file`], with the text written beside the file by `write`.
-fn create_with(path: &Path, write: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
+pub(crate) fn create_with(
+    path: &Path,
+    write: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -786,18 +790,31 @@ fn replace_file(path: &Path, text: &str) -> io::Result<()> {
 }
 
 /// [`replace_file`], with the text written beside the file by `write`.
-fn replace_with(path: &Path, write: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
+pub(crate) fn replace_with(
+    path: &Path,
+    write: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
     let target = if is_link(path) {
         std::fs::canonicalize(path)?
     } else {
         path.to_path_buf()
     };
     let beside = beside(&target);
-    let placed = write(&beside).and_then(|()| std::fs::rename(&beside, &target));
+    let placed = write(&beside).and_then(|()| rename_over(&beside, &target));
     if placed.is_err() {
         let _ = std::fs::remove_file(&beside);
     }
     placed
+}
+
+/// Renames `from` over the file `to`, waiting out what holds it for a moment,
+/// such as a scan of the text just written. A folder is never let go of.
+fn rename_over(from: &Path, to: &Path) -> io::Result<()> {
+    held_files::retry(
+        &|err: &io::Error| held_files::Native.is_held(err) && !to.is_dir(),
+        &mut || std::fs::rename(from, to),
+        &mut std::thread::sleep,
+    )
 }
 
 /// A file beside `path` for its next text, which no other write in this

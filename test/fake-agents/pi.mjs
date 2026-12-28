@@ -173,9 +173,12 @@ const OPTION_SPEC = (() => {
   return { options }
 })()
 
+/** Pi's own commands, whose arguments are not a session's. */
+const isCommand = ['install', 'remove', 'update', 'list', 'auth'].includes(argv[0])
+
 let parsed
 try {
-  parsed = parseArgv(argv, OPTION_SPEC)
+  parsed = isCommand ? { options: {}, positionals: [] } : parseArgv(argv, OPTION_SPEC)
 } catch (err) {
   if (!(err instanceof UsageError)) throw err
   fail(`Error: ${err.message.replace(/^unknown option '(.*)'$/, 'Unknown option: $1')}`)
@@ -241,12 +244,103 @@ const CATALOG = [
   ['openai-codex', 'gpt-6.3-astra', '272K', '128K', 'yes', 'yes']
 ]
 
+/** Listed once `auth login` or a test's `fake-ready.json` signs it in. */
+const SIGNED_IN_LATER = [['anthropic', 'claude-demo', '200K', '64K', 'yes', 'yes']]
+
+/** The providers signed in: a test's own list, or those of the catalog. */
+function signedIn() {
+  if (holds('fake-ready.json')) return JSON.parse(readFileSync(own('fake-ready.json'), 'utf8'))
+  return holds('fake-signed-out') ? [] : [...new Set(CATALOG.map(([provider]) => provider))]
+}
+
+function changeSettings(change) {
+  const settings = holds('settings.json') ? JSON.parse(readFileSync(own('settings.json'), 'utf8')) : {}
+  change(settings)
+  writeFileSync(own('settings.json'), JSON.stringify(settings, null, 2))
+}
+
+const sourceOf = (entry) => (typeof entry === 'string' ? entry : entry.source)
+
+/** Whether an entry is the package `named` is, whatever the version, as Pi tells. */
+const isPackage = (named) => (entry) => {
+  const name = (source) => source.replace(/^((?:npm:|git:)@?[^@]+)@.*$/, '$1')
+  return name(sourceOf(entry)) === name(named)
+}
+
+/** Runs a command of Pi's own and answers its exit code. */
+async function runCommand([command, ...rest]) {
+  noteAsked(argv.join(' '))
+  const named = rest[0]
+  const packages = () => (holds('settings.json') ? (JSON.parse(readFileSync(own('settings.json'), 'utf8')).packages ?? []) : [])
+  if (command === 'list') {
+    const listed = packages().map((entry) => `  ${sourceOf(entry)}`)
+    out(listed.length === 0 ? 'No packages installed.\n' : `User packages:\n${listed.join('\n')}\n`)
+    return 0
+  }
+  if (command === 'install') {
+    out(`Installing ${named}...\n`)
+    if (named.includes('missing')) {
+      process.stderr.write(`Error: ${named} was not found\n`)
+      return 1
+    }
+    // One that is there already keeps its place and what else its entry says.
+    changeSettings((settings) => {
+      const had = settings.packages ?? []
+      settings.packages = had.some(isPackage(named))
+        ? had.map((entry) => (!isPackage(named)(entry) ? entry : typeof entry === 'string' ? named : { ...entry, source: named }))
+        : [...had, named]
+    })
+    out(`Installed ${named}\n`)
+    return 0
+  }
+  if (command === 'remove') {
+    if (!packages().some(isPackage(named))) {
+      process.stderr.write(`Error: No matching package found for ${named}\n`)
+      return 1
+    }
+    changeSettings((settings) => (settings.packages = settings.packages.filter((entry) => !isPackage(named)(entry))))
+    out(`Removed ${named}\n`)
+    return 0
+  }
+  if (command === 'update') {
+    out('Updated\n')
+    return 0
+  }
+  if (named === 'check') {
+    const provider = rest[rest.indexOf('--provider') + 1]
+    if (!rest.includes('--no-refresh') || rest.includes('--credentials')) {
+      fail('Error: Floti asks only with --no-refresh, and never for a credential')
+    }
+    const isReady = signedIn().includes(provider)
+    out(`${JSON.stringify({ status: isReady ? 'ready' : 'not_ready', provider })}\n`)
+    return isReady ? 0 : 1
+  }
+  out(`Sign in to ${rest[1]}.\nPaste the code: `)
+  const code = await new Promise((answer) => {
+    let typed = ''
+    process.stdin.on('data', (chunk) => {
+      typed += chunk
+      if (/[\r\n]/.test(typed)) answer(typed.trim())
+    })
+    process.stdin.on('end', () => answer(typed.trim()))
+  })
+  if (code === '') {
+    process.stderr.write('Error: No code was given\n')
+    return 1
+  }
+  writeFileSync(own('fake-ready.json'), JSON.stringify([...new Set([...signedIn(), rest[1]])]))
+  writeFileSync(own('auth.json'), '{}')
+  return 0
+}
+
 /** `rows` as `--list-models` prints them: columns two spaces apart, padded at the end too. */
 function table(rows) {
   const all = [['provider', 'model', 'context', 'max-out', 'thinking', 'images'], ...rows]
   const widths = all[0].map((_, column) => Math.max(...all.map((row) => row[column].length)))
   return all.map((row) => row.map((cell, column) => cell.padEnd(widths[column])).join('  ')).join('\n')
 }
+
+if (isCommand) process.exit(await runCommand(argv))
 
 if (opts.listModels !== undefined) {
   noteAsked('--list-models')
@@ -259,10 +353,13 @@ if (opts.listModels !== undefined) {
     // Never answers: nothing after this runs.
     await new Promise(() => setInterval(() => {}, 60000))
   }
-  if (holds('fake-signed-out')) {
+  const listed = holds('fake-ready.json')
+    ? [...CATALOG, ...SIGNED_IN_LATER].filter(([provider]) => signedIn().includes(provider))
+    : CATALOG
+  if (listed.length === 0 || (holds('fake-signed-out') && !holds('fake-ready.json'))) {
     out('No models available. Use /login to log into a provider via OAuth or API key.\n')
   } else {
-    out(`${holds('fake-models.txt') ? readFileSync(own('fake-models.txt'), 'utf8').trimEnd() : table(CATALOG)}\n`)
+    out(`${holds('fake-models.txt') ? readFileSync(own('fake-models.txt'), 'utf8').trimEnd() : table(listed)}\n`)
   }
   process.exit(0)
 }

@@ -50,7 +50,7 @@ use floti_protocol::{PROTOCOL_VERSION, Payload};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::features::{DesktopCaller, DesktopRelay, HistoryHandle};
+use super::features::{DesktopCaller, DesktopRelay, HistoryHandle, PiSetupHandle};
 use super::hosted::{AgentDid, Hosted, session_id};
 use super::session_tools::past_named;
 use crate::agent_config::normalize;
@@ -67,6 +67,10 @@ use crate::workspace::reading::{Place, Readable};
 use crate::workspace::roots::KnownRoots;
 use crate::workspace::settings::SettingsService;
 use crate::workspace::setup::setup_status;
+
+mod pi;
+
+use pi::{PiAnswer, PiAsked};
 
 #[derive(Debug, Deserialize)]
 struct Table {
@@ -104,6 +108,7 @@ const DESKTOP_PANELS: &str = "desktop_panels";
 const DESKTOP_ARRANGE: &str = "desktop_arrange";
 const DESKTOP_RETRY: &str = "desktop_retry";
 const DESKTOP_PLUGIN: &str = "desktop_plugin";
+const DESKTOP_PI: &str = "desktop_pi";
 
 /// The command that runs `desktop_open` from a session's shell.
 pub(crate) const OPEN_COMMAND: &str = "floti desktop open";
@@ -123,6 +128,8 @@ pub(crate) const ARRANGE_COMMAND: &str = "floti desktop arrange";
 pub(crate) const RETRY_COMMAND: &str = "floti desktop retry";
 /// The command that runs `desktop_plugin` from a session's shell.
 pub(crate) const PLUGIN_COMMAND: &str = "floti desktop plugin";
+/// The command that runs `desktop_pi` from a session's shell.
+pub(crate) const PI_COMMAND: &str = "floti desktop pi";
 
 /// The most steps one `desktop_arrange` call takes, as its schema says.
 const STEPS_MOST: usize = 30;
@@ -204,6 +211,10 @@ pub(crate) trait DesktopWorld: Send + Sync + 'static {
     /// Removes the plugin `named` as the user's own Remove does, for the agent
     /// of session `me`, and answers its name. Its secrets stay. Blocking.
     fn remove_plugin(&self, me: u64, named: &str) -> Result<String, String>;
+
+    /// Says how Pi is set up, or changes it as the Pi page does, for the agent
+    /// of session `me`. Blocking: it runs Pi and may ask a server.
+    fn pi(&self, me: u64, asked: PiAsked) -> Result<PiAnswer, String>;
 }
 
 /// What came of adding a plugin's folder.
@@ -465,6 +476,22 @@ impl DesktopTools {
                 CallToolResult::success(vec![ContentBlock::text(hide_secrets(&said).into_owned())])
             }
             Ok(Err(refused)) => problem(&refused),
+            Err(_) => problem(STILL_STARTING),
+        }
+    }
+
+    /// `desktop_pi`: how Pi is set up, or one change of it.
+    async fn pi(&self, session: u64, arguments: JsonObject) -> CallToolResult {
+        let asked = match pi::asked(arguments) {
+            Ok(asked) => asked,
+            Err(refused) => return problem(&refused),
+        };
+        let Some(world) = self.world.get().cloned() else {
+            return problem(STILL_STARTING);
+        };
+        match tokio::task::spawn_blocking(move || world.pi(session, asked)).await {
+            Ok(Ok(answer)) => told(&hide_secrets(&answer.sentence), &hidden(answer.value)),
+            Ok(Err(refused)) => problem(&hide_secrets(&refused)),
             Err(_) => problem(STILL_STARTING),
         }
     }
@@ -792,9 +819,9 @@ impl ToolFamily for DesktopTools {
     /// Every tool is allowed at launch, each named on its own: opening a view
     /// changes nothing but what the user's window shows, beside the
     /// caller; listing the settings, the status and the logs changes
-    /// nothing; a set, and adding or removing a plugin, does what the user's
-    /// own Settings do and shows them a toast with Undo; arranging panels and
-    /// groups ends nothing
+    /// nothing; a set, a change of Pi's configuration, and adding or removing
+    /// a plugin, does what the user's own Settings do and shows them a toast
+    /// with Undo; arranging panels and groups ends nothing
     /// and shows the user a toast with Undo; and a retry does again what Floti
     /// does by itself, and tells the user.
     fn allowed_tools(&self) -> Vec<String> {
@@ -808,6 +835,7 @@ impl ToolFamily for DesktopTools {
             DESKTOP_ARRANGE.to_owned(),
             DESKTOP_RETRY.to_owned(),
             DESKTOP_PLUGIN.to_owned(),
+            DESKTOP_PI.to_owned(),
         ]
     }
 
@@ -822,6 +850,7 @@ impl ToolFamily for DesktopTools {
             ARRANGE_COMMAND.to_owned(),
             RETRY_COMMAND.to_owned(),
             PLUGIN_COMMAND.to_owned(),
+            PI_COMMAND.to_owned(),
         ]
     }
 
@@ -843,6 +872,7 @@ impl ToolFamily for DesktopTools {
                 DESKTOP_ARRANGE => self.arrange(session, DESKTOP_ARRANGE, arguments).await,
                 DESKTOP_RETRY => self.retry(session, arguments).await,
                 DESKTOP_PLUGIN => self.plugin(session, arguments).await,
+                DESKTOP_PI => self.pi(session, arguments).await,
                 other => problem(&format!("{} has no tool named {other}.", TABLE.name)),
             }
         })
@@ -1211,6 +1241,7 @@ pub(crate) struct HostDesktopWorld {
     pub settings: Weak<SettingsService>,
     pub plugins: WeakRegistry,
     pub past: HistoryHandle,
+    pub pi: PiSetupHandle,
     pub folders: Folders,
     /// The families on and the listener's address, while the host runs.
     pub tool_families: Box<dyn Fn() -> Option<ToolFamiliesStatus> + Send + Sync>,
@@ -1376,6 +1407,15 @@ impl DesktopWorld for HostDesktopWorld {
         hosted.tell_user(id, AgentDid::PluginRemoved { plugin, tools });
         Ok(name)
     }
+
+    fn pi(&self, me: u64, asked: PiAsked) -> Result<PiAnswer, String> {
+        let (hosted, id, folder) = self.caller(me)?;
+        let answer = pi::carry_out(&self.pi, &folder, asked)?;
+        if let Some((what, undo)) = answer.did.clone() {
+            hosted.tell_user(id, AgentDid::PiChanged { what, undo });
+        }
+        Ok(answer)
+    }
 }
 
 #[cfg(test)]
@@ -1467,6 +1507,10 @@ mod tests {
 
         fn remove_plugin(&self, _: u64, named: &str) -> Result<String, String> {
             Ok(named.to_owned())
+        }
+
+        fn pi(&self, _: u64, asked: PiAsked) -> Result<PiAnswer, String> {
+            Err(format!("{asked:?} from Bearer {TOKEN}"))
         }
     }
 
@@ -1573,7 +1617,8 @@ mod tests {
                 DESKTOP_PANELS,
                 DESKTOP_ARRANGE,
                 DESKTOP_RETRY,
-                DESKTOP_PLUGIN
+                DESKTOP_PLUGIN,
+                DESKTOP_PI
             ]
         );
         // The instructions name the diagnosis tools and their commands.
@@ -1815,7 +1860,8 @@ mod tests {
                 DESKTOP_PANELS,
                 DESKTOP_ARRANGE,
                 DESKTOP_RETRY,
-                DESKTOP_PLUGIN
+                DESKTOP_PLUGIN,
+                DESKTOP_PI
             ]
         );
         assert_eq!(
@@ -1829,7 +1875,8 @@ mod tests {
                 "floti desktop panels",
                 "floti desktop arrange",
                 "floti desktop retry",
-                "floti desktop plugin"
+                "floti desktop plugin",
+                "floti desktop pi"
             ]
         );
         // No window attached: a launch now is not given it.

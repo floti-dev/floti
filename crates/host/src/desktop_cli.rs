@@ -17,8 +17,10 @@
 //! steps are its JSON list, or `-` for one on standard input. `floti desktop
 //! retry --plugin <id>|--host <id>` has one tried again, as `desktop_retry`
 //! does, and `floti desktop plugin add <folder>` and `remove <plugin>` add and
-//! remove a plugin, as `desktop_plugin` does. Each subcommand is one tool of the family, called
-//! over the same endpoint the session's agent tools use, so the host answers
+//! remove a plugin, as `desktop_plugin` does. `floti desktop pi` says how Pi is
+//! set up, and with what follows changes it, as `desktop_pi` does. Each
+//! subcommand is one tool of the family, called over the same endpoint the
+//! session's agent tools use, so the host answers
 //! one way whoever asks and the same folder rule applies. The session is
 //! known by the bearer token in `FLOTI_AGENT_TOKEN` and the address in
 //! `FLOTI_AGENT_DESKTOP_URL`, which the host puts in the environment of every
@@ -45,7 +47,7 @@ use crate::agent_cli::{Family, Outcome, TOKEN_VAR, address_and_token, call, prin
 pub const DESKTOP_URL_VAR: &str = "FLOTI_AGENT_DESKTOP_URL";
 
 /// What `floti desktop` accepts.
-pub const USAGE: &str = "usage: floti desktop open file <path> [--line <n>] [--json]\n       floti desktop open folder <path> [--json]\n       floti desktop open project <path> [--json]\n       floti desktop open history [<search>...] [--past <handle>] [--json]\n       floti desktop open settings [<section>] [--json]\n       floti desktop settings [--json]\n       floti desktop set <name> <value> [<name> <value>...] [--host <id>] [--json]\n       floti desktop status [--json]\n       floti desktop log [<word>] [--lines <n>] [--plugin <id>] [--json]\n       floti desktop panels [--session <n> | --group <id>] [--json]\n       floti desktop arrange <steps as JSON, or - for standard input> [--json]\n       floti desktop retry --plugin <id>|--host <id> [--json]\n       floti desktop plugin add <folder>|remove <plugin> [--json]";
+pub const USAGE: &str = "usage: floti desktop open file <path> [--line <n>] [--json]\n       floti desktop open folder <path> [--json]\n       floti desktop open project <path> [--json]\n       floti desktop open history [<search>...] [--past <handle>] [--json]\n       floti desktop open settings [<section>] [--json]\n       floti desktop settings [--json]\n       floti desktop set <name> <value> [<name> <value>...] [--host <id>] [--json]\n       floti desktop status [--json]\n       floti desktop log [<word>] [--lines <n>] [--plugin <id>] [--json]\n       floti desktop panels [--session <n> | --group <id>] [--json]\n       floti desktop arrange <steps as JSON, or - for standard input> [--json]\n       floti desktop retry --plugin <id>|--host <id> [--json]\n       floti desktop plugin add <folder>|remove <plugin> [--json]\n       floti desktop pi [install|remove <package>] [update packages|models] [removeServer <id>] [findModels|saveServer|set <JSON, or - for standard input>] [--json]";
 
 const DESKTOP: Family = Family {
     url_var: DESKTOP_URL_VAR,
@@ -70,6 +72,8 @@ const ARRANGE_TOOL: &str = "desktop_arrange";
 const RETRY_TOOL: &str = "desktop_retry";
 /// The tool `floti desktop plugin` calls.
 const PLUGIN_TOOL: &str = "desktop_plugin";
+/// The tool `floti desktop pi` calls.
+const PI_TOOL: &str = "desktop_pi";
 
 /// A subcommand, as parsed: the tool it calls and the arguments it passes.
 #[derive(Debug, Clone, PartialEq)]
@@ -88,7 +92,7 @@ pub struct Command {
 pub fn parse(args: &[String], here: &Path) -> Result<Command, String> {
     let Some((subcommand, rest)) = args.split_first() else {
         return Err(
-            "Say what to do: open, settings, set, status, log, panels, arrange, retry or plugin."
+            "Say what to do: open, settings, set, status, log, panels, arrange, retry, plugin or pi."
                 .to_owned(),
         );
     };
@@ -99,12 +103,10 @@ pub fn parse(args: &[String], here: &Path) -> Result<Command, String> {
         "status" => parse_status(rest),
         "log" => parse_log(rest),
         "panels" => parse_panels(rest),
-        "arrange" => parse_arrange(rest, here, || {
-            std::io::read_to_string(std::io::stdin())
-                .map_err(|err| format!("The steps could not be read from standard input: {err}."))
-        }),
+        "arrange" => parse_arrange(rest, here, || piped("steps")),
         "retry" => parse_retry(rest),
         "plugin" => parse_plugin(rest, here),
+        "pi" => parse_pi(rest, here, || piped("choices")),
         other => Err(format!("`{other}` is not a floti desktop command.")),
     }
 }
@@ -255,6 +257,64 @@ fn parse_plugin(args: &[String], here: &Path) -> Result<Command, String> {
     };
     Ok(Command {
         tool: PLUGIN_TOOL,
+        arguments,
+        json,
+    })
+}
+
+/// Everything on standard input, which holds the command's `what`.
+fn piped(what: &str) -> Result<String, String> {
+    std::io::read_to_string(std::io::stdin())
+        .map_err(|err| format!("The {what} could not be read from standard input: {err}."))
+}
+
+/// `pi`, or `pi <what> <value>`: a text, or the JSON object `findModels`,
+/// `saveServer` and `set` take. A package's folder is made absolute against
+/// `here`.
+fn parse_pi(
+    args: &[String],
+    here: &Path,
+    piped: impl FnOnce() -> Result<String, String>,
+) -> Result<Command, String> {
+    let json = args.iter().any(|arg| arg == "--json");
+    let words: Vec<&str> = args
+        .iter()
+        .map(String::as_str)
+        .filter(|arg| *arg != "--json")
+        .collect();
+    let arguments = match words.as_slice() {
+        [] => json!({}),
+        ["install", source] => {
+            let is_folder = [".", "./", "../", ".\\", "..\\"]
+                .iter()
+                .any(|start| source.starts_with(start));
+            let source = if is_folder {
+                absolute(source, here)
+            } else {
+                (*source).to_owned()
+            };
+            json!({ "install": source })
+        }
+        [what @ ("remove" | "removeServer" | "update"), value] => json!({ *what: value }),
+        [what @ ("findModels" | "saveServer" | "set"), given] => {
+            let text = if *given == "-" {
+                piped()?
+            } else {
+                (*given).to_owned()
+            };
+            let value: Map<String, Value> = serde_json::from_str(&text)
+                .map_err(|err| format!("`{what}` takes a JSON object: {err}."))?;
+            json!({ *what: value })
+        }
+        _ => {
+            return Err(
+                "Say nothing, or one of install, remove, removeServer, update, findModels, saveServer and set with what it takes."
+                    .to_owned(),
+            );
+        }
+    };
+    Ok(Command {
+        tool: PI_TOOL,
         arguments,
         json,
     })
@@ -784,6 +844,34 @@ mod tests {
             &["plugin", "p"],
         ] {
             assert!(parse(&args(bad), &here()).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn pi_takes_nothing_or_one_thing_and_reads_a_long_one_from_standard_input() {
+        let set = || Ok("{\"tools\":{\"grep\":true}}".to_owned());
+        for (words, arguments) in [
+            (&[][..], json!({})),
+            (&["install", "npm:a"], json!({ "install": "npm:a" })),
+            (
+                &["install", "./mine"],
+                json!({ "install": absolute("./mine", &here()) }),
+            ),
+            (&["update", "models"], json!({ "update": "models" })),
+            (
+                &["set", "-"],
+                json!({ "set": { "tools": { "grep": true } } }),
+            ),
+            (
+                &["findModels", "{\"id\":\"lab\"}"],
+                json!({ "findModels": { "id": "lab" } }),
+            ),
+        ] {
+            let parsed = parse_pi(&args(words), &here(), set).unwrap();
+            assert_eq!((parsed.tool, parsed.arguments), (PI_TOOL, arguments));
+        }
+        for bad in [&["install"][..], &["set", "grep"], &["signIn", "openai"]] {
+            assert!(parse_pi(&args(bad), &here(), set).is_err(), "{bad:?}");
         }
     }
 

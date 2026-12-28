@@ -30,6 +30,8 @@ export type SettingsSectionId =
   | 'devices'
   /** The programs a host runs: its Claude CLI and the shell for project panes. */
   | 'programs'
+  /** Pi's own configuration, under Programs, where the host has Pi. */
+  | 'pi'
   /** Which of Floti's tools a host's sessions get. */
   | 'tools'
   /** A host's agents, and the limits on the sessions they start. */
@@ -49,6 +51,8 @@ export interface SettingsSection {
   id: SettingsSectionId
   label: string
   group: SettingsGroup
+  /** The section it is listed under, a step in, and only where the host has it. */
+  under?: SettingsSectionId
   /**
    * The line under the section's title. Only a section holding more than one
    * group has one here; a section that is a single group says its group's own
@@ -73,6 +77,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: 'hosts', label: 'Hosts', group: 'desktop' },
   { id: 'devices', label: 'Devices', group: 'desktop' },
   { id: 'programs', label: 'Programs', group: 'host' },
+  { id: 'pi', label: 'Pi', group: 'host', under: 'programs' },
   { id: 'tools', label: 'Tools', group: 'host' },
   { id: 'agents', label: 'Agents', group: 'host' },
   { id: 'workspace', label: 'Workspace', group: 'host' },
@@ -108,6 +113,8 @@ export interface SettingsSectionsProps {
   current: SettingsSectionId
   onSelect: (id: SettingsSectionId) => void
   plugins?: readonly SettingsPluginLink[] | undefined
+  /** Whether the picked host has Pi, whose page is then listed under Programs. */
+  pi?: boolean | undefined
   /** The host the Floti host group shows; This PC when not given. */
   host?: SettingsHostPick | undefined
 }
@@ -124,6 +131,7 @@ export function SettingsSections({
   current,
   onSelect,
   plugins = [],
+  pi = false,
   host = THIS_PC
 }: SettingsSectionsProps): JSX.Element {
   const ids = useId()
@@ -137,7 +145,8 @@ export function SettingsSections({
         aria-current={selected ? 'page' : undefined}
         onClick={() => onSelect(section.id)}
         className={cn(
-          'flex h-line w-full items-center rounded-raised px-2.5 text-left text-body transition-colors',
+          'flex h-line w-full items-center rounded-raised pr-2.5 text-left text-body transition-colors',
+          section.under === undefined ? 'pl-2.5' : 'pl-6',
           selected ? cn(ROW_SELECTED, 'text-fg') : 'text-fg-muted hover:bg-fill-faint hover:text-fg active:bg-fill'
         )}
       >
@@ -177,7 +186,9 @@ export function SettingsSections({
     )
   }
   const desktop = SETTINGS_SECTIONS.filter((section) => section.group === 'desktop')
-  const hosted = SETTINGS_SECTIONS.filter((section) => section.group === 'host')
+  const hosted = SETTINGS_SECTIONS.filter(
+    (section) => section.group === 'host' && (section.id !== 'pi' || pi || current === 'pi')
+  )
 
   return (
     <nav aria-label="Settings sections" className="flex flex-col gap-px px-1.5 pb-1.5">

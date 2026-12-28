@@ -457,7 +457,7 @@ impl Hosted {
     /// The floti executable the sessions that start from now on run
     /// `floti hook` and `floti agent` with, or `None` when the host cannot
     /// tell where it is.
-    pub(super) fn floti_program(&self) -> Option<PathBuf> {
+    pub(crate) fn floti_program(&self) -> Option<PathBuf> {
         self.children
             .floti_dir
             .read()
@@ -534,6 +534,20 @@ impl Hosted {
             .rev()
             .find(|(name, _)| name.eq_ignore_ascii_case("PATH"))
             .map(|(_, value)| value.clone())
+    }
+
+    /// The value of the variable `name` where the host's sessions run: as the
+    /// login shell gives it, or as the host has it.
+    pub(crate) fn variable(&self, name: &str) -> Option<String> {
+        let login = self.children.login_env.get().and_then(LoginEnv::wait);
+        let given = login.iter().flat_map(|vars| vars.iter().rev());
+        given
+            .filter(|(named, _)| named == name)
+            .map(|(_, value)| value.clone())
+            .next()
+            .or_else(|| std::env::var_os(name))
+            .and_then(|value| value.into_string().ok())
+            .filter(|value| !value.is_empty())
     }
 
     /// Starts a child of `parent` on `request`, or says why it cannot: the

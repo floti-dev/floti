@@ -46,6 +46,7 @@ function shown(): AgentDidWindow & { raise: ReturnType<typeof vi.fn<AgentDidWind
     restoreProfile: vi.fn(() => Promise.resolve(null)),
     deleteProfile: vi.fn(() => Promise.resolve(null)),
     restoreArtifact: vi.fn(() => Promise.resolve(null)),
+    undoPi: vi.fn(() => Promise.resolve(null)),
     openProject: vi.fn(),
     raise: vi.fn<AgentDidWindow['raise']>()
   }
@@ -205,6 +206,16 @@ describe('what an agent did for the user', () => {
     expect(window.restoreProfile).toHaveBeenCalledWith(HOST, profileFromHost(profile({ pinnedOrder: 1 })))
     expect(window.restoreArtifact).toHaveBeenCalledWith(HOST, 'a1')
     expect(window.openProject).toHaveBeenCalledWith(HOST, '/work/new')
+  })
+
+  it('says what of Pi was changed, with an Undo only where its host can undo it', async () => {
+    const window = shown()
+    await showAgentDid(told({ did: 'piChanged', what: 'Set mcp off', undo: 3 }), window)
+    await showAgentDid(told({ did: 'piChanged', what: 'Updated its packages', undo: null }), window)
+    const [[title, detail, undo], [, , none]] = window.raise.mock.calls as [Parameters<AgentDidWindow['raise']>, Parameters<AgentDidWindow['raise']>]
+    expect([title, detail, none]).toEqual(['buildbox 7 changed Pi', 'Set mcp off', null])
+    expect(await undo!()).toBeNull()
+    expect(window.undoPi).toHaveBeenCalledExactlyOnceWith(HOST, 3)
   })
 
   it('keeps the Undo of a deletion when another follows it', async () => {

@@ -1264,6 +1264,34 @@ fn with_antigravity() -> AgentProjects {
 }
 
 #[test]
+fn what_pi_keeps_in_its_own_folder_is_named_and_its_skills_there_are_counted() {
+    let world = Fixtures::new();
+    for (path, content) in [
+        (".pi/settings.json", "{}"),
+        (".pi/extensions/one.ts", ""),
+        (".pi/skills/ship/SKILL.md", ""),
+        (".agents/skills/plan/SKILL.md", ""),
+    ] {
+        world.file(&format!("project/{path}"), content);
+    }
+    let pi = AgentProjects::new([(BackendId::new("pi"), crate::agent::pi::workspace_support())]);
+    let kept = read_inventory(&world.path("project"), &pi)
+        .backends
+        .unwrap();
+    assert_eq!(
+        kept[0].files,
+        [
+            ".agents/",
+            ".pi/",
+            ".pi/settings.json",
+            ".pi/extensions/",
+            ".pi/skills/"
+        ]
+    );
+    assert_eq!(kept[0].skills, 2);
+}
+
+#[test]
 fn a_folder_with_only_an_antigravity_projects_files_and_no_git_is_a_project() {
     let world = Fixtures::new();
     world.dir("repos/beta");
