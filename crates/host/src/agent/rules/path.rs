@@ -64,6 +64,15 @@ impl Absolute {
     pub(super) fn is_within(&self, folder: &Absolute) -> bool {
         self.root == folder.root && self.names.starts_with(&folder.names)
     }
+
+    /// Whether this is in `folder`, with no short name but those `folder` is
+    /// spelled with.
+    fn is_spelled_from(&self, folder: &Absolute) -> bool {
+        self.is_within(folder)
+            && !self.names[folder.names.len()..]
+                .iter()
+                .any(|name| is_short_name(name))
+    }
 }
 
 /// How a path begins.
@@ -262,11 +271,20 @@ impl SessionFolders {
     /// spelling, as in a `TEMP` of `C:\Users\SOMEON~1\...`, so a path in the
     /// folder is placed as a relative one is.
     pub(super) fn resolve_from(&self, path: &str, folder: Option<&Absolute>) -> Option<Absolute> {
-        let (start, rest) = start(self.style, path)?;
+        let (_, rest) = start(self.style, path)?;
         let shortened = self.style == PathStyle::Windows
             && rest
                 .split(|c| self.style.is_separator(c))
                 .any(is_short_name);
+        self.spelled_from(path, folder)
+            .filter(|path| !shortened || self.spells(path))
+    }
+
+    /// Where `path` lands as it is spelled, as [`Self::resolve_from`] has it
+    /// but with a short name kept as one: only a rule spelled with the same
+    /// short name surely names it ([`Self::names_as_spelled`]).
+    pub(super) fn spelled_from(&self, path: &str, folder: Option<&Absolute>) -> Option<Absolute> {
+        let (start, rest) = start(self.style, path)?;
         let base = match start {
             Start::Root(root) => Absolute {
                 root,
@@ -280,7 +298,7 @@ impl SessionFolders {
             Start::DriveRelative(drive) => folder.filter(|f| f.root == drive)?.clone(),
             Start::Relative => folder?.clone(),
         };
-        push_names(self.style, base, rest).filter(|path| !shortened || self.spells(path))
+        push_names(self.style, base, rest)
     }
 
     /// Whether `path` is in one of the session's folders, with no short name
@@ -289,12 +307,12 @@ impl SessionFolders {
         self.resolved_additional
             .iter()
             .chain([&self.resolved_working, &self.resolved_home])
-            .any(|folder| {
-                path.is_within(folder)
-                    && !path.names[folder.names.len()..]
-                        .iter()
-                        .any(|name| is_short_name(name))
-            })
+            .any(|folder| path.is_spelled_from(folder))
+    }
+
+    /// The working folder, placed.
+    pub(super) fn working_place(&self) -> &Absolute {
+        &self.resolved_working
     }
 
     /// Whether `path` is one `pattern` names. A `lenient` answer counts a
@@ -302,6 +320,16 @@ impl SessionFolders {
     /// one the pattern has.
     pub(super) fn names(&self, pattern: &PathPattern, path: &Absolute, lenient: bool) -> bool {
         pattern.matches(path, lenient && self.style == PathStyle::Windows)
+    }
+
+    /// Whether `pattern` surely names `path`, which has a short name in it:
+    /// the names the pattern begins with, before any wildcard, spell each
+    /// short name alike.
+    pub(super) fn names_as_spelled(&self, pattern: &PathPattern, path: &Absolute) -> bool {
+        pattern
+            .folder()
+            .is_some_and(|folder| path.is_spelled_from(&folder))
+            && self.names(pattern, path, false)
     }
 
     /// Whether `path` is inside the working folder or another of the
@@ -504,6 +532,24 @@ fn glob_segments(
 }
 
 impl PathPattern {
+    /// The path the pattern begins with, up to its first wildcard, or `None`
+    /// for `**` alone.
+    fn folder(&self) -> Option<Absolute> {
+        let Self::Under { root, segments } = self else {
+            return None;
+        };
+        Some(Absolute {
+            root: root.clone(),
+            names: segments
+                .iter()
+                .map_while(|segment| match segment {
+                    Segment::Name(name) => Some(name.clone()),
+                    _ => None,
+                })
+                .collect(),
+        })
+    }
+
     /// `short_names`: whether a short name counts as each long one it might
     /// stand for.
     fn matches(&self, path: &Absolute, short_names: bool) -> bool {

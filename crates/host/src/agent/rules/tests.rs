@@ -747,6 +747,45 @@ deny: read(D:\**), read(~\.ssh\**)",
 }
 
 #[test]
+fn an_allow_rule_names_a_path_with_a_short_name_only_where_it_spells_it_alike() {
+    let w = windows();
+    let decide = |set: &str, path: &str| decide(&rules(set), Manual, &w, &read(path));
+    let given = r"allow: read(C:\Users\RUNNER~1\data dir\skills\**)";
+    for (path, decision) in [
+        (r"C:\Users\RUNNER~1\data dir\skills\plan\SKILL.md", Allow),
+        ("c:/users/runner~1/DATA DIR/skills/plan/SKILL.md", Allow),
+        (r"C:\Users\RUNNER~1\data dir\x\..\skills\a", Allow),
+        // Each only might be in the folder, or is beside it.
+        (r"C:\Users\RUNNER~2\data dir\skills\a", Ask),
+        (r"C:\Users\runneradmin\data dir\skills\a", Ask),
+        (r"C:\Users\RUNNER~1\DATADI~1\skills\a", Ask),
+        (r"C:\Users\RUNNER~1\data dir\skills\PLAN~1\a", Ask),
+        (r"C:\Users\RUNNER~1\data dir\skills\..\rules.json", Ask),
+    ] {
+        assert_eq!(decide(given, path), decision, "{path}");
+    }
+    let file = r"C:\Users\RUNNER~1\data dir\skills\a.md";
+    for (allow, decision) in [
+        (file, Allow),
+        (r"C:\Users\RUNNER~1\data dir\skills\*.md", Allow),
+        (r"C:\Users\runneradmin\data dir\skills\**", Ask),
+        // No wildcard stands for a short name.
+        (r"C:\Users\*\data dir\skills\**", Ask),
+        (r"C:\Users\RUNNER?1\data dir\skills\**", Ask),
+    ] {
+        let set = format!("allow: read({allow})");
+        assert_eq!(decide(&set, file), decision, "{allow}");
+    }
+    // A deny or ask rule that might name it still comes first.
+    for deny in [r"C:\Users\runneradmin\data dir\**", r"~\.ssh\**", "**"] {
+        let set = format!("{given}\ndeny: read({deny})");
+        assert_eq!(decide(&set, file), Deny, "{deny}");
+        let set = format!("{given}\nask: read({deny})");
+        assert_eq!(decide(&set, file), Ask, "{deny}");
+    }
+}
+
+#[test]
 fn a_path_rule_matches_where_the_path_lands() {
     let set = "allow: read(**), write(src/**)\ndeny: read(~/.ssh/**), write(~/.config/**)";
     let decide = |action: &Action| decide(&rules(set), Manual, &posix(), action);
