@@ -21,7 +21,7 @@ function page(html: string, of: { inner?: number; at?: number } = {}) {
       value: (type: string, listener: EventListener, options: AddEventListenerOptions) =>
         window.addEventListener(type, listener, { ...options, signal: heard.signal })
     }
-  }) as Window
+  }) as Window & typeof globalThis
   installSideways(win, (ways) => said.push(ways))
   over.push(() => heard.abort())
   const at = document.querySelector('#at') as HTMLElement
@@ -33,8 +33,10 @@ function page(html: string, of: { inner?: number; at?: number } = {}) {
 }
 
 const over: (() => void)[] = []
+const listen = EventTarget.prototype.addEventListener
 afterEach(() => {
   for (const end of over.splice(0)) end()
+  EventTarget.prototype.addEventListener = listen
   document.body.removeAttribute('style')
   document.body.replaceChildren()
 })
@@ -80,6 +82,15 @@ describe('which ways a finger can move something in a page', () => {
 
   it('is both on a slider', () => {
     expect(page('<input id="at" type="range">').touch()).toBe('<>')
+  })
+
+  it('is both on what the page said it moves itself, and not on what only listens', () => {
+    const { at, touch } = page('<canvas id="at"></canvas>')
+    at.addEventListener('touchmove', () => undefined)
+    at.addEventListener('touchmove', () => undefined, { passive: true })
+    expect(touch()).toBe('')
+    at.addEventListener('touchmove', () => undefined, { passive: false })
+    expect(touch()).toBe('<>')
   })
 
   it('is both from when the page takes the finger itself', () => {

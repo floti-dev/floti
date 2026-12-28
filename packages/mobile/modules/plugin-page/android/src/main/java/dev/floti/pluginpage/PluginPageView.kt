@@ -130,27 +130,29 @@ class PluginPageView(context: Context, appContext: AppContext) : ExpoView(contex
 
   /** Android's own way to the web view, until the page has the finger. */
   override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-    when (event.actionMasked) {
-      MotionEvent.ACTION_DOWN -> finger.down(event.x, event.y)
-      // What comes this way then is that the finger was taken from the web view, by the page's own claim to it.
-      else -> if (finger.isPages) return true
-    }
-    if (event.actionMasked == MotionEvent.ACTION_CANCEL) finger.lost()
+    if (event.actionMasked == MotionEvent.ACTION_DOWN) finger.down(event.x, event.y)
     return super.dispatchTouchEvent(event)
   }
 
   /** `OwnSwipe` tells the end of a touch the page never had as well. */
   @SuppressLint("ClickableViewAccessibility")
   override fun onTouchEvent(event: MotionEvent): Boolean {
-    if (!finger.isPages) return true
-    web?.dispatchTouchEvent(event)
+    val isPages = finger.isPages
     if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) finger.lost()
+    if (isPages) web?.dispatchTouchEvent(event)
     return true
+  }
+
+  /** That the page has the finger is told to what is under it as a cancel, which would end what the page does with it. */
+  private inner class Web(context: Context) : WebView(context) {
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent) =
+      (finger.isPages && event.actionMasked == MotionEvent.ACTION_CANCEL) || super.onTouchEvent(event)
   }
 
   @SuppressLint("ClickableViewAccessibility", "RequiresFeature")
   private fun webView(page: Page): WebView =
-    sealedWebView(context).apply {
+    sealedWebView(context, ::Web).apply {
       webViewClient = Client(page)
       val detector = GestureDetector(
         context,

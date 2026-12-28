@@ -10,14 +10,15 @@ const SLIGHT = 16
 /** What the page view is told: `<`, `>`, both, or neither. */
 export type Ways = '' | '<' | '>' | '<>'
 
-export function installSideways(win: Window, say: (ways: Ways) => void): void {
+export function installSideways(win: Window & typeof globalThis, say: (ways: Ways) => void): void {
+  const takers = takersIn(win)
   let said: Ways = ''
   const tell = (ways: Ways) => {
     said = ways
     say(ways)
   }
-  win.addEventListener('touchstart', (event) => tell(waysOf(win, event.composedPath())), { capture: true, passive: true })
-  // A page that moves something itself, as a chart, keeps the browser from scrolling.
+  win.addEventListener('touchstart', (event) => tell(waysOf(win, takers, event.composedPath())), { capture: true, passive: true })
+  // A page that moves something itself, as a chart, keeps the browser from scrolling. Of a quick drag this comes too late.
   const taken = (event: Event) => {
     if (event.defaultPrevented && said !== '<>') tell('<>')
   }
@@ -25,7 +26,22 @@ export function installSideways(win: Window, say: (ways: Ways) => void): void {
   win.addEventListener('touchmove', taken, { passive: true })
 }
 
-function waysOf(win: Window, path: readonly EventTarget[]): Ways {
+/**
+ * What the page has said it may keep the browser from scrolling on, as a chart
+ * it moves itself: whoever means to has to listen with `passive: false`.
+ */
+function takersIn({ EventTarget: { prototype } }: Window & typeof globalThis): WeakSet<EventTarget> {
+  const takers = new WeakSet<EventTarget>()
+  const listen = prototype.addEventListener
+  prototype.addEventListener = function (this: EventTarget | undefined, ...given: Parameters<typeof listen>) {
+    const [type, , options] = given
+    if (this && type === 'touchmove' && typeof options === 'object' && options?.passive === false) takers.add(this)
+    return Reflect.apply(listen, this, given)
+  }
+  return takers
+}
+
+function waysOf(win: Window, takers: WeakSet<EventTarget>, path: readonly EventTarget[]): Ways {
   const { documentElement: root, body, scrollingElement } = win.document
   let [back, on] = [false, false]
   const add = (box: Element, { direction }: CSSStyleDeclaration) => {
@@ -41,7 +57,7 @@ function waysOf(win: Window, path: readonly EventTarget[]): Ways {
     if (!('nodeType' in target) || target.nodeType !== 1 || target === root || target === body) continue
     const element = target as Element
     const style = win.getComputedStyle(element)
-    if (element.matches('input[type=range]') || !scrollsAcross(style.touchAction)) return '<>'
+    if (takers.has(element) || element.matches('input[type=range]') || !scrollsAcross(style.touchAction)) return '<>'
     if (/auto|scroll/.test(style.overflowX) || element.matches('input')) add(element, style)
   }
   if (root && scrollingElement) {

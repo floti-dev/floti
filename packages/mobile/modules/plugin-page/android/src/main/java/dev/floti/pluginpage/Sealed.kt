@@ -67,9 +67,9 @@ private fun inLookOfApp(context: Context): Context {
   }
 }
 
-/** A WebView that keeps to what its client answers. */
+/** A WebView that keeps to what its client answers, as `made`. */
 @SuppressLint("SetJavaScriptEnabled")
-internal fun sealedWebView(context: Context): WebView {
+internal fun sealedWebView(context: Context, made: (Context) -> WebView = ::WebView): WebView {
   val debuggable = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
   WebView.setWebContentsDebuggingEnabled(debuggable)
   // Cookies are by site, and the plugins' origins are all of one.
@@ -85,7 +85,7 @@ internal fun sealedWebView(context: Context): WebView {
       override fun shouldInterceptRequest(request: WebResourceRequest) = missing()
     })
   }
-  return WebView(inLookOfApp(context)).apply {
+  return made(inLookOfApp(context)).apply {
     setBackgroundColor(Color.TRANSPARENT)
     overScrollMode = View.OVER_SCROLL_NEVER
     settings.run {
