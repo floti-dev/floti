@@ -1359,12 +1359,14 @@ impl Session {
     }
 
     /// The session's turn has ended: what a person typed before it is spent,
-    /// and so is the turn a parent's message gave it. Whether either was in
-    /// hand.
-    pub fn turn_ended(&self) -> bool {
+    /// and so is the turn a parent's message gave it, unless its rest began
+    /// (`since_ms`, where that is known) before the message was entered: then
+    /// the turn that ended is the one before it. Whether either was in hand.
+    pub fn turn_ended(&self, since_ms: Option<u64>) -> bool {
         let typed = self.person_typed.swap(0, Ordering::SeqCst);
-        let given = self.given_turn.swap(0, Ordering::SeqCst);
-        typed != 0 || given != 0
+        let at = self.given_turn.load(Ordering::SeqCst);
+        let given = at != 0 && since_ms.is_none_or(|since| since > at) && self.lapse_given_turn(at);
+        typed != 0 || given
     }
 
     /// The session has been at rest at its own prompt since `since_ms`

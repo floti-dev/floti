@@ -65,8 +65,11 @@ export interface ChatHost {
   readonly state: Store<
     { readonly state: 'online'; readonly welcome: Pick<Welcome, 'protocol'> } | { readonly state: 'connecting' | 'offline' }
   >
-  /** Its running sessions, which are as they are now only while they are `current`. */
-  readonly sessions: Store<{ readonly list: readonly { readonly id: number }[]; readonly current?: boolean }>
+  /**
+   * Its running sessions, which are as they are now only while they are `current`. The agent of one is in a turn
+   * while its `state` is `working` or `waiting`, and in none while it is `idle`, `pending` or `error`.
+   */
+  readonly sessions: Store<{ readonly list: readonly { readonly id: number; readonly state?: string | undefined }[]; readonly current?: boolean }>
   /** Asks once, on the connection there is. Rejects with `RequestFailed`. */
   request<C extends ChatRequest>(channel: C, payload: RequestChannels[C]['request']): Promise<RequestChannels[C]['response']>
   subscribe(

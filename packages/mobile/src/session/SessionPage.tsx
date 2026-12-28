@@ -20,7 +20,7 @@ import { doingOf } from './agents'
 import { Composer } from './chat/Composer'
 import { Conversation, PAGE } from '../../../core/src/chat/conversation'
 import { FolderContext } from './chat/folder'
-import { lastOf, type Outbox, pending } from '../../../core/src/chat/outbox'
+import { type Outbox, pending } from '../../../core/src/chat/outbox'
 import { outboxOf } from './chat/outboxes'
 import { Pending } from './chat/Pending'
 import { StatusLine } from './chat/StatusLine'
@@ -119,7 +119,7 @@ export function SessionPage({ runtime, host, state, panel, group, panels, goTo, 
   const ending = useEnding(runtime, sessionId, gone && crashed === null)
   // One that a notification opened may never have been in a list.
   const ended = now === null && (crashed !== null || (gone && (session !== null || panel.was !== null || ending !== null)))
-  const going = pending(items, rows, now?.state === 'working')
+  const going = pending(items, rows)
   const onItsWay = going.length > 0 && <Pending items={going} outbox={outbox} live={live && !ended} />
   const takesPictures = useTakesPictures(state, session)
   const pictures = useMemo(() => ({ host: runtime, sessionId }), [runtime, sessionId])
@@ -292,7 +292,7 @@ function useConversation(host: HostRuntime, sessionId: number, conversation: Con
 /** What the user writes to the session, with the host's list of it followed while its page is there. */
 function useOutbox(host: HostRuntime, sessionId: number, conversation: Conversation): Outbox {
   const outbox = outboxOf(host, sessionId)
-  useEffect(() => outbox.follow(() => lastOf(conversation.view.get().rows)), [outbox, conversation])
+  useEffect(() => outbox.follow(conversation), [outbox, conversation])
   return outbox
 }
 

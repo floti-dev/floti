@@ -57,6 +57,7 @@ use super::{
     Registration, ResumeRequest, Resumer, SessionRef, SignIn, SignInCheck, StatusSource,
     TestedVersions, ToolRule, ToolSupport, Transcript, Version, VersionCheck,
 };
+use crate::agent::Chord;
 use crate::agent::commands::AgentCommands;
 use crate::agent::launch_folder::read_context;
 use crate::agent::live::{LaunchedWith, LiveConversations, RecordReader};
@@ -79,6 +80,10 @@ pub const TESTED_VERSIONS: TestedVersions = TestedVersions {
     min: Version(2, 1, 277),
     below: Version(2, 2, 0),
 };
+
+/// How long Claude Code waits for the next key of a chord, by its docs 3
+/// seconds, and a little more.
+const CHORD_LAPSES_AFTER: Duration = Duration::from_millis(3_250);
 
 /// The line Anthropic's own installer is run with, typed in `shell`: what
 /// to run where Claude Code is not installed, or does not answer.
@@ -692,11 +697,19 @@ impl AgentBackend for ClaudeCodeBackend {
     /// the running tool call. Ctrl+X Ctrl+S has it read at once: what runs
     /// goes on in the background, and an answer being written is cut off.
     /// Where the user has bound the chord to something else, the message is
-    /// still in that queue.
+    /// still in that queue. Ctrl+X by itself does nothing: it begins a chord,
+    /// which Claude Code drops when no key of one follows within
+    /// [`CHORD_LAPSES_AFTER`].
     fn input(&self) -> Option<AgentInput> {
         Some(
             AgentInput::bracketed(b"\r", Some(b"\x1b"), INPUT_PAUSE, TURN_SHOWS_WITHIN)
-                .during_a_turn(b"\r", Some(b"\x18\x13"))
+                .during_a_turn(
+                    b"\r",
+                    Some(Chord {
+                        keys: vec![b"\x18".to_vec(), b"\x13".to_vec()],
+                        lapses_after: CHORD_LAPSES_AFTER,
+                    }),
+                )
                 .with_commands('/')
                 .taking_pictures(PictureInput::Pasted {
                     pause: PICTURE_PAUSE,

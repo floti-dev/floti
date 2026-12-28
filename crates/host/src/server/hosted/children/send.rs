@@ -375,12 +375,23 @@ where
         return Ok(enter(child, &input.submit, typed_until, apart, false));
     }
     let entered = enter(child, &keys.enter, typed_until, false, true);
-    if let (Typed::Whole(submitted), Some(read_now)) = (&entered, &keys.read_now) {
-        sleep(input.pause).await;
-        // At a prompt it could be an answer, and in the next turn it has
-        // nothing to do.
-        if may_go_on().await && at_work() && !child.signs().rested_after(submitted.given) {
-            let _ = child.press_over_nobody(read_now, typed_until);
+    if let (Typed::Whole(submitted), Some(chord)) = (&entered, &keys.read_now) {
+        for (pressed, key) in chord.keys.iter().enumerate() {
+            sleep(input.pause).await;
+            // At a prompt it could be an answer, and in the next turn it has
+            // nothing to do.
+            if may_go_on().await
+                && at_work()
+                && !child.signs().rested_after(submitted.given)
+                && child.press_over_nobody(key, typed_until) == Ok(true)
+            {
+                continue;
+            }
+            if pressed > 0 {
+                // What the agent still waits for would be the next message.
+                sleep(chord.lapses_after).await;
+            }
+            break;
         }
     }
     Ok(entered)
@@ -1497,6 +1508,8 @@ mod tests {
     use std::sync::atomic::Ordering;
     use std::time::Duration;
 
+    use crate::agent::Chord;
+
     use super::*;
 
     /// A child as the tests see it: the keys pressed, each with the instant
@@ -1694,13 +1707,21 @@ mod tests {
         assert!(matches!(typed, Typed::Whole(_)));
     }
 
-    /// Gives [`parts`] during a turn, entered by `e` and read at once by `n`.
+    /// How long the agent of [`during_a_turn`] waits for the rest of a chord.
+    const LAPSES: Duration = Duration::from_secs(3);
+
+    /// Gives [`parts`] during a turn, entered by `e` and read at once by `n`
+    /// and then `o`.
     async fn during_a_turn<F: Future<Output = bool>>(
         child: &Fake,
         may_go_on: impl Fn() -> F,
         at_work: impl Fn() -> bool,
     ) -> Typed {
-        let input = input().during_a_turn(b"e", Some(b"n"));
+        let chord = Chord {
+            keys: vec![b"n".to_vec(), b"o".to_vec()],
+            lapses_after: LAPSES,
+        };
+        let input = input().during_a_turn(b"e", Some(chord));
         let keys = input.during_turn.clone().unwrap();
         type_during_turn(child, &input, &keys, &parts(), SENT, may_go_on, at_work)
             .await
@@ -1715,15 +1736,22 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_message_given_during_a_turn_is_its_parts_the_key_that_enters_it_and_the_one_after() {
+    async fn a_message_given_during_a_turn_is_its_parts_the_key_that_enters_it_and_each_one_after()
+    {
         let child = Fake::default();
         let typed = during_a_turn(&child, || async { true }, || true).await;
         assert_eq!(during(&typed), Some(true));
         assert_eq!(
             child.sent()[2..],
-            [input().paste("look"), b"e".to_vec(), b"n".to_vec()]
+            [
+                input().paste("look"),
+                b"e".to_vec(),
+                b"n".to_vec(),
+                b"o".to_vec()
+            ]
         );
         assert_eq!(child.at(4) - child.at(3), PAUSE);
+        assert_eq!(child.at(5) - child.at(4), PAUSE);
     }
 
     #[tokio::test(start_paused = true)]
@@ -1742,8 +1770,8 @@ mod tests {
     async fn what_comes_before_the_key_that_enters_a_message_ends_it_and_after_it_only_the_next_key()
      {
         // The looks are before the second and third parts, before the key that
-        // enters it, and before the last.
-        for before in 1..5 {
+        // enters it, and before each after that.
+        for before in 1..6 {
             for person in [true, false] {
                 let child = Fake::default();
                 let asked = std::sync::atomic::AtomicUsize::new(0);
@@ -1755,21 +1783,25 @@ mod tests {
                     person || !here
                 };
                 let typed = during_a_turn(&child, look, || true).await;
-                assert_eq!(during(&typed), (before == 4).then_some(true));
+                assert_eq!(during(&typed), (before >= 4).then_some(true));
                 assert_eq!(child.sent().len(), before);
             }
         }
-        // The turn ends as it is entered: the key would meet the next one.
-        let child = Fake::default();
-        let look = || async {
-            if child.sent().len() == 4 {
-                child.pass(SessionActivity::Idle);
-            }
-            true
-        };
-        let typed = during_a_turn(&child, look, || true).await;
-        assert_eq!(during(&typed), Some(true));
-        assert_eq!(child.sent().last(), Some(&b"e".to_vec()));
+        // The turn ends once it is entered: a key would meet the next one.
+        // What may be read as the rest of a chord waits until that has lapsed.
+        for (entered, last, held) in [(4, b"e", PAUSE), (5, b"n", PAUSE + LAPSES)] {
+            let child = Fake::default();
+            let look = || async {
+                if child.sent().len() == entered {
+                    child.pass(SessionActivity::Idle);
+                }
+                true
+            };
+            let typed = during_a_turn(&child, look, || true).await;
+            assert_eq!(during(&typed), Some(true));
+            assert_eq!(child.sent().last(), Some(&last.to_vec()));
+            assert_eq!(Instant::now() - child.at(entered - 1), held);
+        }
     }
 
     #[tokio::test(start_paused = true)]

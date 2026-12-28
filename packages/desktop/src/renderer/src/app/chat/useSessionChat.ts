@@ -54,6 +54,7 @@ export function useSessionChat({ host, session, agent, project, activity, since,
   const does = running ? (activity?.activity ?? null) : null
 
   const view = useOwnWindow()
+  useEffect(() => chat.does(does), [chat, does])
   useEffect(() => chat.tell(running, online), [chat, running, online])
   useEffect(() => {
     const motion = view.matchMedia('(prefers-reduced-motion: reduce)')

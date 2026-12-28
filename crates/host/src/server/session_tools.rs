@@ -1032,6 +1032,12 @@ async fn take_back(
     if arguments.get("text").is_some_and(|text| !text.is_null()) {
         return problem("Give either text to send or cancel, not both. Nothing was done.");
     }
+    if arguments
+        .get("now")
+        .is_some_and(|now| !matches!(now, Value::Null | Value::Bool(false)))
+    {
+        return problem("now goes with a text, not with cancel. Nothing was done.");
+    }
     match tokio::task::spawn_blocking(move || world.cancel(me, session, message)).await {
         Ok(Ok((name, became))) => {
             match became.said(message, &format!("{name} (session {session})")) {

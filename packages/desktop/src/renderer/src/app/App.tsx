@@ -1186,6 +1186,13 @@ export function App(): JSX.Element {
     listed: sessionsListed,
   } = sessionState;
 
+  // Also for the chats that are not on show, whose agents go on.
+  useEffect(() => {
+    sessionChats.does(LOCAL_HOST_KEY, sessionActivity);
+    for (const [host, { activity }] of hostWork.byHost)
+      sessionChats.does(host, activity);
+  }, [sessionActivity, hostWork.byHost]);
+
   const sessionsById = useMemo(() => {
     const map = new Map<number, SessionRecord>();
     for (const session of sessions) map.set(session.id, session);

@@ -1092,6 +1092,9 @@ async fn a_queued_message_is_taken_back_by_its_number() {
     let (failed, _) = ask(&tools, Some(9), SESSIONS_SEND, both).await;
     let (unread, _) = ask(&tools, Some(9), SESSIONS_SEND, cancel(json!("last"))).await;
     assert!(failed && unread);
+    let now = json!({ "session": 7, "cancel": 31, "now": true });
+    let (failed, text) = ask(&tools, Some(9), SESSIONS_SEND, now).await;
+    assert!(failed && text.contains("not with cancel"), "{text}");
     assert!(lock(&world.sent).is_empty());
     assert_eq!(
         *lock(&world.done),

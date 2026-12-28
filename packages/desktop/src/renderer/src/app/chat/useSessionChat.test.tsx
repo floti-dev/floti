@@ -70,6 +70,28 @@ it('follows the conversation and the queue, and sends what is written', async ()
   expect(result.current.outbox).toMatchObject({ draft: '', sends: 1, items: [{ text: 'Then the export' }] })
 })
 
+it('lets go what was given during a turn that ended while the chat was not on show', async () => {
+  connection.answer('session:sendNow', () => ({ sent: true }))
+  const { result, unmount, given } = open()
+  await turn()
+  const message = { id: 3, text: '/compact', at: 1, state: 'queued', waitsFor: 'working', canSendNow: true } as const
+  act(() => {
+    connection.snapshot('session:conversation', { state: 'ready', conversationId: 'c', hasEarlier: false, blocks: [] })
+    connection.snapshot('session:messages', [message])
+  })
+  act(() => result.current.actions.onSendNow(result.current.outbox.items[0]?.key ?? ''))
+  await turn()
+  act(() => connection.push('session:messages', [{ id: 3, text: '/compact', at: 1, state: 'sent', waitsFor: null }]))
+  expect(result.current.outbox.items).toMatchObject([{ standing: 'sent', duringTurn: true }])
+  unmount()
+  sessionChats.does('studio', new Map([[7, activity({ activity: 'idle' })]]))
+  sessionChats.does('local', new Map([[7, waiting()]]))
+  expect(sessionChats.of('local', 7).outbox.view.get().items).toHaveLength(1)
+  sessionChats.does('local', new Map([[7, activity({ activity: 'idle' })]]))
+  sessionChats.does('local', new Map([[7, activity()]]))
+  expect(renderHook(() => useSessionChat(given)).result.current.outbox.items).toEqual([])
+})
+
 it('says the model, the project, the branch and the context, as each changes', async () => {
   const { result } = open({ session: session({ branch: 'main' }) })
   await turn()

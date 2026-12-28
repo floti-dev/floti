@@ -87,11 +87,21 @@ pub struct AgentInput {
 pub struct DuringTurn {
     /// The key that enters it.
     pub enter: Vec<u8>,
-    /// The key pressed after it, [`AgentInput::pause`] later, that has the
-    /// agent read at once what was entered, for one that keeps it back by
-    /// itself. The message is the agent's by then, and is read later where
-    /// this key does nothing.
-    pub read_now: Option<Vec<u8>>,
+    /// The keys pressed after it that have the agent read at once what was
+    /// entered, for one that keeps it back by itself. The message is the
+    /// agent's by then, and is read later where these do nothing.
+    pub read_now: Option<Chord>,
+}
+
+/// Keys that mean something only one after the other.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chord {
+    /// Each is written by itself, [`AgentInput::pause`] after what was before
+    /// it: read together, they may be taken for one unknown key.
+    pub keys: Vec<Vec<u8>>,
+    /// How long after one of them the agent may still take what is typed for
+    /// the next. Where they are not all pressed, nothing is typed until then.
+    pub lapses_after: Duration,
 }
 
 /// How an agent is given a picture that is a file on its computer.
@@ -174,11 +184,11 @@ impl AgentInput {
 
     /// Taking a message during a turn: `enter`, then `read_now` where the
     /// agent needs it.
-    pub fn during_a_turn(self, enter: &[u8], read_now: Option<&[u8]>) -> Self {
+    pub fn during_a_turn(self, enter: &[u8], read_now: Option<Chord>) -> Self {
         Self {
             during_turn: Some(DuringTurn {
                 enter: enter.to_vec(),
-                read_now: read_now.map(<[u8]>::to_vec),
+                read_now,
             }),
             ..self
         }
