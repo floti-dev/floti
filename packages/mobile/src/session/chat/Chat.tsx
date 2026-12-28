@@ -24,16 +24,14 @@ import { AuthorContext, useAuthor } from './author'
 import { type Conversation, DRAWN } from '../../../../core/src/chat/conversation'
 import { type OpenRows, OpenRowsContext } from './Expandable'
 import { gapOver, isNamed, type Row } from '../../../../core/src/chat/rows'
+import { clock } from '../clock'
+import { BACK, Filling } from './filling'
 import { RowView } from './RowView'
 
 /** This near the end, it follows what comes. */
 const NEAR = 40
 /** This far from it, there is a way back. */
 const FAR = 120
-/** This many screens from its start, one who scrolls up is brought what came before. */
-const BACK = 1.5
-/** How long new rows have to be laid out before the list is looked at, in ms. */
-const LAID_OUT = 100
 /** How often it tries again to get to the end. */
 const TRIES = 5
 /** The widest a line of text runs. */
@@ -168,10 +166,12 @@ export function Chat({ conversation, place, foot, sends }: ChatProps) {
   const grown = (_width: number, content: number) => {
     at.current.content = content
     follow()
+    fill()
   }
   const laidOut = ({ nativeEvent }: LayoutChangeEvent) => {
     at.current.height = nativeEvent.layout.height
     follow()
+    fill()
   }
   // A row stays drawn well past the screen's edges, so this is how it knows it is on it.
   const [seenRows] = useState(() => new Cell<ReadonlySet<string>>(new Set()))
@@ -209,16 +209,20 @@ export function Chat({ conversation, place, foot, sends }: ChatProps) {
   const goBack = () => {
     if (earlier === 'more') conversation.showEarlier()
   }
-  // A host begins a chat with a few blocks, which may be a row or two: more is
-  // asked for until they fill the screen. One left near its start has more too.
+  const [filling] = useState(() => new Filling(clock))
+  const fill = () => {
+    if (placed && earlier === 'more') filling.changed(() => at.current, () => conversation.showEarlier())
+    else filling.stop()
+  }
+  const fillNow = useRef(fill)
   useEffect(() => {
-    if (!placed || earlier !== 'more') return
-    const timer = setTimeout(() => {
-      const { pinned, offset, height, content } = at.current
-      if (content <= height || (!pinned && offset < BACK * height)) conversation.showEarlier()
-    }, LAID_OUT)
-    return () => clearTimeout(timer)
-  }, [placed, earlier, rows, conversation])
+    fillNow.current = fill
+  })
+  // Rows can come and change no height, as calls that join a run do.
+  useEffect(() => {
+    fillNow.current()
+    return () => filling.stop()
+  }, [placed, earlier, rows, conversation, filling])
   const jump = () => {
     const where = at.current
     const near = where.content - where.height - where.offset < 2 * where.height
