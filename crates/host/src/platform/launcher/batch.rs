@@ -10,7 +10,7 @@
 //! Pure text, compiled on every OS so its rules are tested everywhere; only
 //! the Windows launcher uses it.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::Path;
 
 /// The variable holding the line `cmd.exe` runs.
@@ -48,6 +48,12 @@ pub fn quote(arg: &str) -> String {
     } else {
         clean
     }
+}
+
+/// Whether `arg` reaches a batch file otherwise than it is: a line break ends
+/// the line it is on, and a `"` is dropped.
+pub fn changes(arg: &OsStr) -> bool {
+    arg.to_string_lossy().contains(['"', '\r', '\n'])
 }
 
 /// The line that runs `batch_file` with `args`.

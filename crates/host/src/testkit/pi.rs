@@ -17,6 +17,7 @@ const PACKAGE_SCRIPT: &str = "node_modules/@earendil-works/pi-coding-agent/dist/
 /// The fake Pi, installed under a test's folders.
 #[derive(Debug)]
 pub struct FakePi {
+    home: PathBuf,
     program: PathBuf,
     agent_dir: PathBuf,
 }
@@ -26,32 +27,38 @@ impl FakePi {
     /// prefix, and an empty folder for its state.
     pub fn install(dirs: &TestDirs) -> Self {
         let prefix = dirs.folder("pi npm prefix");
-        let script = prefix.join(PACKAGE_SCRIPT);
-        let package = script
-            .ancestors()
-            .nth(3)
-            .expect("the package's folder")
-            .to_path_buf();
-        std::fs::create_dir_all(script.parent().expect("a folder")).expect("the package's folder");
-        std::fs::write(
-            package.join("package.json"),
-            r#"{ "name": "@earendil-works/pi-coding-agent", "version": "1.12.0", "type": "module" }"#,
-        )
-        .expect("the package's manifest");
-        let fake = fake_script().to_string_lossy().into_owned();
-        std::fs::write(
-            &script,
-            format!(
-                "import {{ pathToFileURL }} from 'node:url'\nawait import(pathToFileURL({}).href)\n",
-                serde_json::to_string(fake.strip_prefix(r"\\?\").unwrap_or(&fake))
-                    .expect("a JSON string")
-            ),
-        )
-        .expect("the package's script");
+        let script = write_package(&prefix);
         Self {
+            home: dirs.home.clone(),
             program: launcher::Native.write_npm_bin(&prefix, "pi", &script, node()),
             agent_dir: dirs.folder("pi agent"),
         }
+    }
+
+    /// Installs it under `dirs` as the installer at pi.dev does on Windows,
+    /// and answers that install's folder too: a release of the package beside
+    /// what says which one is in use, and a batch file that starts it.
+    pub fn install_managed(dirs: &TestDirs) -> (Self, PathBuf) {
+        let agent_dir = dirs.folder("pi agent");
+        let root = agent_dir.join("install");
+        write_package(&root.join("releases").join("1.12.0"));
+        let program = dirs.folder("pi bin").join("pi.cmd");
+        std::fs::write(&program, "@rem Runs the release current-version names.\r\n")
+            .expect("the batch file");
+        std::fs::write(root.join("current-version"), "1.12.0\n").expect("the version in use");
+        let marker = serde_json::json!({
+            "kind": "pi-managed-install",
+            "schemaVersion": 1,
+            "layout": "releases-v1",
+            "entrypoint": { "path": program },
+        });
+        std::fs::write(root.join("managed-install.json"), marker.to_string()).expect("its marker");
+        let fake = Self {
+            home: dirs.home.clone(),
+            program,
+            agent_dir,
+        };
+        (fake, root)
     }
 
     /// The backend, running this install with its folder.
@@ -63,7 +70,9 @@ impl FakePi {
     pub fn settings(&self) -> PiSettings {
         PiSettings {
             program: self.program.clone().into_os_string(),
+            home: self.home.clone(),
             agent_dir: self.agent_dir.clone(),
+            node_dir: None,
             env: PiSettings::moved_to(&self.agent_dir),
             search_first: Vec::new(),
             path: None,
@@ -134,6 +143,30 @@ impl FakePi {
             .filter_map(|entry| serde_json::from_slice(&std::fs::read(entry.path()).ok()?).ok())
             .collect()
     }
+}
+
+/// Writes the package under `prefix`, its script loading the fake, and answers
+/// that script.
+fn write_package(prefix: &Path) -> PathBuf {
+    let script = prefix.join(PACKAGE_SCRIPT);
+    let package = script.ancestors().nth(3).expect("the package's folder");
+    std::fs::create_dir_all(script.parent().expect("a folder")).expect("the package's folder");
+    std::fs::write(
+        package.join("package.json"),
+        r#"{ "name": "@earendil-works/pi-coding-agent", "version": "1.12.0", "type": "module" }"#,
+    )
+    .expect("the package's manifest");
+    let fake = fake_script().to_string_lossy().into_owned();
+    std::fs::write(
+        &script,
+        format!(
+            "import {{ pathToFileURL }} from 'node:url'\nawait import(pathToFileURL({}).href)\n",
+            serde_json::to_string(fake.strip_prefix(r"\\?\").unwrap_or(&fake))
+                .expect("a JSON string")
+        ),
+    )
+    .expect("the package's script");
+    script
 }
 
 /// The fake's script in the repository.

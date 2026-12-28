@@ -44,6 +44,14 @@ pub struct Program {
     pub env: Vec<(OsString, OsString)>,
 }
 
+impl Program {
+    /// Whether it is a batch file run through `cmd.exe`, which does not pass
+    /// every argument on as it is ([`batch::changes`]).
+    pub fn runs_through_batch(&self) -> bool {
+        self.env.iter().any(|(name, _)| name == batch::LINE_VAR)
+    }
+}
+
 /// The OS's way to start a program by name with an argument list.
 pub trait ProgramLauncher {
     /// What to start for `program` with `args`, each argument reaching the

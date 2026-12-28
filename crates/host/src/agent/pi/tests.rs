@@ -159,6 +159,41 @@ fn what_is_composed_comes_after_the_additions_pi_would_have_read_itself() {
     assert_eq!(both.len(), 2, "one of Pi's own, as Pi reads it");
 }
 
+/// The rules hold for the name of a batch file, which nothing starts here, so
+/// they are the same on every OS.
+#[test]
+fn a_prompt_reaches_the_installers_pi_whole_and_is_refused_where_windows_would_cut_it() {
+    let dirs = TestDirs::new();
+    let (fake, root) = FakePi::install_managed(&dirs);
+    let mut settings = fake.settings();
+    let node_dir = dirs.folder("pi node");
+    let node = node_dir.join("node.exe");
+    std::fs::write(&node, "").unwrap();
+    settings.node_dir = Some(node_dir);
+    let args = ["--", "say \"hi\"\nand more"].map(OsString::from);
+    let program = PiBackend::new(settings).program(&args).unwrap();
+    assert_eq!(program.program, node);
+    assert!(Path::new(&program.args[0]).starts_with(root.join("releases").join("1.12.0")));
+    assert_eq!(program.args[1..], args);
+    let named = (
+        OsString::from("PI_MANAGED_INSTALL_ROOT"),
+        root.clone().into_os_string(),
+    );
+    assert_eq!(program.env, [named]);
+
+    // A batch file that is not known: where the OS runs one through its
+    // command processor, only what that passes on whole is given.
+    std::fs::remove_file(root.join("managed-install.json")).unwrap();
+    let backend = fake.backend();
+    let plain = backend
+        .program(&["--".into(), "say hi & more".into()])
+        .unwrap();
+    for lost in ["one\ntwo", "say \"hi\""] {
+        let asked = backend.program(&["--".into(), lost.into()]);
+        assert_eq!(asked.is_err(), plain.runs_through_batch(), "{lost}");
+    }
+}
+
 #[test]
 fn a_level_the_model_lacks_and_a_rule_pi_cannot_hold_are_refused() {
     let dirs = TestDirs::new();
@@ -199,7 +234,7 @@ fn a_level_the_model_lacks_and_a_rule_pi_cannot_hold_are_refused() {
 }
 
 #[test]
-fn a_folder_the_user_moved_is_given_back_to_pi_and_a_tests_one_wins() {
+fn a_folder_the_user_moved_is_pis_and_a_tests_one_wins() {
     let dirs = TestDirs::new();
     let (moved, sessions, tests) = (
         dirs.folder("moved pi"),
@@ -228,6 +263,11 @@ fn a_folder_the_user_moved_is_given_back_to_pi_and_a_tests_one_wins() {
         own.env,
         [pair(PI_AGENT_DIR, &moved), pair(PI_SESSION_DIR, &sessions)]
     );
+
+    let from_home = Path::new("~/pi of mine");
+    let short = settings(&[(PI_AGENT_DIR, from_home)]);
+    assert_eq!(short.agent_dir, dirs.home.join("pi of mine"));
+    assert_eq!(short.env, [pair(PI_AGENT_DIR, from_home)]);
 
     let test = settings(&[(PI_AGENT_DIR, &moved), (AGENT_DIR_ENV, &tests)]);
     assert_eq!(test.agent_dir, tests);
@@ -270,7 +310,7 @@ async fn a_changed_file_of_pis_has_its_models_read_again_and_nothing_else_does()
         .collect();
     assert_eq!(levels, ["minimal", "low", "medium", "high"]);
     // As a client's picker is told of them.
-    let told = backend.descriptor();
+    let told = backend.capabilities();
     assert_eq!(told.favorite_models, ["openai-codex/two"]);
     let provider = |model: &str| told.model_providers.get(model).map(String::as_str);
     assert_eq!(provider("ollama/one"), Some("ollama"));

@@ -1500,11 +1500,14 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     sets `PI_PROGRAM_STATUS=1`.
   - Turns: a bracketed paste, a 250 ms pause and Enter; one Escape stops.
     Ctrl+C is never sent.
-  - No session inherits a `PI_*` variable, so one started from inside Pi is
-    not taken for part of it. A Pi launch is given the user's own
-    `PI_CODING_AGENT_DIR` and `PI_CODING_AGENT_SESSION_DIR` back. Tests move
-    its folder with `FLOTI_PI_AGENT_DIR`, without which the fake refuses to
-    start.
+  - No session inherits what Pi sets for the programs it runs
+    (`PI_SESSION_ID` and the others in `STRIPPED_ENV`), so one started from
+    inside Pi is not taken for part of it. The user's own `PI_*` settings
+    reach every session. Tests move its folder with `FLOTI_PI_AGENT_DIR`,
+    without which the fake refuses to start.
+  - On Windows the `pi.cmd` of npm and that of the pi.dev installer
+    (`managed.rs`) are run as Node on their script. With any other, an opening
+    prompt that `cmd.exe` would cut or change is refused.
 - Claude Code is hook-bound (`agent/claude_code`). Its binding writes the
   launch's `--settings` file, `settings.json` in the launch folder, with
   `floti hook claude-code` on SessionStart, UserPromptSubmit, PreToolUse,

@@ -33,6 +33,14 @@ const STRIPPED_ENV = [
   // in: another session's, both.
   'AI_AGENT',
   'OSC7577_TOKEN',
+  // What Pi sets for the programs it runs. Its user's own settings are `PI_*`
+  // as well, so each is named.
+  'PI_CODING_AGENT',
+  'PI_SESSION_ID',
+  'PI_SESSION_FILE',
+  'PI_PROVIDER',
+  'PI_MODEL',
+  'PI_REASONING_LEVEL',
   // A session's own launch folder, which `floti hook` writes its status into:
   // a parent session's must never reach another program.
   'FLOTI_LAUNCH_DIR',
@@ -43,9 +51,6 @@ const STRIPPED_ENV = [
   'FLOTI_DRIVE_OTHER_AGENT'
 ]
 
-/** The same by prefix: what Pi sets for the programs it runs names its conversation. */
-const STRIPPED_PREFIXES = ['PI_']
-
 /**
  * A hosted TUI only renders in full colour if the host advertises it. Claude
  * Code, like most Ink apps, resolves colour depth from COLORTERM first and
@@ -55,8 +60,7 @@ const STRIPPED_PREFIXES = ['PI_']
 export function ptyEnv(extra: Record<string, string> = {}): Record<string, string> {
   const env: Record<string, string> = {}
   for (const [k, v] of Object.entries(process.env)) {
-    if (v === undefined || STRIPPED_ENV.includes(k)) continue
-    if (!STRIPPED_PREFIXES.some((prefix) => k.startsWith(prefix))) env[k] = v
+    if (v !== undefined && !STRIPPED_ENV.includes(k)) env[k] = v
   }
   delete env.NO_COLOR
   env.TERM = 'xterm-256color'

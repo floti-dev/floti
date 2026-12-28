@@ -30,14 +30,17 @@
 //!   host's start and kept until the file Pi runs, or one of the files its
 //!   list depends on, changes. It is signed in where that lists a model.
 //!
-//! Pi is an npm package, whose shim on Windows the platform launcher runs as
-//! Node on its script, so no argument passes through `cmd.exe`. The variables
+//! On Windows Pi is a batch file. npm's the platform launcher runs as Node on
+//! its script, and that of the installer at pi.dev is run so too
+//! ([`managed`]), so no argument passes through `cmd.exe`. With any other
+//! one, a prompt that `cmd.exe` would cut or change is refused. The variables
 //! that move Pi's folders, `PI_CODING_AGENT_DIR` and
-//! `PI_CODING_AGENT_SESSION_DIR`, are the user's: no session inherits them,
-//! and every run of Pi is given them back.
+//! `PI_CODING_AGENT_SESSION_DIR`, are the user's, and every run of Pi has
+//! them.
 
 pub mod extension;
 pub mod hook;
+pub mod managed;
 pub mod models;
 
 use std::ffi::OsString;
@@ -63,7 +66,7 @@ use super::{
 };
 use crate::platform::command_shell::ShellFamily;
 use crate::platform::folders::UserEnv;
-use crate::platform::launcher::{self, FileIdentity, ProgramLauncher};
+use crate::platform::launcher::{self, FileIdentity, Program, ProgramLauncher, batch};
 use crate::{Error, Result};
 
 /// The backend's id.
@@ -115,8 +118,12 @@ const SIGN_IN_COMMAND: &str = "pi, then /login";
 pub struct PiSettings {
     /// `pi`, by path or by name on `PATH`.
     pub program: OsString,
+    /// The user's home folder.
+    pub home: PathBuf,
     /// Its folder: `PI_CODING_AGENT_DIR`, or `~/.pi/agent`.
     pub agent_dir: PathBuf,
+    /// Where the installer at pi.dev keeps a Node of its own on Windows.
+    pub node_dir: Option<PathBuf>,
     /// What every run of Pi is given: its own variables that the user set.
     pub env: Vec<(OsString, OsString)>,
     /// Folders `program`, when it is a bare name, is looked for in before
@@ -139,18 +146,22 @@ impl PiSettings {
         let agent_dir = if let Some(dir) = env.absolute_var(AGENT_DIR_ENV) {
             given = Self::moved_to(&dir);
             dir
-        } else if let Some(dir) = env.absolute_var(PI_AGENT_DIR) {
-            given.push((PI_AGENT_DIR.into(), dir.clone().into_os_string()));
+        } else if let Some((value, dir)) = folder_named(env, home, PI_AGENT_DIR) {
+            given.push((PI_AGENT_DIR.into(), value));
             dir
         } else {
             home.join(".pi").join("agent")
         };
-        if let Some(dir) = env.absolute_var(PI_SESSION_DIR) {
-            given.push((PI_SESSION_DIR.into(), dir.into_os_string()));
+        if let Some((value, _)) = folder_named(env, home, PI_SESSION_DIR) {
+            given.push((PI_SESSION_DIR.into(), value));
         }
         Some(Self {
             program: "pi".into(),
+            home: home.clone(),
             agent_dir,
+            node_dir: env
+                .var_any_case("LOCALAPPDATA")
+                .map(|data| Path::new(data).join("pi-node").join("current")),
             env: given,
             search_first: launcher::Native.user_bin_folders(home),
             path: env.var_any_case("PATH").cloned(),
@@ -163,6 +174,23 @@ impl PiSettings {
         [AGENT_DIR_ENV, PI_AGENT_DIR]
             .map(|name| (name.into(), agent_dir.as_os_str().to_owned()))
             .to_vec()
+    }
+}
+
+/// The variable `name` as the user set it, and the folder Pi takes it for: an
+/// absolute path, or one from `~`.
+fn folder_named(env: &UserEnv, home: &Path, name: &str) -> Option<(OsString, PathBuf)> {
+    let value = env.var(name)?;
+    let folder = in_home(home, Path::new(value));
+    folder.is_absolute().then(|| (value.clone(), folder))
+}
+
+/// `path` with a `~` before it as the folder `home`.
+fn in_home(home: &Path, path: &Path) -> PathBuf {
+    match path.strip_prefix("~") {
+        Ok(rest) if rest.as_os_str().is_empty() => home.to_path_buf(),
+        Ok(rest) => home.join(rest),
+        Err(_) => path.to_path_buf(),
     }
 }
 
@@ -223,6 +251,57 @@ impl PiBackend {
             .map_or_else(|| self.settings.program.clone(), PathBuf::into_os_string)
     }
 
+    /// The install of pi.dev's that `executable` starts, where it is one.
+    fn managed(&self, executable: &Path) -> Option<managed::Managed> {
+        let folder = |of: &Path| of.join(managed::FOLDER);
+        let roots = [
+            folder(&self.settings.agent_dir),
+            folder(&self.settings.home.join(".pi").join("agent")),
+        ];
+        managed::Managed::started_by(executable, &roots)
+    }
+
+    /// What `executable` runs, as it is on disk now.
+    fn identity(&self, executable: &Path) -> Option<FileIdentity> {
+        match self.managed(executable) {
+            Some(managed) => FileIdentity::of(&managed.script),
+            None => FileIdentity::of(executable),
+        }
+    }
+
+    /// Pi with `args`, as the OS has to start it.
+    ///
+    /// # Errors
+    ///
+    /// The sentence saying why an argument would not reach it whole.
+    fn program(&self, args: &[OsString]) -> Result<Program> {
+        let executable = self.executable_now();
+        if let Some(managed) = self.managed(Path::new(&executable)) {
+            let node = OsString::from("node.exe");
+            let own = self.settings.node_dir.as_ref().map(|dir| dir.join(&node));
+            let node = own
+                .filter(|own| own.is_file())
+                .or_else(|| launcher::Native.find(&node));
+            if let Some(node) = node {
+                return Ok(Program {
+                    program: node.into_os_string(),
+                    args: std::iter::once(managed.script.into_os_string())
+                        .chain(args.iter().cloned())
+                        .collect(),
+                    env: vec![(managed::ROOT_ENV.into(), managed.root.into_os_string())],
+                });
+            }
+        }
+        let program = launcher::Native.resolve(&executable, args);
+        if program.runs_through_batch() && args.iter().any(|arg| batch::changes(arg)) {
+            return Err(Error::Refused(format!(
+                "Windows would cut or change this prompt on its way to Pi, because {} is a batch file Floti does not know. Start the session without a prompt and send it there, or install Pi with npm.",
+                Path::new(&executable).display()
+            )));
+        }
+        Ok(program)
+    }
+
     /// Reads Pi's files again where one has changed, and has the list of
     /// `executable` read again with them. A change while the list is being
     /// read is left for the next look, as that read may have begun before it.
@@ -250,7 +329,7 @@ impl PiBackend {
     /// ask, or one that gave no list.
     fn listed(&self) -> Option<models::Catalog> {
         let executable = self.executable_found()?;
-        let identity = FileIdentity::of(&executable);
+        let identity = self.identity(&executable);
         let executable = executable.into_os_string();
         // A list in flight is waited for first, so that a file changed since
         // it began has it read again.
@@ -269,7 +348,7 @@ impl PiBackend {
     /// waiting; a read is started where one is due.
     fn choices_known(&self) -> Option<models::Choices> {
         let executable = self.executable_found()?;
-        let identity = FileIdentity::of(&executable);
+        let identity = self.identity(&executable);
         let executable = executable.into_os_string();
         self.look_at_files(&executable);
         self.catalogs
@@ -363,7 +442,7 @@ impl PiBackend {
             effort: composition.effort.as_ref(),
             prompt,
         });
-        let program = launcher::Native.resolve(&self.executable_now(), &args);
+        let program = self.program(&args)?;
         let mut env = self.settings.env.clone();
         env.push((REPORT_ENV.0.into(), REPORT_ENV.1.into()));
         env.extend(extension::env(
@@ -705,7 +784,7 @@ impl ExecutableSetup for PiBackend {
         let executable = chosen
             .map(Path::to_path_buf)
             .or_else(|| self.executable_found())?;
-        let identity = FileIdentity::of(&executable);
+        let identity = self.identity(&executable);
         self.catalogs
             .version(&executable.into_os_string(), identity, &self.settings.env)
     }
