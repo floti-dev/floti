@@ -199,7 +199,7 @@ async function carriedOut(call: DesktopCall, steps: readonly Step[], first: Plan
       kept
     }
   } catch (error) {
-    const isBack = await takeBack(back)
+    const isBack = await takeBack(back, (met) => window.until(() => met(hereNow().groups ?? [])))
     for (const page of pages.values()) window.closePage(page)
     window.letGo(kept)
     throw isBack ? error : new HalfDone(readable(error))
@@ -347,7 +347,7 @@ function undoOf({ host, session }: DesktopCall, { plan, before, groups }: Done, 
       isDone = true
       return left > 0 ? PARTLY : null
     } catch (error) {
-      await takeBack(back)
+      await takeBack(back, (met) => window.until(() => met(window.here(host, session).groups ?? [])))
       return readable(error)
     }
   }

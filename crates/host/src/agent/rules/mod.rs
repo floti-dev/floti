@@ -275,7 +275,7 @@ fn decide_path(
         match &path {
             Some(path) => folders
                 .pattern(pattern)
-                .map_or(lenient, |pattern| pattern.matches(path)),
+                .map_or(lenient, |pattern| folders.names(&pattern, path, lenient)),
             None => pattern == "**" || lenient,
         }
     });

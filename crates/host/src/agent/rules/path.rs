@@ -258,16 +258,15 @@ impl SessionFolders {
     /// when it cannot be placed: a relative path with no folder to take it
     /// from, a drive-relative path on another drive, a device path, a NUL,
     /// or on Windows a short name (`PROGRA~1`), which may stand for any long
-    /// name.
+    /// name. One in the path of a session's own folder is that folder's
+    /// spelling, as in a `TEMP` of `C:\Users\SOMEON~1\...`, so a path in the
+    /// folder is placed as a relative one is.
     pub(super) fn resolve_from(&self, path: &str, folder: Option<&Absolute>) -> Option<Absolute> {
         let (start, rest) = start(self.style, path)?;
-        if self.style == PathStyle::Windows
+        let shortened = self.style == PathStyle::Windows
             && rest
                 .split(|c| self.style.is_separator(c))
-                .any(is_short_name)
-        {
-            return None;
-        }
+                .any(is_short_name);
         let base = match start {
             Start::Root(root) => Absolute {
                 root,
@@ -281,7 +280,28 @@ impl SessionFolders {
             Start::DriveRelative(drive) => folder.filter(|f| f.root == drive)?.clone(),
             Start::Relative => folder?.clone(),
         };
-        push_names(self.style, base, rest)
+        push_names(self.style, base, rest).filter(|path| !shortened || self.spells(path))
+    }
+
+    /// Whether `path` is in one of the session's folders, with no short name
+    /// but those the folder is spelled with.
+    fn spells(&self, path: &Absolute) -> bool {
+        self.resolved_additional
+            .iter()
+            .chain([&self.resolved_working, &self.resolved_home])
+            .any(|folder| {
+                path.is_within(folder)
+                    && !path.names[folder.names.len()..]
+                        .iter()
+                        .any(|name| is_short_name(name))
+            })
+    }
+
+    /// Whether `path` is one `pattern` names. A `lenient` answer counts a
+    /// path that only might be: a short name in it may stand for the long
+    /// one the pattern has.
+    pub(super) fn names(&self, pattern: &PathPattern, path: &Absolute, lenient: bool) -> bool {
+        pattern.matches(path, lenient && self.style == PathStyle::Windows)
     }
 
     /// Whether `path` is inside the working folder or another of the
@@ -346,6 +366,23 @@ fn is_short_name(name: &str) -> bool {
     name.split('~')
         .skip(1)
         .any(|after| after.starts_with(|c: char| c.is_ascii_digit()))
+}
+
+/// Whether Windows might have made `short` for the file `long`, both folded.
+/// It keeps the first letters without dots and spaces: six of them, or two
+/// before a hash where many names share those. A letter it cannot keep
+/// becomes `_`, or another in the machine's code page.
+fn may_shorten(short: &str, long: &str) -> bool {
+    let Some((stem, _)) = short.split_once('~').filter(|_| is_short_name(short)) else {
+        return false;
+    };
+    let kept = long.chars().filter(|c| !matches!(c, '.' | ' '));
+    !long.is_ascii()
+        || stem
+            .chars()
+            .zip(kept)
+            .take(2)
+            .all(|(s, l)| s == '_' || s == l)
 }
 
 fn absolute_folder(style: PathStyle, path: &str) -> Option<Absolute> {
@@ -467,17 +504,19 @@ fn glob_segments(
 }
 
 impl PathPattern {
-    pub(super) fn matches(&self, path: &Absolute) -> bool {
+    /// `short_names`: whether a short name counts as each long one it might
+    /// stand for.
+    fn matches(&self, path: &Absolute, short_names: bool) -> bool {
         match self {
             Self::Everything => true,
             Self::Under { root, segments } => {
-                *root == path.root && segments_match(segments, &path.names)
+                *root == path.root && segments_match(segments, &path.names, short_names)
             }
         }
     }
 }
 
-fn segments_match(segments: &[Segment], names: &[String]) -> bool {
+fn segments_match(segments: &[Segment], names: &[String], short_names: bool) -> bool {
     // reachable[j]: the segments so far can consume exactly names[..j].
     let mut reachable = vec![false; names.len() + 1];
     reachable[0] = true;
@@ -490,15 +529,16 @@ fn segments_match(segments: &[Segment], names: &[String]) -> bool {
             match segment {
                 Segment::AnyDepth => next[j..].iter_mut().for_each(|r| *r = true),
                 Segment::Name(name) => {
-                    if names.get(j) == Some(name) {
+                    if names.get(j).is_some_and(|there| {
+                        there == name || (short_names && may_shorten(there, name))
+                    }) {
                         next[j + 1] = true;
                     }
                 }
                 Segment::Glob(glob) => {
-                    if names
-                        .get(j)
-                        .is_some_and(|name| glob_match(glob, name, true))
-                    {
+                    if names.get(j).is_some_and(|name| {
+                        glob_match(glob, name, true) || (short_names && is_short_name(name))
+                    }) {
                         next[j + 1] = true;
                     }
                 }
@@ -565,7 +605,7 @@ mod tests {
 
     fn matches(folders: &SessionFolders, pattern: &str, path: &str) -> bool {
         let pattern = folders.pattern(pattern).unwrap();
-        pattern.matches(&folders.resolve(path).unwrap())
+        folders.names(&pattern, &folders.resolve(path).unwrap(), false)
     }
 
     #[test]

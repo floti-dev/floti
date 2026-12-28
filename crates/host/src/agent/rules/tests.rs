@@ -710,6 +710,43 @@ deny: read(~\.ssh\**), write(C:\Windows\**)",
 }
 
 #[test]
+fn a_session_folder_with_a_short_name_in_its_path_is_placed() {
+    let folder = r"C:\Users\RUNNER~1\Temp\my app";
+    let f = SessionFolders::new(
+        PathStyle::Windows,
+        folder,
+        Vec::new(),
+        r"C:\Users\runneradmin",
+    )
+    .unwrap();
+    let set = rules(
+        r"allow: write(C:\Users\runneradmin\Temp\**)
+deny: read(.env), read(C:\Users\runneradmin\Temp\my app\keys\**), read(C:\Windows\**)
+deny: read(D:\**), read(~\.ssh\**)",
+    );
+    let decide = |action: &Action| decide(&set, Manual, &f, action);
+    let inside = |name: &str| format!(r"{folder}\{name}");
+    for (path, decision) in [
+        ("a.rs", Allow),
+        (".env", Deny),
+        // The rule has the folder's long name.
+        (r"keys\a", Deny),
+        (r"sub\..\a.rs", Allow),
+        // A short name of what is in it may be any file.
+        ("ENV~1", Deny),
+        (r"KEYS~1\a", Deny),
+        (r"..\other", Deny),
+    ] {
+        assert_eq!(decide(&read(&inside(path))), decision, "{path}");
+    }
+    for (path, decision) in [("a.rs", Allow), (r"keys\a", Deny), (".env", Deny)] {
+        assert_eq!(decide(&read(path)), decision, "relative {path}");
+    }
+    // Only a deny or ask rule counts what a short name might stand for.
+    assert_eq!(decide(&write(&inside("a.rs"))), Ask);
+}
+
+#[test]
 fn a_path_rule_matches_where_the_path_lands() {
     let set = "allow: read(**), write(src/**)\ndeny: read(~/.ssh/**), write(~/.config/**)";
     let decide = |action: &Action| decide(&rules(set), Manual, &posix(), action);

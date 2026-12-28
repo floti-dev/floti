@@ -461,7 +461,7 @@ the same look.
   **Other…** at its end brings the search up. The arrows, a letter, Space and
   Enter open it, but for New session, where Enter starts; Escape closes it and
   not its dialog. The phone has the same rows in the sheet
-  (`packages/core/src/modelList.ts`). For several models (`ModelsPicker`) it
+  (`packages/core/src/models/modelList.ts`). For several models (`ModelsPicker`) it
   has no Default row, stays open while they are chosen, and the field shows
   the one chosen or how many.
 - **List in a field** (`ListWell`): a role's rules, a Pi extension. A field
