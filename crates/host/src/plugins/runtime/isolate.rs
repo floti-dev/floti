@@ -123,10 +123,8 @@ pub(super) fn run(spawn: Spawn) {
             logs.push(
                 &plugin,
                 PluginLogStream::Host,
-                "background script stopped".to_owned(),
+                format!("background script stopped: {error}"),
             );
-            // The script's own words, which may be anything it holds.
-            logs.push(&plugin, PluginLogStream::Err, error.clone());
             state.send_replace(WorkerState::Crashed(error.clone()));
             host.spawn(async move {
                 reporter.report(PluginBackgroundState::Crashed, Some(error));

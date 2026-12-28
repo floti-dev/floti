@@ -8115,7 +8115,10 @@ async fn a_parent_takes_back_a_queued_message_stops_a_turn_with_nothing_said_and
         "{late:?}"
     );
 
-    // Once a person has typed there, no stop key is pressed over them.
+    // Once a person has typed there, no stop key is pressed over them. The turn
+    // they type in is held: the end of one would spend what they typed.
+    world.give_a_held_turn(&parent, &worker, "tests").await;
+    world.until_busy(&worker).await;
     let mut person = world.client().await;
     person.attach(1, worker.id()).await;
     person.type_into(1, b"half a line").await;
