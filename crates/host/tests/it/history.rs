@@ -15,19 +15,20 @@ use floti_host::agent::AgentBackend;
 use floti_host::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
 use floti_host::history::archive;
 use floti_host::platform::process_tree::Native as NativeTree;
-use floti_host::server::HostConfig;
+use floti_host::server::{HostConfig, HostRun};
 use floti_host::testkit::{
-    FakeAntigravity, FakeCodex, FakePi, PATIENCE, RunningHost, TestClient, TestDirs,
+    FakeAntigravity, FakeCodex, FakePi, PATIENCE, RunningHost, TestClient, TestDirs, floti_exe,
 };
 use floti_protocol::channel::from_payload;
 use floti_protocol::channels::host::{HostStop, HostStopReason, HostStopRequest};
 use floti_protocol::channels::sessions::{
-    ArchiveChanged, ArchiveConversation, ArchiveSessionState, ArchiveStats, HistoryChanged,
-    HistoryPage, HistoryProjects, HistoryPrompts, HistoryQuery, HistoryRefresh, HistoryRename,
-    HistoryResume, HistorySessionRef, HistorySessions, HistorySummary, HostSessionKey,
-    ReadArchiveStats, ReadHistorySummary, RenameHistorySessionRequest, RestoreSessionsRequest,
-    ResumeSessionRequest, SessionCommands, SessionList, SessionRestorable, SessionRestore,
-    SessionStart, SessionToRestore, StartSessionRequest,
+    ArchiveChanged, ArchiveConversation, ArchiveSessionState, ArchiveStats, BlockBody,
+    ConversationSnapshot, HistoryChanged, HistoryPage, HistoryProjects, HistoryPrompts,
+    HistoryQuery, HistoryRefresh, HistoryRename, HistoryResume, HistorySessionRef, HistorySessions,
+    HistorySummary, HostSessionKey, ReadArchiveStats, ReadHistorySummary,
+    RenameHistorySessionRequest, RestoreSessionsRequest, ResumeSessionRequest, SessionCommands,
+    SessionConversation, SessionList, SessionRestorable, SessionRestore, SessionStart,
+    SessionToRestore, StartSessionRequest,
 };
 use floti_protocol::{BackendId, EventChannel, Message, Payload};
 use serde_json::{Value, json};
@@ -1541,6 +1542,13 @@ async fn start_pi(client: &mut TestClient, pi: &FakePi, project: &Path) -> u64 {
     session.id
 }
 
+/// Has Pi keep `project`'s conversations in a folder of the project's own.
+fn keeps_its_own_conversations(project: &Path) {
+    std::fs::create_dir_all(project.join(".pi")).unwrap();
+    let settings = json!({ "sessionDir": "talks" });
+    std::fs::write(project.join(".pi/settings.json"), settings.to_string()).unwrap();
+}
+
 /// The value after `flag` on a fake run's command line.
 fn after<'a>(log: &'a Value, flag: &str) -> Option<&'a str> {
     let argv = words(log);
@@ -1680,6 +1688,7 @@ async fn a_pi_session_stopped_for_an_update_is_restored_with_its_conversation() 
     let world = Claude::new();
     let pi = FakePi::install(&world.dirs);
     let project = resolved(&world.project("alpha"));
+    keeps_its_own_conversations(&project);
     let config = with_pi(&world, &pi);
     let endpoint = config.endpoint.clone();
     let host = RunningHost::start(config);
@@ -1729,5 +1738,75 @@ async fn a_pi_session_stopped_for_an_update_is_restored_with_its_conversation() 
     let again = pi_log(&pi, |log| log["resumed"] == true && is_flotis(log)).await;
     assert_eq!(again["conversation"], conversation.as_str());
     assert_eq!(resolved(Path::new(again["cwd"].as_str().unwrap())), project);
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pi_conversation_in_its_projects_own_folder_is_found_by_every_later_host() {
+    let world = Claude::new();
+    let pi = FakePi::install(&world.dirs);
+    let project = resolved(&world.project("alpha"));
+    keeps_its_own_conversations(&project);
+    let start_host = || {
+        RunningHost::start(HostConfig {
+            run: HostRun {
+                keeper: floti_exe(),
+                ..HostRun::default()
+            },
+            endpoint: world.dirs.floti_endpoint(),
+            ..with_pi(&world, &pi)
+        })
+    };
+    let endpoint = world.dirs.floti_endpoint();
+    let host = start_host();
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    let id = start_pi(&mut client, &pi, &project).await;
+    client.type_into(2, b"plan the release\r").await;
+    let first = pi_log(&pi, |log| {
+        log["sessionFile"]
+            .as_str()
+            .and_then(|file| std::fs::read_to_string(file).ok())
+            .is_some_and(|text| text.contains("Noted: plan the release"))
+    })
+    .await;
+    let file = PathBuf::from(first["sessionFile"].as_str().unwrap());
+    assert_eq!(resolved(file.parent().unwrap()), project.join("talks"));
+    TestClient::restart_frame(&endpoint, true).await;
+    assert_eq!(host.stopped().await, HostStopReason::Restart);
+    drop(client);
+
+    // The session went on in the keeper, and its chat with it.
+    let host = start_host();
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    let key = HostSessionKey {
+        host_session_id: id,
+    };
+    let chat: ConversationSnapshot =
+        snapshot(client.subscribe_keyed::<SessionConversation>(5, &key).await);
+    assert!(
+        chat.blocks.iter().any(|block| matches!(
+            &block.body,
+            BlockBody::User { text, .. } if text == "plan the release"
+        )),
+        "{chat:?}"
+    );
+    host.stop(HostStopReason::Stop).await;
+
+    let host = start_host();
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    let conversation = first["conversation"].as_str().unwrap().to_owned();
+    let resumed = client
+        .request::<HistoryResume>(&ResumeSessionRequest {
+            session_id: conversation.clone(),
+            agent: None,
+            session: None,
+            cols: 80,
+            rows: 24,
+        })
+        .await
+        .expect("resume from history");
+    assert_eq!(resumed.session.conversation_id, Some(conversation));
+    let again = pi_log(&pi, |log| log["resumed"] == true).await;
+    assert_eq!(again["sessionFile"], first["sessionFile"]);
     host.stop(HostStopReason::Stop).await;
 }

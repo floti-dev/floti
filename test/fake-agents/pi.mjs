@@ -67,7 +67,8 @@
 //   /compact     puts a summary in place of what was said
 //   /tree        goes back to before the last prompt: what is said next is on
 //                another way, and what was said since stays in the file
-//   /wait        a turn in which an extension asks the person
+//   /wait [two]  a turn in which an extension asks the person, or asks twice at
+//                once. Floti is not told what for.
 //   /act <kind> <target>  one of its tools as its model would call it:
 //                `read`, `write`, `edit` (of what `write` wrote), `run <command
 //                line>` (bash) or `fetch <address>` (`web_fetch`, a tool some
@@ -657,15 +658,16 @@ async function loadExtensions() {
 /** The dialog that is open: `pressed(key)` answers whether it took the key. */
 let dialog = null
 
-/** Opens a dialog, Yes over No, and answers what was chosen. */
+/** Opens a dialog, Yes over No, over the one that is open, and answers what was chosen. */
 function choose(title, message) {
   out(`\r\n${title}\r\n${message.replaceAll('\n', '\r\n')}\r\n > Yes\r\n   No`)
   return new Promise((chosen) => {
     let yes = true
+    const under = dialog
     dialog = (key) => {
       if (key === 'down' || key === 'up') yes = key === 'up'
       else if (['\r', 'y', 'n', 'escape'].includes(key)) {
-        dialog = null
+        dialog = under
         log.answers.push(key)
         saveLog()
         out('\r\n')
@@ -675,10 +677,14 @@ function choose(title, message) {
   })
 }
 
-/** `ctx.ui.confirm`, which the extensions and the terminal are told of. */
+/** How many dialogs are open. */
+let dialogs = 0
+
+/** `ctx.ui.confirm`. The extensions and the terminal are told of the first that opens and the last that closes. */
 async function confirm(title, message, { signal } = {}) {
   if (signal?.aborted) return false
-  await emit('ui_prompt_start', { kind: 'confirm' })
+  dialogs += 1
+  if (dialogs === 1) await emit('ui_prompt_start', { kind: 'confirm' })
   if (calling !== null) {
     calling.asked = true
     saveLog()
@@ -686,6 +692,8 @@ async function confirm(title, message, { signal } = {}) {
   const chosen = choose(title, message)
   report(['state=blocked', 'kind=permission'], title)
   const yes = await chosen
+  dialogs -= 1
+  if (dialogs > 0) return yes
   if (inTurn) report(['state=working'])
   await emit('ui_prompt_end', { kind: 'confirm' })
   return yes
@@ -1101,11 +1109,14 @@ async function run(line) {
       await emit('session_tree')
       return done('Navigated.')
     }
-    case '/wait':
+    case '/wait': {
       await turnBegan(line)
-      answer((await confirm('Run this command?', 'make')) ? 'Allowed.' : 'Denied.')
+      const asked = [confirm('Run this command?', 'make')]
+      if (arg === 'two') asked.push(confirm('Run this command?', 'other-tool'))
+      answer((await Promise.all(asked)).every(Boolean) ? 'Allowed.' : 'Denied.')
       recordText('Done.')
       return turnEnded()
+    }
     case '/act':
       return act(line, rest)
     case '/mcp':

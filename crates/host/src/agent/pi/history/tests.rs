@@ -146,6 +146,33 @@ fn a_conversation_that_went_back_has_the_way_it_took_and_the_name_it_was_given()
     assert!(!found.conversation.title_fallback);
 }
 
+/// `sessions` told that Floti's sessions ran in `folders`, and that their
+/// conversations were in `records`.
+fn knows(sessions: &Sessions, folders: &[PathBuf], records: &[PathBuf]) {
+    let known = Whereabouts {
+        folders: folders.to_vec(),
+        records: records.to_vec(),
+    };
+    sessions.use_whereabouts(Arc::new(move || Ok(known.clone())));
+}
+
+#[test]
+fn a_conversation_is_not_gone_while_the_projects_are_not_known() {
+    let dirs = TestDirs::new();
+    let fake = FakePi::install(&dirs);
+    let of_fake = sessions(&fake);
+    of_fake.use_whereabouts(Arc::new(|| {
+        Err(Error::path(
+            "read",
+            Path::new("floti.db"),
+            std::io::Error::other("it is locked"),
+        ))
+    }));
+    assert!(of_fake.records(ID).is_err());
+    assert!(of_fake.conversations().is_err());
+    assert!(of_fake.transcript(ID).is_err());
+}
+
 #[test]
 fn conversations_are_found_wherever_pi_was_told_to_keep_them() {
     let dirs = TestDirs::new();
@@ -191,7 +218,7 @@ fn conversations_are_found_wherever_pi_was_told_to_keep_them() {
         [kept.join("release.jsonl")]
     );
 
-    // A project's own, once a session is launched there.
+    // A project's own, once Floti knows the project.
     let project = dirs.folder("a project");
     std::fs::create_dir_all(project.join(".pi")).unwrap();
     std::fs::write(
@@ -201,8 +228,22 @@ fn conversations_are_found_wherever_pi_was_told_to_keep_them() {
     .unwrap();
     write(project.join("talks").join(named("third")), "third", "three");
     assert_eq!(ids(&of_fake).len(), 2);
-    of_fake.launched_in(&project);
+    knows(&of_fake, std::slice::from_ref(&project), &[]);
     assert_eq!(ids(&of_fake), [ID, OTHER, "third"]);
+
+    // A relative path of the user's is one in each project without its own.
+    let plain = dirs.folder("plain");
+    fake.write("settings.json", r#"{ "sessionDir": "mine" }"#);
+    write(plain.join("mine").join(named("fourth")), "fourth", "four");
+    write(project.join("mine").join(named("fifth")), "fifth", "five");
+    let relative = sessions(&fake);
+    knows(&relative, &[project.clone(), plain], &[]);
+    assert_eq!(ids(&relative), [ID, "fourth", "third"]);
+
+    // Where one was last found, whatever the settings say now.
+    let moved = sessions(&fake);
+    knows(&moved, &[], &[kept.join("release.jsonl")]);
+    assert_eq!(ids(&moved), [ID, OTHER]);
 
     // The variable comes before every setting.
     let mut settings = fake.settings();
@@ -211,7 +252,7 @@ fn conversations_are_found_wherever_pi_was_told_to_keep_them() {
         .env
         .push((OsString::from(PI_SESSION_DIR), given.clone().into()));
     let told = Sessions::new(&settings);
-    told.launched_in(&project);
+    knows(&told, &[project], &[]);
     assert_eq!(told.root(), given);
     assert_eq!(ids(&told), [ID]);
 }

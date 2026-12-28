@@ -611,6 +611,8 @@ impl Host {
         // on threads of its own: nothing the host serves waits for it.
         for backend in &backends {
             backend.read_choices_ahead();
+            let (file, id) = (store.file().to_owned(), backend.id().clone());
+            backend.use_whereabouts(Arc::new(move || crate::history::whereabouts(&file, &id)));
         }
         let identity = Arc::new(Identity {
             protocol: host_protocol(&folders.data),

@@ -301,7 +301,7 @@ fn tokens_of(usage: &Value) -> Option<u64> {
 
 /// What a call of the tool `name` that went well changed in a file. `None`
 /// for a tool that changes none.
-fn edited(name: &str, arguments: &Value, details: Option<&Value>) -> Option<FileEdit> {
+pub(super) fn edited(name: &str, arguments: &Value, details: Option<&Value>) -> Option<FileEdit> {
     let path = text(arguments, "path")?;
     match name {
         "edit" => {

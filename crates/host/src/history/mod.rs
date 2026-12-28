@@ -20,13 +20,13 @@ pub mod index;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Deref;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use floti_protocol::BackendId;
 use floti_protocol::channels::sessions::{ArchiveRole, ArchiveStats, HistorySummary};
 use rusqlite::{Connection, params};
 
-use crate::agent::HistorySource;
+use crate::agent::{HistorySource, Whereabouts};
 use crate::conversation::without_path;
 use crate::store::Store;
 use crate::{Error, Result};
@@ -118,6 +118,34 @@ impl<'b> Launched<'b> {
             .as_ref()
             .and_then(|folders| folders.get(&id.to_lowercase()).cloned()))
     }
+}
+
+/// Where sessions ran and `backend`'s conversations are, by the store in
+/// `file`, read on a connection of its own.
+pub fn whereabouts(file: &Path, backend: &BackendId) -> Result<Whereabouts> {
+    let read = |what, query: &str, params: &[&dyn rusqlite::ToSql]| {
+        let conn = crate::store::reader(file)?;
+        let mut statement = conn.prepare(query).map_err(sql(what))?;
+        statement
+            .query_map(params, |row| row.get::<_, String>(0))
+            .and_then(|rows| rows.map(|row| row.map(PathBuf::from)).collect())
+            .map_err(sql(what))
+    };
+    Ok(Whereabouts {
+        folders: read(
+            "read the folders sessions ran in",
+            "SELECT cwd FROM sessions WHERE cwd <> ''
+             UNION SELECT project FROM history_sessions WHERE project <> ''
+             UNION SELECT path FROM projects",
+            &[],
+        )?,
+        records: read(
+            "read the files conversations are in",
+            "SELECT transcript_file FROM history_sessions
+             WHERE backend = ?1 AND transcript_file IS NOT NULL",
+            &[&backend.as_str()],
+        )?,
+    })
 }
 
 /// `backend`'s conversations the index lists under no known folder

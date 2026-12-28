@@ -1471,7 +1471,9 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   (`agent/pi/extension/floti.ts`, given with `-e`), as `floti hook pi`: before
   every tool call, and as a session starts, works, waits at a dialog, settles
   and ends. A refusal stops the call with its reason, and an ask is Pi's own
-  `confirm`, refused where Pi has no dialog. A hook that is missing, fails,
+  `confirm`, refused where Pi has no dialog. The hook is told as that dialog
+  opens and closes, so a client is shown it and can answer it; another
+  extension's is answered in the terminal. A hook that is missing, fails,
   prints nothing it knows or takes 30 s is an ask, or a refusal in Don't ask.
   The record it leaves also names the session's file. The extension registers
   Floti's tool families with `pi.registerMcpServer`, and answers Pi's question
@@ -1509,7 +1511,9 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   - Conversations are its session files, `<time>_<id>.jsonl`, which are there
     from the first message on. They are looked for in `sessions` in its folder
     and wherever `PI_CODING_AGENT_SESSION_DIR` or `sessionDir` in the user's
-    settings, or those of a project launched in, says (`history.rs`). A file
+    settings, or those of a project Floti knows, says, and where they were
+    last found (`history.rs`). The projects are read from the host's rows at
+    each look, so a host that has just started finds them too. A file
     is a tree of entries, and the conversation the way to the last one
     (`entries.rs`), which History, the archive and the chat (`live.rs`) read
     alike.

@@ -81,8 +81,8 @@ use super::{
     AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Conversation, Delivery,
     EventFormat, ExecutableFixes, ExecutableSetup, HistorySource, HookBinding, HookCommand, Launch,
     LaunchFolder, LaunchRequest, LaunchSpec, Permissions, PictureInput, PortableDelivery,
-    Registration, ResumeRequest, Resumer, SignIn, SignInCheck, StatusOrigin, TestedVersions,
-    ToolRule, Transcript, Version,
+    PromptKeys, Registration, ResumeRequest, Resumer, SignIn, SignInCheck, StatusOrigin,
+    TestedVersions, ToolRule, Transcript, Version, WhereaboutsRead,
 };
 use crate::agent_config::EffectiveInput;
 use crate::platform::command_shell::ShellFamily;
@@ -122,6 +122,18 @@ pub const INSTRUCTIONS_FILE: &str = "instructions.md";
 /// What a person adds to Pi's instructions, in a project's `.pi` or in Pi's
 /// folder.
 const APPEND_FILE: &str = "APPEND_SYSTEM.md";
+
+/// What answers the dialog of Floti's extension, the same for every tool: Yes
+/// is over No and highlighted, so Enter allows the one call, and Escape
+/// denies it. The dialog takes keys from the moment Pi says that it waits,
+/// whatever was typed before.
+const PROMPT_KEYS: PromptKeys = PromptKeys {
+    allow_once: b"\r",
+    deny: b"\x1b",
+    tools: &["*"],
+    drawn_within: Duration::ZERO,
+    held_after_input: Duration::ZERO,
+};
 
 /// How long to wait between the end of a paste and the submit key: a chosen
 /// default, as Claude Code's is.
@@ -457,7 +469,6 @@ impl PiBackend {
                     .then(|| folder.path().join(shipped_skills::artifacts_folder())),
             )
             .collect();
-        self.sessions.launched_in(cwd);
         // Pi takes a file that is not there for a new conversation, without a
         // word, so it is looked for first.
         let record = reopened
@@ -753,19 +764,23 @@ impl AgentBackend for PiBackend {
     /// not taken yet, back into Pi's editor, where the next text joins it:
     /// only a person enters anything then, as Floti waits for the turn's end,
     /// and it is left to them. Ctrl+C would clear it, and quits Pi when
-    /// pressed twice in half a second, so it is never sent. Its prompts are
-    /// answered in its terminal. A picture is a path in the message, which Pi
-    /// opens with its `read` tool.
+    /// pressed twice in half a second, so it is never sent. A picture is a
+    /// path in the message, which Pi opens with its `read` tool.
     fn input(&self) -> Option<AgentInput> {
         Some(
             AgentInput::bracketed(b"\r", Some(b"\x1b"), INPUT_PAUSE, TURN_SHOWS_WITHIN)
                 .with_commands('/')
-                .taking_pictures(PictureInput::Named),
+                .taking_pictures(PictureInput::Named)
+                .answering(Some(&PROMPT_KEYS)),
         )
     }
 
     fn workspace(&self) -> WorkspaceSupport {
         workspace_support()
+    }
+
+    fn use_whereabouts(&self, read: Arc<WhereaboutsRead>) {
+        self.sessions.use_whereabouts(read);
     }
 }
 

@@ -110,11 +110,27 @@ export default function floti(pi: PiApi): void {
     return ran
   }
 
-  /** Asks the person in Pi's own dialog, one at a time. */
+  /**
+   * Asks the person in Pi's own dialog, one at a time. The hook is told of each
+   * as it opens and closes, so that a client can be shown it: but not of one
+   * that says what Floti could not check, which only the dialog shows.
+   */
   const ask = (event: PiEvent, ctx: PiContext, problem?: string): Promise<boolean> => {
-    const asked = dialogs.then(() =>
-      ctx.ui.confirm(titleOf(event), messageOf(event, problem), ctx.signal ? { signal: ctx.signal } : {})
-    )
+    const tell = (type: string): void => {
+      if (problem === undefined) void hook({ type }, ctx, { toolName: event.toolName, input: event.input })
+    }
+    const asked = dialogs.then(async () => {
+      tell('ask_start')
+      try {
+        return await ctx.ui.confirm(
+          titleOf(event),
+          messageOf(event, problem),
+          ctx.signal ? { signal: ctx.signal } : {}
+        )
+      } finally {
+        tell('ask_end')
+      }
+    })
     dialogs = asked.catch(() => undefined)
     return asked
   }

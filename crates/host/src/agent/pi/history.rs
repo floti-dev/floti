@@ -4,9 +4,10 @@
 //! from its first message on. Pi keeps it in a folder named for the session's
 //! own (`~/.pi/agent/sessions/--<folder>--`), or directly in the folder that
 //! `PI_CODING_AGENT_SESSION_DIR` names, or `sessionDir` in the user's settings
-//! or the project's. All of these are looked in: a setting may have changed
-//! since a conversation was held. A project's is known once a session was
-//! launched there.
+//! or the project's. All of these are looked in, and the folders its
+//! conversations were last found in: a setting may have changed since one was
+//! held. The projects are those Floti knows ([`Whereabouts`]), and their
+//! settings are read at each look, so nothing has to be remembered.
 //!
 //! A read is bounded: lines are streamed, and one past
 //! [`lines::MAX_LINE`] is passed over.
@@ -14,7 +15,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::SystemTime;
 
 use floti_protocol::channels::sessions::{ArchiveMessage, ArchiveRole};
@@ -26,7 +27,7 @@ use super::{PI_SESSION_DIR, PiSettings, in_home, models};
 use crate::agent::codex::lines::{self, Encoding};
 use crate::agent::live::{LineAt, parse_line};
 use crate::agent::transcript::session_title_from;
-use crate::agent::{Conversation, Transcript};
+use crate::agent::{Conversation, Transcript, Whereabouts, WhereaboutsRead};
 use crate::conversation::without_path;
 use crate::{Error, Result};
 
@@ -46,8 +47,7 @@ pub(super) struct Sessions {
     agent_dir: PathBuf,
     /// What `PI_CODING_AGENT_SESSION_DIR` names.
     given: Option<PathBuf>,
-    /// The folders the settings of the projects launched in name.
-    projects: Mutex<BTreeSet<PathBuf>>,
+    whereabouts: OnceLock<Arc<WhereaboutsRead>>,
     seen: Mutex<Seen>,
 }
 
@@ -55,6 +55,14 @@ pub(super) struct Sessions {
 #[serde(default, rename_all = "camelCase")]
 struct RawSettings {
     session_dir: Option<String>,
+}
+
+/// What a look at every folder found.
+struct Listed {
+    /// Each session file with its conversation's id.
+    files: Vec<(String, PathBuf)>,
+    /// Why a folder could not be looked in.
+    unread: Option<Error>,
 }
 
 impl Sessions {
@@ -68,7 +76,7 @@ impl Sessions {
             home: settings.home.clone(),
             agent_dir: settings.agent_dir.clone(),
             given,
-            projects: Mutex::default(),
+            whereabouts: OnceLock::new(),
             seen: Mutex::default(),
         }
     }
@@ -90,39 +98,62 @@ impl Sessions {
             .unwrap_or_else(|| self.agent_dir.join("sessions"))
     }
 
-    /// A session starts in `cwd`, whose project may name a folder of its own.
-    pub fn launched_in(&self, cwd: &Path) {
-        if self.given.is_some() {
-            return;
-        }
-        let set = self
-            .set_in(&cwd.join(".pi").join("settings.json"))
-            .or_else(|| self.set_in(&self.agent_dir.join("settings.json")));
-        if let Some(dir) = set {
-            let mut projects = self.projects.lock().unwrap_or_else(PoisonError::into_inner);
-            projects.insert(cwd.join(dir));
-        }
+    pub fn use_whereabouts(&self, read: Arc<WhereaboutsRead>) {
+        let _ = self.whereabouts.set(read);
     }
 
-    /// Every session file with its conversation's id, and why a folder could
-    /// not be listed.
-    fn files(&self) -> (Vec<(String, PathBuf)>, Option<Error>) {
+    /// The folders the projects of `folders` have their conversations in, by
+    /// their own settings or a relative path in the user's. Settings that are
+    /// there and cannot be read are told in `unread`.
+    fn of_projects(&self, folders: &[PathBuf], unread: &mut Option<Error>) -> Vec<PathBuf> {
+        let users = self
+            .set_in(&self.agent_dir.join("settings.json"))
+            .filter(|dir| dir.is_relative());
+        let set = folders.iter().filter_map(|folder| {
+            let settings = folder.join(".pi").join("settings.json");
+            match std::fs::File::open(&settings) {
+                Ok(_) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
+                    unread.get_or_insert(Error::path("read", &settings, err));
+                }
+                Err(_) => return Some(folder.join(users.as_ref()?)),
+            }
+            let dir = self.set_in(&settings).or_else(|| users.clone())?;
+            Some(folder.join(dir))
+        });
+        set.collect()
+    }
+
+    /// Every session file.
+    ///
+    /// # Errors
+    ///
+    /// Which projects there are could not be read.
+    fn files(&self) -> Result<Listed> {
         let mut roots = vec![self.root(), self.agent_dir.join("sessions")];
-        let projects = self.projects.lock().unwrap_or_else(PoisonError::into_inner);
-        roots.extend(projects.iter().cloned());
-        drop(projects);
         let mut files = Vec::new();
         let mut unread = None;
+        if let Some(read) = self.whereabouts.get() {
+            let Whereabouts { folders, records } = read()?;
+            // The variable is over every setting.
+            if self.given.is_none() {
+                roots.extend(self.of_projects(&folders, &mut unread));
+            }
+            let kept = records.iter().filter_map(|file| file.parent());
+            roots.extend(kept.map(Path::to_path_buf));
+        }
         let mut seen = BTreeSet::new();
         for root in roots {
             if !seen.insert(root.clone()) {
                 continue;
             }
             for folder in list(&root, &mut files, &mut unread) {
-                list(&folder, &mut files, &mut unread);
+                if seen.insert(folder.clone()) {
+                    list(&folder, &mut files, &mut unread);
+                }
             }
         }
-        (files, unread)
+        Ok(Listed { files, unread })
     }
 
     /// The files conversation `id` is kept in.
@@ -131,7 +162,7 @@ impl Sessions {
     ///
     /// None was found, and a folder it could be in cannot be read.
     pub fn records(&self, id: &str) -> Result<Vec<PathBuf>> {
-        let (files, unread) = self.files();
+        let Listed { files, unread } = self.files()?;
         let found: Vec<PathBuf> = files
             .into_iter()
             .filter(|(of, _)| of.eq_ignore_ascii_case(id))
@@ -155,7 +186,7 @@ impl Sessions {
     ///
     /// There is none, and a folder they could be in cannot be read.
     pub fn conversations(&self) -> Result<Vec<Conversation>> {
-        let (files, unread) = self.files();
+        let Listed { files, unread } = self.files()?;
         if let Some(err) = unread.filter(|_| files.is_empty()) {
             return Err(err);
         }
@@ -199,7 +230,22 @@ impl Sessions {
     /// Conversation `id`'s messages, or `None` where it has no file that can
     /// be read.
     pub fn transcript(&self, id: &str) -> Result<Option<Transcript>> {
-        Ok(self.record(id)?.and_then(|file| read(id, &file)))
+        // A pass lists every folder first, and then asks for each one.
+        let listed = self
+            .seen()
+            .iter()
+            .filter(|(file, (_, one))| {
+                one.as_ref()
+                    .is_some_and(|one| one.id.eq_ignore_ascii_case(id))
+                    && file.is_file()
+            })
+            .max_by_key(|(_, ((len, modified), _))| (*modified, *len))
+            .map(|(file, _)| file.clone());
+        let file = match listed {
+            Some(file) => Some(file),
+            None => self.record(id)?,
+        };
+        Ok(file.and_then(|file| read(id, &file)))
     }
 }
 
