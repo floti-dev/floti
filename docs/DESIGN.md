@@ -392,6 +392,7 @@ the same look.
 | Icon button | `IconButton` (`iconButtonClass`) | an action with an icon everybody knows; `md` in a header, `sm` in a strip, `row` in a row or a bar, `xs` in a tree; `aria-pressed` for a toggle, `open` while its menu is up |
 | Choice of two to four | `Segmented` (`SEGMENT_ON`, `SEGMENT_OFF`) | all the answers fit side by side |
 | Choice of more | `Select` in Settings, `Picker` elsewhere, `Menu` where the list leaves its pane | one of a list |
+| A model | `ModelPicker` | wherever one is chosen: New session, a profile, a role |
 | On or off, at once | `Switch` | a setting that takes effect as it is pressed |
 | On or off, with others | `Checkbox`, `CheckRow` | a set of ticks, or an answer sent with a form |
 | A line of text | `TextInput` in a `Field` (`FIELD`, `FIELD_LABEL`) | with its label over it, and its hint or error under it |
@@ -449,6 +450,17 @@ the same look.
   role files that cannot be loaded, whose second line is `danger`. The list is DOM in the top layer, so it no longer paints
   over a web page's native view - which is fine for a select inside a pane,
   whose list opens in that pane.
+- **Model picker** (`ModelPicker`): a select's field, whose list is a `popup`
+  of our own, since it is searched. Default comes first, then **Favorites**, each
+  with its provider at the right, then a group for each provider under a
+  section label, its models without the provider's part of their id. The search
+  at the top finds by every word typed, and its last row, "Use …", takes the
+  text as it is. The list keeps its height while it is searched. Up to eight
+  models of one provider are a plain list with no search and no groups, and
+  **Other…** at its end brings the search up. The arrows, a letter, Space and
+  Enter open it, but for New session, where Enter starts; Escape closes it and
+  not its dialog. The phone has the same rows in the sheet
+  (`packages/core/src/modelList.ts`).
 - **Menu** (`Menu.tsx`): a list that drops from a control or opens at the
   pointer - a panel's More, the rail's right-click, the tabs a row has no room for. A `popup` with 6px of padding; rows 32px, `text-body`, `fill` under the
   pointer or the keys, a tick column only where something is ticked. Arrows, Home and End,
@@ -876,7 +888,8 @@ screen. What agents read is written for them and is not held to this.
     under them says whose they are; each stays the person's to change, and
     picking another role changes only the untouched ones. Model and Effort sit
     beside Permissions for every start. A Program picker is drawn only while
-    the host has two or more programs, narrowed to the role's. The
+    the host has two or more programs, narrowed to the role's, on a line of its
+    own with Model beside it. The
     sentence says "as the research-lead role", every flag the role adds,
     that its instructions go in after the project's, and that it can start
     agents where it can; a role that works in a worktree names the

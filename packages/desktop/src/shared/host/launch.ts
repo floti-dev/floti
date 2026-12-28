@@ -54,6 +54,8 @@ export function installedBackends(
       id: backend.id,
       name: backend.name,
       models: [...backend.models],
+      ...(backend.modelProviders === undefined ? {} : { modelProviders: modelProviders(backend.modelProviders) }),
+      ...(backend.favoriteModels === undefined ? {} : { favoriteModels: [...backend.favoriteModels] }),
       efforts: [...backend.efforts],
       ...(Object.keys(backend.modelEfforts).length === 0 ? {} : { modelEfforts: modelEfforts(backend.modelEfforts) }),
       auto: backend.auto,
@@ -64,6 +66,13 @@ export function installedBackends(
 
 function isFound(present: readonly string[] | P.SetupStatus): present is readonly string[] {
   return Array.isArray(present)
+}
+
+/** Each model's provider, as the descriptor names them. */
+function modelProviders(byModel: NonNullable<P.BackendDescriptor['modelProviders']>): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [model, provider] of Object.entries(byModel)) if (provider !== undefined) out[model] = provider
+  return out
 }
 
 /** Each model's levels, as the descriptor lists them. */

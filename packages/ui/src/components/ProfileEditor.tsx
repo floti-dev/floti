@@ -25,6 +25,7 @@ import { Checkbox } from './Checkbox'
 import { DialogFooter, DialogHeader } from './DialogParts'
 import { FIELD, FIELD_LABEL } from './Field'
 import { CaretIcon, FlotiMarkIcon } from './icons'
+import { ModelPicker } from './ModelPicker'
 import { Overlay } from './Overlay'
 
 /**
@@ -316,7 +317,7 @@ export function ProfileEditor({
     return [...selected, ...matching]
   }, [projects, filter, overlays, access])
 
-  const model = entryFor(models, chosen) ?? ''
+  const model = entryFor(models, chosen)?.trim() || null
   const effort: string = entryFor(efforts, chosen) ?? ''
   const setEffort = (next: string): void =>
     setEfforts((current) => withEntry(current, chosen, next === '' ? null : (next as EffortLevel)))
@@ -324,13 +325,12 @@ export function ProfileEditor({
   // opening the form would move the profile off it.
   const withSaved = <T extends string>(listed: readonly T[], saved: string): readonly string[] =>
     saved !== '' && !listed.includes(saved as T) ? [...listed, saved] : listed
-  const modelChoices = withSaved(descriptor?.models ?? [], model)
-  const effortChoices = withSaved(effortsOf(descriptor, model.trim() || null), effort)
+  const effortChoices = withSaved(effortsOf(descriptor, model), effort)
   // A model that lacks the level picked shows Default, rather than a level
   // the launch would be refused.
-  const chooseModel = (next: string): void => {
-    setModels((current) => withEntry(current, chosen, next.trim() || null))
-    if (effort !== '' && descriptor !== null && !effortsOf(descriptor, next.trim() || null).includes(effort)) {
+  const chooseModel = (next: string | null): void => {
+    setModels((current) => withEntry(current, chosen, next))
+    if (effort !== '' && descriptor !== null && !effortsOf(descriptor, next).includes(effort)) {
       setEffort('')
     }
   }
@@ -500,14 +500,7 @@ export function ProfileEditor({
             </Field>
           ) : null}
           <Field label="Model">
-            <Select value={model} onChange={chooseModel} label="Model">
-              <option value="">Default</option>
-              {modelChoices.map((option) => (
-                <option key={option} value={option}>
-                  {option}
-                </option>
-              ))}
-            </Select>
+            <ModelPicker label="Model" program={descriptor} value={model} onChange={chooseModel} />
           </Field>
           <Field label="Effort">
             <Select value={effort} onChange={setEffort} label="Effort">

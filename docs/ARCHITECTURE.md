@@ -1889,6 +1889,13 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   backend's levels, lowest first, and `modelEfforts` narrows them per model;
   a model it does not name takes `efforts`. A launch naming a level its
   model lacks is refused in a sentence.
+- A descriptor may name each model's provider (`modelProviders`) and the
+  user's favorites (`favoriteModels`), both from protocol 4.39 and left out
+  where the agent does not say (`AgentBackend::model_providers`,
+  `favorite_models`). The model pickers of the desktop and the phone list by
+  one set of rules (`modelList.ts` in core): without providers they group by
+  the part of the id before `/` where every id has one, and otherwise not at
+  all.
 - No launcher and no host prefers one program. The default program is
   the host's `defaultBackend` setting (Settings > Sessions, kept by each host
   since the CLIs installed differ by computer, Claude Code out of the box).

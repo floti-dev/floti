@@ -44,7 +44,6 @@ export interface Plan {
   readonly programs: readonly BackendDescriptor[]
   readonly program: BackendDescriptor | null
   readonly model: string | null
-  readonly models: readonly string[]
   readonly effort: string | null
   readonly efforts: readonly string[]
   readonly mode: PermissionMode | null
@@ -75,7 +74,7 @@ export function planOf(draft: Draft, choices: Choices): Plan {
   const command = agent?.fields.command ?? null
   if (command !== null) {
     const none = { profile: null, program: null, model: null, effort: null, mode: null }
-    return { folder, role, command, ...none, programs: [], models: [], efforts: [], modes: [] }
+    return { folder, role, command, ...none, programs: [], efforts: [], modes: [] }
   }
   const profile = profileOf(draft, choices, folder, agent?.fields.profile ?? null)
   const programs = agent
@@ -94,11 +93,7 @@ export function planOf(draft: Draft, choices: Choices): Plan {
   const saved = { model: entry(profile?.models, id) ?? null, effort: entry(profile?.efforts, id) ?? null }
 
   const model = chosen.model !== undefined ? chosen.model : (entry(agent?.fields.models, id) ?? saved.model)
-  const listed = program?.models ?? []
-  // The host passes any model on, so one the program does not list is kept.
-  const models = model === null || listed.includes(model) ? listed : [...listed, model]
-
-  const efforts = (model === null ? undefined : program?.modelEfforts[model]) ?? program?.efforts ?? []
+  const efforts = effortsOf(program, model)
   const wanted = chosen.effort !== undefined ? chosen.effort : (entry(agent?.fields.efforts, id) ?? saved.effort)
   const effort = [wanted, saved.effort].find((each) => each !== null && efforts.includes(each)) ?? null
 
@@ -111,13 +106,18 @@ export function planOf(draft: Draft, choices: Choices): Plan {
     programs,
     program,
     model,
-    models,
     effort: wanted === null ? null : effort,
     efforts,
     mode: mode !== null && modes.includes(mode) ? mode : null,
     modes,
     command
   }
+}
+
+/** The levels a model takes: its own where the program names them. Any text can be a model, a name every object has among them. */
+function effortsOf(program: BackendDescriptor | null, model: string | null): readonly string[] {
+  const byModel = program?.modelEfforts ?? {}
+  return (model !== null && Object.hasOwn(byModel, model) ? byModel[model] : undefined) ?? program?.efforts ?? []
 }
 
 function profileOf(draft: Draft, { profiles }: Choices, folder: Folder | null, role: string | null): Profile | null {

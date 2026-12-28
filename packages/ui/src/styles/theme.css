@@ -508,14 +508,16 @@ select:focus-visible {
   caret-color: var(--floti-accent);
 }
 
-/* A menu (`Menu`) holds the focus only so its keys reach it; the row the keys
- * are on is its focus mark (`aria-activedescendant`). The first arrow pressed
- * inside it is what turns Chromium's focus-visible on, and the ring round the
- * whole popup that followed marked nothing the row did not. Set here rather
+/* A menu (`Menu`), and a model picker's list, holds the focus only so its keys
+ * reach it; the row the keys are on is its focus mark
+ * (`aria-activedescendant`). The first arrow pressed inside it is what turns
+ * Chromium's focus-visible on, and the ring round the whole popup that
+ * followed marked nothing the row did not. Set here rather
  * than with the utility on the menu, because this sheet's `:focus-visible`
  * is unlayered and outranks every Tailwind utility. A panel holds it only for
  * the keyboard, and the mark in its header says which one is in focus. */
 [data-menu]:focus-visible,
+[data-model-popup] [role='listbox']:focus-visible,
 [data-panel]:focus-visible,
 [data-details-body]:focus-visible,
 [data-artifact-sharing]:focus-visible {

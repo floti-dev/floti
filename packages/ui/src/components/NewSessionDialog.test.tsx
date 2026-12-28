@@ -440,6 +440,19 @@ const inGit = (of: Project): Project => ({
   git: { branch: 'main', detached: false, dirty: 0, ahead: 0, behind: 0 }
 })
 
+/** What the Model picker lists; it is closed again after. */
+const models = async (): Promise<string[]> => {
+  await userEvent.click(picker('Model'))
+  const rows = within(screen.getByRole('listbox', { name: 'Models' })).getAllByRole('option')
+  const names = rows.map((row) => row.textContent ?? '')
+  await userEvent.keyboard('{Escape}')
+  return names
+}
+const chooseModel = async (name: string): Promise<void> => {
+  await userEvent.click(picker('Model'))
+  await userEvent.click(within(screen.getByRole('listbox', { name: 'Models' })).getByRole('option', { name }))
+}
+
 /** The Agent picker's rows: name, second line, and whether it is disabled. */
 const agentRows = (): { name: string; detail: string; disabled: boolean }[] =>
   Array.from(picker('Role').options).map((option) => ({
@@ -593,7 +606,7 @@ describe('NewSessionDialog: the Agent picker', () => {
     // Reopening the Codex conversation: Codex's pickers, its default model, no Backend choice.
     expect(within(dialog()).queryByLabelText('Program')).toBeNull()
     expect(picker('Model').value).toBe('')
-    expect(Array.from(picker('Model').options).map((option) => option.value)).toEqual(['', 'gpt-6.3', 'gpt-6.3-mini'])
+    expect(await models()).toEqual(['Default', 'gpt-6.3', 'gpt-6.3-mini', 'Other…'])
     expect(sentence()).toMatch(/^Resumes “codex refactor” with codex resume in /)
     expect(sentence()).not.toContain('opus')
     await userEvent.keyboard('{Enter}')
@@ -612,7 +625,7 @@ describe('NewSessionDialog: the Agent picker', () => {
     }
     const props = renderDialog({ agents: { ...AGENTS, backends: [CLAUDE_BACKEND, OTHER] }, initialPath: timepiece.path })
     const labels = (name: string): string[] => Array.from(picker(name).options).map((option) => option.textContent ?? '')
-    expect(labels('Model')).toEqual(['Default', 'opus', 'sonnet', 'haiku', 'fable'])
+    expect(await models()).toEqual(['Default', 'opus', 'sonnet', 'haiku', 'fable', 'Other…'])
     expect(labels('Effort')).toEqual(['Default', 'low', 'medium', 'high', 'xhigh', 'max'])
     expect(labels('Permissions')).toEqual(['Default', 'Plan', 'Ask first', 'Accept edits', 'Don’t ask', 'Bypass permissions', 'Auto'])
 
@@ -620,10 +633,10 @@ describe('NewSessionDialog: the Agent picker', () => {
     // The folder's profile keeps opus for Claude Code alone: Other Agent
     // starts on its own default.
     expect(picker('Model').value).toBe('')
-    expect(labels('Model')).toEqual(['Default', 'small', 'large'])
+    expect(await models()).toEqual(['Default', 'small', 'large', 'Other…'])
     expect(labels('Effort')).toEqual(['Default', 'low', 'medium', 'high'])
     expect(labels('Permissions')).toEqual(['Default', 'Plan', 'Ask first', 'Accept edits', 'Don’t ask', 'Bypass permissions'])
-    await userEvent.selectOptions(picker('Model'), 'large')
+    await chooseModel('large')
     await userEvent.click(within(dialog()).getByRole('button', { name: /Start$/ }))
     expect(props.onStart).toHaveBeenLastCalledWith(
       expect.objectContaining({ backend: 'other-agent', chosen: { model: 'large', effort: null } })
@@ -648,22 +661,61 @@ describe('NewSessionDialog: the Agent picker', () => {
     expect(labels('Effort')).toEqual(['Default', 'low', 'medium', 'high', 'xhigh', 'max'])
 
     await userEvent.selectOptions(picker('Program'), 'Codex')
-    await userEvent.selectOptions(picker('Model'), 'gpt-6.2-astra')
+    await chooseModel('gpt-6.2-astra')
     expect(labels('Effort')).toEqual(['Default', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
-    await userEvent.selectOptions(picker('Model'), 'gpt-6.3-astra')
+    await chooseModel('gpt-6.3-astra')
     expect(labels('Effort')).toEqual(['Default', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'])
     await userEvent.selectOptions(picker('Effort'), 'ultra')
     expect(picker('Effort').value).toBe('ultra')
 
-    await userEvent.selectOptions(picker('Model'), 'gpt-6.3-mini')
+    await chooseModel('gpt-6.3-mini')
     expect(labels('Effort')).toEqual(['Default', 'low', 'medium'])
     expect(picker('Effort').value).toBe('')
 
-    await userEvent.selectOptions(picker('Model'), 'gpt-6.3-astra')
+    await chooseModel('gpt-6.3-astra')
     await userEvent.selectOptions(picker('Effort'), 'ultra')
     await userEvent.click(within(dialog()).getByRole('button', { name: /Start$/ }))
     expect(props.onStart).toHaveBeenLastCalledWith(
       expect.objectContaining({ backend: 'codex', chosen: { model: 'gpt-6.3-astra', effort: 'ultra' } })
+    )
+  })
+
+  it('starts an Antigravity model with one of its own levels', async () => {
+    const ANTIGRAVITY: InstalledBackend = {
+      id: 'antigravity',
+      name: 'Antigravity',
+      models: ['gemini-4-neon', 'gemini-4-carbon', 'gemini-pro-orchestrator'],
+      efforts: ['low', 'medium', 'high', 'xhigh'],
+      modelEfforts: {
+        'gemini-4-neon': ['low', 'medium', 'high', 'xhigh'],
+        'gemini-4-carbon': ['low', 'medium', 'high'],
+        'gemini-pro-orchestrator': []
+      },
+      auto: false
+    }
+    const props = renderDialog({ agents: { ...AGENTS, backends: [CLAUDE_BACKEND, ANTIGRAVITY] }, initialPath: timepiece.path })
+    await userEvent.selectOptions(picker('Program'), 'Antigravity')
+    expect(await models()).toEqual(['Default', 'gemini-4-neon', 'gemini-4-carbon', 'gemini-pro-orchestrator', 'Other…'])
+    await chooseModel('gemini-4-carbon')
+    expect(Array.from(picker('Effort').options).map((option) => option.value)).toEqual(['', 'low', 'medium', 'high'])
+    await userEvent.selectOptions(picker('Effort'), 'high')
+    await userEvent.click(within(dialog()).getByRole('button', { name: /Start$/ }))
+    expect(props.onStart).toHaveBeenLastCalledWith(
+      expect.objectContaining({ backend: 'antigravity', chosen: { model: 'gemini-4-carbon', effort: 'high' } })
+    )
+  })
+
+  it('sends a typed model whole, and Enter on the Model picker starts rather than opening it', async () => {
+    const props = renderDialog({ agents: { ...AGENTS, backends: [CLAUDE_BACKEND] }, initialPath: timepiece.path })
+    await userEvent.click(picker('Model'))
+    await userEvent.keyboard('ollama/qwen2.5-coder:7b{Enter}')
+    expect(props.onStart).not.toHaveBeenCalled()
+    expect(sentence()).toContain('--model ollama/qwen2.5-coder:7b')
+    expect(document.activeElement).toBe(picker('Model'))
+    await userEvent.keyboard('{Enter}')
+    expect(screen.queryByRole('listbox', { name: 'Models' })).toBeNull()
+    expect(props.onStart).toHaveBeenCalledWith(
+      expect.objectContaining({ chosen: { model: 'ollama/qwen2.5-coder:7b', effort: null } })
     )
   })
 

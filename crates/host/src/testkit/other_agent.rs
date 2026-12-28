@@ -62,6 +62,46 @@ pub const TURN_SHOWS_WITHIN: Duration = Duration::from_secs(2);
 /// The models its adapter lists.
 pub const OTHER_AGENT_MODELS: [&str; 2] = ["small", "large"];
 
+/// The models it lists in a drive window, for the model picker to be looked
+/// at with a long list of several providers. Made up, but for how they are
+/// spelled.
+const DRIVE_MODELS: [&str; 24] = [
+    "anthropic/claude-large",
+    "anthropic/claude-medium",
+    "anthropic/claude-small",
+    "openai/gpt-large",
+    "openai/gpt-medium",
+    "openai/gpt-mini",
+    "openai/gpt-codex",
+    "openai/gpt-codex-mini",
+    "google/gemini-pro",
+    "google/gemini-flash",
+    "google/gemini-flash-lite",
+    "mistral/mistral-large-latest",
+    "mistral/codestral-latest",
+    "router/anthropic/claude-large",
+    "router/openai/gpt-large",
+    "router/deepseek/deepseek-chat-with-a-long-name-of-its-own:free",
+    "router/qwen/qwen-coder",
+    "router/meta/llama-instruct",
+    "ollama/qwen2.5-coder:7b",
+    "ollama/qwen2.5-coder:32b",
+    "ollama/llama3.2:3b",
+    "ollama/mistral:latest",
+    "lmstudio/local-coder",
+    "in-house",
+];
+
+/// The provider of the one whose id does not say it.
+const DRIVE_PROVIDER: (&str, &str) = ("in-house", "Company");
+
+/// The favorites among [`DRIVE_MODELS`].
+const DRIVE_FAVORITES: [&str; 3] = [
+    "ollama/qwen2.5-coder:7b",
+    "anthropic/claude-large",
+    "openai/gpt-codex",
+];
+
 /// The file in a launch folder naming the hook program, as its
 /// `--hooks-config` takes it.
 pub const HOOKS_FILE: &str = "hooks.json";
@@ -410,6 +450,11 @@ impl OtherAgentBackend {
         })
     }
 
+    /// Whether it is a drive window's: the one that is an installed program.
+    fn in_drive_window(&self) -> bool {
+        matches!(self.program, Program::Installed(_))
+    }
+
     /// The program a launch runs and what comes before the agent's own
     /// arguments, as the OS has to start it.
     fn command(&self, args: Vec<OsString>) -> launcher::Program {
@@ -613,7 +658,8 @@ impl AgentBackend for OtherAgentBackend {
 
     /// Only the installed program has an executable to choose.
     fn executable(&self) -> Option<&dyn ExecutableSetup> {
-        matches!(self.program, Program::Installed(_)).then_some(self as &dyn ExecutableSetup)
+        self.in_drive_window()
+            .then_some(self as &dyn ExecutableSetup)
     }
 
     fn agent_tools(&self) -> Option<&dyn AgentTools> {
@@ -651,12 +697,30 @@ impl AgentBackend for OtherAgentBackend {
         WorkspaceSupport::taking(Vec::<String>::new(), WorkspacePart::PORTABLE)
     }
 
-    /// What `--model` takes: two names unlike any of Claude Code's.
+    /// What `--model` takes: two names unlike any of Claude Code's, and in a
+    /// drive window many, of several providers.
     fn models(&self) -> Vec<String> {
-        OTHER_AGENT_MODELS
-            .iter()
-            .map(|&model| model.to_owned())
-            .collect()
+        let models: &[&str] = if self.in_drive_window() {
+            &DRIVE_MODELS
+        } else {
+            &OTHER_AGENT_MODELS
+        };
+        models.iter().map(|&model| model.to_owned()).collect()
+    }
+
+    fn model_providers(&self) -> Vec<(String, String)> {
+        if !self.in_drive_window() {
+            return Vec::new();
+        }
+        let (model, provider) = DRIVE_PROVIDER;
+        vec![(model.to_owned(), provider.to_owned())]
+    }
+
+    fn favorite_models(&self) -> Vec<String> {
+        if !self.in_drive_window() {
+            return Vec::new();
+        }
+        DRIVE_FAVORITES.map(str::to_owned).to_vec()
     }
 
     /// A bracketed paste, submitted by LF after [`INPUT_PAUSE`] and stopped

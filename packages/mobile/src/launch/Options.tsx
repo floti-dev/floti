@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { FlatList, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
+import { FlatList, Pressable, ScrollView, SectionList, useWindowDimensions, View } from 'react-native'
 import { useKeyboardState } from 'react-native-keyboard-controller'
 import { Facts } from '../components/Facts'
+import { FAVORITES, type ListedModels, type ModelChoice, modelList, modelRows } from '../../../core/src/modelList'
 import { BackendMark, Icon } from '../components/Icon'
 import { Search } from '../components/Search'
 import { Text } from '../components/Text'
@@ -96,18 +97,17 @@ interface FoldersProps {
   onChoose: (folder: Folder) => void
 }
 
-/** What of the screen is over and under the folders in their sheet. */
+/** What of the screen is over and under a searched list in its sheet. */
 const AROUND = 170
 
 /** The host's projects to search, and any other folder by its whole path. */
 export function Folders({ choices, chosen, onChoose }: FoldersProps) {
   const styles = useStyles()
-  const { height } = useWindowDimensions()
-  const keyboard = useKeyboardState((state) => (state.isVisible ? state.height : 0))
+  const height = useSearchedHeight()
   const [typed, setTyped] = useState('')
   const found = searchFolders(choices, typed)
   return (
-    <View style={[styles.folders, { height: Math.min(height * 0.6, height - keyboard - AROUND) }]}>
+    <View style={[styles.searched, { height }]}>
       <Search
         mono
         label="Search projects or type a path"
@@ -141,6 +141,72 @@ export function Folders({ choices, chosen, onChoose }: FoldersProps) {
   )
 }
 
+/** As high as a searched list may be with the keyboard up or not. */
+function useSearchedHeight(): number {
+  const { height } = useWindowDimensions()
+  const keyboard = useKeyboardState((state) => (state.isVisible ? state.height : 0))
+  return Math.min(height * 0.6, height - keyboard - AROUND)
+}
+
+interface ModelsProps {
+  /** The program whose models they are. */
+  program: ListedModels | null
+  chosen: string | null
+  onChoose: (model: string | null) => void
+}
+
+/** The program's default and its models, by the desktop picker's rules (`core/src/modelList.ts`): a short list has its search behind Other. */
+export function Models({ program, chosen, onChoose }: ModelsProps) {
+  const styles = useStyles()
+  const height = useSearchedHeight()
+  const [typed, setTyped] = useState('')
+  const list = modelList(program)
+  const [searching, setSearching] = useState(list.searchable)
+  const rows = modelRows(list, chosen, typed)
+  const row = ({ model, name, provider, typed: own }: ModelChoice, group: string | null) => (
+    <OptionRow
+      key={own ? 'typed' : `model:${model ?? ''}`}
+      name={name}
+      detail={group === FAVORITES ? (provider ?? undefined) : undefined}
+      chosen={!own && model === chosen}
+      onPress={() => onChoose(model)}
+    />
+  )
+  if (!searching) {
+    return (
+      <ScrollView nestedScrollEnabled style={[styles.options, { maxHeight: height }]} contentContainerStyle={styles.list}>
+        {rows.flatMap(({ name, choices }) => choices.map((choice) => row(choice, name)))}
+        <OptionRow name="Other…" chosen={false} onPress={() => setSearching(true)} />
+      </ScrollView>
+    )
+  }
+  return (
+    <View style={[styles.searched, { height }]}>
+      <Search placeholder="Search or type a model" value={typed} onChange={setTyped} />
+      <SectionList
+        sections={rows.map(({ name, choices }) => ({ name, data: choices }))}
+        keyExtractor={({ model, typed: own }) => (own ? 'typed' : `model:${model ?? ''}`)}
+        keyboardShouldPersistTaps="handled"
+        nestedScrollEnabled
+        stickySectionHeadersEnabled={false}
+        style={styles.found}
+        contentContainerStyle={styles.list}
+        // What was typed stands apart from the group over it.
+        renderSectionHeader={({ section: { name, data } }) =>
+          name === null ? (
+            data[0]?.typed === true && rows.length > 1 ? <View style={styles.group} /> : null
+          ) : (
+            <Text size="label" tone="fgMuted" numberOfLines={1} accessibilityRole="header" style={styles.group}>
+              {name}
+            </Text>
+          )
+        }
+        renderItem={({ item, section }) => row(item, section.name)}
+      />
+    </View>
+  )
+}
+
 const useStyles = makeStyles(({ fills }) => ({
   // The rows run from edge to edge of the sheet they are in.
   options: { marginHorizontal: -space.xl },
@@ -156,7 +222,8 @@ const useStyles = makeStyles(({ fills }) => ({
   pressed: { backgroundColor: fills.plain },
   lead: { width: control.lead, alignItems: 'center' },
   text: { flex: 1, minWidth: 0 },
-  folders: { gap: space.sm },
+  searched: { gap: space.sm },
+  group: { paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: space.xs },
   found: { flex: 1, marginHorizontal: -space.xl },
   none: { paddingVertical: space.md, paddingHorizontal: space.xl }
 }))
