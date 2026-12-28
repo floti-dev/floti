@@ -8,7 +8,7 @@ use iroh::endpoint::Connection;
 use iroh::{Endpoint, EndpointAddr, TransportAddr};
 use iroh_relay::server::{RelayConfig, Server, ServerConfig};
 
-use crate::endpoint::{builder, host_id, relay_urls, transport};
+use crate::endpoint::{Asks, builder, host_id, relay_urls, transport};
 
 /// A relay only this computer reaches. It ends when this is dropped.
 pub struct Relay {
@@ -46,7 +46,7 @@ impl Strangers {
     /// for what `protocol` names.
     pub async fn come(address: &RouteAddress, protocol: &[u8], count: usize) -> Self {
         let relays = relay_urls(&address.relays).expect("relays");
-        let endpoint = builder(relays.clone(), transport())
+        let endpoint = builder(relays.clone(), transport(), Asks::Little)
             .bind()
             .await
             .expect("an endpoint");

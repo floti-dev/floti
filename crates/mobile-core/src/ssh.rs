@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use floti_protocol::channels::route::RouteAddress;
-use floti_route::{DialError, Way};
+use floti_route::{DialError, LastRelay, Trying, Way};
 use russh::client::{self, AuthResult, Handle, KeyboardInteractiveAuthResponse};
 use russh::keys::agent::AgentIdentity;
 use russh::keys::ssh_key::Signature;
@@ -21,11 +21,12 @@ use tokio::time::Instant;
 use zeroize::Zeroizing;
 
 use crate::error::{AddKeyError, ConnectError, SignError};
+use crate::heard::Heard;
 use crate::reach::reach;
 use crate::signature::ssh_blob;
 use crate::steps::{Step, Steps};
 use crate::stream::{HeldStream, Hold, Line};
-use crate::ways::{NotThrough, first};
+use crate::ways::{HEAD_START, NotThrough, first};
 
 /// How long saying goodbye to the server may take. One whose network has gone
 /// cannot be told.
@@ -54,6 +55,10 @@ pub struct SshTarget {
     pub user: String,
     /// Its host's address from anywhere, where the phone was told one.
     pub route: Option<RouteAddress>,
+    /// That address led there last, so it is tried at once.
+    pub route_first: bool,
+    /// The relay it went through then.
+    pub last_relay: Option<LastRelay>,
 }
 
 impl SshTarget {
@@ -99,6 +104,7 @@ struct Reached {
     at: String,
     hold: Hold,
     way: Option<Way>,
+    relay: Option<LastRelay>,
 }
 
 impl Reached {
@@ -109,24 +115,33 @@ impl Reached {
         target: &SshTarget,
         pinned: Option<PublicKey>,
         steps: &Steps,
+        heard: &Arc<Heard>,
     ) -> Result<Self, ConnectError> {
-        let plain = Self::plainly(target, pinned.clone(), steps);
+        let plain = Self::plainly(target, pinned.clone(), steps, heard);
         let Some(route) = &target.route else {
             return plain.await;
         };
         // The route's steps are its own until it wins, and then the
         // connection's, from its start.
         let (whole, begun) = (steps, Instant::now());
+        let head_start = if target.route_first {
+            Duration::ZERO
+        } else {
+            HEAD_START
+        };
+        let pinned = &pinned;
         let (reached, routed) = first(
             async { plain.await.map(|reached| (reached, None)) },
-            || async {
+            head_start,
+            |heard| async move {
                 let steps = Steps::begun(Step::Tcp, begun);
-                let through = Self::through(target, route, pinned.clone(), &steps).await;
+                let through = Self::through(target, route, pinned.clone(), &steps, &heard).await;
                 if let Err(Astray::Elsewhere) = through {
                     whole.led_elsewhere();
                 }
                 Ok((through?, Some(steps)))
             },
+            heard,
         )
         .await
         .map_err(|error| whole.or_elsewhere(error))?;
@@ -141,6 +156,7 @@ impl Reached {
         target: &SshTarget,
         pinned: Option<PublicKey>,
         steps: &Steps,
+        heard: &Arc<Heard>,
     ) -> Result<Self, ConnectError> {
         let unreachable = |err: std::io::Error| ConnectError::Unreachable {
             at: target.at().to_owned(),
@@ -149,9 +165,10 @@ impl Reached {
         let stream = reach(&target.host, target.port, steps)
             .await
             .map_err(unreachable)?;
+        heard.note(0);
         // Keystrokes are small and must not wait for one another.
         stream.set_nodelay(true).map_err(unreachable)?;
-        Self::on(Line::Tcp(stream), target.at(), pinned, steps).await
+        Self::on(Line::Tcp(stream), target.at(), pinned, steps, heard).await
     }
 
     /// Reaches `target` by `route`.
@@ -160,13 +177,19 @@ impl Reached {
         route: &RouteAddress,
         pinned: Option<PublicKey>,
         steps: &Steps,
+        heard: &Arc<Heard>,
     ) -> Result<Self, Astray> {
-        let stream = floti_route::dial(route).await.map_err(|err| match err {
+        let trying = Trying {
+            last: target.last_relay.as_ref(),
+            heard: Some(&|| heard.note(0)),
+        };
+        let dialled = floti_route::dial(route, trying).await;
+        let stream = dialled.map_err(|err| match err {
             DialError::BadAddress(_) | DialError::Refused => Astray::Refused,
             DialError::NoSsh | DialError::NotReached => Astray::OnTheWay,
         })?;
         let line = Line::Route(Box::new(stream));
-        Self::on(line, target.at(), pinned, steps)
+        Self::on(line, target.at(), pinned, steps, heard)
             .await
             .map_err(|err| match err {
                 ConnectError::Unreachable { .. } | ConnectError::Failed { .. } => Astray::OnTheWay,
@@ -181,6 +204,7 @@ impl Reached {
         at: &str,
         pinned: Option<PublicKey>,
         steps: &Steps,
+        heard: &Arc<Heard>,
     ) -> Result<Self, ConnectError> {
         let at = at.to_owned();
         let unreachable = |reason: String| ConnectError::Unreachable {
@@ -191,7 +215,7 @@ impl Reached {
             at: at.clone(),
             reason,
         };
-        let way = line.way();
+        let (way, relay) = (line.way(), line.relay());
         steps.begin(Step::KeyExchange);
         let offered = Arc::new(Mutex::new(None));
         let check = ServerCheck {
@@ -199,7 +223,7 @@ impl Reached {
             offered: Arc::clone(&offered),
         };
         // Dropped with this attempt, it ends what russh was given.
-        let (stream, hold) = HeldStream::new(line);
+        let (stream, hold) = HeldStream::new(line, Arc::clone(heard));
         let connected =
             client::connect_stream(Arc::new(config(pinned.as_ref())), stream, check).await;
         let offered = offered
@@ -231,6 +255,7 @@ impl Reached {
             at,
             hold,
             way,
+            relay,
         })
     }
 
@@ -241,6 +266,7 @@ impl Reached {
             at: self.at,
             _hold: self.hold,
             way: self.way,
+            relay: self.relay,
         }
     }
 }
@@ -252,6 +278,7 @@ pub struct SshSession {
     at: String,
     _hold: Hold,
     way: Option<Way>,
+    relay: Option<LastRelay>,
 }
 
 impl SshSession {
@@ -264,8 +291,9 @@ impl SshSession {
         key: PublicKey,
         signer: Arc<dyn SshSigner>,
         steps: &Steps,
+        heard: &Arc<Heard>,
     ) -> Result<Self, ConnectError> {
-        let mut server = Reached::new(target, pinned, steps).await?;
+        let mut server = Reached::new(target, pinned, steps, heard).await?;
         steps.begin(Step::SignIn);
         let signed = server
             .handle
@@ -294,8 +322,9 @@ impl SshSession {
         server_key: PublicKey,
         password: Password,
         steps: &Steps,
+        heard: &Arc<Heard>,
     ) -> Result<Self, AddKeyError> {
-        let mut server = Reached::new(target, Some(server_key), steps).await?;
+        let mut server = Reached::new(target, Some(server_key), steps, heard).await?;
         steps.begin(Step::SignIn);
         let signed_in = sign_in(&mut server.handle, &target.user, &password).await;
         // Its only use is over.
@@ -317,6 +346,11 @@ impl SshSession {
     /// Which way it goes, for one that may go through a relay.
     pub fn way(&self) -> Option<Way> {
         self.way.clone()
+    }
+
+    /// The relay that led there, where one did.
+    pub fn relay(&self) -> Option<&LastRelay> {
+        self.relay.as_ref()
     }
 
     /// Runs `line` in the login's shell there.

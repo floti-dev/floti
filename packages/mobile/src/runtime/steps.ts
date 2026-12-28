@@ -1,5 +1,7 @@
 /** Where a connection's time went, step by step, in words that name no computer. */
 
+import type { ChatLoad } from './channels'
+
 /** The steps of a connection, in the order they come. `list` is the host's first list of its sessions. */
 const STEPS = ['lookup', 'tcp', 'keyExchange', 'signIn', 'floti', 'welcome', 'list'] as const
 export type Step = (typeof STEPS)[number]
@@ -11,6 +13,8 @@ export type StepTimes = Readonly<Partial<Record<Step, number | undefined>>>
 export interface Tried {
   readonly connected: boolean
   readonly times: StepTimes
+  /** What came until the session list was there. Absent for one that failed. */
+  readonly bytes?: number
 }
 
 const NAMES: Record<Step, string> = {
@@ -44,7 +48,7 @@ export function inFull(tried: Tried): string | null {
   return line(tried, NAMES)
 }
 
-function line({ connected, times }: Tried, names: Record<Step, string>): string | null {
+function line({ connected, times, bytes }: Tried, names: Record<Step, string>): string | null {
   const took = new Map<string, number>()
   for (const step of STEPS) {
     const ms = times[step]
@@ -54,7 +58,12 @@ function line({ connected, times }: Tried, names: Record<Step, string>): string 
   if (last === undefined) return null
   const total = seconds([...took.values()].reduce((sum, ms) => sum + ms, 0))
   const each = [...took].map(([name, ms]) => `${name} ${seconds(ms)}`).join(', ')
-  return `${connected ? `Connected in ${total} s` : `Failed at ${last} after ${total} s`}: ${each}`
+  return `${connected ? `Connected in ${total} s` : `Failed at ${last} after ${total} s`}: ${each}${bytes === undefined ? '' : `, ${kilobytes(bytes)}`}`
 }
+
+/** One line for how long a chat took from the tap: `Chat in 2.2 s, 46 KB`. */
+export const chatLine = ({ ms, bytes }: ChatLoad) => `Chat in ${seconds(ms)} s, ${kilobytes(bytes)}`
+
+const kilobytes = (bytes: number) => `${Math.round(bytes / 1000)} KB`
 
 const seconds = (ms: number) => (ms / 1000).toFixed(1)

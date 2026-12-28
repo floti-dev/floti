@@ -18,7 +18,7 @@ use floti_protocol::channels::push::PushAddress;
 use floti_protocol::noise::{KeyPair, NoiseError};
 use serde::Deserialize;
 
-use crate::connection::{ConnectOptions, Pins, Reach};
+use crate::connection::{ConnectOptions, LastWay, Pins, Reach};
 use crate::door::Door;
 use crate::route::Route;
 
@@ -109,6 +109,7 @@ impl Kept {
                 floti_host_key: Some(host.floti_host_key.clone()),
             },
             host_id: None,
+            last: LastWay::default(),
         }
     }
 }

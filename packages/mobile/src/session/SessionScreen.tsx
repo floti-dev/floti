@@ -83,6 +83,10 @@ function Pages({ runtime, host, state, asked }: PagesProps) {
     typedOn.current = now.on
     Keyboard.dismiss()
   }, [now.on])
+  const shown = focused ? panels.find(({ key }) => key === now.on) : undefined
+  const session = shown?.kind === 'session' ? shown.id : null
+  // Before the pages begin to follow anything, which they do in effects.
+  useLayoutEffect(() => (session === null ? undefined : runtime.show(session)), [runtime, session])
   /** What each page is left at, for as long as the session is open. */
   const [kept] = useState(() => new Map<string, Kept>())
 

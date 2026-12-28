@@ -73,6 +73,9 @@ export const UNREACHABLE: HostProblem = { kind: 'unreachable', reason: 'timed ou
 export class FakeLink implements Link {
   closed = false
   throughRelay = false
+  /** What has come from the host, and for how long nothing has: a host is silent until a test has it say something. */
+  bytes = 0
+  quietFor: () => number = () => Infinity
   times: StepTimes = { lookup: 0, tcp: 800, keyExchange: 100, signIn: 200, floti: 150, welcome: 50 }
   readonly followed: { channel: string; key: unknown; subscriber: LinkSubscriber; stopped: boolean }[] = []
   readonly streams: { params: unknown; reader: LinkReader; written: number[]; closed: boolean }[] = []
@@ -166,6 +169,14 @@ export class FakeLink implements Link {
       },
       closed: async () => {}
     }
+  }
+
+  received(): number {
+    return this.bytes
+  }
+
+  quiet(): number {
+    return this.quietFor()
   }
 
   relayed(): boolean {

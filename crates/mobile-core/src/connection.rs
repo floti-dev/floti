@@ -15,16 +15,17 @@ use floti_protocol::channels::workspace::ReadAppInfo;
 use floti_protocol::message::Welcome;
 use floti_protocol::noise::{KEY_LEN, KeyPair, PrivateKey, PublicKey};
 use floti_protocol::{Message, Payload};
-use floti_route::Way;
+use floti_route::{LastRelay, RouteStream, Way};
 use floti_screen_resize::Console;
 use tokio::runtime::Runtime;
 use tokio::sync::Notify;
 use tokio::task::{AbortHandle, JoinHandle};
 use zeroize::Zeroizing;
 
-use crate::door::{self, Door, DoorTarget};
+use crate::door::{self, Door, DoorTarget, halves};
 use crate::error::{ConnectError, RequestError};
 use crate::floti::{Floti, Next, SYSTEM_LINE, probe_line};
+use crate::heard::{Heard, unless_silent};
 use crate::keys::ssh_public_key;
 use crate::listeners::{
     CloseReason, ConnectionListener, ConnectionState, StreamListener, SubscriptionListener,
@@ -42,9 +43,11 @@ use crate::ssh::{SshSession, SshSigner, SshTarget, fingerprint};
 use crate::steps::{Step, StepTimes, Steps};
 use crate::terminal::{self, TerminalKey, TerminalListener, TerminalStream};
 
-/// How long connecting may take in all, from reaching the server to the
-/// host's welcome.
-const CONNECT_DEADLINE: Duration = Duration::from_secs(30);
+/// How long nothing may be heard while connecting, from reaching the server to
+/// the host's welcome, and how long it may take in all: one that says a little
+/// now and then is not waited for without end.
+const CONNECT_SILENCE: Duration = Duration::from_secs(30);
+const CONNECT_DEADLINE: Duration = Duration::from_secs(90);
 
 /// How long a closed connection may take to say goodbye. One whose network
 /// has gone cannot.
@@ -102,6 +105,47 @@ pub struct Fingerprints {
     pub floti_host_key: String,
 }
 
+/// The way that led to a host, for the app to keep and to give back at the
+/// next connection, which tries it first.
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+pub struct LastWay {
+    /// By the host's address from anywhere, or its own door.
+    pub by_route: bool,
+    /// The URL of the relay that led there. It is no secret.
+    pub relay: Option<String>,
+    /// How long that relay took, in milliseconds.
+    pub relay_ms: Option<u32>,
+}
+
+impl LastWay {
+    fn of(by_route: bool, relay: Option<&LastRelay>) -> Self {
+        Self {
+            by_route,
+            relay: relay.map(|relay| relay.url.clone()),
+            relay_ms: relay.map(|relay| millis(relay.took)),
+        }
+    }
+
+    fn last_relay(&self) -> Option<LastRelay> {
+        Some(LastRelay {
+            url: self.relay.clone()?,
+            took: Duration::from_millis(self.relay_ms.unwrap_or(0).into()),
+        })
+    }
+}
+
+fn millis(time: Duration) -> u32 {
+    u32::try_from(time.as_millis()).unwrap_or(u32::MAX)
+}
+
+/// What has come from the host over one connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct Received {
+    pub bytes: u64,
+    /// How long nothing has come.
+    pub quiet_ms: u32,
+}
+
 /// How a host is reached.
 #[derive(Clone, uniffi::Enum)]
 pub enum Reach {
@@ -155,6 +199,8 @@ pub struct ConnectOptions {
     /// over the connection made while it is open. `None` keeps it to whoever
     /// made it.
     pub host_id: Option<String>,
+    /// The last connection's `way`; the default at the first.
+    pub last: LastWay,
 }
 
 /// A connection that was made.
@@ -166,6 +212,8 @@ pub struct Connected {
     /// Where floti is on that computer, when the login's PATH does not have
     /// it, for the next connection to run it there at once.
     pub floti_path: Option<String>,
+    /// The way that led there.
+    pub way: LastWay,
     /// The host's `Welcome`, as JSON: its version, its backends and the
     /// capabilities it accepted.
     pub welcome_json: String,
@@ -299,6 +347,7 @@ struct Setup {
     device: KeyPair,
     device_name: Option<String>,
     capabilities: Vec<String>,
+    last_relay: Option<LastRelay>,
 }
 
 /// A [`Reach`], checked.
@@ -340,6 +389,7 @@ pub struct Connection {
     setup: Mutex<Option<Result<Setup, ConnectError>>>,
     shared: Arc<Shared>,
     steps: Arc<Steps>,
+    heard: Arc<Heard>,
     tasks: Mutex<Tasks>,
 }
 
@@ -390,6 +440,7 @@ impl Connection {
                         setup,
                         Arc::clone(&self.shared),
                         Arc::clone(&self.steps),
+                        Arc::clone(&self.heard),
                     ));
                     tasks.connecting = Some(making.abort_handle());
                     making
@@ -428,6 +479,15 @@ impl Connection {
     /// How long each step of connecting took, or has until now.
     pub fn step_times(&self) -> StepTimes {
         self.steps.times()
+    }
+
+    /// What has come from the host until now, whatever it was: a connection
+    /// that something comes by is only slow.
+    pub fn received(&self) -> Received {
+        Received {
+            bytes: self.heard.bytes(),
+            quiet_ms: millis(self.heard.quiet()),
+        }
     }
 
     /// Calls the request channel `channel` with `payload` and answers its
@@ -576,6 +636,7 @@ impl Connection {
             setup: Mutex::new(Some(Setup::from_options(options, signer, only_running))),
             shared: Arc::new(shared),
             steps: Arc::default(),
+            heard: Heard::new(),
             tasks: Mutex::default(),
         });
         (connection, waiting)
@@ -672,6 +733,7 @@ impl Connection {
             capabilities: Vec::new(),
             pins: Pins::default(),
             host_id: None,
+            last: LastWay::default(),
         };
         let (connection, _told) = Self::to_make(options, Arc::new(NoKey), false);
         *connection.shared.lock() = Phase::Ready(Box::default());
@@ -788,6 +850,7 @@ impl Setup {
             capabilities,
             pins,
             host_id: _,
+            last,
         } = options;
         let at = reach.at().to_owned();
         let pinned_host = parse_pin(pins.floti_host_key.as_deref(), "Floti host key")?;
@@ -805,6 +868,8 @@ impl Setup {
                     port,
                     user,
                     route: route.map(Into::into),
+                    route_first: last.by_route,
+                    last_relay: last.last_relay(),
                 },
                 key: ssh_public_key(&public_point).map_err(invalid)?,
                 signer,
@@ -825,6 +890,7 @@ impl Setup {
             device: device_key_pair(&Zeroizing::new(device_key))?,
             device_name,
             capabilities,
+            last_relay: last.last_relay(),
         })
     }
 }
@@ -833,29 +899,38 @@ async fn open_in_time(
     setup: Setup,
     shared: Arc<Shared>,
     steps: Arc<Steps>,
+    heard: Arc<Heard>,
 ) -> Result<Open, ConnectError> {
     let at = setup.at.clone();
-    in_time(open(setup, &shared, &steps), &steps, at).await
+    in_time(open(setup, &shared, &steps, &heard), &steps, &heard, at).await
 }
 
-/// What `opening` comes to within the time a connection has.
+/// What `opening` comes to within the time a connection has, unless the host
+/// falls silent.
 async fn in_time<T>(
     opening: impl Future<Output = Result<T, ConnectError>>,
     steps: &Steps,
+    heard: &Heard,
     at: String,
 ) -> Result<T, ConnectError> {
-    tokio::time::timeout(CONNECT_DEADLINE, opening)
+    unless_silent(opening, heard, CONNECT_SILENCE, Some(CONNECT_DEADLINE))
         .await
-        .unwrap_or_else(|_| Err(steps.out_of_time(at, "it did not finish connecting in time")))
+        .unwrap_or_else(|| Err(steps.out_of_time(at, "it did not finish connecting in time")))
 }
 
-async fn open(setup: Setup, shared: &Shared, steps: &Steps) -> Result<Open, ConnectError> {
+async fn open(
+    setup: Setup,
+    shared: &Shared,
+    steps: &Steps,
+    heard: &Arc<Heard>,
+) -> Result<Open, ConnectError> {
     let Setup {
         at,
         to,
         device,
         device_name,
         capabilities,
+        last_relay,
     } = setup;
     let Proven {
         host,
@@ -863,10 +938,14 @@ async fn open(setup: Setup, shared: &Shared, steps: &Steps) -> Result<Open, Conn
         mut outgoing,
         ssh,
         way,
+        relay,
         floti_path,
     } = match to {
-        To::Ssh(login) => over_ssh(*login, &device, shared, steps).await?,
-        To::Door { door, host } => by_door(&door, host, &device, shared, steps).await?,
+        To::Ssh(login) => over_ssh(*login, &device, shared, steps, heard).await?,
+        To::Door { door, host } => {
+            let reached = door.reach(last_relay.as_ref(), steps, heard).await?;
+            by_door(reached, host, &device, shared, steps, heard).await?
+        }
     };
     // Only a host that has proven its key is pinned, and so is the server
     // that led to it.
@@ -889,6 +968,7 @@ async fn open(setup: Setup, shared: &Shared, steps: &Steps) -> Result<Open, Conn
         at,
         reason: err.to_string(),
     })?;
+    let last = LastWay::of(way.is_some(), relay.as_ref());
     Ok(Open {
         ssh,
         way,
@@ -898,6 +978,7 @@ async fn open(setup: Setup, shared: &Shared, steps: &Steps) -> Result<Open, Conn
             pins,
             fingerprints,
             floti_path,
+            way: last,
             welcome_json,
         },
     })
@@ -910,6 +991,7 @@ struct Proven {
     outgoing: Outgoing,
     ssh: Option<SshSession>,
     way: Option<Way>,
+    relay: Option<LastRelay>,
     floti_path: Option<String>,
 }
 
@@ -920,6 +1002,7 @@ async fn over_ssh(
     device: &KeyPair,
     shared: &Shared,
     steps: &Steps,
+    heard: &Arc<Heard>,
 ) -> Result<Proven, ConnectError> {
     let Login {
         target,
@@ -931,7 +1014,7 @@ async fn over_ssh(
         only_running,
     } = login;
     let at = target.at();
-    let ssh = SshSession::open(&target, pinned_server, key, signer, steps).await?;
+    let ssh = SshSession::open(&target, pinned_server, key, signer, steps, heard).await?;
     shared.logged_in();
     steps.begin(Step::Floti);
     let (host, incoming, outgoing) = loop {
@@ -950,21 +1033,25 @@ async fn over_ssh(
         incoming,
         outgoing,
         way: ssh.way(),
+        relay: ssh.relay().cloned(),
         ssh: Some(ssh),
         floti_path: floti.path().map(str::to_owned),
     })
 }
 
-/// Goes to the host by its own `door`, held to the key `host`. It is the answer
-/// to the handshake that says whether the phone is let in.
+/// Goes in by the host's own door, which `stream` leads to, held to the key
+/// `host`. It is the answer to the handshake that says whether the phone is let
+/// in.
 async fn by_door(
-    door: &DoorTarget,
+    stream: RouteStream,
     host: PublicKey,
     device: &KeyPair,
     shared: &Shared,
     steps: &Steps,
+    heard: &Arc<Heard>,
 ) -> Result<Proven, ConnectError> {
-    let (output, input, way) = door.reach(steps).await?;
+    let (way, relay) = (stream.way(), stream.relay().cloned());
+    let (output, input) = halves(stream, Arc::clone(heard));
     shared.logged_in();
     steps.begin(Step::Floti);
     let held = HostKey::Pinned(host);
@@ -981,6 +1068,7 @@ async fn by_door(
         outgoing,
         ssh: None,
         way: Some(way),
+        relay,
         floti_path: None,
     })
 }
@@ -1246,9 +1334,10 @@ mod tests {
         ] {
             let steps = Steps::default();
             steps.begin(step);
-            let start = Instant::now();
-            let ended = in_time::<()>(std::future::pending(), &steps, "studio".to_owned()).await;
-            assert_eq!(start.elapsed(), CONNECT_DEADLINE);
+            let (start, heard) = (Instant::now(), Heard::new());
+            let never = std::future::pending();
+            let ended = in_time::<()>(never, &steps, &heard, "studio".to_owned()).await;
+            assert_eq!(start.elapsed(), CONNECT_SILENCE);
             let at = "studio".to_owned();
             let expected = if answered {
                 let reason = "it did not finish connecting in time".to_owned();
