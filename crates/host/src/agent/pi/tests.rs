@@ -317,7 +317,8 @@ fn a_level_the_model_lacks_and_a_rule_pi_cannot_hold_are_refused() {
     let refused = asked(Some("ollama/demo-model:7b"), "high").unwrap_err();
     assert!(refused.to_string().contains("ollama/demo-model:7b"));
     // Pi may know a model it does not list.
-    assert!(asked(Some("ollama/another"), "high").is_ok());
+    let unlisted = asked(Some("my-own/another:1b-q4"), "high").unwrap();
+    assert_eq!(given(&unlisted, "--model"), ["my-own/another:1b-q4"]);
     assert!(asked(None, "ultra").is_err());
 
     let unheld = Composition {
@@ -422,12 +423,17 @@ async fn a_changed_file_of_pis_has_its_models_read_again_and_nothing_else_does()
 }
 
 #[test]
-fn pi_is_signed_in_where_it_lists_a_model_and_unknown_where_it_gives_no_list() {
+fn pi_is_signed_in_with_a_model_or_a_provider_and_unknown_with_neither_or_no_list() {
     let dirs = TestDirs::new();
     let fake = FakePi::install(&dirs);
     assert_eq!(fake.backend().signed_in().signed_in, Knowable::Known(true));
     fake.sign_out();
-    assert_eq!(fake.backend().signed_in().signed_in, Knowable::Known(false));
+    let nothing = fake.backend().signed_in();
+    assert_eq!(nothing.signed_in, Knowable::Unknown);
+    assert!(nothing.signal.contains("no provider"), "{}", nothing.signal);
+    // Ready, with no model in the list.
+    fake.sign_in_to(&["google"]);
+    assert_eq!(fake.backend().signed_in().signed_in, Knowable::Known(true));
 
     fake.hang_on_models();
     let mut settings = fake.settings();

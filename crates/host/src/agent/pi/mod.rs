@@ -937,15 +937,30 @@ impl HookBinding for PiBackend {
 }
 
 /// Whether Pi lists a model: it lists those of the providers that are set up,
-/// by a sign-in, a key or a server of the user's own.
+/// by a sign-in, a key or a server of the user's own. Where it lists none, as
+/// with a `models.json` it ignores, it is asked after its providers. With none
+/// of those either Floti cannot tell, as an extension may bring its own.
 impl SignInCheck for PiBackend {
     fn signed_in(&self) -> SignIn {
         let (signed_in, signal) = match self.listed() {
-            Some(list) if list.models.is_empty() => (
-                Knowable::Known(false),
-                "Pi has no model to run. Run pi in a terminal, then /login.",
+            Some(list) if !list.models.is_empty() => {
+                (Knowable::Known(true), "pi --list-models lists its models")
+            }
+            Some(_)
+                if self
+                    .providers()
+                    .iter()
+                    .any(|one| one.signed_in == Some(true)) =>
+            {
+                (
+                    Knowable::Known(true),
+                    "pi auth check says a provider is ready",
+                )
+            }
+            Some(_) => (
+                Knowable::Unknown,
+                "Pi has no provider set up. Run pi in a terminal, then /login.",
             ),
-            Some(_) => (Knowable::Known(true), "pi --list-models lists its models"),
             None => (Knowable::Unknown, "pi --list-models gave no list"),
         };
         SignIn {

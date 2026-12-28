@@ -1503,7 +1503,9 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     catalog is and read again when `models.json`, `models-store.json`,
     `auth.json` (its time alone) or `settings.json` in its folder changes. The
     levels of a model come from the first two; `enabledModels` in its settings
-    are the user's favorites. A list with a model in it is Pi signed in.
+    are the user's favorites. A list with a model in it is Pi signed in; with
+    none, a provider `pi auth check` says is ready is, and otherwise it is
+    Unknown.
   - Version: `pi --version` against `TESTED_VERSIONS` (1.11.0 up to 1.13.0).
   - Status is its own OSC 7501 reports, which it writes because the launch
     sets `PI_PROGRAM_STATUS=1`.
