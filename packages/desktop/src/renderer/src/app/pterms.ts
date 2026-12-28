@@ -80,6 +80,21 @@ export function onShellsChange(listener: () => void): () => void {
   }
 }
 
+/** Told of each shell that ended by itself: `key` as it was opened under, on `host`. */
+export type ShellExitListener = (key: string, host: string) => void
+const exitListeners = new Set<ShellExitListener>()
+
+/**
+ * Calls `listener` whenever a shell drawn here exits; returns the unsubscribe.
+ * One lost with its host has not exited: its screen stays (`shellLost`).
+ */
+export function onShellExit(listener: ShellExitListener): () => void {
+  exitListeners.add(listener)
+  return () => {
+    exitListeners.delete(listener)
+  }
+}
+
 /**
  * Whether the shell under `key` went with the host it ran in. Its screen
  * stays, with input off, until a new shell is opened in its place
@@ -311,7 +326,9 @@ async function openShell(
     if (payload.lost === true) {
       pane.lost = true
       shellsChanged()
+      return
     }
+    for (const listener of [...exitListeners]) listener(opts.key ?? path, on)
   })
 
   const pane: ShellPane = {

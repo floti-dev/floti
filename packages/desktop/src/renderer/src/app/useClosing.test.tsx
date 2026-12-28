@@ -3,12 +3,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { arrangementOf, closePanel, EMPTY_ARRANGEMENT, openPanel, paneId, panelsOf, type PanelRef, type TerminalRef } from '@floti/core/types'
 import { arrangementOnShow, type Arrangements, type OutPanel, type PageRef } from './arrangements'
 import { bridge } from './bridge.testkit'
-import { disposeShell } from './pterms'
+import { disposeShell, type ShellExitListener } from './pterms'
 import { useClosing } from './useClosing'
 
 vi.mock('./bridge', () => import('./bridge.testkit'))
+/** What the hook does as a shell exits. */
+let exited: ShellExitListener = () => undefined
 vi.mock('./pterms', () => ({
   disposeShell: vi.fn(() => Promise.resolve()),
+  onShellExit: (listener: ShellExitListener) => {
+    exited = listener
+    return () => undefined
+  },
   shellRuns: () => true,
   terminalShellKey: (id: number) => `terminal:${String(id)}`
 }))
@@ -36,6 +42,7 @@ function openWindow(panels: PanelRef[], { elsewhere = [], out = [], page = null,
         out,
         at: (key) => out.filter((panel) => panel.key === key).reduce((now, { ref }) => openPanel(now, ref), EMPTY_ARRANGEMENT),
         page,
+        held: [...panels, ...elsewhere],
         closeAt: (key, id) => {
           closedAt.push(key)
           if (key === 'here') onShow = closePanel(onShow, id)
@@ -116,6 +123,20 @@ describe('ending a terminal', () => {
     expect(did.onProblem).toHaveBeenLastCalledWith('It would not end.')
     expect(disposeShell).not.toHaveBeenCalled()
     expect(panelsOf(arrangementOnShow({ ...window(), shown: 'other' }))).toEqual([terminal])
+  })
+})
+
+describe('a terminal whose shell exits', () => {
+  it('goes with its panel in every arrangement, and any other stays', () => {
+    const { window } = openWindow([], { elsewhere: [terminal] })
+    const left = (): PanelRef[] => panelsOf(arrangementOnShow({ ...window(), shown: 'other' }))
+    act(() => exited('terminal:4', 'local'))
+    act(() => exited('terminal:3', 'another'))
+    expect(left()).toEqual([terminal])
+    expect(disposeShell).not.toHaveBeenCalled()
+    act(() => exited('terminal:3', 'local'))
+    expect(left()).toEqual([])
+    expect(disposeShell).toHaveBeenCalledExactlyOnceWith('terminal:3', 'local')
   })
 })
 

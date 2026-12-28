@@ -1,13 +1,14 @@
-import { useCallback } from 'react'
+import { useCallback, useEffect } from 'react'
 import { hostOf, paneId, panelsOf, type Arrangement, type PanelRef, type SessionRef, type TerminalRef } from '@floti/core/types'
 import { closeEverywhere, closePage } from './arrangements'
 import { bridgeFor } from './bridge'
 import { readable } from './errors'
-import { disposeShell, shellRuns, terminalShellKey } from './pterms'
+import { terminalPanels } from './plainTerminals'
+import { disposeShell, onShellExit, shellRuns, terminalShellKey } from './pterms'
 import type { ArrangementsState } from './useArrangements'
 
 export interface ClosingDeps {
-  arrangements: Pick<ArrangementsState, 'onShow' | 'shown' | 'out' | 'page' | 'change' | 'closeAt' | 'at'>
+  arrangements: Pick<ArrangementsState, 'onShow' | 'shown' | 'out' | 'page' | 'change' | 'closeAt' | 'at' | 'held'>
   /** Whether a session has ended, and so is only here to be read. */
   hasEnded: (session: SessionRef) => boolean
   /** Forgets a session that has ended. */
@@ -36,10 +37,11 @@ export interface Closing {
 /**
  * Closing a panel, and what goes with it. A session and a terminal run on, and
  * the sidebar lists them. What only the panel had - an ended session's last
- * screen, a web page - goes once no arrangement holds it.
+ * screen, a web page - goes once no arrangement holds it. A terminal whose
+ * shell exits takes its panel with it, wherever that is.
  */
 export function useClosing({ arrangements, hasEnded, forget, closePage: closeWebPage, notNow, forgetAgentPage, onProblem }: ClosingDeps): Closing {
-  const { onShow, shown, out, page, change, closeAt, at } = arrangements
+  const { onShow, shown, out, page, change, closeAt, at, held } = arrangements
 
   const letGo = useCallback(
     (ref: PanelRef) => {
@@ -78,6 +80,17 @@ export function useClosing({ arrangements, hasEnded, forget, closePage: closeWeb
       end().catch((error: unknown) => onProblem(readable(error)))
     },
     [change, onProblem]
+  )
+
+  useEffect(
+    () =>
+      onShellExit((key, host) => {
+        const ref = terminalPanels(held).find((each) => terminalShellKey(each.id) === key && hostOf(each) === host)
+        if (ref === undefined) return
+        void disposeShell(key, host)
+        change((current) => closeEverywhere(current, paneId(ref)))
+      }),
+    [held, change]
   )
 
   const leavePage = useCallback(() => {

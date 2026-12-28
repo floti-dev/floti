@@ -828,7 +828,7 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   their rows in the sidebar, which bring the panel back. What only the panel had
   goes once no arrangement holds it (`useClosing.ts`): an ended session's row, a
   web page no running session drives. A terminal ends by End terminal in its
-  header's menu. A session ends by End session in its header's menu, by its
+  header's menu, or as its shell exits, and its panel goes with it. A session ends by End session in its header's menu, by its
   row's, or by what it runs, and the window asks first, naming its host and the
   children that end with it and any started to outlive it; the button counts
   what it ends (End 4 sessions).
