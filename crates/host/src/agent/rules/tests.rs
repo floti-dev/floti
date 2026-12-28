@@ -971,6 +971,7 @@ fn every_rule_in_use_today_reads_as_a_floti_rule() {
             "floti desktop arrange",
             "floti desktop retry",
             "floti desktop plugin",
+            "floti desktop pi",
             "floti session title",
             "floti session notify",
             "floti session share",

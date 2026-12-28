@@ -49,6 +49,7 @@
 //! them.
 
 mod commands;
+mod config;
 mod entries;
 pub mod extension;
 mod history;
@@ -58,6 +59,7 @@ pub mod managed;
 pub mod models;
 mod note;
 mod packages;
+pub mod setup;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -66,7 +68,7 @@ use std::time::Duration;
 
 use floti_protocol::channels::common::PermissionMode;
 use floti_protocol::channels::sessions::{EffortLevel, ModelUse, PiOptions, SessionCommand};
-use floti_protocol::channels::workspace::EffectiveEntry;
+use floti_protocol::channels::workspace::{ConfigFile, EffectiveEntry};
 use floti_protocol::{BackendId, Knowable, WorkspacePart, WorkspaceSupport};
 
 use super::ask;
@@ -78,11 +80,11 @@ use super::rules::Rule;
 use super::shipped_skills;
 use super::workspace::{PortableLayer, launch_instructions};
 use super::{
-    AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Conversation, Delivery,
-    EventFormat, ExecutableFixes, ExecutableSetup, HistorySource, HookBinding, HookCommand, Launch,
-    LaunchFolder, LaunchRequest, LaunchSpec, Permissions, PictureInput, PortableDelivery,
-    PromptKeys, Registration, ResumeRequest, Resumer, SignIn, SignInCheck, StatusOrigin,
-    TestedVersions, ToolRule, Transcript, Version, WhereaboutsRead,
+    AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, ConfigSource, Conversation,
+    Delivery, EventFormat, ExecutableFixes, ExecutableSetup, HistorySource, HookBinding,
+    HookCommand, Launch, LaunchFolder, LaunchRequest, LaunchSpec, Permissions, PictureInput,
+    PortableDelivery, PromptKeys, Registration, ResumeRequest, Resumer, SignIn, SignInCheck,
+    StatusOrigin, TestedVersions, ToolRule, Transcript, Version, WhereaboutsRead,
 };
 use crate::agent_config::EffectiveInput;
 use crate::platform::command_shell::ShellFamily;
@@ -609,13 +611,26 @@ fn existing(paths: &[PathBuf], mut gone: impl FnMut(&Path)) -> Vec<PathBuf> {
 
 /// How Pi takes a workspace: it reads `AGENTS.md`, or `CLAUDE.md` where a
 /// folder has none, and the portable skills. What it keeps in a project is
-/// `AGENTS.md`, the shared `.agents/` folder and its own `.pi/`.
+/// `AGENTS.md`, the shared `.agents/` folder and its own `.pi/`, whose parts
+/// a project page names.
 pub fn workspace_support() -> WorkspaceSupport {
     WorkspaceSupport::taking(
         ["AGENTS.md", "CLAUDE.md"],
         [WorkspacePart::Instructions, WorkspacePart::Skills],
     )
-    .keeping(["AGENTS.md", ".agents/", ".pi/"])
+    .keeping([
+        "AGENTS.md",
+        ".agents/",
+        ".pi/",
+        ".pi/settings.json",
+        ".pi/mcp.json",
+        ".pi/SYSTEM.md",
+        ".pi/APPEND_SYSTEM.md",
+        ".pi/extensions/",
+        ".pi/skills/",
+        ".pi/prompts/",
+        ".pi/themes/",
+    ])
 }
 
 impl AgentBackend for PiBackend {
@@ -652,6 +667,10 @@ impl AgentBackend for PiBackend {
     }
 
     fn permissions(&self) -> Option<&dyn Permissions> {
+        Some(self)
+    }
+
+    fn as_pi(&self) -> Option<&PiBackend> {
         Some(self)
     }
 
@@ -779,8 +798,42 @@ impl AgentBackend for PiBackend {
         workspace_support()
     }
 
+    fn config(&self) -> Option<&dyn ConfigSource> {
+        Some(self)
+    }
+
     fn use_whereabouts(&self, read: Arc<WhereaboutsRead>) {
         self.sessions.use_whereabouts(read);
+    }
+}
+
+/// Pi's own config, read here and never written ([`config`]).
+impl ConfigSource for PiBackend {
+    fn config_files(&self, project: Option<&Path>) -> Result<Vec<ConfigFile>> {
+        config::config_files(&self.settings.agent_dir, project, &self.credential_paths())
+    }
+
+    fn agent_config(&self) -> Option<crate::agent_config::AgentConfig> {
+        Some(self.own_config())
+    }
+
+    fn effective_view(
+        &self,
+        input: &crate::agent_config::EffectiveInput,
+    ) -> Option<floti_protocol::channels::workspace::EffectiveView> {
+        Some(config::effective_view(self, input))
+    }
+
+    fn in_project(&self, rel_path: &str) -> Option<String> {
+        config::in_project(rel_path)
+    }
+
+    fn kept_out(&self, rel_path: &str) -> Option<&'static str> {
+        config::kept_out(rel_path)
+    }
+
+    fn kept_out_of_project(&self, rel_path: &str) -> Option<&'static str> {
+        config::kept_out_of_project(rel_path)
     }
 }
 

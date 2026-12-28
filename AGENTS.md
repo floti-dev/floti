@@ -390,10 +390,13 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
 
 ## Agent config and session state
 
-- Every agent's config directory (`~/.claude` for Claude Code) is read-only to
-  Floti; the agent's own commands (`/config`, `/mcp`, `/hooks`, `/agents`)
-  edit it. What a launch needs is a per-launch file under the data directory,
-  never a write into the agent's config.
+- A launch writes nothing in an agent's config directory (`~/.claude` for
+  Claude Code, `~/.pi/agent` for Pi): what it needs is a per-launch file under
+  the data directory. Floti changes only Pi's `models.json` and
+  `settings.json`, and runs Pi's own commands, and only when the user or an
+  agent of theirs asks on the Pi page or by its tools. Every other agent's is
+  read-only to Floti; the agent's own commands (`/config`, `/mcp`, `/hooks`,
+  `/agents`) edit it.
 - Session state comes from each backend's own signals, read only: its
   records, Floti's hook run by the agent, or the OSC 7501 reports its program
   writes. Anything that cannot be interpreted leaves the session

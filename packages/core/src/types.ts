@@ -130,6 +130,7 @@ export * from './hostFailure'
 export * from './hostAgents'
 export * from './models/modelList'
 export * from './piOptions'
+export * from './piSetup'
 export * from './profileChoices'
 export * from './sshConfig'
 

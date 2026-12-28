@@ -26,6 +26,7 @@ use std::time::Duration;
 
 use floti_protocol::channels::common::{ChildReport, LaunchedAs, PermissionMode, SessionRecord};
 use floti_protocol::channels::host::{DeviceSession, HostStopReason};
+use floti_protocol::channels::pi_setup::PiTerminal;
 use floti_protocol::channels::sessions::{
     AlreadyRunning, CloseSessionRequest, HistorySession, LaunchChoices, LaunchProfileRequest,
     LaunchSessionRequest, LaunchedProfile, LaunchedSession, NotTakenRequest, Profile,
@@ -63,7 +64,8 @@ use crate::platform::process_tree::{self, ProcessTree};
 use crate::session::env::unless_set;
 use crate::session::{
     ClientId, HostedView, LAUNCH_DIR_ENV, ReportedStatus, SESSION_ENV, Session, SessionHost,
-    SessionId, SessionOrigin, StartSession, TermSize, Terminals, allow_starts,
+    SessionId, SessionOrigin, ShownCommand, StartSession, TermSize, Terminals, allow_starts,
+    epoch_ms,
 };
 use crate::store::Store;
 use crate::workspace::discovery::git::read_git_branch;
@@ -486,28 +488,64 @@ impl Hosted {
         client: ClientId,
         request: PtermOpenRequest,
     ) -> std::result::Result<PtermOpened, String> {
-        let opener = lock(&self.devices)
+        let opener = self.opener(client);
+        let opened = self.terminals.open(client, request, opener.clone())?;
+        if let Ok(id) = i64::try_from(opened.id) {
+            self.count_terminal(SessionId(id), opener);
+        }
+        Ok(opened)
+    }
+
+    /// Runs `command` in a plain terminal for `client`, counted as
+    /// [`Self::open_terminal`]'s are. The terminal, as it is listed.
+    pub(crate) fn show_command(
+        &self,
+        client: ClientId,
+        command: ShownCommand,
+    ) -> std::result::Result<PiTerminal, String> {
+        let opener = self.opener(client);
+        let folder = command.folder.to_string_lossy().into_owned();
+        let session = self
+            .terminals
+            .start(command, client, opener.clone())
+            .map_err(|err| err.to_string())?;
+        self.count_terminal(session.id(), opener);
+        let id = u64::try_from(session.id().0).unwrap_or(0);
+        let listed = self.terminals.describe();
+        let started_at_ms = listed
+            .iter()
+            .find(|told| told.terminal.id == id)
+            .and_then(|told| told.terminal.started_at_ms);
+        Ok(PiTerminal {
+            id,
+            // One that has ended already is not listed.
+            started_at_ms: started_at_ms.unwrap_or_else(epoch_ms),
+            folder,
+        })
+    }
+
+    fn opener(&self, client: ClientId) -> Option<TerminalOpener> {
+        lock(&self.devices)
             .clients
             .get(&client)
             .map(|device| TerminalOpener {
                 fingerprint: device.key.fingerprint(),
                 name: device.name.clone(),
                 phone: device.phone,
-            });
-        let opened = self.terminals.open(client, request, opener.clone())?;
+            })
+    }
+
+    /// Has the quit of `opener`'s device end terminal `id`, where that is a
+    /// computer.
+    fn count_terminal(&self, id: SessionId, opener: Option<TerminalOpener>) {
         if let Some(device) = opener
             .filter(|opener| !opener.phone)
             .map(|opener| opener.fingerprint)
-            && !self.phone_opened(opened.id)
-            && let Ok(id) = i64::try_from(opened.id)
+            && !self.phone_opened(u64::try_from(id.0).unwrap_or(0))
         {
-            lock(&self.devices)
-                .terminals
-                .entry(SessionId(id))
-                .or_insert(device);
+            lock(&self.devices).terminals.entry(id).or_insert(device);
         }
         self.settle();
-        Ok(opened)
     }
 
     /// Whether running plain terminal `id` was opened from a phone.

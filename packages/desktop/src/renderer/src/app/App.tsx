@@ -61,6 +61,7 @@ import {
   describeFileChanges,
   panelKeyIn,
   panelKeyLabel,
+  type AgentSetup,
   type Profile,
   type ProfileDraft,
   type Project,
@@ -121,6 +122,7 @@ import {
   PinIcon,
   PluginIcon,
   PluginPage,
+  PiPage,
   PluginsPage,
   SearchIcon,
   PluginSessionDialog,
@@ -350,6 +352,7 @@ import { ConversationPane } from "./ConversationPane";
 import { useLauncher } from "./useLauncher";
 import { useProfiles } from "./useProfiles";
 import { useInstalledBackends } from "./useInstalledBackends";
+import { undoPi, usePiSettings } from "./usePiSettings";
 import { startOrder } from "./launchBackends";
 import { useLaunchBackends } from "./useLaunchBackends";
 import { useStartFailure } from "./useStartFailure";
@@ -687,6 +690,16 @@ const NO_HOST_IDS: readonly string[] = [];
 /** How large a panel's window is that was dragged out, and where in it the pointer let go. */
 const FLOAT_SIZE = { width: 900, height: 640 };
 const FLOAT_GRIP = { x: 40, y: 24 };
+
+/** The window's own connection to a host. */
+const connectionTo = (host: string): ReturnType<typeof localHostConnection> =>
+  host === LOCAL_HOST_KEY
+    ? localHostConnection()
+    : remoteHostLinks.connection(host);
+
+/** Whether a host has Pi, whose configuration then has a page of its own. */
+const hasPi = (agents: readonly AgentSetup[] | null): boolean =>
+  agents?.some((agent) => agent.id === "pi" && agent.path !== null) === true;
 
 export function App(): JSX.Element {
   const launcher = useLauncher();
@@ -3533,7 +3546,7 @@ export function App(): JSX.Element {
       root: string,
       path: string,
       keep: boolean,
-      at?: QuickOpenAt,
+      at?: QuickOpenAt | { line: number; term: null; focus: false },
       host: string = LOCAL_HOST_KEY,
     ) => {
       // A file of another host's carries it, so its panel reads and writes there.
@@ -3806,6 +3819,7 @@ export function App(): JSX.Element {
             bridgeFor(host)
               .invoke("artifacts:restore", { artifact })
               .then(() => null, readable),
+          undoPi: (host, undo) => undoPi(connectionTo(host), undo),
           openProject: (host, path) =>
             openPane({ kind: "project", path, ...(host === LOCAL_HOST_KEY ? {} : { host }) }),
           raise: raiseAgentToast,
@@ -4555,6 +4569,22 @@ export function App(): JSX.Element {
   /** Settings > Programs on a host on another computer: its own agents and shells. */
   const settingsAgentsOn = useAgentsOn(
     settingsOnScreen && !settingsHostLocal && settingsHostReached
+      ? settingsHost
+      : null,
+  );
+  /** Settings > Programs > Pi, read while it is on screen. */
+  const piSettings = usePiSettings(
+    {
+      connection: connectionTo,
+      models: async (host) => {
+        const { backends } = await bridgeFor(host).invoke("agents:list");
+        return backends.find((backend) => backend.id === "pi") ?? null;
+      },
+      openTerminal: (host, terminal) =>
+        openTerminal(terminal.folder, host, terminal),
+      undoable: (title, undo) => raiseAgentToast(title, null, undo),
+    },
+    settingsOnScreen && settingsSection === "pi" && settingsHostReached
       ? settingsHost
       : null,
   );
@@ -5406,7 +5436,7 @@ export function App(): JSX.Element {
             };
           }),
         ];
-  /** Settings > Plugins, Secrets and each plugin's page; every other section is `SettingsPane`'s. */
+  /** Settings > Plugins, Secrets, Pi and each plugin's page; every other section is `SettingsPane`'s. */
   const renderSettings = (): JSX.Element => {
     if (settingsSection === "secrets") {
       return (
@@ -5418,6 +5448,27 @@ export function App(): JSX.Element {
           hostName={hostName(settingsHost)}
           away={settingsHostView.unknown?.kind === "away"}
           onShowHosts={() => setSettingsSection("hosts")}
+        />
+      );
+    }
+    if (settingsSection === "pi") {
+      return (
+        <PiPage
+          // A form open for one host's server is not another's.
+          key={settingsHost}
+          {...piSettings}
+          hostName={hostName(settingsHost)}
+          away={settingsHostView.unknown?.kind === "away"}
+          onShowHosts={() => setSettingsSection("hosts")}
+          onOpenFile={(path, line) =>
+            openFileAt(
+              path.replace(/[\\/][^\\/]*$/, ""),
+              path,
+              true,
+              line === null ? undefined : { line, term: null, focus: false },
+              settingsHost,
+            )
+          }
         />
       );
     }
@@ -5860,6 +5911,9 @@ export function App(): JSX.Element {
                   : "on",
             }))}
             onSelect={setSettingsSection}
+            pi={hasPi(
+              settingsHostLocal ? setup.agents : settingsAgentsOn.agents,
+            )}
           >
             {renderSettings()}
           </SettingsFrame>

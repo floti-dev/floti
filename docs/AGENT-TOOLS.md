@@ -230,9 +230,19 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   (`remove`), as Add and Remove in Settings do, on the caller's host. Removing
   one leaves its folder and its secrets. The toast's Undo removes it, or adds
   it again with the settings and switches it had.
-- Neither answer holds a token, key or credential. The logs hold none by
+- `desktop_pi` says how Pi is set up on the caller's host (each provider and
+  whether it is signed in, the user's own servers, favorite models, packages,
+  built-in extensions, default tools) and changes it, one thing a call, with the
+  calls the Pi page makes (`desktop_tools/pi.rs`, `features/pi_setup.rs`). It
+  asks a server for its models, and installs, removes and updates packages to
+  the end with no terminal. A package's folder is one from the caller's. A
+  server's key is `$NAME` or `!command`, and one in Pi's file is only said to
+  be set. Signing in is the user's, on the page, which `desktop_open` opens.
+  Each change is a toast, whose Undo is `piSetup:undo`, kept while the host
+  runs.
+- No answer holds a token, key or credential. The logs hold none by
   design (a key is named by its fingerprint), and every line and string in
-  both answers, the window's part included, also has what is shaped like a
+  the status, the logs and Pi's answers, the window's part included, also has what is shaped like a
   secret hidden as `[hidden]`: the value after `Bearer ` or `Bearer:`, what
   follows a known key's prefix (`sk-ant-`, `ghp_`, `gho_`, `ghu_`, `ghs_`,
   `github_pat_`), and a run of 64 or more hex digits (`hide_secrets`, and
@@ -283,21 +293,24 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   `floti desktop status`, `floti desktop log [<word>] [--lines <n>] [--plugin <id>]`,
   `floti desktop retry --plugin <id>|--host <id>`,
   `floti desktop plugin add <folder>|remove <plugin>`,
+  `floti desktop pi [<what> <value>]` (JSON, or `-` for it on standard input,
+  where the tool takes an object),
   `floti desktop panels [--session <n> | --group <id>]` and
   `floti desktop arrange <steps>` (their JSON list, or `-` for one on standard
   input), each with `--json`. A value is read as JSON where it is JSON and as text
   otherwise. Each reaches the family at `FLOTI_AGENT_DESKTOP_URL` with the
   session's token; `open` and `arrange` make a relative path absolute against
   the shell's own folder. Each prints the tool's sentence and exits 1 on a
-  refusal. All nine tools and all nine commands are allowed at launch, each
+  refusal. All ten tools and all ten commands are allowed at launch, each
   named on its own (`mcp__floti-desktop__desktop_open`, `..._desktop_settings`,
   `..._desktop_set`, `..._desktop_status`, `..._desktop_log`,
   `..._desktop_panels`, `..._desktop_arrange`, `..._desktop_retry`, `..._desktop_plugin`,
+  `..._desktop_pi`,
   `Bash(floti desktop open:*)`, `Bash(floti desktop settings:*)`,
   `Bash(floti desktop set:*)`, `Bash(floti desktop status:*)`,
   `Bash(floti desktop log:*)`, `Bash(floti desktop panels:*)`,
   `Bash(floti desktop arrange:*)`, `Bash(floti desktop retry:*)`,
-  `Bash(floti desktop plugin:*)`); `desktop_settings`, `desktop_status`,
+  `Bash(floti desktop plugin:*)`, `Bash(floti desktop pi:*)`); `desktop_settings`, `desktop_status`,
   `desktop_log` and `desktop_panels` are marked `readOnlyHint`, and a user's deny rule still wins.
 
 ## floti-sessions

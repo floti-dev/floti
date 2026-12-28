@@ -208,10 +208,16 @@ fn backend_inventory(
     } else {
         0
     };
+    // A skills folder of the agent's own, such as `.pi/skills/`.
+    let own: u32 = files
+        .iter()
+        .filter_map(|file| file.strip_suffix("/skills/"))
+        .map(|folder| count_skills(&project.join(folder).join("skills")))
+        .sum();
     Some(BackendInventory {
         backend: backend.clone(),
         files,
-        skills,
+        skills: skills + own,
         commands: takes(WorkspacePart::Commands).then(|| count_markdown(&claude.join("commands"))),
         agents: takes(WorkspacePart::Subagents).then(|| count_markdown(&claude.join("agents"))),
     })

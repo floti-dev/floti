@@ -29,3 +29,5 @@ mod fake_pi;
 mod hearing;
 #[path = "it/hook.rs"]
 mod hook;
+#[path = "it/pi_setup.rs"]
+mod pi_setup;

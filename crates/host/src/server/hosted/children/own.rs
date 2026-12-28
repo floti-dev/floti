@@ -133,6 +133,9 @@ pub(crate) enum AgentDid {
     WorkspaceMade { path: String },
     /// It deleted the artifact `artifact`, called `title`.
     ArtifactDeleted { artifact: String, title: String },
+    /// It changed Pi's own configuration, `what` of it saying how, undone by
+    /// `piSetup:undo` with `undo` where it can be.
+    PiChanged { what: String, undo: Option<u64> },
 }
 
 /// The mode a session an agent starts for its user runs in: `wanted` (its

@@ -6,7 +6,8 @@
 //! [`retry`] tries an operation again while it fails that way, with a pause
 //! that doubles each time, for a few seconds in all, then answers the
 //! operation's own error. [`HeldFiles`] says which failures are a held file,
-//! one implementation per OS. `Standalone::replace` renames through it, and
+//! one implementation per OS. `Standalone::replace` and a file Floti edits in
+//! place (`agent_definitions::editing`) are renamed through it, and
 //! `floti uninstall` removes the desktop app's folder through
 //! [`remove_tree`], once the app's own uninstaller has exited.
 

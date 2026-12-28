@@ -13,7 +13,8 @@ export function Picker({
   value,
   onChange,
   className,
-  children
+  children,
+  ...rest
 }: {
   id: string
   icon?: ReactNode
@@ -21,7 +22,7 @@ export function Picker({
   onChange: (value: string) => void
   className?: string
   children: ReactNode
-}): JSX.Element {
+} & Record<`data-${string}`, unknown>): JSX.Element {
   return (
     <span className={cn('relative block', className)}>
       {icon !== undefined && (
@@ -31,6 +32,7 @@ export function Picker({
         id={id}
         value={value}
         onChange={(event) => onChange(event.target.value)}
+        {...rest}
         className={cn(
           'field h-[30px] w-full appearance-none pr-7 text-[13px] focus:outline-none',
           icon === undefined ? 'pl-[9px]' : 'pl-[29px]'
