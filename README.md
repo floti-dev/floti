@@ -129,7 +129,9 @@ There's no telemetry, no crash reporting and no account.
 
 **The host's update check, at most once a day to floti.dev and to the
 GitHub release it names, is the only request Floti makes on its own
-initiative; the app itself contacts nothing.
+initiative, but for one: on Linux, and on Windows where it has no
+spelling checker for your language, the app downloads that language's
+dictionary from Google once.
 Everything else on the network happens because you asked for it: Check
 now and Update ask the host to check or to update, the browser pane
 fetches the page you navigate to, a plugin you added reaches the hosts

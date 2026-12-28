@@ -453,7 +453,8 @@ the same look.
   pointer - a panel's More, the rail's right-click, the tabs a row has no room for. A `popup` with 6px of padding; rows 32px, `text-body`, `fill` under the
   pointer or the keys, a tick column only where something is ticked. Arrows, Home and End,
   type-ahead, Enter, Escape; focus moves in once it is placed and goes back to
-  the control that opened it. **It is an overlay while open** (`lib/overlay.ts`),
+  the control that opened it. The menu of a right click on text (`ofField`)
+  leaves the keyboard in the field, where its commands act. **It is an overlay while open** (`lib/overlay.ts`),
   so a web page's native view stands down for it as it does for a dialog -
   leaving a still of the page where it was, so the menu opens over the page
   rather than over a hole - and it is portalled to the body and kept 8px inside the window, so neither

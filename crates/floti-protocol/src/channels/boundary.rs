@@ -71,6 +71,10 @@ pub const CLIENT_ONLY: &[Outside] = &[
         "a panel in a window of its own on the client's screens, which the client's main process opens for its window",
     ),
     outside(
+        "textMenu:*",
+        "a right click on text in the client's own window: its main process hears what is misspelled and which commands apply, and does what the window's menu chose",
+    ),
+    outside(
         "plugins:theme",
         "the theme plugin pages see is the theme of the window framing them",
     ),

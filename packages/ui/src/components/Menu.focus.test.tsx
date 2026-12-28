@@ -1,7 +1,8 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState, type JSX } from 'react'
-import { expect, it } from 'vitest'
+import { useRef, useState, type JSX } from 'react'
+import { expect, it, vi } from 'vitest'
+import { usePopup } from '../lib/popup'
 import { Menu } from './Menu'
 import { Overlay } from './Overlay'
 
@@ -39,4 +40,29 @@ it('gives the keyboard back as it closes, but not out of a dialog one of its row
   await userEvent.click(open)
   await userEvent.click(screen.getByRole('menuitem', { name: 'Find' }))
   expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Name' }))
+})
+
+it('of a field, leaves the keyboard there and the popup the field is in open', async () => {
+  const closed = vi.fn()
+  const chosen = vi.fn()
+  function Popup(): JSX.Element {
+    const ref = useRef<HTMLDivElement>(null)
+    const [at] = useState({ x: 0, y: 0 })
+    usePopup({ ref, at, onDismiss: closed })
+    return (
+      <div ref={ref}>
+        <textarea autoFocus aria-label="Changes" />
+      </div>
+    )
+  }
+  render(
+    <>
+      <Popup />
+      <Menu label="Text" at={{ x: 0, y: 0 }} ofField entries={[{ kind: 'item', id: 'paste', label: 'Paste' }]} onSelect={chosen} onDismiss={() => undefined} />
+    </>
+  )
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Paste' }))
+  expect(chosen).toHaveBeenCalledWith('paste')
+  expect(closed).not.toHaveBeenCalled()
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Changes' }))
 })
