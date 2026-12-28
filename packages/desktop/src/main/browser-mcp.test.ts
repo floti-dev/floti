@@ -63,6 +63,8 @@ type AgentSurface = Pick<
   | 'back'
   | 'forward'
   | 'reload'
+  | 'width'
+  | 'zoom'
   | 'hover'
   | 'scroll'
   | 'viewport'
@@ -107,6 +109,7 @@ function fakeBrowsers() {
       problem: null,
       retryingUntil: null,
       zoomLevel: 0,
+      width: 'full',
       errors: 0,
       devtoolsOpen: false,
       find: null,
@@ -172,6 +175,14 @@ function fakeBrowsers() {
     back: (id) => travel(id, 'back'),
     forward: (id) => travel(id, 'forward'),
     reload: (id) => travel(id, 'reload'),
+    width: (id, detail) => {
+      calls.push({ method: 'width', id, detail })
+      return tabs.get(id)?.state ?? null
+    },
+    zoom: (id, detail) => {
+      calls.push({ method: 'zoom', id, detail })
+      return tabs.get(id)?.state ?? null
+    },
     hover: (id, x, y) => {
       calls.push({ method: 'hover', id, detail: { x, y } })
       return Promise.resolve()
@@ -688,6 +699,26 @@ describe('the browser tools', () => {
         expect(both.isError).toBe(true)
         expect(both.text).toContain('one of the two')
       }
+    })
+
+    it('shows a page narrower or larger, alone or on the way to a URL, and changes nothing of a refused call', async () => {
+      const tab = await open(alpha, 'http://127.0.0.1:5173/one')
+      const asked = (): Call[] => browsers.calls.filter(({ method }) => ['width', 'zoom', 'navigateFor'].includes(method))
+      const before = asked().length
+      for (const args of [{ width: 'watch' }, { zoom: 0 }, { zoom: 400 }, { zoom: '110' }, { width: 'phone', url: 'file:///etc/hosts' }]) {
+        expect((await alpha.call('browser_navigate', args)).isError, JSON.stringify(args)).toBe(true)
+      }
+      expect(asked().length).toBe(before)
+
+      const shown = await alpha.call('browser_navigate', { width: 'phone', zoom: 120 })
+      expect(shown.isError).toBe(false)
+      expect(shown.text).toContain(`tab: ${String(tab)}`)
+      expect(asked().slice(before)).toEqual([
+        { method: 'width', id: tab, detail: 'phone' },
+        { method: 'zoom', id: tab, detail: expect.closeTo(1, 6) as number }
+      ])
+      await alpha.call('browser_navigate', { width: 'full', url: '5173' })
+      expect(asked().slice(before + 2).map(({ method }) => method)).toEqual(['width', 'navigateFor'])
     })
 
     it("reads the page's text in pieces, with the blank runs a layout leaves cut down", async () => {

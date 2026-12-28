@@ -128,9 +128,16 @@ pub enum DesktopOpen {
     /// folder as discovery knows it.
     #[serde(rename_all = "camelCase")]
     Project { path: String },
-    /// The History palette with `search` typed into it.
+    /// The History palette with `search` typed into it, or the past session
+    /// of `conversation`, by its id, read-only as History shows it (protocol
+    /// 4.35): a window that does not know that opens the palette.
     #[serde(rename_all = "camelCase")]
-    History { search: String },
+    History {
+        search: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        conversation: Option<String>,
+    },
     /// Settings beside the caller, on `section` when one is given.
     #[serde(rename_all = "camelCase")]
     Settings {

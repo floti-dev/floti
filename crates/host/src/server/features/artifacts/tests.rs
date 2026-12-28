@@ -892,6 +892,48 @@ async fn a_link_opens_the_newest_version_for_its_reach_until_it_is_stopped_and_n
 }
 
 /// Publishes a next version of the page `id`, which says two.
+#[test]
+fn what_an_agent_deleted_comes_back_with_its_versions_and_links_until_the_host_stops() {
+    let world = World::new();
+    let path = world.write("a.html", "<title>Plan</title>one");
+    let id = world.publish(&path).unwrap().id;
+    world.write("a.html", "<title>Plan</title>two");
+    world.again(&id, &path);
+    let agent = ShareAsker::Agent;
+    world.book.link(&id, Audience::Public, 443, agent).unwrap();
+    let link = link_of(&world.book, &id, Audience::Public);
+
+    assert_eq!(world.book.delete_held(&id).as_deref(), Ok("Plan"));
+    assert_eq!(world.book.file(&id, 1, "a.html", 0).status, 404);
+    assert_eq!(link_of(&world.book, &id, Audience::Public), None);
+    assert!(world.book.delete_held(&id).is_err());
+
+    world.book.restore(&id).unwrap();
+    assert!(world.content(&id, 1, "a.html").contains("one"));
+    assert!(world.content(&id, 2, "a.html").contains("two"));
+    assert_eq!(link_of(&world.book, &id, Audience::Public), link);
+    assert_eq!(world.kept(), std::slice::from_ref(&id));
+    assert!(world.book.restore(&id).is_err(), "it is back already");
+
+    world.book.delete_held(&id).unwrap();
+    let world = world.restarted();
+    assert_eq!(world.kept(), Vec::<String>::new());
+    assert!(world.book.restore(&id).is_err());
+}
+
+#[test]
+fn only_the_last_ten_deleted_artifacts_are_held() {
+    let world = World::new();
+    let path = world.write("a.html", "a");
+    let ids: Vec<String> = (0..11).map(|_| world.publish(&path).unwrap().id).collect();
+    for id in &ids {
+        world.book.delete_held(id).unwrap();
+    }
+    assert_eq!(world.kept().len(), 10);
+    assert!(world.book.restore(&ids[0]).is_err());
+    world.book.restore(&ids[1]).unwrap();
+}
+
 fn page_again(world: &World, id: &str) {
     let page = world.write("page.html", "<title>P</title><img src='a b.svg'>two");
     assert_eq!(world.again(id, &page).version, 2);

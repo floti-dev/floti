@@ -247,3 +247,72 @@ async fn an_export_is_the_profiles_yaml_document_and_an_import_is_validated_befo
         Err("That profile no longer exists.".to_owned())
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_an_agent_saves_or_deletes_stands_once_it_is_seen_and_is_as_it_was_where_it_is_not() {
+    let world = World::new();
+    let profiles = world.features.profiles();
+    let mut heard_by = world.listen(1);
+    let unseen = || Err("Nobody saw it.".to_owned());
+
+    let (made, before) = profiles
+        .save(
+            "Night",
+            |stored| {
+                assert!(stored.is_none());
+                Ok(world.draft("Night"))
+            },
+            |_, _| Ok(()),
+        )
+        .unwrap();
+    assert!(before.is_none());
+    assert_eq!(heard(&mut heard_by), [["Night"]]);
+    world
+        .ask::<ProfilePin>(&PinProfilesRequest { ids: vec![made.id] })
+        .unwrap();
+    let kept = world.snapshot();
+
+    let changed = |stored: Option<&Profile>| {
+        assert_eq!(stored, kept.first());
+        Ok(ProfileDraft {
+            opening_prompt: None,
+            ..world.draft("Night")
+        })
+    };
+    assert_eq!(
+        profiles.save("night", changed, |now, before| {
+            assert_eq!(now.opening_prompt, None);
+            assert_eq!(before, kept.first());
+            unseen()
+        }),
+        Err("Nobody saw it.".to_owned())
+    );
+    assert_eq!(
+        profiles.save("Day", |_| Ok(world.draft("Day")), |_, _| unseen()),
+        Err("Nobody saw it.".to_owned())
+    );
+    assert!(profiles.delete("Night", |_| Ok(()), |_| unseen()).is_err());
+    let now = world.snapshot();
+    let facts = |listed: &[Profile]| {
+        listed
+            .iter()
+            .map(|each| {
+                (
+                    each.name.clone(),
+                    each.opening_prompt.clone(),
+                    each.pinned_order,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(facts(&now), facts(&kept));
+
+    let no = profiles.delete("Night", |_| Err("Not that one.".to_owned()), |_| Ok(()));
+    assert_eq!(no, Err("Not that one.".to_owned()));
+    assert!(profiles.delete("Gone", |_| Ok(()), |_| Ok(())).is_err());
+    assert_eq!(
+        profiles.delete("Night", |_| Ok(()), |_| Ok(())),
+        Ok("Night".to_owned())
+    );
+    assert!(world.snapshot().is_empty());
+}

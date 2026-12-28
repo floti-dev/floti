@@ -70,7 +70,7 @@ function targetOf(value: unknown): P.DesktopOpen | null {
     case 'project':
       return string('path') ? (target as P.DesktopOpen) : null
     case 'history':
-      return string('search') ? (target as P.DesktopOpen) : null
+      return string('search') && (target.conversation === undefined || string('conversation')) ? (target as P.DesktopOpen) : null
     case 'settings':
       return target.section === undefined || (string('section') && SECTION_IDS.has(target.section as string))
         ? (target as P.DesktopOpen)
@@ -117,6 +117,10 @@ export function openForAgent(call: DesktopCall, window: DesktopOpenWindow): Prom
           path: target.path
         })
       case 'history':
+        if (target.conversation !== undefined) {
+          show({ view: 'history', host: call.host, session: call.session, search: target.search, conversation: target.conversation })
+          return text('Gave the user a notice whose Show opens that past session, to read.', { opened: 'history' })
+        }
         show({ view: 'history', host: call.host, session: call.session, search: target.search })
         return text(
           `Gave the user a notice whose Show opens History${target.search === '' ? '' : `, searching for “${target.search}”`}.`,

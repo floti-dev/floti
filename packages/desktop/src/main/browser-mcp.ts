@@ -1,7 +1,7 @@
 import { agentReach, browserReachAllows, resolveBrowserAddress, type AppSettings } from '@floti/core'
 import type { BrowserHost, BrowserOpener } from './browser'
 import { pairTools, type ToolSpec, type ToolTable } from './tool-table'
-import type { BrowserConsoleEntry, BrowserState } from '../shared/ipc'
+import type { BrowserConsoleEntry, BrowserState, BrowserWidth } from '../shared/ipc'
 import browserToolTable from '../../../../crates/host/src/server/browser_tools.json'
 
 /**
@@ -248,6 +248,11 @@ export function createBrowserMcp(options: BrowserMcpOptions): BrowserMcpHost {
    * description and input schema) is the shared table, `BROWSER_TOOL_TABLE`,
    * and `pairBrowserTools` refuses a tool that is in one and not the other.
    */
+  const NAVIGATE_ONE = 'browser_navigate needs a url, or go: "back", "forward" or "reload" - one of the two - or a width or zoom.'
+  const WIDTHS: readonly BrowserWidth[] = ['full', 'tablet', 'phone']
+  /** What the pane's own menu goes to, in percent. */
+  const [ZOOM_LEAST, ZOOM_MOST] = [58, 173]
+
   const RUNS: Record<string, Run> = {
     async browser_open(session, args) {
       const wanted = allowedUrl(args.url, 'browser_open')
@@ -271,11 +276,29 @@ export function createBrowserMcp(options: BrowserMcpOptions): BrowserMcpHost {
 
     async browser_navigate(session, args) {
       const go = str(args.go)
-      if ((args.url === undefined) === (go === null)) {
-        return fail('browser_navigate needs a url, or go: "back", "forward" or "reload" - one of the two.')
+      const shows = args.width !== undefined || args.zoom !== undefined
+      if (args.url !== undefined && go !== null) return fail(NAVIGATE_ONE)
+      if (args.url === undefined && go === null && !shows) return fail(NAVIGATE_ONE)
+      const width = WIDTHS.find((each) => each === args.width)
+      if (args.width !== undefined && width === undefined) return fail(`width is ${WIDTHS.join(', ')}.`)
+      const zoom = num(args.zoom)
+      if (args.zoom !== undefined && (zoom === null || zoom < ZOOM_LEAST || zoom > ZOOM_MOST)) {
+        return fail(`zoom is a percentage from ${String(ZOOM_LEAST)} to ${String(ZOOM_MOST)}.`)
       }
       const tab = drivenTab(session, args)
       if ('problem' in tab) return fail(tab.problem)
+      // Refused before anything of the page changes.
+      if (args.url !== undefined) {
+        const wanted = allowedUrl(args.url, 'browser_navigate')
+        if ('problem' in wanted) return fail(wanted.problem)
+      }
+
+      if (width !== undefined) browsers.width(tab.id, width)
+      if (zoom !== null) browsers.zoom(tab.id, Math.log(zoom / 100) / Math.log(1.2))
+      if (args.url === undefined && go === null) {
+        const now = browsers.states(tab.id)[0]
+        return now === undefined ? fail('That page is gone.') : ok(describeTab(now))
+      }
 
       if (go === null) {
         const wanted = allowedUrl(args.url, 'browser_navigate')

@@ -526,6 +526,9 @@ export type QuitAnswer = 'end' | 'keep' | 'cancel'
  */
 export type BrowserAvailability = { available: true } | { available: false; command: string | null }
 
+/** The widths a page is shown at. */
+export type BrowserWidth = 'full' | 'tablet' | 'phone'
+
 export interface BrowserState {
   id: number
   /**
@@ -570,6 +573,8 @@ export interface BrowserState {
   retryingUntil: number | null
   /** `webContents.getZoomLevel()`, so the pane's zoom control reads the truth. */
   zoomLevel: number
+  /** How wide the page is shown: all its panel, or as a tablet's or a phone's. */
+  width: BrowserWidth
   /** Entries in the ring buffer at level `error` or `warning`. The chip. */
   errors: number
   /** Whether this view's detached DevTools window is up. */
@@ -1718,6 +1723,8 @@ export interface IpcRequests {
     response: ArtifactPicture | null
   }
   'artifacts:delete': { request: { artifact: string }; response: void }
+  /** Brings back one an agent deleted, with its versions and links, while its host still holds it. */
+  'artifacts:restore': { request: { artifact: string }; response: void }
   /** Shares it by a link, `public` for anybody or on the tailnet, or stops. What came of it is in `shares:state`. */
   'artifacts:share': { request: { artifact: string; share: boolean; public?: boolean }; response: void }
   /**
@@ -2011,6 +2018,7 @@ export interface IpcRequests {
   }
   'browser:stopFind': { request: { id: number }; response: void }
   'browser:zoom': { request: { id: number; level: number }; response: BrowserState | null }
+  'browser:width': { request: { id: number; width: BrowserWidth }; response: BrowserState | null }
   /**
    * `session.clearStorageData()` for this view's partition, so an auth flow can
    * be tested twice. It clears the **shared** browser profile, because there is
@@ -2800,6 +2808,7 @@ export const REQUEST_CHANNELS = Object.keys({
   'artifacts:file': true,
   'artifacts:picture': true,
   'artifacts:delete': true,
+  'artifacts:restore': true,
   'artifacts:share': true,
   'artifactView:capture': true,
   'artifactView:pressedAgo': true,
@@ -2856,6 +2865,7 @@ export const REQUEST_CHANNELS = Object.keys({
   'browser:find': true,
   'browser:stopFind': true,
   'browser:zoom': true,
+  'browser:width': true,
   'browser:clearStorage': true,
   'browser:console': true,
   'browser:snapshot': true,

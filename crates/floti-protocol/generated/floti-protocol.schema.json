@@ -1582,6 +1582,17 @@
       ],
       "type": "object"
     },
+    "ArtifactRestoreRequest": {
+      "properties": {
+        "artifact": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "artifact"
+      ],
+      "type": "object"
+    },
     "ArtifactShare": {
       "description": "The links one artifact is shared by. Each is null when it has none.",
       "properties": {
@@ -4303,8 +4314,14 @@
           "type": "object"
         },
         {
-          "description": "The History palette with `search` typed into it.",
+          "description": "The History palette with `search` typed into it, or the past session\nof `conversation`, by its id, read-only as History shows it (protocol\n4.35): a window that does not know that opens the palette.",
           "properties": {
+            "conversation": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "search": {
               "type": "string"
             },
@@ -15525,6 +15542,17 @@
     {
       "capability": null,
       "kind": "request",
+      "name": "artifacts:restore",
+      "request": {
+        "$ref": "#/$defs/ArtifactRestoreRequest"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
       "name": "artifacts:share",
       "request": {
         "$ref": "#/$defs/ArtifactShareRequest"
@@ -17740,5 +17768,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.34"
+  "x-protocolVersion": "4.35"
 }

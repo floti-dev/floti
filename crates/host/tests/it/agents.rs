@@ -7038,7 +7038,8 @@ async fn desktop_open_goes_to_the_window_showing_the_callers_tab_with_its_path_r
     assert_eq!(
         asked(&call),
         DesktopOpen::History {
-            search: "login".to_owned()
+            search: "login".to_owned(),
+            conversation: None,
         }
     );
     opened(&mut showing, &call, "Opened History searching for login.").await;
@@ -7184,6 +7185,46 @@ async fn desktop_settings_and_desktop_set_reach_the_window_as_asked_from_the_age
     });
     assert_eq!(ran.code, Some(0), "{ran:?}");
     assert!(ran.stdout.contains("Floti's settings."), "{ran:?}");
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_profile_an_agent_changes_stays_changed_once_a_window_shows_it_and_is_left_alone_with_none()
+ {
+    let world = World::new();
+    let host = world.host().await;
+    let folder = world.project("profiled project");
+    let alpha = world.session(CLAUDE, &folder, "alpha").await;
+    let save = |save: Value| alpha.sessions_tool("profiles", json!({ "save": save }));
+
+    // No window has to see a new one.
+    let made = save(json!({ "name": "Night", "folder": ".", "mode": "plan" })).await;
+    assert!(!made.failed, "{:?}", made.blocks);
+    let refused = save(json!({ "name": "Night", "prompt": "/recap" })).await;
+    assert!(refused.failed, "{:?}", refused.blocks);
+    assert!(refused.blocks[0].contains("window"), "{:?}", refused.blocks);
+
+    let mut window = world.window().await;
+    shows(&mut window, &[alpha.id()], true).await;
+    let (changed, ()) = tokio::join!(
+        save(json!({ "name": "Night", "prompt": "/recap" })),
+        async {
+            let call = desktop_call(&mut window).await;
+            assert_eq!(call.tool, "agent_did");
+            let did: Value = from_payload(&call.arguments).expect("what was done");
+            assert_eq!(did["did"], "profileSaved");
+            assert_eq!(did["before"]["openingPrompt"], Value::Null);
+            assert_eq!(did["profile"]["openingPrompt"], "/recap");
+            opened(&mut window, &call, "Shown.").await;
+        }
+    );
+    assert!(!changed.failed, "{:?}", changed.blocks);
+    let listed = alpha.sessions_tool("profiles", json!({})).await;
+    assert!(
+        listed.blocks[0].contains("prompt \"/recap\""),
+        "{:?}",
+        listed.blocks
+    );
     host.stop(HostStopReason::Stop).await;
 }
 

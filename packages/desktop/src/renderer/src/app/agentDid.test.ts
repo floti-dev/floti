@@ -1,7 +1,28 @@
 import { describe, expect, it, vi } from 'vitest'
+import type * as P from '../../../shared/host/protocol'
+import { profileFromHost } from '../../../shared/host/records'
 import { type AgentDidWindow, showAgentDid } from './agentDid'
 
 const HOST = 'buildbox'
+
+/** A profile as the host sends it. */
+const profile = (more: Partial<P.Profile> = {}): P.Profile => ({
+  id: 4,
+  name: 'Review',
+  root: '/work',
+  overlays: [],
+  access: [],
+  models: {},
+  efforts: {},
+  permissionMode: null,
+  agent: null,
+  mcp: [],
+  openingPrompt: null,
+  pinnedOrder: null,
+  createdAt: '1',
+  updatedAt: '1',
+  ...more
+} as P.Profile)
 
 function shown(): AgentDidWindow & { raise: ReturnType<typeof vi.fn<AgentDidWindow['raise']>> } {
   return {
@@ -9,6 +30,11 @@ function shown(): AgentDidWindow & { raise: ReturnType<typeof vi.fn<AgentDidWind
     show: vi.fn(),
     isNamed: vi.fn(() => Promise.resolve(true)),
     rename: vi.fn(() => Promise.resolve(null)),
+    profiles: vi.fn(() => Promise.resolve([])),
+    saveProfile: vi.fn(() => Promise.resolve(null)),
+    deleteProfile: vi.fn(() => Promise.resolve(null)),
+    restoreArtifact: vi.fn(() => Promise.resolve(null)),
+    openProject: vi.fn(),
     raise: vi.fn<AgentDidWindow['raise']>()
   }
 }
@@ -53,6 +79,43 @@ describe('what an agent did for the user', () => {
     }
     expect(await undone(() => Promise.resolve(false))).toContain('renamed since')
     expect(await undone(() => Promise.reject(new Error('The host is away.')))).toContain('The host is away.')
+  })
+
+  it('says a profile was made or changed, and Undo deletes it or puts it back, unless it was changed since', async () => {
+    const saved = profile({ name: 'Review', updatedAt: '2' })
+    for (const [before, title] of [
+      [null, 'made'],
+      [profile({ name: 'Old', updatedAt: '1', pinnedOrder: 2 }), 'changed']
+    ] as const) {
+      const window = { ...shown(), profiles: () => Promise.resolve([profileFromHost(saved)]) }
+      await showAgentDid(told({ did: 'profileSaved', profile: saved, before }), window)
+      const [says, detail, undo] = window.raise.mock.calls[0]!
+      expect([says, detail]).toEqual([`buildbox 7 ${title} a profile`, 'Review'])
+      expect(await undo()).toBeNull()
+      if (before === null) expect(window.deleteProfile).toHaveBeenCalledWith(HOST, 4)
+      else expect(window.saveProfile).toHaveBeenCalledWith(HOST, 4, expect.objectContaining({ name: 'Old', pinnedOrder: 2 }))
+    }
+
+    const window = { ...shown(), profiles: () => Promise.resolve([profileFromHost(profile({ updatedAt: '3' }))]) }
+    await showAgentDid(told({ did: 'profileSaved', profile: saved, before: null }), window)
+    expect(await window.raise.mock.calls[0]![2]()).toContain('changed since')
+    expect(window.deleteProfile).not.toHaveBeenCalled()
+  })
+
+  it('says what was deleted and Undo brings it back, and leads to a workspace that was made', async () => {
+    const window = shown()
+    await showAgentDid(told({ did: 'profileDeleted', profile: profile({ pinnedOrder: 1 }) }), window)
+    await showAgentDid(told({ did: 'artifactDeleted', artifact: 'a1', title: 'Plan' }), window)
+    await showAgentDid(told({ did: 'workspaceMade', path: '/work/new' }), window)
+    expect(window.raise.mock.calls.map(([title, detail, , , action]) => [title, detail, action])).toEqual([
+      ['buildbox 7 deleted a profile', 'Review', undefined],
+      ['buildbox 7 deleted an artifact', 'Plan', undefined],
+      ['buildbox 7 made a workspace', '/work/new', 'Show']
+    ])
+    for (const [, , act] of window.raise.mock.calls) expect(await act()).toBeNull()
+    expect(window.saveProfile).toHaveBeenCalledWith(HOST, undefined, expect.objectContaining({ name: 'Review', pinnedOrder: 1 }))
+    expect(window.restoreArtifact).toHaveBeenCalledWith(HOST, 'a1')
+    expect(window.openProject).toHaveBeenCalledWith(HOST, '/work/new')
   })
 
   it('shows nothing for what it does not know', async () => {

@@ -60,6 +60,7 @@ mod inbox;
 mod news;
 mod notices;
 mod own;
+mod own_profiles;
 mod peer;
 mod pictures;
 mod prompts;
@@ -79,6 +80,7 @@ use inbox::StoppedBy;
 pub(crate) use inbox::{EventKind, Facts, News};
 use notices::StartLimit;
 pub(crate) use own::{AgentDid, OwnResumed};
+pub(crate) use own_profiles::{ProfileWish, judged, may_delete};
 pub(crate) use peer::{PeerSent, PeerState, SendPeer, WaitCut};
 #[cfg(test)]
 pub(crate) use queue::Hold;

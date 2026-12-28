@@ -166,8 +166,12 @@ fn handle(arguments: &JsonObject) -> Result<String, &'static str> {
 
 /// The conversation of the past session with handle `past`.
 fn conversation_of(world: &dyn SessionsWorld, past: &str) -> Result<String, String> {
-    world
-        .past_conversations()?
+    past_named(world.past_conversations()?, past)
+}
+
+/// The one of `conversations` whose handle is `past`.
+pub(crate) fn past_named(conversations: Vec<String>, past: &str) -> Result<String, String> {
+    conversations
         .into_iter()
         .find(|conversation| HANDLES.of_past(conversation) == past)
         .ok_or_else(|| NO_SUCH_PAST.to_owned())

@@ -21,6 +21,7 @@ use floti_protocol::{BackendId, Bytes};
 use rusqlite::{Connection, OptionalExtension as _, Row, params};
 use tokio::sync::watch;
 
+use super::deleted::Held;
 use super::page::{READ_MAX, Section, cut, line};
 use super::source::{self, Problems, Reach, Refuses, Taken, under};
 use super::{HEADERS, shipped};
@@ -153,12 +154,14 @@ type Told = Box<dyn Fn(&KeptArtifacts) + Send + Sync>;
 
 /// The artifacts kept in one data folder.
 pub struct ArtifactBook {
-    folder: PathBuf,
+    pub(super) folder: PathBuf,
     pub(super) store: Arc<Mutex<Store>>,
     reach: Reach,
     /// Held over each change and telling it, so changes are told in order.
-    changes: Mutex<()>,
+    pub(super) changes: Mutex<()>,
     told: Mutex<Option<Told>>,
+    /// What agents deleted, the oldest first.
+    pub(super) deleted: Mutex<Vec<Held>>,
     /// Told whenever the links of the artifacts may have changed.
     pub(super) links_moved: watch::Sender<()>,
 }
@@ -175,7 +178,7 @@ pub(super) fn said(err: impl std::fmt::Display) -> String {
     format!("Floti could not reach its artifacts: {err}")
 }
 
-fn no_artifact(id: &str) -> String {
+pub(super) fn no_artifact(id: &str) -> String {
     format!("There is no artifact {id}.")
 }
 
@@ -207,6 +210,7 @@ impl ArtifactBook {
             reach,
             changes: Mutex::new(()),
             told: Mutex::new(None),
+            deleted: Mutex::new(Vec::new()),
             links_moved: watch::Sender::new(()),
         };
         let kept = book.numbers()?;
@@ -430,7 +434,7 @@ impl ArtifactBook {
         }
     }
 
-    fn tell(&self) {
+    pub(super) fn tell(&self) {
         match self.list() {
             Ok(list) => {
                 if let Some(told) = &*lock(&self.told) {
@@ -635,17 +639,23 @@ impl ArtifactBook {
     /// Deletes an artifact with every version.
     pub fn delete(&self, id: &str) -> Result<(), String> {
         let _turn = lock(&self.changes);
+        self.remove_rows(id)?;
+        self.links_moved.send_replace(());
+        self.tell();
+        if let Err(err) = remove_tree(&Native, &self.folder.join(id)) {
+            log_line!("floti host: a deleted artifact's files stay until the next start: {err}");
+        }
+        Ok(())
+    }
+
+    /// Removes the rows of `id`, its versions' and links' with them.
+    pub(super) fn remove_rows(&self, id: &str) -> Result<(), String> {
         let deleted = lock(&self.store)
             .connection()
             .execute("DELETE FROM artifacts WHERE id = ?1", [id])
             .map_err(said)?;
         if deleted == 0 {
             return Err(no_artifact(id));
-        }
-        self.links_moved.send_replace(());
-        self.tell();
-        if let Err(err) = remove_tree(&Native, &self.folder.join(id)) {
-            log_line!("floti host: a deleted artifact's files stay until the next start: {err}");
         }
         Ok(())
     }

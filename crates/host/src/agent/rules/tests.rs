@@ -916,6 +916,7 @@ fn every_rule_in_use_today_reads_as_a_floti_rule() {
             "floti desktop log",
             "floti desktop panels",
             "floti desktop arrange",
+            "floti desktop retry",
             "floti session title",
             "floti session notify",
             "floti session share",
@@ -924,6 +925,8 @@ fn every_rule_in_use_today_reads_as_a_floti_rule() {
             "floti session resume",
             "floti session rename",
             "floti session projects",
+            "floti session profiles",
+            "floti session workspace",
         ]);
     in_use.extend(commands.map(|command| format!("Bash({command}:*)")));
     in_use.extend(

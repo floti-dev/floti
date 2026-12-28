@@ -9,17 +9,19 @@ export interface HistoryToastProps {
   name: string
   /** What History would be searched for, or empty for all of it. */
   search: string
+  /** It is one past session that Show opens, to read. */
+  past?: boolean | undefined
   onShow: () => void
   onClose: () => void
 }
 
 /** A session's agent wants to show the user History, which takes the keyboard: Show opens it. */
-export function HistoryToast({ name, search, onShow, onClose }: HistoryToastProps): JSX.Element {
+export function HistoryToast({ name, search, past = false, onShow, onClose }: HistoryToastProps): JSX.Element {
   return (
     <div role="status" data-history-toast={search} className="pointer-events-auto flex w-[330px] max-w-full flex-col gap-1.5 popup px-3.5 py-3">
       <div className="flex items-center gap-2 text-strong text-fg">
         <HistoryIcon width={14} height={14} className="shrink-0" />
-        <span className="min-w-0 truncate">{search === '' ? 'History' : `History: ${search}`}</span>
+        <span className="min-w-0 truncate">{past ? 'A past session' : search === '' ? 'History' : `History: ${search}`}</span>
         <button type="button" aria-label="Close notification" onClick={onClose} className={cn(iconButtonClass('sm'), '-my-1 -mr-1.5 ml-auto')}>
           <CloseIcon width={12} height={12} />
         </button>

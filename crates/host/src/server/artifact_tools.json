@@ -67,6 +67,18 @@
         "required": ["id"],
         "additionalProperties": false
       }
+    },
+    {
+      "name": "artifact_delete",
+      "description": "Deletes an artifact with every version and its links, when the user asks. They get an Undo.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      }
     }
   ]
 }

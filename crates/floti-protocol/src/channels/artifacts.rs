@@ -31,6 +31,7 @@ pub fn declare(catalogue: &mut Catalogue) {
         .request::<ArtifactsFile>()
         .request::<ArtifactsPicture>()
         .request::<ArtifactsDelete>()
+        .request::<ArtifactsRestore>()
         .request::<ArtifactsShare>();
 }
 
@@ -69,6 +70,14 @@ request_channel! {
     /// Deletes an artifact with every version. Fails with a sentence when
     /// there is no such artifact.
     ArtifactsDelete = "artifacts:delete", ArtifactDeleteRequest => ()
+}
+
+request_channel! {
+    /// Brings back an artifact an agent deleted, with its versions and its
+    /// links (protocol 4.35). The host holds the last ten until it stops.
+    /// Fails with a sentence for one it does not hold, as every one the user
+    /// deleted.
+    ArtifactsRestore = "artifacts:restore", ArtifactRestoreRequest => ()
 }
 
 request_channel! {
@@ -262,6 +271,12 @@ pub struct ArtifactPicture {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ArtifactDeleteRequest {
+    pub artifact: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactRestoreRequest {
     pub artifact: String,
 }
 

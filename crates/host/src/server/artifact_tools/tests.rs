@@ -44,6 +44,11 @@ impl ArtifactWorld for OneSession {
         self.writes
     }
 
+    fn delete(&self, id: u64, artifact: &str) -> Result<String, String> {
+        assert_eq!(id, 3);
+        self.book.delete_held(artifact)
+    }
+
     fn unread(&self, _id: u64, folder: &Path) -> Result<Unread, String> {
         Ok(Unread::new(self.rules.clone(), folder))
     }
@@ -125,7 +130,7 @@ fn id_of(answer: &str) -> String {
 }
 
 #[test]
-fn the_table_is_floti_artifacts_with_four_tools_a_launch_may_call_and_two_sentences() {
+fn the_table_is_floti_artifacts_with_five_tools_a_launch_may_call_and_two_sentences() {
     let fixture = fixture(true);
     let tools = &fixture.tools;
     assert_eq!(tools.name(), "floti-artifacts");
@@ -148,10 +153,29 @@ fn the_table_is_floti_artifacts_with_four_tools_a_launch_may_call_and_two_senten
             named(ARTIFACT_READ, true),
             named(ARTIFACT_PUBLISH, false),
             named(ARTIFACT_EDIT, false),
+            named(ARTIFACT_DELETE, false),
         ]
     );
     let names: Vec<String> = listed.into_iter().map(|(name, _)| name).collect();
     assert_eq!(tools.allowed_tools(), names);
+}
+
+#[tokio::test]
+async fn an_artifact_is_deleted_by_its_id_and_can_be_brought_back() {
+    let fixture = fixture(true);
+    fixture.write("plan.md", "# The plan\n\nShip it.\n");
+    let id = id_of(&fixture.publish(json!({ "path": "plan.md" })).await.unwrap());
+    let said = fixture
+        .tools
+        .delete(3, object(json!({ "id": id })))
+        .await
+        .unwrap();
+    assert_eq!(said, "Deleted The plan. The user sees a toast with Undo.");
+    assert!(fixture.read(json!({ "id": id })).await.is_err());
+    let again = fixture.tools.delete(3, object(json!({ "id": id }))).await;
+    assert!(again.is_err());
+    fixture.book.restore(&id).unwrap();
+    assert!(fixture.read(json!({ "id": id })).await.is_ok());
 }
 
 /// What each tool answers of a page of 41 KB, in bytes: the publish 32, the

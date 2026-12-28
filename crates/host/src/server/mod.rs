@@ -898,6 +898,9 @@ fn start_agent_tools(
         shares: features.shares().clone(),
         past: features.past().clone(),
         projects: features.projects().clone(),
+        profiles: features.profiles().clone(),
+        workspaces: features.workspaces().clone(),
+        roots: Arc::downgrade(features.roots()),
     }));
     hosted.use_desktop(Arc::downgrade(features.desktop()));
     let listening = Arc::downgrade(&tools);
@@ -907,6 +910,7 @@ fn start_agent_tools(
         reading: Arc::downgrade(features.reading()),
         settings: Arc::downgrade(features.settings()),
         plugins: features.plugins().downgrade(),
+        past: features.past().clone(),
         folders,
         tool_families: Box::new(move || listening.upgrade().map(|tools| tools.tool_families())),
     });

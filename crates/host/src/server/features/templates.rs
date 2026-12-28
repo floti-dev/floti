@@ -16,13 +16,14 @@
 //! listing it twice. The outcome carries the roots after.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use floti_protocol::channel::Router;
 use floti_protocol::channels::workspace::{
-    CreateTemplate, CreateWorkspace, CreateWorkspaceOutcome, DeleteTemplate, ImportIntoTemplate,
-    ListTemplates, PreviewFolderTemplate, PreviewTemplate, ReadTemplateDetail, RenameTemplate,
-    SaveFolderAsTemplate, SubstituteTemplateFile, TemplateImportResult, WriteTemplateMetadata,
+    CreateTemplate, CreateWorkspace, CreateWorkspaceOutcome, CreateWorkspaceRequest,
+    DeleteTemplate, ImportIntoTemplate, ListTemplates, PreviewFolderTemplate, PreviewTemplate,
+    ReadTemplateDetail, RenameTemplate, SaveFolderAsTemplate, SubstituteTemplateFile,
+    TemplateImportResult, WorkspaceMode, WriteTemplateMetadata,
 };
 
 use super::blocking::{BlockingRoutes, Ordered};
@@ -77,12 +78,69 @@ impl Templates {
             changes: Ordered::default(),
         })
     }
+
+    /// Making a workspace, for what inside the host does.
+    pub fn handle(&self) -> WorkspacesHandle {
+        WorkspacesHandle(Arc::downgrade(&self.shared))
+    }
+}
+
+/// Making a workspace, for the tool that does. Holds the feature weakly.
+#[derive(Clone)]
+pub(crate) struct WorkspacesHandle(Weak<Shared>);
+
+impl WorkspacesHandle {
+    /// Makes the workspace `folder`, which is not there yet, from `template`
+    /// or Starter, as the user's own New workspace does. Blocking.
+    ///
+    /// # Errors
+    ///
+    /// It is outside every folder Floti scans, or `may_write` lets the caller
+    /// write nothing there, or it could not be made.
+    pub fn make(
+        &self,
+        folder: &Path,
+        template: Option<String>,
+        may_write: impl FnOnce(&Path) -> bool,
+    ) -> Result<CreateWorkspaceOutcome, String> {
+        let shared = self
+            .0
+            .upgrade()
+            .ok_or_else(|| "The host is stopping.".to_owned())?;
+        let (Some(dir), Some(name)) = (folder.parent(), folder.file_name()) else {
+            return Err(format!("{} is not a new folder.", folder.display()));
+        };
+        let roots = shared
+            .settings
+            .read()
+            .map_err(|err| err.to_string())?
+            .scan_roots;
+        if !roots.iter().any(|root| covers(Path::new(root), dir)) {
+            return Err(format!(
+                "{} is in none of the folders Floti scans ({}), and only the user adds one.",
+                folder.display(),
+                roots.join(", ")
+            ));
+        }
+        if !may_write(&folder.join("AGENTS.md")) {
+            return Err(
+                "This session's mode or rules do not let it write files there, so nothing was made."
+                    .to_owned(),
+            );
+        }
+        shared.workspace(&CreateWorkspaceRequest {
+            mode: WorkspaceMode::New,
+            dir: dir.display().to_string(),
+            name: Some(name.to_string_lossy().into_owned()),
+            template,
+        })
+    }
 }
 
 impl Shared {
     fn workspace(
         &self,
-        request: &floti_protocol::channels::workspace::CreateWorkspaceRequest,
+        request: &CreateWorkspaceRequest,
     ) -> Result<CreateWorkspaceOutcome, String> {
         let made = create_workspace(request, Some(&self.dir))?;
         let current = self

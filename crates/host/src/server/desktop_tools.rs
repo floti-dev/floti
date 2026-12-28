@@ -45,19 +45,22 @@ use std::sync::{Arc, LazyLock, OnceLock, Weak};
 
 use floti_protocol::channel::{from_payload, to_payload};
 use floti_protocol::channels::agent_desktop::{AgentDesktopOutcome, DesktopOpen};
+use floti_protocol::channels::plugins::PluginInfo;
 use floti_protocol::{PROTOCOL_VERSION, Payload};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::features::{DesktopCaller, DesktopRelay};
+use super::features::{DesktopCaller, DesktopRelay, HistoryHandle};
 use super::hosted::{Hosted, session_id};
+use super::session_tools::past_named;
 use crate::agent_config::normalize;
 use crate::agent_tools::{
     CallToolResult, Caller, ContentBlock, JsonObject, Tool, ToolAnnotations, ToolFamily, ToolFuture,
 };
 use crate::host_log::{LOG_FILE, TAIL_MOST, hide_secrets, tail};
 use crate::platform::folders::Folders;
-use crate::plugins::WeakRegistry;
+use crate::plugins::log::for_agents;
+use crate::plugins::{Registry, WeakRegistry};
 use crate::session::SessionId;
 use crate::status::{self, HostStatus, StatusFolders, StatusParts, ToolFamiliesStatus};
 use crate::workspace::reading::{Place, Readable};
@@ -99,6 +102,7 @@ const DESKTOP_STATUS: &str = "desktop_status";
 const DESKTOP_LOG: &str = "desktop_log";
 const DESKTOP_PANELS: &str = "desktop_panels";
 const DESKTOP_ARRANGE: &str = "desktop_arrange";
+const DESKTOP_RETRY: &str = "desktop_retry";
 
 /// The command that runs `desktop_open` from a session's shell.
 pub(crate) const OPEN_COMMAND: &str = "floti desktop open";
@@ -114,6 +118,8 @@ pub(crate) const LOG_COMMAND: &str = "floti desktop log";
 pub(crate) const PANELS_COMMAND: &str = "floti desktop panels";
 /// The command that runs `desktop_arrange` from a session's shell.
 pub(crate) const ARRANGE_COMMAND: &str = "floti desktop arrange";
+/// The command that runs `desktop_retry` from a session's shell.
+pub(crate) const RETRY_COMMAND: &str = "floti desktop retry";
 
 /// The most steps one `desktop_arrange` call takes, as its schema says.
 const STEPS_MOST: usize = 30;
@@ -179,6 +185,18 @@ pub(crate) trait DesktopWorld: Send + Sync + 'static {
 
     /// The host's own log file.
     fn host_log(&self) -> PathBuf;
+
+    /// The conversation of the past session with handle `past`, or the
+    /// sentence saying there is none. Blocking: it reads the history.
+    fn conversation(&self, past: &str) -> Result<String, String>;
+
+    /// The name of the plugin `named`, by its id, name or folder, and what the
+    /// host wrote in its log, oldest first.
+    fn plugin_log(&self, named: &str) -> Result<(String, Vec<String>), String>;
+
+    /// Reads the folder of the plugin `named` again, as the user's own Reload
+    /// does: its name, and why it still does not load. Blocking.
+    fn read_plugin(&self, named: &str) -> Result<(String, Option<String>), String>;
 }
 
 /// The family: its switch, the `desktopMcp` setting as last written, the
@@ -318,13 +336,20 @@ impl DesktopTools {
     /// `desktop_log`: the latest lines of the host's log, then of main's
     /// when a window answers.
     async fn log(&self, session: u64, arguments: JsonObject) -> CallToolResult {
-        let (lines, word) = match log_arguments(&arguments) {
+        let (lines, word, plugin) = match log_arguments(&arguments) {
             Ok(asked) => asked,
             Err(refused) => return problem(&refused),
         };
         let Some(world) = self.world.get().cloned() else {
             return problem(STILL_STARTING);
         };
+        if let Some(plugin) = plugin {
+            return match tokio::task::spawn_blocking(move || world.plugin_log(&plugin)).await {
+                Ok(Ok((name, said))) => plugin_log_answer(&name, &said, lines, word.as_deref()),
+                Ok(Err(refused)) => problem(&refused),
+                Err(_) => problem(STILL_STARTING),
+            };
+        }
         let read_word = word.clone();
         let looked = tokio::task::spawn_blocking(move || {
             let path = world.host_log();
@@ -342,6 +367,53 @@ impl DesktopTools {
         }
         let window = self.window_part(caller, DESKTOP_LOG, &asked).await;
         log_answer(&path, host, word.as_deref(), window)
+    }
+
+    /// `desktop_retry`: a plugin's folder is the host's to read again, which
+    /// the window then tells the user; a host is the window's to connect to.
+    async fn retry(&self, session: u64, arguments: JsonObject) -> CallToolResult {
+        let (what, named) = match retry_arguments(&arguments) {
+            Ok(asked) => asked,
+            Err(refused) => return problem(&refused),
+        };
+        let Some(world) = self.world.get().cloned() else {
+            return problem(STILL_STARTING);
+        };
+        let looked = tokio::task::spawn_blocking(move || {
+            let caller = caller_for(world.as_ref(), session)?;
+            let read = match what {
+                Retry::Plugin => Some(world.read_plugin(&named)?),
+                Retry::Host => None,
+            };
+            Ok::<_, String>((caller, read, named))
+        })
+        .await;
+        let (caller, read, named) = match looked {
+            Ok(Ok(looked)) => looked,
+            Ok(Err(refused)) => return problem(&refused),
+            Err(_) => return problem(STILL_STARTING),
+        };
+        let told = match &read {
+            Some((name, _)) => json!({ "plugin": name }),
+            None => json!({ "host": named }),
+        };
+        let arguments = match to_payload(&told) {
+            Ok(arguments) => arguments,
+            Err(err) => return problem(&format!("Floti could not pass that call on: {err}.")),
+        };
+        let shown = self.relay.call(&caller, DESKTOP_RETRY, arguments).await;
+        let Some((name, still)) = read else {
+            return tool_result(shown);
+        };
+        // The folder is read whether or not a window said so to the user.
+        match still {
+            None => {
+                CallToolResult::success(vec![ContentBlock::text(format!("Read {name} again."))])
+            }
+            Some(why) => problem(&hide_secrets(&format!(
+                "Read {name} again, and it still does not load: {why}"
+            ))),
+        }
     }
 
     /// What the window answers `tool` with for `caller`: its sentence and
@@ -497,15 +569,76 @@ fn log_answer(
     told(&format!("{host_text}\n\n{main_text}"), &structured)
 }
 
-/// How many lines `desktop_log` was asked for and the word they hold, or
-/// the sentence saying why not.
-fn log_arguments(arguments: &JsonObject) -> Result<(usize, Option<String>), String> {
+/// `desktop_log`'s answer for one plugin: the last `most` of what the host
+/// wrote of it, `said`, that hold `word`.
+fn plugin_log_answer(
+    name: &str,
+    said: &[String],
+    most: usize,
+    word: Option<&str>,
+) -> CallToolResult {
+    let word = word.map(str::to_lowercase);
+    let mut lines: Vec<String> = said
+        .iter()
+        .rev()
+        .filter(|line| {
+            word.as_ref()
+                .is_none_or(|word| line.to_lowercase().contains(word))
+        })
+        .take(most)
+        .map(|line| hide_secrets(line).into_owned())
+        .collect();
+    lines.reverse();
+    let body = if lines.is_empty() {
+        "nothing".to_owned()
+    } else {
+        format!("\n{}", lines.join("\n"))
+    };
+    told(
+        &format!(
+            "What Floti noted about {name}: {body}\n\nWhat the plugin printed itself may hold its secrets, so only the user reads it, in Settings > Plugins."
+        ),
+        &json!({ "plugin": name, "lines": lines }),
+    )
+}
+
+/// What `desktop_retry` does again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Retry {
+    Plugin,
+    Host,
+}
+
+/// What `desktop_retry` was asked for, and what it names.
+fn retry_arguments(arguments: &JsonObject) -> Result<(Retry, String), String> {
+    let one = || format!("{DESKTOP_RETRY} takes plugin or host, one of them.");
+    let mut given = arguments.iter();
+    let (Some((what, Value::String(named))), None) = (given.next(), given.next()) else {
+        return Err(one());
+    };
+    let what = match what.as_str() {
+        "plugin" => Retry::Plugin,
+        "host" => Retry::Host,
+        _ => return Err(one()),
+    };
+    match named.trim() {
+        "" => Err(one()),
+        named => Ok((what, named.to_owned())),
+    }
+}
+
+/// What `desktop_log` was asked for.
+type LogAsked = (usize, Option<String>, Option<String>);
+
+/// How many lines `desktop_log` was asked for, the word they hold and the
+/// plugin they are about, or the sentence saying why not.
+fn log_arguments(arguments: &JsonObject) -> Result<LogAsked, String> {
     if let Some(stray) = arguments
         .keys()
-        .find(|key| !["lines", "word"].contains(&key.as_str()))
+        .find(|key| !["lines", "word", "plugin"].contains(&key.as_str()))
     {
         return Err(format!(
-            "`{stray}` is not something {DESKTOP_LOG} takes: it takes lines and word."
+            "`{stray}` is not something {DESKTOP_LOG} takes: it takes lines, word and plugin."
         ));
     }
     let lines = match arguments.get("lines") {
@@ -518,12 +651,18 @@ fn log_arguments(arguments: &JsonObject) -> Result<(usize, Option<String>), Stri
                 format!("lines {lines} is not a number of lines from 1 to {TAIL_MOST}.")
             })?,
     };
-    let word = match arguments.get("word") {
-        None => None,
-        Some(Value::String(word)) => Some(word.trim().to_owned()).filter(|word| !word.is_empty()),
-        Some(_) => return Err("word is the text each line must hold.".to_owned()),
+    let text = |key: &str, what: &str| match arguments.get(key) {
+        None => Ok(None),
+        Some(Value::String(text)) => {
+            Ok(Some(text.trim().to_owned()).filter(|text| !text.is_empty()))
+        }
+        Some(_) => Err(format!("{key} is {what}.")),
     };
-    Ok((lines, word))
+    Ok((
+        lines,
+        text("word", "the text each line must hold")?,
+        text("plugin", "a plugin's id")?,
+    ))
 }
 
 /// A tool result: its sentence, and its JSON as the second block.
@@ -579,8 +718,9 @@ impl ToolFamily for DesktopTools {
     /// caller; listing the settings, the status and the logs changes
     /// nothing; and a set can only narrow what agents may reach or do, shows
     /// the user a toast with Undo, and is refused for anything else the
-    /// window does not allow; and arranging panels and groups ends nothing
-    /// and shows the user a toast with Undo.
+    /// window does not allow; arranging panels and groups ends nothing
+    /// and shows the user a toast with Undo; and a retry does again what Floti
+    /// does by itself, and tells the user.
     fn allowed_tools(&self) -> Vec<String> {
         vec![
             DESKTOP_OPEN.to_owned(),
@@ -590,6 +730,7 @@ impl ToolFamily for DesktopTools {
             DESKTOP_LOG.to_owned(),
             DESKTOP_PANELS.to_owned(),
             DESKTOP_ARRANGE.to_owned(),
+            DESKTOP_RETRY.to_owned(),
         ]
     }
 
@@ -602,6 +743,7 @@ impl ToolFamily for DesktopTools {
             LOG_COMMAND.to_owned(),
             PANELS_COMMAND.to_owned(),
             ARRANGE_COMMAND.to_owned(),
+            RETRY_COMMAND.to_owned(),
         ]
     }
 
@@ -621,6 +763,7 @@ impl ToolFamily for DesktopTools {
                 DESKTOP_LOG => self.log(session, arguments).await,
                 DESKTOP_PANELS => self.arrange(session, DESKTOP_PANELS, arguments).await,
                 DESKTOP_ARRANGE => self.arrange(session, DESKTOP_ARRANGE, arguments).await,
+                DESKTOP_RETRY => self.retry(session, arguments).await,
                 other => problem(&format!("{} has no tool named {other}.", TABLE.name)),
             }
         })
@@ -676,7 +819,7 @@ fn resolve_open(
     let takes: &[&str] = match view {
         "file" => &["view", "path", "line"],
         "folder" | "project" => &["view", "path"],
-        "history" => &["view", "search"],
+        "history" => &["view", "search", "past"],
         "settings" => &["view", "section"],
         other => {
             return Err(format!(
@@ -745,7 +888,21 @@ fn resolve_open(
                 Some(Value::String(search)) => search.trim().to_owned(),
                 Some(_) => return Err("search is the text to search History for.".to_owned()),
             };
-            Ok(DesktopOpen::History { search })
+            let conversation = match arguments.get("past") {
+                None => None,
+                Some(Value::String(past)) => {
+                    Some(world.conversation(past.trim().trim_start_matches("past").trim())?)
+                }
+                Some(_) => {
+                    return Err(
+                        "past is a past session's handle, from sessions_history.".to_owned()
+                    );
+                }
+            };
+            Ok(DesktopOpen::History {
+                search,
+                conversation,
+            })
         }
         _ => {
             let section = match arguments.get("section") {
@@ -798,9 +955,9 @@ fn panels_shape(arguments: &JsonObject) -> Result<(), String> {
     Ok(())
 }
 
-/// `desktop_arrange`'s steps with the path of every file they open resolved
-/// against `cwd` and checked, and the folder it is read as part of in `root`,
-/// or the sentence saying why nothing changes. The rest of a step is the
+/// `desktop_arrange`'s steps with the path of every file and folder they open
+/// resolved against `cwd` and checked, and in `root` the folder a file is read
+/// as part of, or the sentence saying why nothing changes. The rest of a step is the
 /// window's to judge.
 fn resolve_steps(
     world: &dyn DesktopWorld,
@@ -825,6 +982,22 @@ fn resolve_steps(
         // Only the host says what folder a file is read as part of.
         if step.contains_key("root") {
             return Err(refused("it does not take root."));
+        }
+        if let Some(folder) = step.get("terminal") {
+            let path = folder
+                .as_str()
+                .map(str::trim)
+                .filter(|folder| !folder.is_empty())
+                .map(|folder| path_from(folder, cwd))
+                .ok_or_else(|| refused("terminal is the folder it starts in."))?;
+            world.holding(&path).map_err(|why| refused(&why))?;
+            if !path.is_dir() {
+                return Err(refused(&format!(
+                    "There is no folder at {}.",
+                    path.display()
+                )));
+            }
+            step.insert("terminal".to_owned(), json!(path.display().to_string()));
         }
         let Some(file) = step.get("file") else {
             continue;
@@ -940,6 +1113,7 @@ pub(crate) struct HostDesktopWorld {
     pub reading: Weak<Readable>,
     pub settings: Weak<SettingsService>,
     pub plugins: WeakRegistry,
+    pub past: HistoryHandle,
     pub folders: Folders,
     /// The families on and the listener's address, while the host runs.
     pub tool_families: Box<dyn Fn() -> Option<ToolFamiliesStatus> + Send + Sync>,
@@ -951,6 +1125,31 @@ const STOPPING_STATUS: &str = "Floti's host is stopping, so it cannot say how it
 /// The answer once the host has let go of what the tools read: it is
 /// stopping.
 const STOPPING: &str = "Floti's host is stopping, so nothing can be opened now.";
+
+impl HostDesktopWorld {
+    /// The registry, and the plugin `named` by its id, name or folder.
+    fn plugin(&self, named: &str) -> Result<(Registry, PluginInfo), String> {
+        let registry = self
+            .plugins
+            .upgrade()
+            .ok_or_else(|| STOPPING_STATUS.to_owned())?;
+        let named = named.trim();
+        let plugins = registry.list();
+        let found = plugins
+            .iter()
+            .find(|plugin| plugin.id.as_deref() == Some(named))
+            .or_else(|| {
+                plugins
+                    .iter()
+                    .find(|plugin| plugin.path == named || plugin.name.eq_ignore_ascii_case(named))
+            })
+            .cloned()
+            .ok_or_else(|| {
+                format!("There is no plugin {named} here: desktop_status lists them.")
+            })?;
+        Ok((registry, found))
+    }
+}
 
 impl DesktopWorld for HostDesktopWorld {
     fn session(&self, id: u64) -> Result<Option<SessionFacts>, String> {
@@ -1023,6 +1222,25 @@ impl DesktopWorld for HostDesktopWorld {
 
     fn host_log(&self) -> PathBuf {
         self.folders.logs.join(LOG_FILE)
+    }
+
+    fn conversation(&self, past: &str) -> Result<String, String> {
+        past_named(self.past.past_conversations()?, past)
+    }
+
+    fn plugin_log(&self, named: &str) -> Result<(String, Vec<String>), String> {
+        let (registry, plugin) = self.plugin(named)?;
+        Ok((plugin.name, for_agents(registry.log(&plugin.path)?)))
+    }
+
+    fn read_plugin(&self, named: &str) -> Result<(String, Option<String>), String> {
+        let (registry, plugin) = self.plugin(named)?;
+        let now = registry
+            .reload(&plugin.path)?
+            .into_iter()
+            .find(|each| each.path == plugin.path)
+            .ok_or_else(|| format!("{} was removed meanwhile.", plugin.name))?;
+        Ok((now.name, now.error))
     }
 }
 
@@ -1098,6 +1316,21 @@ mod tests {
 
         fn host_log(&self) -> PathBuf {
             PathBuf::from("logs dir").join(LOG_FILE)
+        }
+
+        fn conversation(&self, past: &str) -> Result<String, String> {
+            past_named(vec!["conversation-1".to_owned()], past)
+        }
+
+        fn plugin_log(&self, named: &str) -> Result<(String, Vec<String>), String> {
+            Ok((named.to_owned(), vec![format!("sent Bearer {TOKEN}")]))
+        }
+
+        fn read_plugin(&self, named: &str) -> Result<(String, Option<String>), String> {
+            Ok((
+                named.to_owned(),
+                (named == "broken").then(|| "it has no manifest.".to_owned()),
+            ))
         }
     }
 
@@ -1189,7 +1422,7 @@ mod tests {
     }
 
     #[test]
-    fn the_table_is_floti_desktop_at_mcp_desktop_with_its_seven_tools() {
+    fn the_table_is_floti_desktop_at_mcp_desktop_with_its_eight_tools() {
         assert_eq!(TABLE.name, DESKTOP_FAMILY);
         assert_eq!(TABLE.path, "/mcp/desktop");
         let names: Vec<&str> = TABLE.tools.iter().map(|tool| tool.name.as_str()).collect();
@@ -1202,7 +1435,8 @@ mod tests {
                 DESKTOP_STATUS,
                 DESKTOP_LOG,
                 DESKTOP_PANELS,
-                DESKTOP_ARRANGE
+                DESKTOP_ARRANGE,
+                DESKTOP_RETRY
             ]
         );
         // The instructions name the diagnosis tools and their commands.
@@ -1367,21 +1601,24 @@ mod tests {
 
     #[test]
     fn a_log_call_takes_lines_from_1_to_500_and_a_word() {
-        assert_eq!(log_arguments(&object(json!({}))), Ok((LOG_LINES, None)));
+        assert_eq!(
+            log_arguments(&object(json!({}))),
+            Ok((LOG_LINES, None, None))
+        );
         assert_eq!(
             log_arguments(&object(json!({ "lines": 500, "word": " plugin " }))),
-            Ok((500, Some("plugin".to_owned())))
+            Ok((500, Some("plugin".to_owned()), None))
         );
         assert_eq!(
             log_arguments(&object(json!({ "word": "" }))),
-            Ok((LOG_LINES, None))
+            Ok((LOG_LINES, None, None))
         );
         for (arguments, says) in [
             (json!({ "lines": 0 }), "from 1 to 500"),
             (json!({ "lines": 501 }), "from 1 to 500"),
             (json!({ "lines": "9" }), "from 1 to 500"),
             (json!({ "word": 3 }), "text each line"),
-            (json!({ "since": "now" }), "takes lines and word"),
+            (json!({ "since": "now" }), "takes lines, word and plugin"),
         ] {
             let refused = log_arguments(&object(arguments.clone())).unwrap_err();
             assert!(refused.contains(says), "{arguments}: {refused}");
@@ -1441,7 +1678,8 @@ mod tests {
                 DESKTOP_STATUS,
                 DESKTOP_LOG,
                 DESKTOP_PANELS,
-                DESKTOP_ARRANGE
+                DESKTOP_ARRANGE,
+                DESKTOP_RETRY
             ]
         );
         assert_eq!(
@@ -1453,7 +1691,8 @@ mod tests {
                 "floti desktop status",
                 "floti desktop log",
                 "floti desktop panels",
-                "floti desktop arrange"
+                "floti desktop arrange",
+                "floti desktop retry"
             ]
         );
         // No window attached: a launch now is not given it.
@@ -1475,6 +1714,71 @@ mod tests {
             })
             .sum();
         assert!(said <= 2_800, "{said} characters");
+    }
+
+    #[test]
+    fn a_past_session_is_opened_by_its_handle_and_a_terminal_in_a_folder_floti_knows() {
+        let fixture = fixture();
+        let handle = crate::server::session_tools::handle_of("conversation-1");
+        assert_eq!(
+            open(
+                &fixture,
+                json!({ "view": "history", "past": format!("past {handle}") })
+            ),
+            Ok(DesktopOpen::History {
+                search: String::new(),
+                conversation: Some("conversation-1".to_owned())
+            })
+        );
+        assert!(
+            open(
+                &fixture,
+                json!({ "view": "history", "past": "conversation-1" })
+            )
+            .is_err()
+        );
+
+        let steps = |folder: &str| {
+            resolve_steps(
+                &fixture.world,
+                &fixture.project,
+                object(json!({ "steps": [{ "do": "open", "terminal": folder }] })),
+            )
+        };
+        assert_eq!(
+            steps("src dir").unwrap()["steps"][0]["terminal"],
+            json!(fixture.project.join("src dir").display().to_string())
+        );
+        assert!(steps(&fixture.outside.display().to_string()).is_err());
+        assert!(steps("src dir/main.rs").is_err());
+    }
+
+    #[test]
+    fn a_plugins_log_answers_the_last_lines_with_no_secret_and_a_retry_takes_one_thing() {
+        let said = [
+            "started".to_owned(),
+            format!("sent Bearer {TOKEN}"),
+            "stopped".to_owned(),
+        ];
+        let answer = plugin_log_answer("P", &said, 2, Some("ST"));
+        let text = &answer.content[0].as_text().unwrap().text;
+        assert!(text.contains("started\nstopped"), "{text}");
+        let all = plugin_log_answer("P", &said, 2, None);
+        let text = &all.content[0].as_text().unwrap().text;
+        assert!(!text.contains(TOKEN) && !text.contains("started"), "{text}");
+
+        assert_eq!(
+            retry_arguments(&object(json!({ "plugin": " p " }))),
+            Ok((Retry::Plugin, "p".to_owned()))
+        );
+        for bad in [
+            json!({}),
+            json!({ "plugin": "" }),
+            json!({ "plugin": "p", "host": "h" }),
+            json!({ "path": "p" }),
+        ] {
+            assert!(retry_arguments(&object(bad.clone())).is_err(), "{bad}");
+        }
     }
 
     #[test]
@@ -1639,7 +1943,8 @@ mod tests {
         assert_eq!(
             open,
             DesktopOpen::History {
-                search: "x".to_owned()
+                search: "x".to_owned(),
+                conversation: None,
             }
         );
         assert_eq!(
@@ -1710,13 +2015,15 @@ mod tests {
                 json!({ "view": "history", "search": " login bug " })
             ),
             Ok(DesktopOpen::History {
-                search: "login bug".to_owned()
+                search: "login bug".to_owned(),
+                conversation: None,
             })
         );
         assert_eq!(
             open(&fixture, json!({ "view": "history" })),
             Ok(DesktopOpen::History {
-                search: String::new()
+                search: String::new(),
+                conversation: None,
             })
         );
         assert_eq!(

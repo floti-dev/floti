@@ -96,6 +96,10 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   the session ends. `browser_tabs` lists all; `browser_close` closes only the
   session's own.
 
+- `browser_navigate` also sets how a page is shown, `width` (full, tablet or
+  phone) and `zoom` in percent, alone or with where it goes. Both are the page's
+  own, kept in main (`main/browser.ts`), and the user's menu sets the same.
+
 ## floti-desktop
 
 - `desktop_open` (`crates/host/src/server/desktop_tools.rs`) opens one of
@@ -104,7 +108,9 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   the known folder holding it, that folder opened, its changed files marked),
   `project` (the page of the workspace or project holding it, beside the
   caller), `history` (a notice whose Show opens the History palette with a search
-  typed in) or `settings` (Settings on a section, beside the caller). The
+  typed in, or with `past`, a handle from `sessions_history`, that session's
+  conversation to read; it takes the user there, so it is only offered) or
+  `settings` (Settings on a section, beside the caller). The
   family's instructions say in a sentence what each view is for.
 - Paths are the host's to judge. A relative path is resolved against the
   caller's folder and folded. A file may be anywhere on the computer, but
@@ -160,7 +166,9 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   anyone chose (`STATE_KEYS`: the pane layout, first-run records, the hosts
   list and the like) is not listed, and no secret is a setting. Plugins'
   switches are each host's plugin state, listed beside the settings as
-  `plugin.<id>.on` and `plugin.<id>.tools`.
+  `plugin.<id>.on` and `plugin.<id>.tools`, and what a plugin's own page in
+  Settings sets as `plugin.<id>.settings.<key>`, set through
+  `plugins:setSetting`. A plugin's secret is in no list and no session sets one.
 - The host checks only a call's shape and passes both on as they are; the
   window judges and applies them (`app/desktopSettings.ts`) through the save
   the Settings page makes: this device's settings into desktop.db, a host's
@@ -215,7 +223,14 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   (`main/mainLog.ts`): owner-only on macOS and Linux, and on Windows with
   the access of that folder, which is in the user's own data folder. With
   no window attached, the answer is the host's
-  lines and says main's log is read through a window.
+  lines and says main's log is read through a window. With `plugin` it answers
+  what the host wrote in that plugin's log and nothing the plugin printed,
+  which may hold its secrets, and names no session that called it
+  (`plugins/log.rs`, `for_agents`).
+- `desktop_retry` does again what Floti does by itself: `plugin` has the host
+  read that plugin's folder again, as Reload does, and `host` has the window
+  connect again to a host that is not connected, as Reconnect does. Either
+  tells the user in a toast.
 - Neither answer holds a token, key or credential. The logs hold none by
   design (a key is named by its fingerprint), and every line and string in
   both answers, the window's part included, also has what is shaped like a
@@ -237,8 +252,10 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
 - `desktop_arrange` changes them: 1 to 30 steps, in order, all or none. A step
   is the function the user's own click or key calls (`app/arranging/plan.ts`
   plans them over the window's state with core's rules), so there is no
-  second way to change an arrangement. The host resolves and checks the path of
-  each file a step opens, as `desktop_open`'s; the window judges the rest,
+  second way to change an arrangement. A step opens a file, a web page, an
+  artifact, a session, a new terminal in a folder or a page of a plugin that is
+  on. The host resolves and checks the path of
+  each file and folder a step opens, as `desktop_open`'s; the window judges the rest,
   a web address by `agentReach` and `browserMcpLocalOnly`. Main holds the page
   it opens to them on every navigation and redirect, until the user sends it
   somewhere by hand.
@@ -261,24 +278,25 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   closed panel had, such as its web page, is let go once the toast is gone.
 - From a session's shell it is `floti desktop open <view> ...`
   (`crates/host/src/desktop_cli.rs`: `file <path> [--line <n>]`,
-  `folder <path>`, `project <path>`, `history [<search>...]`,
+  `folder <path>`, `project <path>`, `history [<search>...] [--past <handle>]`,
   `settings [<section>]`), `floti desktop settings`,
   `floti desktop set <name> <value> [<name> <value>...] [--host <id>]`,
-  `floti desktop status`, `floti desktop log [<word>] [--lines <n>]`,
+  `floti desktop status`, `floti desktop log [<word>] [--lines <n>] [--plugin <id>]`,
+  `floti desktop retry --plugin <id>|--host <id>`,
   `floti desktop panels [--session <n> | --group <id>]` and
   `floti desktop arrange <steps>` (their JSON list, or `-` for one on standard
   input), each with `--json`. A value is read as JSON where it is JSON and as text
   otherwise. Each reaches the family at `FLOTI_AGENT_DESKTOP_URL` with the
   session's token; `open` and `arrange` make a relative path absolute against
   the shell's own folder. Each prints the tool's sentence and exits 1 on a
-  refusal. All seven tools and all seven commands are allowed at launch, each
+  refusal. All eight tools and all eight commands are allowed at launch, each
   named on its own (`mcp__floti-desktop__desktop_open`, `..._desktop_settings`,
   `..._desktop_set`, `..._desktop_status`, `..._desktop_log`,
-  `..._desktop_panels`, `..._desktop_arrange`,
+  `..._desktop_panels`, `..._desktop_arrange`, `..._desktop_retry`,
   `Bash(floti desktop open:*)`, `Bash(floti desktop settings:*)`,
   `Bash(floti desktop set:*)`, `Bash(floti desktop status:*)`,
   `Bash(floti desktop log:*)`, `Bash(floti desktop panels:*)`,
-  `Bash(floti desktop arrange:*)`); `desktop_settings`, `desktop_status`,
+  `Bash(floti desktop arrange:*)`, `Bash(floti desktop retry:*)`); `desktop_settings`, `desktop_status`,
   `desktop_log` and `desktop_panels` are marked `readOnlyHint`, and a user's deny rule still wins.
 
 ## floti-sessions
@@ -376,10 +394,25 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   Only a session that may start agents starts or resumes one, and it counts
   among the caller's starts and the host's agent sessions, by the
   `started_by` of its row.
-- What an agent started, resumed or renamed for the user is told to their
+- `profiles` (`floti session profiles`) lists the saved profiles, and saves or
+  deletes one by its name through what the profile editor calls
+  (`hosted/children/own_profiles.rs`). None it saves gives more than the caller
+  has: its mode is one the caller could start a session in, judged by the same
+  function, and its sessions may start agents only where the caller's may. One
+  that names no mode is judged as the user's own settings. The folders are ones
+  Floti knows. The agent a profile starts as, its MCP servers and Remote
+  Control are only the user's to set and stay as they are, and so does a
+  profile's own no to starting agents, with which it is not deleted either.
+- `workspace_create` (`floti session workspace <folder> [--template <name>]`)
+  makes a new workspace as the user's New workspace does, only in a folder Floti
+  scans already and where the caller's mode and rules let it write.
+- What an agent did for the user (started, resumed or renamed a session, saved
+  or deleted a profile, made a workspace, deleted an artifact) is told to their
   window through the desktop relay, as a call named `agent_did` that no
   family lists, and the window shows a toast with Show or Undo
-  (`app/agentDid.ts`). No window, or an older one, is no error.
+  (`app/agentDid.ts`). A changed or deleted profile and a deleted artifact
+  stand only once a window has shown that: with none, the call is refused and
+  nothing is changed. For the rest, no window, or an older one, is no error.
 - `notify_user` (`floti session notify [--asked] <text>` from the shell) sends
   the user's phones a notification from the caller, of at most 300 characters.
   The shell takes `--asked` before the text or after it. Any session may call
@@ -398,7 +431,8 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
 - `share_link` (`floti session share [--public] <port>|--artifact <id>`) makes a
   link to a server the caller's session tree runs or to an artifact, or answers the
   one there is, and `share_stop` (`floti session unshare <port>|--artifact <id>`)
-  ends it. The tree is the session at the top
+  ends it. The tool with nothing named answers what is shared now of the caller's
+  tree and of the artifacts, and makes no link. The tree is the session at the top
   and every one under it; a port of any other session is refused as one nothing
   listens on. A server that is no page is shared too, a debugger's never. With `public` the link opens
   for anyone on the internet: the description says to use it when the user wants
@@ -419,7 +453,7 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
 
 ## floti-artifacts
 
-- Four tools (`crates/host/src/server/artifact_tools.rs`) over the pages the
+- Five tools (`crates/host/src/server/artifact_tools.rs`) over the pages the
   host keeps ([ARCHITECTURE.md](ARCHITECTURE.md#artifacts)), which every
   session on the host shares: one changes what another made. How to make a
   page is in the skill a session with the family is given.
@@ -437,12 +471,15 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   It is refused where the session's rules or mode deny a write there. The mode
   is the one the agent's last hook event named (`status.json`), for an agent
   that says, and else the launch's.
+- `artifact_delete` deletes one with its versions and links. The host holds what
+  agents deleted, the last ten, until it stops (`features/artifacts/deleted.rs`),
+  and the toast's Undo brings it back with `artifacts:restore`.
 - A published artifact is opened beside its session by the host's own
   `desktop_open` call through the relay, in the window that call would go to,
   while `desktopMcp` is on. The agent neither waits for it nor hears of it.
 - The call's block in the conversation names the artifact and version, read
   from the first line of the tool's answer in the agent's record.
-- All four are allowed at launch, each named on its own; `artifact_find` and
+- All five are allowed at launch, each named on its own; `artifact_find` and
   `artifact_read` are marked `readOnlyHint`.
 
 ## floti-agents

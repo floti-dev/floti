@@ -326,6 +326,7 @@ import {
   localHost,
   logForAgent,
   remoteHost,
+  retryForAgent,
   statusForAgent,
   type DesktopDiagnosisWindow,
 } from "./desktopDiagnosis";
@@ -650,6 +651,16 @@ const HOST_BRIDGES = { each: eachHostBridge, bridgeFor };
 const NO_NOTICES: NoticesView = { notices: [], away: [], atConnect: new Set() };
 
 /** The last segment of a path, for a session in no project the scan found. */
+/** The page that shows a past session of a host, to read. */
+const conversationPage = (session: HistorySession, host: string): ConversationRef => ({
+  kind: "conversation",
+  sessionId: session.sessionId,
+  title: historyTitle(session),
+  project: session.project,
+  ...(session.agent === undefined ? {} : { agent: session.agent }),
+  ...(session.backend === undefined ? {} : { backend: session.backend }),
+  ...(host === LOCAL_HOST_KEY ? {} : { host }),
+});
 const folderName = (path: string): string =>
   path
     .split(/[\\/]+/)
@@ -720,6 +731,7 @@ export function App(): JSX.Element {
     host: string;
     session: number;
     search: string;
+    conversation?: string;
   } | null>(null);
   /**
    * Where a file opened from a text search lands, by file key: the line and
@@ -2357,13 +2369,7 @@ export function App(): JSX.Element {
     (session: HistorySession, at: HistoryMatchLine | null) => {
       const find = history.query.trim();
       openPane({
-        kind: "conversation",
-        sessionId: session.sessionId,
-        title: historyTitle(session),
-        project: session.project,
-        ...(session.agent === undefined ? {} : { agent: session.agent }),
-        ...(session.backend === undefined ? {} : { backend: session.backend }),
-        ...(historyHost === LOCAL_HOST_KEY ? {} : { host: historyHost }),
+        ...conversationPage(session, historyHost),
         ...(at === null ? {} : { at: at.uuid }),
         ...(find === "" ? {} : { find }),
       });
@@ -3677,6 +3683,9 @@ export function App(): JSX.Element {
           { path, enabled: on },
         );
       },
+      setPluginSetting: async (host, plugin, key, value) => {
+        await bridgeFor(host).invoke("plugins:setSetting", { plugin, key, value });
+      },
       sessionName: sessionNameOn,
       raise: raiseAgentToast,
     };
@@ -3722,36 +3731,61 @@ export function App(): JSX.Element {
                     : null,
                 readable,
               ),
+          profiles: (host) => bridgeFor(host).invoke("profile:list"),
+          saveProfile: (host, id, draft) =>
+            bridgeFor(host)
+              .invoke("profile:save", id === undefined ? { draft } : { id, draft })
+              .then(
+                (saved) => (saved.profile === null ? saved.problems.join(" ") : null),
+                readable,
+              ),
+          deleteProfile: (host, id) =>
+            bridgeFor(host)
+              .invoke("profile:delete", { id })
+              .then(
+                ({ deleted }) => (deleted ? null : "That profile is gone already."),
+                readable,
+              ),
+          restoreArtifact: (host, artifact) =>
+            bridgeFor(host)
+              .invoke("artifacts:restore", { artifact })
+              .then(() => null, readable),
+          openProject: (host, path) =>
+            openPane({ kind: "project", path, ...(host === LOCAL_HOST_KEY ? {} : { host }) }),
           raise: raiseAgentToast,
         }),
     }),
-    [sessionNameOn, raiseAgentToast],
+    [sessionNameOn, raiseAgentToast, openPane],
   );
 
   /**
-   * What a session's agent asks here with `desktop_status` and `desktop_log`
-   * (`desktopDiagnosis.ts`): this desktop's version, how the window's link to
+   * What a session's agent asks here with `desktop_status`, `desktop_log` and
+   * `desktop_retry` (`desktopDiagnosis.ts`): this desktop's version, how the window's link to
    * each host stands and its last error, and main's own log, which only main
    * reads (`ownLog:tail`). The host answers the rest itself.
    */
   const localHostLost = hostLink.lost;
+  const diagnosedHosts = useCallback(
+    () => [
+      localHost(
+        LOCAL_HOST_KEY,
+        LOCAL_HOST_LABEL,
+        localStep,
+        localHostLost,
+        seenLocalVersion !== null && "hostVersion" in seenLocalVersion
+          ? seenLocalVersion.hostVersion
+          : null,
+      ),
+      ...listedHosts.map((host) =>
+        remoteHost(host.id, host.name, remoteView[host.id]?.connection ?? null),
+      ),
+    ],
+    [localStep, localHostLost, seenLocalVersion, listedHosts, remoteView],
+  );
   const diagnosisTools = useMemo((): DesktopToolHandlers => {
     const window: DesktopDiagnosisWindow = {
       version: () => info?.version ?? null,
-      hosts: () => [
-        localHost(
-          LOCAL_HOST_KEY,
-          LOCAL_HOST_LABEL,
-          localStep,
-          localHostLost,
-          seenLocalVersion !== null && "hostVersion" in seenLocalVersion
-            ? seenLocalVersion.hostVersion
-            : null,
-        ),
-        ...listedHosts.map((host) =>
-          remoteHost(host.id, host.name, remoteView[host.id]?.connection ?? null),
-        ),
-      ],
+      hosts: diagnosedHosts,
       mainLog: (lines, word) =>
         desktop.invoke(
           "ownLog:tail",
@@ -3762,7 +3796,7 @@ export function App(): JSX.Element {
       desktop_status: (call) => statusForAgent(call, window),
       desktop_log: (call) => logForAgent(call, window),
     };
-  }, [info, localStep, localHostLost, seenLocalVersion, listedHosts, remoteView]);
+  }, [info, diagnosedHosts]);
 
   /** Opens History on a host with a search typed in. */
   const { setQuery: setHistoryQuery } = history;
@@ -3776,6 +3810,20 @@ export function App(): JSX.Element {
     noteForHistory();
     setHistoryError(null);
     setHistoryOpen(true);
+  };
+  /** Opens the past session an agent offered, or History where it is no longer listed. */
+  const openPastOn = async (host: string, sessionId: string, search: string): Promise<void> => {
+    try {
+      const { sessions } = await bridgeFor(host).invoke("history:sessions", { limit: 10_000 });
+      const session = sessions.find((each) => each.sessionId === sessionId);
+      if (session !== undefined) {
+        openPane({ ...conversationPage(session, host), ...(search === "" ? {} : { find: search }) });
+        return;
+      }
+    } catch {
+      // History says itself why it cannot be read.
+    }
+    openHistoryOn(host, search);
   };
   const showAgentView = useAgentViews({
     isOnShow: useCallback(
@@ -3824,6 +3872,20 @@ export function App(): JSX.Element {
     };
     return desktopTools.answerWith({
       desktop_open: (call) => openForAgent(call, opener),
+      desktop_retry: (call) =>
+        retryForAgent(call, {
+          hosts: diagnosedHosts,
+          reconnect: (host) => remoteHostLinks.reconnect(host),
+          sessionName: sessionNameOn,
+          tell: (title, detail, shows) => {
+            const show = (): Promise<null> => {
+              if (shows === "plugins") showHostOn("settings", call.host);
+              openSettings(shows);
+              return Promise.resolve(null);
+            };
+            raiseAgentToast(title, detail, show, undefined, "Show");
+          },
+        }),
       ...settingsTools,
       ...diagnosisTools,
       ...arrangingTools.handlers,
@@ -3834,6 +3896,11 @@ export function App(): JSX.Element {
     settingsTools,
     diagnosisTools,
     didTools,
+    diagnosedHosts,
+    sessionNameOn,
+    raiseAgentToast,
+    showHostOn,
+    openSettings,
     openFor,
     isOnShowFor,
     sessionLine,
@@ -4227,9 +4294,12 @@ export function App(): JSX.Element {
         <HistoryToast
           name={historyFrom === undefined ? "a session" : sessionLabel(historyFrom)}
           search={historyOffer.search}
+          past={historyOffer.conversation !== undefined}
           onShow={() => {
+            const { host, search, conversation } = historyOffer;
             setHistoryOffer(null);
-            openHistoryOn(historyOffer.host, historyOffer.search);
+            if (conversation === undefined) openHistoryOn(host, search);
+            else void openPastOn(host, conversation, search);
           }}
           onClose={() => setHistoryOffer(null)}
         />
@@ -4683,6 +4753,8 @@ export function App(): JSX.Element {
     sessionOf: sessionOfRef,
     lineOf: sessionLine,
     hasArtifact: (ref) => artifactOf(ref) !== undefined,
+    nextTerminal: nextTerminalNumber,
+    pluginOf: (host, id) => pluginsOn(host).get(id),
     settings: settings ?? DEFAULT_SETTINGS,
     keyboardToPanel,
     raiseToast: raiseAgentToast,

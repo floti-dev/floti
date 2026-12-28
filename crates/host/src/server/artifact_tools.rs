@@ -45,7 +45,7 @@ use super::features::{
     ArtifactBook, DesktopCaller, DesktopRelay, Found, Maker, Problems, Publish, Published, Read,
     ReadAsk, Reading, SectionLine,
 };
-use super::hosted::{Hosted, session_id};
+use super::hosted::{AgentDid, Hosted, session_id};
 use crate::agent::hook::Rules;
 use crate::agent::launch_folder::read_status;
 use crate::agent::live::{ARTIFACT_PUBLISH, published};
@@ -85,6 +85,7 @@ static TABLE: LazyLock<Table> = LazyLock::new(|| {
 const ARTIFACT_FIND: &str = "artifact_find";
 const ARTIFACT_READ: &str = "artifact_read";
 const ARTIFACT_EDIT: &str = "artifact_edit";
+const ARTIFACT_DELETE: &str = "artifact_delete";
 
 /// The answer once the host has let go of what the tools read.
 const STOPPING: &str = "Floti's host is stopping, so its artifacts cannot be reached now.";
@@ -110,6 +111,10 @@ pub(crate) trait ArtifactWorld: Send + Sync + 'static {
     /// Whether session `id`'s mode and rules let it write `path`, asked about
     /// or not. Blocking: it reads the session's launch folder.
     fn may_write(&self, id: u64, path: &Path) -> bool;
+
+    /// Deletes the artifact `artifact` for the agent of session `id`, once the
+    /// user's window shows it with its Undo, and answers its title. Blocking.
+    fn delete(&self, id: u64, artifact: &str) -> Result<String, String>;
 
     /// What the rules of session `id`, which runs in `folder`, keep it from
     /// reading, or the sentence saying why the host cannot tell. Blocking: it
@@ -208,7 +213,7 @@ struct PublishArguments {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct EditArguments {
+struct IdArguments {
     id: String,
 }
 
@@ -339,8 +344,17 @@ impl ArtifactTools {
         });
     }
 
+    async fn delete(&self, session: u64, arguments: JsonObject) -> Result<String, String> {
+        let IdArguments { id } = read_arguments(ARTIFACT_DELETE, arguments)?;
+        self.ask_world(move |world| {
+            let title = world.delete(session, id.trim())?;
+            Ok(format!("Deleted {title}. The user sees a toast with Undo."))
+        })
+        .await
+    }
+
     async fn edit(&self, session: u64, arguments: JsonObject) -> Result<String, String> {
-        let EditArguments { id } = read_arguments(ARTIFACT_EDIT, arguments)?;
+        let IdArguments { id } = read_arguments(ARTIFACT_EDIT, arguments)?;
         self.ask_world(move |world| {
             let (folder, _) = world.session(session)?;
             let id = id.trim();
@@ -401,13 +415,15 @@ impl ToolFamily for ArtifactTools {
     /// Every tool is allowed at launch, each named on its own: a publish
     /// changes only what Floti keeps, where every version stays, and takes
     /// nothing a rule denies reading; an edit writes only its own folder in
-    /// the session's, and not where the mode or a rule forbids it.
+    /// the session's, and not where the mode or a rule forbids it; a deletion
+    /// stands only once the user is shown its Undo.
     fn allowed_tools(&self) -> Vec<String> {
         [
             ARTIFACT_FIND,
             ARTIFACT_READ,
             ARTIFACT_PUBLISH,
             ARTIFACT_EDIT,
+            ARTIFACT_DELETE,
         ]
         .map(str::to_owned)
         .to_vec()
@@ -424,7 +440,8 @@ impl ToolFamily for ArtifactTools {
                 (ARTIFACT_READ, _) => self.read(arguments).await,
                 (ARTIFACT_PUBLISH, Ok(session)) => self.publish(session, arguments).await,
                 (ARTIFACT_EDIT, Ok(session)) => self.edit(session, arguments).await,
-                (ARTIFACT_PUBLISH | ARTIFACT_EDIT, Err(why)) => Err(why),
+                (ARTIFACT_DELETE, Ok(session)) => self.delete(session, arguments).await,
+                (ARTIFACT_PUBLISH | ARTIFACT_EDIT | ARTIFACT_DELETE, Err(why)) => Err(why),
                 (other, _) => Err(format!("{} has no tool named {other}.", TABLE.name)),
             };
             match answer {
@@ -628,14 +645,24 @@ impl ArtifactWorld for HostArtifactWorld {
     }
 
     fn may_write(&self, id: u64, path: &Path) -> bool {
-        let (Ok(hosted), Some(id)) = (self.hosted(), session_id(id)) else {
-            return false;
+        self.hosted()
+            .is_ok_and(|hosted| session_may_write(&hosted, id, path))
+    }
+
+    fn delete(&self, id: u64, artifact: &str) -> Result<String, String> {
+        let (hosted, book) = (self.hosted()?, self.book()?);
+        let me = session_id(id).ok_or(NO_RECORD)?;
+        hosted.has_window()?;
+        let title = book.delete_held(artifact)?;
+        let did = AgentDid::ArtifactDeleted {
+            artifact: artifact.to_owned(),
+            title: title.clone(),
         };
-        let session = hosted.sessions().get(id);
-        let folder = session.as_ref().and_then(|session| session.launch_folder());
-        let now = folder.and_then(read_status).and_then(|status| status.mode);
-        let launched = || hosted.record(id).ok()?.permission_mode;
-        writes(Rules::read(folder), now, launched, path)
+        if let Err(why) = hosted.show_user(me, &did) {
+            book.restore(artifact)?;
+            return Err(why);
+        }
+        Ok(title)
     }
 
     fn unread(&self, id: u64, folder: &Path) -> Result<Unread, String> {
@@ -654,6 +681,19 @@ impl ArtifactWorld for HostArtifactWorld {
         };
         Ok(Unread::new(rules, folder))
     }
+}
+
+/// Whether session `id`'s mode and rules let it write `path`, asked about or
+/// not. Blocking: it reads the session's launch folder.
+pub(super) fn session_may_write(hosted: &Hosted, id: u64, path: &Path) -> bool {
+    let Some(id) = session_id(id) else {
+        return false;
+    };
+    let session = hosted.sessions().get(id);
+    let folder = session.as_ref().and_then(|session| session.launch_folder());
+    let now = folder.and_then(read_status).and_then(|status| status.mode);
+    let launched = || hosted.record(id).ok()?.permission_mode;
+    writes(Rules::read(folder), now, launched, path)
 }
 
 /// Whether a session with `rules` may write `path`, running `now` in the mode
