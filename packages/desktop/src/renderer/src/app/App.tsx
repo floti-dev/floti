@@ -3755,8 +3755,18 @@ export function App(): JSX.Element {
             bridgeFor(host)
               .invoke("session:setNotify", { session, level })
               .then(() => null, readable),
-          resume: (host, conversation, agent) =>
-            resumeConversation(host, conversation, agent),
+          resume: async (host, ended, conversation, agent) => {
+            const asLaunched = await resumeConversation(host, conversation, agent, {
+              ended,
+              warn: (warnings) => setResumeWarning(warnings.join(" ")),
+              grid: historyGrid,
+              adopt: adoptResumed,
+            });
+            // Its profile or its record may be gone: History still has it.
+            return asLaunched === null
+              ? null
+              : resumeConversation(host, conversation, agent);
+          },
           removePlugin: (host, path) =>
             bridgeFor(host)
               .invoke("plugins:remove", { path, deleteSecrets: [] })
@@ -3794,7 +3804,7 @@ export function App(): JSX.Element {
           raise: raiseAgentToast,
         }),
     }),
-    [sessionNameOn, raiseAgentToast, openPane, resumeConversation],
+    [sessionNameOn, raiseAgentToast, openPane, resumeConversation, historyGrid, adoptResumed],
   );
 
   /**

@@ -41,8 +41,8 @@ export interface AgentDidWindow {
   renameRunning: (host: string, id: number, name: string | null) => Promise<string | null>
   /** Chooses what phones are told of a session: null for the host's default. */
   setNotify: (host: string, id: number, level: NotifyLevel | null) => Promise<string | null>
-  /** Resumes a conversation in a panel: null once it is there, else why not. */
-  resume: (host: string, conversation: string, agent: string | undefined) => Promise<string | null>
+  /** Resumes ended session `id` in a panel, as it was launched where it can be: null once it is there, else why not. */
+  resume: (host: string, id: number, conversation: string, agent: string | undefined) => Promise<string | null>
   /** Removes a plugin's folder from Floti, leaving its secrets. */
   removePlugin: (host: string, path: string) => Promise<string | null>
   /** Adds a removed plugin again, with the settings and switches it had. */
@@ -216,7 +216,7 @@ export function showAgentDid(call: DesktopCall, window: AgentDidWindow): Promise
         window.raise(
           `${who} ended a session`,
           did.name,
-          () => window.resume(call.host, conversation, did.agent),
+          () => window.resume(call.host, did.session, conversation, did.agent),
           undefined,
           'Resume'
         )
@@ -230,7 +230,7 @@ export function showAgentDid(call: DesktopCall, window: AgentDidWindow): Promise
       break
     case 'notifySet':
       window.raise(
-        `${who} changed a session’s notifications`,
+        `${who} set notifications`,
         `${did.name}: ${did.level === null ? 'the default' : NOTIFY_LEVEL_LABELS[did.level]}`,
         () =>
           undoChoice(window, call.host, did.session, ({ notify }) => notify === did.level, NOTIFY_CHANGED_SINCE, () =>

@@ -127,7 +127,7 @@ describe('what an agent did for the user', () => {
       await showAgentDid(told(did), window)
     expect(window.raise.mock.calls.map(([title, detail, act, , action]) => [title, detail, act === null ? null : action])).toEqual([
       ['buildbox 7 renamed a session', 'It is now "Exports".', undefined],
-      ['buildbox 7 changed a session’s notifications', 'Billing: Off', undefined],
+      ['buildbox 7 set notifications', 'Billing: Off', undefined],
       ['buildbox 7 ended a session', 'Billing', 'Resume'],
       ['buildbox 7 stopped a session’s turn', 'Billing', 'Show'],
       ['buildbox 7 ended a session', 'Script', null],
@@ -136,7 +136,7 @@ describe('what an agent did for the user', () => {
     for (const [, , act] of window.raise.mock.calls) if (act !== null) expect(await act()).toBeNull()
     expect(window.renameRunning).toHaveBeenCalledWith(HOST, 12, 'Billing')
     expect(window.setNotify).toHaveBeenCalledWith(HOST, 12, null)
-    expect(window.resume).toHaveBeenCalledWith(HOST, 'c', 'codex')
+    expect(window.resume).toHaveBeenCalledWith(HOST, 12, 'c', 'codex')
     expect(window.show).toHaveBeenCalledWith(HOST, 12)
   })
 
