@@ -10,6 +10,7 @@ use floti_protocol::channels::sessions::SessionCommand;
 use floti_protocol::channels::workspace::{EffectiveEntry, EffectiveView};
 
 use super::config_listing::frontmatter_field;
+use super::live::LaunchedWith;
 use crate::agent_config::{EffectiveInput, compare_names};
 
 /// A command built into an agent's CLI, in every version its adapter was
@@ -79,6 +80,14 @@ pub trait AgentCommands: Send + Sync {
     /// the built-in ones, there or not.
     fn folders(&self, input: &EffectiveInput) -> Vec<PathBuf>;
 
+    /// The commands beside the built-in ones in the session `launched`, for
+    /// an agent that lists them itself or whose files Floti does not list:
+    /// `typed` and `folders` are then not asked. `None`, the default, has
+    /// them read from its config files.
+    fn given(&self, _launched: &LaunchedWith) -> Option<Vec<SessionCommand>> {
+        None
+    }
+
     /// The agent's own memory of the commands used, for an agent whose
     /// prompts do not hold them. Read only.
     fn remembered(&self) -> Option<Remembered> {
@@ -127,7 +136,24 @@ pub fn listed(commands: &dyn AgentCommands, view: &EffectiveView) -> Vec<Listed>
                 built_in: false,
             })
         });
-    let built_in = commands.built_in().iter().map(|command| Listed {
+    once_each(files.chain(built_in_of(commands)))
+}
+
+/// Every command `commands` has with those it was `given`, each name once. A
+/// built-in command is the one that runs by its name.
+pub fn listed_with(commands: &dyn AgentCommands, given: Vec<SessionCommand>) -> Vec<Listed> {
+    let given = given
+        .into_iter()
+        .filter(|command| !command.name.is_empty() && !command.name.contains(char::is_whitespace))
+        .map(|command| Listed {
+            command,
+            built_in: false,
+        });
+    once_each(built_in_of(commands).chain(given))
+}
+
+fn built_in_of(commands: &dyn AgentCommands) -> impl Iterator<Item = Listed> {
+    commands.built_in().iter().map(|command| Listed {
         command: SessionCommand {
             name: command.name.to_owned(),
             aliases: command
@@ -139,10 +165,14 @@ pub fn listed(commands: &dyn AgentCommands, view: &EffectiveView) -> Vec<Listed>
             opens_screen: command.opens_screen,
         },
         built_in: true,
-    });
+    })
+}
+
+/// The first of `all` by each name, without the aliases another has as its
+/// name.
+fn once_each(all: impl Iterator<Item = Listed>) -> Vec<Listed> {
     let mut seen = std::collections::HashSet::new();
-    let mut all: Vec<Listed> = files
-        .chain(built_in)
+    let mut all: Vec<Listed> = all
         .filter(|one| seen.insert(one.command.name.clone()))
         .collect();
     for one in &mut all {
@@ -303,6 +333,21 @@ pub(crate) mod tests {
         let names = names(&all);
         assert_eq!((names["new"], names["clear"]), (3, 3));
         assert_eq!(names["ship"], 0, "its own name, not another's alias");
+    }
+
+    #[test]
+    fn a_built_in_command_comes_before_one_the_agent_was_given_by_its_name() {
+        let given = ["review", "ship", "two words", "ship"].map(|name| SessionCommand {
+            name: name.to_owned(),
+            aliases: Vec::new(),
+            description: None,
+            opens_screen: false,
+        });
+        let all = listed_with(&Agent, given.into());
+        let commands: Vec<_> = all.iter().map(|one| one.command.clone()).collect();
+        assert_eq!(in_order(&commands), ["model", "clear", "review", "ship"]);
+        assert!(all[2].built_in && !all[3].built_in);
+        assert_eq!(commands[1].aliases, ["new"]);
     }
 
     #[test]

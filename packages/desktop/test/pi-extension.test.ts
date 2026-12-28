@@ -79,6 +79,14 @@ const run = (n: number): Promise<HookRun> =>
     return found
   })
 
+/** Has the hook take what it is told of a dialog in its run `n`, and says what that was. */
+const told = async (n: number): Promise<unknown[]> => {
+  const hook = await run(n)
+  const { event, toolName, input } = hook.sent()
+  await hook.answers('')
+  return [event, toolName, input]
+}
+
 const BASH = { toolName: 'bash', input: { command: 'make' } }
 
 beforeEach(() => {
@@ -133,8 +141,11 @@ describe('a tool call', () => {
       pi.confirm.mockImplementationOnce(answer)
       const signal = new AbortController().signal
       const done = pi.fire('tool_call', BASH, { signal })
-      await (await run(n)).answers('{"answer":"ask"}')
+      await (await run(3 * n)).answers('{"answer":"ask"}')
       expect(await done).toEqual(result)
+      // A client is shown the dialog while it is open.
+      expect(await told(3 * n + 1)).toEqual(['ask_start', 'bash', BASH.input])
+      expect(await told(3 * n + 2)).toEqual(['ask_end', 'bash', BASH.input])
       expect(pi.confirm).toHaveBeenLastCalledWith('Run this command?', 'make', { signal })
     }
   })
@@ -154,10 +165,14 @@ describe('a tool call', () => {
     const one = pi.fire('tool_call', BASH)
     await (await run(0)).answers('{"answer":"ask"}')
     const two = pi.fire('tool_call', { toolName: 'write', input: { path: 'a.txt' } })
+    // The second call was put to the hook before the first one's dialog opened.
     await (await run(1)).answers('{"answer":"ask"}')
+    expect(await told(2)).toEqual(['ask_start', 'bash', BASH.input])
     expect(pi.confirm).toHaveBeenCalledTimes(1)
     first(false)
     expect(await one).toMatchObject({ block: true })
+    expect(await told(3)).toEqual(['ask_end', 'bash', BASH.input])
+    expect((await told(4)).slice(0, 2)).toEqual(['ask_start', 'write'])
     expect(await two).toBeUndefined()
     expect(pi.confirm).toHaveBeenLastCalledWith('Allow write?', 'a.txt', {})
   })
@@ -177,8 +192,10 @@ describe('a tool call', () => {
     const pi = load()
     const ask = async (n: number, command: string): Promise<string> => {
       const done = pi.fire('tool_call', { toolName: 'powershell', input: { command } })
-      await (await run(n)).answers('{"answer":"ask"}')
+      await (await run(3 * n)).answers('{"answer":"ask"}')
       await done
+      await told(3 * n + 1)
+      await told(3 * n + 2)
       return pi.confirm.mock.lastCall![1]
     }
     expect(await ask(0, 'a\n\tb \u202e\x1b[2Jc')).toBe('a\n\tb <U+202E><U+001B>[2Jc')

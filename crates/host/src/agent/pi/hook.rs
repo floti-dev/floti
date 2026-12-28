@@ -14,6 +14,12 @@
 //! | `ui_prompt_start` (`kind`) | blocked: on a permission for a `confirm`, else on a question |
 //! | `ui_prompt_end` (`running`) | working where a run goes on, else idle |
 //! | `agent_settled`, `session_shutdown` | idle |
+//! | `ask_start`, `ask_end` (`toolName`, `input`) | as it was |
+//!
+//! The last two are the extension's own: its dialog for a tool call opens and
+//! has closed. They keep what is asked for a client to be shown, and take it
+//! away. A dialog of any other extension has none, and is answered in the
+//! terminal.
 //!
 //! Only a tool call is answered: `{"answer":"allow"}`, `"ask"`, `"deny"` with
 //! its `reason`, or `"none"`, with exit 0. Having nothing to say is said, so
@@ -31,10 +37,13 @@
 
 use std::path::Path;
 
+use floti_protocol::channels::sessions::PromptAction;
 use serde::Deserialize;
 use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
 
+use super::live;
+use crate::agent::hook::request::{PromptPoint, PromptRequest, call_of};
 use crate::agent::hook::{Answer, Event, EventFormat, NotUnderstood, Point, Reply, ToolCall};
 use crate::agent::rules::{Action, PathStyle, Shell};
 use crate::platform::path_style::{Native as NativePaths, PathSpelling};
@@ -113,6 +122,25 @@ impl EventFormat for PiFormat {
             .filter(|file| !file.is_empty())
     }
 
+    fn prompt(&self, input: &[u8]) -> Option<PromptPoint> {
+        let Input {
+            event,
+            tool_name,
+            input,
+            ..
+        } = serde_json::from_slice(input).ok()?;
+        let tool = tool_name.unwrap_or_default();
+        let call = call_of(&tool, &input, None);
+        match event.as_str() {
+            "ask_start" => Some(PromptPoint::Asked {
+                call,
+                request: request(&tool, &input),
+            }),
+            "ask_end" => Some(PromptPoint::Finished { call }),
+            _ => None,
+        }
+    }
+
     fn refusal_code(&self) -> Option<u8> {
         Some(2)
     }
@@ -132,6 +160,18 @@ impl EventFormat for PiFormat {
             stdout: format!("{output}\n").into_bytes(),
             code: 0,
         }
+    }
+}
+
+/// What the extension asks a person for when it asks to use `tool` on `input`.
+fn request(tool: &str, input: &Value) -> PromptRequest {
+    let field = |name: &str| input.get(name).and_then(Value::as_str);
+    match tool {
+        "bash" | "powershell" => PromptRequest::new(PromptAction::Run, tool, field("command")),
+        "write" | "edit" => PromptRequest::new(PromptAction::Edit, tool, field("path"))
+            .editing(live::edited(tool, input, None).map(|edit| vec![edit])),
+        "read" => PromptRequest::new(PromptAction::Other, tool, field("path")),
+        _ => PromptRequest::new(PromptAction::Other, tool, Some(&input.to_string())),
     }
 }
 

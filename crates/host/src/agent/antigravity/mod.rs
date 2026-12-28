@@ -789,7 +789,7 @@ impl LiveConversations for AntigravityBackend {
             .map(|file| file.into_iter().collect())
     }
 
-    fn reader(&self, conversation_id: &str) -> Box<dyn RecordReader> {
+    fn reader(&self, conversation_id: &str, _file: &Path) -> Box<dyn RecordReader> {
         Box::new(live::Reader::new(conversation_id))
     }
 }

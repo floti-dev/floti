@@ -40,7 +40,10 @@
 // Its session file is Pi's JSONL, version 3, and is there from the first
 // message on. `--session-id` reopens the session of that id of this folder or
 // begins one; `--session <path>` opens that file, in the session's own folder,
-// and begins one there when it is missing, without a word.
+// and begins one there when it is missing, without a word. Its folder is one
+// for all of them where PI_CODING_AGENT_SESSION_DIR or `sessionDir` in
+// settings.json names it. A picture whose path is a line of a prompt it opens
+// with `read`, whose result holds it.
 //
 // With PI_PROGRAM_STATUS=1 it reports itself with OSC 7501: `idle`, `working`,
 // `blocked:kind=permission` with the dialog's title, `done`, and `clear` as it
@@ -60,7 +63,12 @@
 // Commands typed at its prompt, as the other fakes have them:
 //   /exit, /crash [code], /busy <ms>|hold, /idle [text], /flood <n>,
 //   /shell <cmd>, /report <state> [text], /reload
-//   /wait        a turn in which an extension asks the person
+//   /new         begins another conversation in the same process
+//   /compact     puts a summary in place of what was said
+//   /tree        goes back to before the last prompt: what is said next is on
+//                another way, and what was said since stays in the file
+//   /wait [two]  a turn in which an extension asks the person, or asks twice at
+//                once. Floti is not told what for.
 //   /act <kind> <target>  one of its tools as its model would call it:
 //                `read`, `write`, `edit` (of what `write` wrote), `run <command
 //                line>` (bash) or `fetch <address>` (`web_fetch`, a tool some
@@ -389,7 +397,18 @@ const listDir = (folder) => {
 
 /** Where the sessions of `folder` are: one folder for all, where Pi was given it. */
 function sessionsFolder(folder) {
-  const given = opts.sessionDir ?? process.env.PI_CODING_AGENT_SESSION_DIR
+  const set = (file) => {
+    try {
+      return JSON.parse(readFileSync(file, 'utf8')).sessionDir
+    } catch {
+      return undefined
+    }
+  }
+  const given =
+    opts.sessionDir ??
+    process.env.PI_CODING_AGENT_SESSION_DIR ??
+    set(join(folder, '.pi', 'settings.json')) ??
+    set(own('settings.json'))
   if (given) return resolve(given)
   return own(join('sessions', `--${resolve(folder).replace(/^[/\\]/, '').replace(/[/\\:]/g, '-')}--`))
 }
@@ -420,7 +439,7 @@ function openSession() {
   return newSession(id, join(folder, `${started.replace(/[:.]/g, '-')}_${id}.jsonl`))
 }
 
-const session = openSession()
+let session = openSession()
 const resumed = session.entries.length > 0
 process.chdir(session.cwd)
 const cwd = process.cwd()
@@ -464,10 +483,32 @@ function recordAnswer(content, stopReason) {
 
 const recordText = (text, stopReason = 'stop') => recordAnswer([{ type: 'text', text }], stopReason)
 
-const recordResult = (id, toolName, text, isError) =>
+const recordResult = (id, toolName, text, isError, { details, images = [] } = {}) =>
   record('message', {
-    message: { role: 'toolResult', toolCallId: id, toolName, content: [{ type: 'text', text }], isError, timestamp: Date.now() }
+    message: {
+      role: 'toolResult',
+      toolCallId: id,
+      toolName,
+      content: [{ type: 'text', text }, ...images],
+      ...(details && { details }),
+      isError,
+      timestamp: Date.now()
+    }
   })
+
+const PICTURES = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }
+
+/** Opens each picture whose path is a line of `text`, as its model would. */
+function readPictures(text) {
+  for (const path of text.split('\n').map((line) => line.trim())) {
+    const mimeType = PICTURES[path.split('.').at(-1)]
+    if (mimeType === undefined || !existsSync(path)) continue
+    const id = `call_${randomUUID()}`
+    recordAnswer([{ type: 'toolCall', id, name: 'read', arguments: { path } }], 'toolUse')
+    const data = readFileSync(path).toString('base64')
+    recordResult(id, 'read', `Read image file [${mimeType}]`, false, { images: [{ type: 'image', data, mimeType }] })
+  }
+}
 
 // ---------------------------------------------------------------------------
 // The run log
@@ -636,6 +677,8 @@ async function hooksEnded() {
 
 let handlers = []
 let servers = {}
+/** Whether nothing was answered since a compaction: how full it is is not known. */
+let compacted = false
 let aborting = new AbortController()
 
 const ctx = {
@@ -645,7 +688,7 @@ const ctx = {
     return aborting.signal
   },
   sessionManager: { getSessionId: () => session.id, getSessionFile: () => session.file },
-  getContextUsage: () => ({ tokens: 1000 * log.prompts.length, contextWindow: 272000, percent: null }),
+  getContextUsage: () => ({ tokens: compacted ? null : 1000 * log.prompts.length, contextWindow: 272000, percent: null }),
   ui: {
     confirm,
     notify(message) {
@@ -658,6 +701,11 @@ const ctx = {
 
 const commands = () => [
   { name: 'mcp', description: 'Manage MCP servers', source: 'extension' },
+  ...[...(log.trusted ? [join(cwd, '.pi', 'prompts')] : []), own('prompts')].flatMap((folder) =>
+    listDir(folder)
+      .filter(({ name }) => name.endsWith('.md'))
+      .map(({ name }) => ({ name: name.slice(0, -3), description: 'A template', source: 'prompt' }))
+  ),
   ...Object.keys(log.skills).map((name) => ({ name: `skill:${name}`, description: name, source: 'skill' }))
 ]
 
@@ -707,15 +755,16 @@ async function loadExtensions() {
 /** The dialog that is open: `pressed(key)` answers whether it took the key. */
 let dialog = null
 
-/** Opens a dialog, Yes over No, and answers what was chosen. */
+/** Opens a dialog, Yes over No, over the one that is open, and answers what was chosen. */
 function choose(title, message) {
   out(`\r\n${title}\r\n${message.replaceAll('\n', '\r\n')}\r\n > Yes\r\n   No`)
   return new Promise((chosen) => {
     let yes = true
+    const under = dialog
     dialog = (key) => {
       if (key === 'down' || key === 'up') yes = key === 'up'
       else if (['\r', 'y', 'n', 'escape'].includes(key)) {
-        dialog = null
+        dialog = under
         log.answers.push(key)
         saveLog()
         out('\r\n')
@@ -725,10 +774,14 @@ function choose(title, message) {
   })
 }
 
-/** `ctx.ui.confirm`, which the extensions and the terminal are told of. */
+/** How many dialogs are open. */
+let dialogs = 0
+
+/** `ctx.ui.confirm`. The extensions and the terminal are told of the first that opens and the last that closes. */
 async function confirm(title, message, { signal } = {}) {
   if (signal?.aborted) return false
-  await emit('ui_prompt_start', { kind: 'confirm' })
+  dialogs += 1
+  if (dialogs === 1) await emit('ui_prompt_start', { kind: 'confirm' })
   if (calling !== null) {
     calling.asked = true
     saveLog()
@@ -736,6 +789,8 @@ async function confirm(title, message, { signal } = {}) {
   const chosen = choose(title, message)
   report(['state=blocked', 'kind=permission'], title)
   const yes = await chosen
+  dialogs -= 1
+  if (dialogs > 0) return yes
   if (inTurn) report(['state=working'])
   await emit('ui_prompt_end', { kind: 'confirm' })
   return yes
@@ -944,7 +999,7 @@ async function useTool({ line, toolName, input, entry, perform, settled }) {
   }
   settled(result)
   saveLog()
-  recordResult(id, toolName, result.text, result.isError)
+  recordResult(id, toolName, result.text, result.isError, { details: result.details })
   recordText(result.text)
   answer(result.text)
   await turnEnded()
@@ -973,8 +1028,11 @@ function act(line, rest) {
     entry,
     perform() {
       if (kind === 'write') writeFileSync(resolve(cwd, target), input.content)
-      if (kind === 'edit') writeFileSync(resolve(cwd, target), `edited by ${BACKEND}\n`)
-      return { text: 'Done.', isError: false }
+      if (kind !== 'edit') return { text: 'Done.', isError: false }
+      writeFileSync(resolve(cwd, target), `edited by ${BACKEND}\n`)
+      const change = `-written by ${BACKEND}\n+edited by ${BACKEND}\n`
+      const patch = `--- ${target}\n+++ ${target}\n@@ -1,1 +1,1 @@\n${change}`
+      return { text: 'Done.', isError: false, details: { diff: change, patch, firstChangedLine: 1 } }
     },
     settled() {}
   })
@@ -1094,6 +1152,28 @@ function mcp(line, rest) {
 // Its commands
 // ---------------------------------------------------------------------------
 
+/** `/new`: another conversation in this process, its file there from its first message. */
+async function another() {
+  await emit('session_shutdown', { reason: 'new' })
+  const id = randomUUID()
+  const time = new Date().toISOString().replace(/[:.]/g, '-')
+  session = newSession(id, join(sessionsFolder(cwd), `${time}_${id}.jsonl`))
+  leaf = null
+  compacted = false
+  held.length = 0
+  log.conversation = id
+  log.sessionFile = session.file
+  saveLog()
+  await emit('session_start', { reason: 'new' })
+  return done('New session started')
+}
+
+/** `text` as the answer of a command that takes no turn. The turn it was entered in goes on. */
+function done(text) {
+  answer(text)
+  return inTurn ? turnEnded() : undefined
+}
+
 async function run(line) {
   const trimmed = line.trim()
   const [command, arg] = trimmed.split(/\s+/, 2)
@@ -1111,11 +1191,29 @@ async function run(line) {
       return turnBegan(line)
     case '/idle':
       return busy === null ? answer('no turn is held') : idle(rest || 'Done.')
-    case '/wait':
+    case '/new':
+      return another()
+    case '/compact':
+      record('compaction', { summary: 'What was said so far.', firstKeptEntryId: leaf, tokensBefore: 1010 })
+      compacted = true
+      await emit('session_compact')
+      return done('Compacted.')
+    case '/tree': {
+      const [, ...entries] = entriesOf(session.file)
+      const prompt = entries.findLast(({ message }) => message?.role === 'user')
+      if (prompt === undefined) return done('nothing to go back to')
+      leaf = prompt.parentId
+      await emit('session_tree')
+      return done('Navigated.')
+    }
+    case '/wait': {
       await turnBegan(line)
-      answer((await confirm('Run this command?', 'make')) ? 'Allowed.' : 'Denied.')
+      const asked = [confirm('Run this command?', 'make')]
+      if (arg === 'two') asked.push(confirm('Run this command?', 'other-tool'))
+      answer((await Promise.all(asked)).every(Boolean) ? 'Allowed.' : 'Denied.')
       recordText('Done.')
       return turnEnded()
+    }
     case '/act':
       return act(line, rest)
     case '/mcp':
@@ -1144,7 +1242,9 @@ async function run(line) {
       log.prompts.push(line)
       saveLog()
       await turnBegan(line)
+      readPictures(line)
       recordText(`Noted: ${line}`)
+      compacted = false
       answer(`Noted: ${line}`)
       return turnEnded()
   }

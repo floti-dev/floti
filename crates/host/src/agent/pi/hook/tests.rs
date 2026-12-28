@@ -298,3 +298,81 @@ fn a_call_it_cannot_read_is_asked_about_or_refused_in_dont_ask() {
         }
     }
 }
+
+#[test]
+fn what_its_dialog_asks_is_kept_for_a_client_until_it_closes() {
+    let point = |event: &str, tool: &str, input: &Value| {
+        let mut told = tool_event(tool, input);
+        told["event"] = json!(event);
+        let told = told.to_string();
+        let outcome = handled(
+            &serde_json::from_str(&told).unwrap(),
+            PermissionMode::Manual,
+            "",
+        );
+        assert_eq!((outcome.status, outcome.reply.stdout), (None, Vec::new()));
+        PiFormat.prompt(told.as_bytes())
+    };
+    let asked = |tool: &str, input: &Value| {
+        let Some(PromptPoint::Asked { call, request }) = point("ask_start", tool, input) else {
+            panic!("{tool} is asked about");
+        };
+        let ended = point("ask_end", tool, input);
+        assert_eq!(ended, Some(PromptPoint::Finished { call }));
+        assert_eq!(request.tool, tool);
+        request
+    };
+    let replaced = json!([{ "oldText": "a", "newText": "b" }]);
+    for (tool, input, action, text) in [
+        (
+            "bash",
+            json!({ "command": "make" }),
+            PromptAction::Run,
+            "make",
+        ),
+        (
+            "powershell",
+            json!({ "command": "ls" }),
+            PromptAction::Run,
+            "ls",
+        ),
+        (
+            "read",
+            json!({ "path": "a.txt" }),
+            PromptAction::Other,
+            "a.txt",
+        ),
+        (
+            "write",
+            json!({ "path": "a.txt", "content": "b\n" }),
+            PromptAction::Edit,
+            "a.txt",
+        ),
+        (
+            "edit",
+            json!({ "path": "a.txt", "edits": replaced }),
+            PromptAction::Edit,
+            "a.txt",
+        ),
+        (
+            "ls",
+            json!({ "path": "." }),
+            PromptAction::Other,
+            r#"{"path":"."}"#,
+        ),
+        (
+            "mcp__docs__run",
+            json!({ "of": 1 }),
+            PromptAction::Other,
+            r#"{"of":1}"#,
+        ),
+    ] {
+        let request = asked(tool, &input);
+        assert_eq!((request.action, request.text.as_str()), (action, text));
+        assert!(!request.terminal_only, "{tool}");
+        assert_eq!(request.edits.is_some(), action == PromptAction::Edit);
+    }
+    assert!(asked("edit", &json!({ "path": "a.txt" })).terminal_only);
+    assert!(asked("bash", &json!({})).terminal_only);
+    assert_eq!(point("model_select", "bash", &json!({})), None);
+}

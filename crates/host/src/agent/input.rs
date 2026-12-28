@@ -86,6 +86,9 @@ pub enum PictureInput {
     /// The line break after a path also closes the agent's file completion
     /// menu, where the submit key would pick an entry and send nothing.
     Mentioned,
+    /// It attaches none, and opens the file whose path a prompt gives as it
+    /// is: each is a line of its own before the words, in their paste.
+    Named,
 }
 
 /// The keys an agent's permission prompt takes, and the tools whose prompt
@@ -232,8 +235,13 @@ impl AgentInput {
                 .map(|path| (dropped_path(&path, style), pause))
                 .chain((!text.is_empty()).then(|| (text.to_owned(), self.pause)))
                 .collect(),
-            PictureInput::Mentioned => {
-                let mut whole: String = paths.map(|path| format!("@{path}\n")).collect();
+            given @ (PictureInput::Mentioned | PictureInput::Named) => {
+                let mark = if given == PictureInput::Mentioned {
+                    "@"
+                } else {
+                    ""
+                };
+                let mut whole: String = paths.map(|path| format!("{mark}{path}\n")).collect();
                 whole.push_str(text);
                 vec![(whole, self.pause)]
             }
@@ -409,6 +417,10 @@ mod tests {
             [(format!("{mentioned}look\nhere"), after)]
         );
         assert_eq!(pastes(how, " "), [(mentioned.to_owned(), after)]);
+        assert_eq!(
+            pastes(PictureInput::Named, "look"),
+            [("/some one/a.png\n/b.png\nlook".to_owned(), after)]
+        );
     }
 
     #[test]

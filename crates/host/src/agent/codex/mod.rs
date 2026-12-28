@@ -845,7 +845,7 @@ impl LiveConversations for CodexBackend {
         history::records(&self.sessions_dir(), conversation_id)
     }
 
-    fn reader(&self, conversation_id: &str) -> Box<dyn RecordReader> {
+    fn reader(&self, conversation_id: &str, _file: &Path) -> Box<dyn RecordReader> {
         Box::new(live::Reader::new(conversation_id))
     }
 }

@@ -574,6 +574,11 @@ impl Subject for Pi {
     /// What it is given to add comes before the files it walks to.
     const ORDERS_ITS_OWN_INSTRUCTIONS: bool = true;
 
+    const BEGINS_ANOTHER: Option<&'static str> = Some("/new");
+
+    /// Pi has no tool for one.
+    const RECORDS_TODOS: bool = false;
+
     /// Its catalog has a model that does not think, and so takes no level.
     fn new(dirs: &TestDirs) -> Self {
         let install = FakePi::install(dirs);

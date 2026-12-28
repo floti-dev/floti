@@ -82,6 +82,17 @@ impl Archive {
         session: &str,
         messages: &[ArchiveMessage],
     ) -> archive::ArchiveWrite {
+        self.archive_as(file, session, messages, false)
+    }
+
+    /// [`archive`](Self::archive), of a conversation that `branches` or not.
+    fn archive_as(
+        &self,
+        file: &str,
+        session: &str,
+        messages: &[ArchiveMessage],
+        branches: bool,
+    ) -> archive::ArchiveWrite {
         archive::archive_transcript(
             self.conn(),
             &ArchiveInput {
@@ -90,6 +101,7 @@ impl Archive {
                 session_id: session,
                 bytes: messages.len() as u64 * 100,
                 messages,
+                branches,
             },
         )
         .expect("archive a transcript")
@@ -144,6 +156,38 @@ fn a_transcript_offered_again_adds_exactly_the_messages_it_grew_by() {
         archive::cursor(world.conn(), "grown.jsonl").unwrap(),
         Some(400)
     );
+}
+
+#[test]
+fn a_conversation_that_went_another_way_keeps_only_the_messages_it_has_now() {
+    let mut world = Archive::new();
+    let first = [
+        world.user(1, "hello"),
+        world.user(2, "the platypus way"),
+        world.user(3, "and on"),
+    ];
+    world.archive_as("branched.jsonl", "sess", &first, true);
+    let now = [first[0].clone(), world.user(4, "the other way")];
+    assert_eq!(
+        world
+            .archive_as("branched.jsonl", "sess", &now, true)
+            .messages,
+        1
+    );
+    assert_eq!(world.texts("sess"), ["hello", "the other way"]);
+    assert!(world.search("platypus").is_empty());
+    let count = |world: &Archive| {
+        archive::read_conversation(world.conn(), "sess")
+            .unwrap()
+            .unwrap()
+            .message_count
+    };
+    assert_eq!(count(&world), 2);
+    // Gone back with nothing said since.
+    world.archive_as("branched.jsonl", "sess", &now[..1], true);
+    assert_eq!((world.texts("sess").len(), count(&world)), (1, 1));
+    world.archive_as("branched.jsonl", "sess", &[], true);
+    assert_eq!(world.texts("sess"), ["hello"]);
 }
 
 #[test]
