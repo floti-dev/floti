@@ -124,7 +124,7 @@ fn mode_table(own: bool, sandboxed: bool) -> [(PermissionMode, [Becomes; 6]); 5]
         ),
         (
             PermissionMode::DontAsk,
-            [Refused, Refused, Refused, Refused, Ran, Refused],
+            [Ran, Refused, Refused, Refused, Ran, Refused],
         ),
         (
             PermissionMode::BypassPermissions,

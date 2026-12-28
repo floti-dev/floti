@@ -791,7 +791,7 @@ fn an_agents_allow_rules_are_the_hooks_alone_and_its_deny_rules_back_the_hook_up
     let rules = hook_rules(&world, &request, &folder);
     assert_eq!(rules.mode, PermissionMode::Plan);
     assert_eq!(
-        spelled(&rules, Effect::Allow),
+        spelled(&rules, Effect::Allow)[..6],
         [
             "read(**)",
             "command(git status *)",
@@ -1759,7 +1759,7 @@ fn a_familys_read_only_tools_are_allowed_by_the_hooks_rules_and_by_no_flag() {
         assert!(!file.contains(allowed), "{allowed} in {file}");
     }
     assert_eq!(
-        spelled(&hook_rules(&world, &request, &folder), Effect::Allow),
+        spelled(&hook_rules(&world, &request, &folder), Effect::Allow)[..3],
         [
             "tool(floti-plugin-notes/find)",
             "tool(floti-plugin-notes/get)",

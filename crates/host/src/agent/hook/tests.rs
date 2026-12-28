@@ -1041,8 +1041,9 @@ fn a_launchs_rules_come_from_its_composition_and_its_tool_families() {
     assert_eq!(
         rules.rules.to_string(),
         format!(
-            "allow: read(**), command(git status *), tool(floti-agents/agents_list), command(floti agent start *)\n\
+            "allow: read(**), command(git status *), tool(floti-agents/agents_list), command(floti agent start *), read({})\n\
              deny: command(rm *), write({})\n",
+            launch_folder().join("pictures").join("**").display(),
             launch_folder().join("**").display()
         )
     );
@@ -1075,8 +1076,12 @@ fn a_launch_with_no_mode_is_decided_in_ask_and_one_with_a_rule_floti_cannot_read
     assert_eq!(rules.mode, PermissionMode::Manual);
     assert_eq!(
         rules.rules.to_string(),
-        format!("deny: write({})\n", launch_folder().join("**").display()),
-        "nothing but the launch folder's own guard"
+        format!(
+            "allow: read({})\ndeny: write({})\n",
+            launch_folder().join("pictures").join("**").display(),
+            launch_folder().join("**").display()
+        ),
+        "nothing but its sent pictures and the launch folder's own guard"
     );
 
     let refused = launch_rules(
@@ -1161,7 +1166,8 @@ fn no_rule_and_no_mode_lets_an_agent_write_into_its_own_launch_folder() {
 }
 
 #[test]
-fn a_shipped_skill_is_read_unasked_in_every_mode_and_nothing_else_of_the_launch_folder_is() {
+fn a_shipped_skill_and_a_sent_picture_are_read_unasked_in_every_mode_and_nothing_else_of_the_launch_folder_is()
+ {
     let own = launch_folder();
     let read = |rules: &LaunchRules, name: &str| {
         rules.decide(&Action::Read {
@@ -1191,8 +1197,12 @@ fn a_shipped_skill_is_read_unasked_in_every_mode_and_nothing_else_of_the_launch_
         ] {
             assert_eq!(read(&on, file), Decision::Allow, "{mode:?} {file}");
         }
+        for rules in [&on, &off] {
+            assert_eq!(read(rules, "pictures/a.png"), Decision::Allow, "{mode:?}");
+        }
         for file in [
             "mcp.json",
+            "pictures/../mcp.json",
             ".agents/mcp_config.json",
             // Links into a composed repository, which may name a skill so too.
             "overlays/site/skills/floti-artifacts/SKILL.md",

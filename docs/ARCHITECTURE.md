@@ -957,7 +957,8 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   no pasted path, as `@<path>` lines before the text in one paste; or for Pi,
   whose `read` tool opens it, as lines of the bare paths. Pi's record keeps a
   copy of what `read` opened, which its message shows from then on, as the file
-  goes with the session. One submit key follows. After the first paste the gates
+  goes with the session. Every launch's rules let its agent read the folder
+  of them unasked, in every mode. One submit key follows. After the first paste the gates
   are looked at again before each: once a person types or a prompt opens,
   nothing more is typed, and the message is told as one that may not have been
   sent (`unsure`). So is one a host or the computer went down in, with pictures
@@ -1447,7 +1448,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   might cover it, with "Write to a literal path instead.", a line it cannot
   read with the splitter's reason, or the mode by its UI name (Plan refuses
   writes and commands no rule allows; Don't ask refuses what no rule
-  allows, an ask rule's actions included). A quoted action is cut to 160
+  allows, an ask rule's actions included, but for a read in the session's own
+  folders, which no mode asks about). A quoted action is cut to 160
   characters. The hook's own refusals (an event or rules it cannot read, a
   fault) say so instead. An answer it cannot write whole, an allow too, ends
   it with the exit code the agent takes as a refusal

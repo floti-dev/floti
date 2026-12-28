@@ -20,6 +20,10 @@ use serde_json::Value;
 
 use super::live::LineAt;
 
+/// The folder of a launch folder that keeps the pictures its user sent the
+/// session.
+pub(crate) const SENT_FOLDER: &str = "pictures";
+
 /// Base64 as any agent writes it, with its padding or without.
 const BASE64: GeneralPurpose = GeneralPurpose::new(
     &alphabet::STANDARD,

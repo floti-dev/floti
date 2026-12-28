@@ -498,13 +498,22 @@ const recordResult = (id, toolName, text, isError, { details, images = [] } = {}
 
 const PICTURES = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }
 
-/** Opens each picture whose path is a line of `text`, as its model would. */
-function readPictures(text) {
+/**
+ * Opens each picture whose path is a line of `text`, as its model would: with
+ * `read`, which the extensions are asked about as any other call.
+ */
+async function readPictures(text) {
   for (const path of text.split('\n').map((line) => line.trim())) {
     const mimeType = PICTURES[path.split('.').at(-1)]
     if (mimeType === undefined || !existsSync(path)) continue
     const id = `call_${randomUUID()}`
-    recordAnswer([{ type: 'toolCall', id, name: 'read', arguments: { path } }], 'toolUse')
+    const input = { path }
+    recordAnswer([{ type: 'toolCall', id, name: 'read', arguments: input }], 'toolUse')
+    const blocked = (await emit('tool_call', { toolCallId: id, toolName: 'read', input })).find((said) => said?.block === true)
+    if (blocked !== undefined) {
+      recordResult(id, 'read', blocked.reason, true)
+      continue
+    }
     const data = readFileSync(path).toString('base64')
     recordResult(id, 'read', `Read image file [${mimeType}]`, false, { images: [{ type: 'image', data, mimeType }] })
   }
@@ -1242,7 +1251,7 @@ async function run(line) {
       log.prompts.push(line)
       saveLog()
       await turnBegan(line)
-      readPictures(line)
+      await readPictures(line)
       recordText(`Noted: ${line}`)
       compacted = false
       answer(`Noted: ${line}`)
