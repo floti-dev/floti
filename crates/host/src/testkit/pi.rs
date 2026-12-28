@@ -130,6 +130,12 @@ impl FakePi {
             .unwrap_or_else(|err| panic!("write {name}: {err}"));
     }
 
+    /// What `name` in its folder holds.
+    pub fn read(&self, name: &str) -> String {
+        std::fs::read_to_string(self.agent_dir.join(name))
+            .unwrap_or_else(|err| panic!("read {name}: {err}"))
+    }
+
     /// Each question Floti put to it (`--version`, `--list-models`), in the
     /// order asked.
     pub fn asked(&self) -> Vec<String> {

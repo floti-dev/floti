@@ -101,6 +101,11 @@ fn package(source: &str) -> Result<&str, String> {
     Ok(source)
 }
 
+/// Whether `id` is a provider Pi has without any file.
+pub fn is_own(id: &str) -> bool {
+    PROVIDERS.iter().any(|(own, _)| *own == id)
+}
+
 /// The package `source` names for somebody in `folder`, as Pi takes it from
 /// any folder.
 pub fn package_from(source: &str, folder: &Path) -> String {
@@ -108,6 +113,17 @@ pub fn package_from(source: &str, folder: &Path) -> String {
         return source.to_owned();
     }
     crate::agent::pi::packages::from_anywhere(source, folder)
+}
+
+/// `source` with a `~` it begins with written out.
+pub fn package_from_home(source: &str, home: &Path) -> String {
+    match source.trim().strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
+            let path = home.join(rest.trim_start_matches(['/', '\\']));
+            path.to_string_lossy().into_owned()
+        }
+        _ => source.to_owned(),
+    }
 }
 
 /// Whether it asks something or takes a while, so that a person watches it.

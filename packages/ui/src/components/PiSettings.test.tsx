@@ -53,6 +53,7 @@ function page(props: Partial<PiPageProps> = {}) {
       providers={[
         { id: 'anthropic', name: 'Anthropic', signedIn: true, common: true },
         { id: 'openai', name: 'OpenAI', signedIn: null, common: true },
+        { id: 'llama.cpp', name: 'llama.cpp', signedIn: false, common: true },
         { id: 'groq', name: 'Groq', signedIn: false, common: false }
       ]}
       models={{ models: ['anthropic/claude-demo'] }}
@@ -74,6 +75,8 @@ describe('PiPage', () => {
     expect(providers.getByText('Signed in')).toBeTruthy()
     expect(providers.getByText('Unknown')).toBeTruthy()
     expect(providers.queryByRole('button', { name: 'Sign in to Anthropic' })).toBeNull()
+    expect(providers.getByText('Not set up')).toBeTruthy()
+    expect(providers.getByRole('button', { name: 'Set up llama.cpp' })).toBeTruthy()
     expect(providers.queryByText('Groq')).toBeNull()
     await userEvent.click(providers.getByRole('button', { name: 'All providers' }))
     await userEvent.click(providers.getByRole('button', { name: 'Sign in to Groq' }))
@@ -115,7 +118,7 @@ describe('the server form', () => {
     const { onProbe, onSaveServer } = page()
     await userEvent.click(screen.getByRole('button', { name: 'Add a server' }))
     const form = within(screen.getByRole('dialog', { name: 'Add a server' }))
-    await userEvent.selectOptions(form.getByRole('combobox', { name: 'Key' }), 'variable')
+    await userEvent.selectOptions(form.getByRole('combobox', { name: 'API key' }), 'variable')
     expect((form.getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true)
     await userEvent.type(form.getByRole('textbox', { name: 'Variable' }), '$LAB_KEY')
     await userEvent.click(form.getByRole('button', { name: 'Find models' }))
@@ -123,7 +126,7 @@ describe('the server form', () => {
     const context = await form.findByRole('textbox', { name: 'Context of new' })
     expect((context as HTMLInputElement).value).toBe('8192')
     await userEvent.type(form.getByRole('textbox', { name: 'Add a model by its id' }), 'typed{Enter}')
-    await userEvent.click(form.getByRole('checkbox', { name: 'typed thinks' }))
+    await userEvent.click(form.getByRole('checkbox', { name: 'Reasoning of typed' }))
     await userEvent.click(form.getByRole('button', { name: 'Add' }))
     expect(onSaveServer).toHaveBeenCalledWith({
       id: null,
@@ -146,11 +149,21 @@ describe('the server form', () => {
     onSaveServer.mockResolvedValueOnce('Pi ignores models.json.')
     await userEvent.click(screen.getByRole('button', { name: 'Change Lab' }))
     const form = within(screen.getByRole('dialog', { name: 'Change Lab' }))
-    expect((form.getByRole('combobox', { name: 'Key' }) as HTMLSelectElement).selectedOptions[0]?.textContent).toBe('Set in models.json')
+    expect((form.getByRole('combobox', { name: 'API key' }) as HTMLSelectElement).selectedOptions[0]?.textContent).toBe('Set in models.json')
     await userEvent.click(form.getByRole('button', { name: 'Find models' }))
     expect(((await form.findByRole('checkbox', { name: 'new' })) as HTMLInputElement).checked).toBe(false)
     await userEvent.click(form.getByRole('button', { name: 'Save' }))
     expect(onSaveServer).toHaveBeenCalledWith(expect.objectContaining({ id: 'lab', key: null, baseUrl: LAB.baseUrl, models: LAB.models }))
     expect((await form.findByRole('alert')).textContent).toContain('Pi ignores models.json.')
+  })
+
+  it('leaves what a proxied provider of Pi’s own does not have as it is', async () => {
+    const proxied: PiServer = { ...LAB, id: 'anthropic', name: 'anthropic', api: '', key: { kind: 'none' }, developerRole: true, reasoningEffort: true, models: [] }
+    const { onSaveServer } = page({ setup: { ...SETUP, servers: [proxied] } })
+    await userEvent.click(screen.getByRole('button', { name: 'Change anthropic' }))
+    const form = within(screen.getByRole('dialog', { name: 'Change anthropic' }))
+    expect((form.getByRole('combobox', { name: 'API' }) as HTMLSelectElement).selectedOptions[0]?.textContent).toBe('Default')
+    await userEvent.click(form.getByRole('button', { name: 'Save' }))
+    expect(onSaveServer).toHaveBeenCalledWith(expect.objectContaining({ id: 'anthropic', api: '', key: null, models: [] }))
   })
 })

@@ -72,6 +72,20 @@ export function PiPage(props: PiPageProps): JSX.Element {
   )
 }
 
+/** Pi's provider for the user's own llama.cpp, which is set up by its address: there is nothing to sign in to. */
+const LLAMA_CPP = 'llama.cpp'
+
+/** What is said of a provider, and what its button does. */
+const signInWords = (provider: PiProvider): { state: string; button: string; label: string } => {
+  const own = provider.id === LLAMA_CPP
+  const [on, off] = own ? ['Set up', 'Not set up'] : ['Signed in', 'Not signed in']
+  return {
+    state: provider.signedIn === null ? 'Unknown' : provider.signedIn ? on : off,
+    button: own ? 'Set up' : 'Sign in',
+    label: own ? `Set up ${provider.name}` : `Sign in to ${provider.name}`
+  }
+}
+
 function PiGroups({
   setup,
   providers,
@@ -110,11 +124,11 @@ function PiGroups({
           shown.map((provider) => (
             <Line key={provider.id} mark={{ 'data-pi-provider': provider.id }} name={provider.name}>
               <span data-pi-signed-in={String(provider.signedIn)} className={provider.signedIn === true ? 'text-meta text-fg-muted' : 'text-meta text-fg-subtle'}>
-                {provider.signedIn === null ? 'Unknown' : provider.signedIn ? 'Signed in' : 'Not signed in'}
+                {signInWords(provider).state}
               </span>
               {provider.signedIn !== true && (
-                <Button data-pi-sign-in aria-label={`Sign in to ${provider.name}`} onClick={() => onRun({ command: 'signIn', provider: provider.id })}>
-                  Sign in
+                <Button data-pi-sign-in aria-label={signInWords(provider).label} onClick={() => onRun({ command: 'signIn', provider: provider.id })}>
+                  {signInWords(provider).button}
                 </Button>
               )}
             </Line>
@@ -216,14 +230,16 @@ function PiGroups({
                 <Switch label={piExtensionName(id)} on={on} mark={`data-pi-extension-${id.replace('.', '-')}`} onChange={(next) => onChange({ extensions: [{ id, on: next }] })} />
               </Row>
             ))}
-            <div role="group" aria-label="Default tools" className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-1.5">
-              <span className="min-w-[110px] text-body text-fg">Default tools</span>
+            <div role="group" aria-label="Default tools" className="flex items-start gap-x-4 py-1.5">
+              <span className="w-[110px] shrink-0 text-body text-fg">Default tools</span>
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1.5 pt-0.5">
               {setup.tools.map(({ id, on }) => (
                 <label key={id} className="flex items-center gap-1.5 font-mono text-meta text-fg">
                   <Checkbox checked={on} label={id} mark="data-pi-tool" onChange={() => onChange({ tools: [{ id, on: !on }] })} />
                   {id}
                 </label>
               ))}
+              </div>
             </div>
           </Group>
         </>

@@ -96,8 +96,9 @@ export function PiServerDialog({ server, presets, onProbe, onSave, onClose }: Pi
     setPreset(next)
   }
 
+  /** Null leaves it as it is, also where a server has none. */
   const key =
-    keyKind === 'keep' ? null : keyKind === 'variable' ? `$${variable.trim().replace(/^\$/, '')}` : keyKind === 'command' ? `!${command.trim().replace(/^!/, '')}` : ''
+    keyKind === 'keep' || (server !== null && keyKind === 'none' && had.kind === 'none') ? null : keyKind === 'variable' ? `$${variable.trim().replace(/^\$/, '')}` : keyKind === 'command' ? `!${command.trim().replace(/^!/, '')}` : ''
   const hasKey = keyKind === 'variable' ? key !== '$' : keyKind === 'command' ? key !== '!' : true
   const id = server?.id ?? null
 
@@ -201,7 +202,7 @@ export function PiServerDialog({ server, presets, onProbe, onSave, onClose }: Pi
           <Field label="API">
             {(control) => (
               <Picker {...control} value={api} onChange={setApi} data-pi-server-api>
-                {api === '' && <option value="">Choose one</option>}
+                {server?.api === '' && <option value="">Default</option>}
                 {apis.map((each) => (
                   <option key={each.id} value={each.id}>
                     {each.name}
@@ -210,7 +211,7 @@ export function PiServerDialog({ server, presets, onProbe, onSave, onClose }: Pi
               </Picker>
             )}
           </Field>
-          <Field label="Key">
+          <Field label="API key">
             {(control) => (
               <Picker {...control} value={keyKind} onChange={(kind) => setKeyKind(kind as KeyKind)} data-pi-server-key>
                 <option value="none">None</option>
@@ -263,11 +264,11 @@ export function PiServerDialog({ server, presets, onProbe, onSave, onClose }: Pi
             </Button>
           </div>
           {rows.length > 0 && (
-            <div className="grid max-h-[260px] grid-cols-[minmax(0,1fr)_84px_84px_52px] items-center gap-x-2 gap-y-1 overflow-y-auto">
+            <div className="grid max-h-[260px] grid-cols-[minmax(0,1fr)_84px_84px_64px] items-center gap-x-2 gap-y-1 overflow-y-auto">
               <span />
               <span className="text-meta text-fg-subtle">Context</span>
               <span className="text-meta text-fg-subtle">Output</span>
-              <span className="text-center text-meta text-fg-subtle">Thinks</span>
+              <span className="text-center text-meta text-fg-subtle">Reasoning</span>
               {rows.map((row, at) => (
                 <div key={row.id} className="contents" data-pi-model={row.id}>
                   <label className="flex min-w-0 items-center gap-2 py-1">
@@ -283,8 +284,8 @@ export function PiServerDialog({ server, presets, onProbe, onSave, onClose }: Pi
                       checked={row.reasoning}
                       disabled={!row.on}
                       onChange={() => change(at, { reasoning: !row.reasoning })}
-                      label={`${row.id} thinks`}
-                      mark="data-pi-model-thinks"
+                      label={`Reasoning of ${row.id}`}
+                      mark="data-pi-model-reasoning"
                     />
                   </span>
                 </div>
@@ -311,14 +312,14 @@ export function PiServerDialog({ server, presets, onProbe, onSave, onClose }: Pi
 
         {api !== 'anthropic-messages' && (
           <fieldset className="mt-4">
-            <legend className="mb-1 text-label text-fg-muted">The server takes</legend>
+            <legend className="mb-1 text-label text-fg-muted">Supports</legend>
             <label className="flex items-center gap-2 py-1 text-secondary text-fg">
-              <Checkbox checked={developerRole} onChange={() => setDeveloperRole((on) => !on)} label="The developer role" mark="data-pi-developer-role" />
-              The developer role
+              <Checkbox checked={developerRole} onChange={() => setDeveloperRole((on) => !on)} label="Developer role" mark="data-pi-developer-role" />
+              Developer role
             </label>
             <label className="flex items-center gap-2 py-1 text-secondary text-fg">
-              <Checkbox checked={reasoningEffort} onChange={() => setReasoningEffort((on) => !on)} label="A reasoning effort" mark="data-pi-reasoning-effort" />
-              A reasoning effort
+              <Checkbox checked={reasoningEffort} onChange={() => setReasoningEffort((on) => !on)} label="Reasoning effort" mark="data-pi-reasoning-effort" />
+              Reasoning effort
             </label>
           </fieldset>
         )}

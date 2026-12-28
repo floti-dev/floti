@@ -33,6 +33,7 @@ use url::Url;
 use self::document::Step::{At, Key};
 use self::document::{Dialect, Document, Fault, Kind, Node};
 use self::files::Lock;
+use super::packages::is_same;
 
 /// The APIs a form offers.
 pub const OPENAI_API: &str = "openai-completions";
@@ -87,6 +88,17 @@ pub struct Written {
     /// so nothing prints it.
     before: Option<String>,
     after: String,
+}
+
+/// An entry of `packages`, by which it is put back whole. Its source may hold
+/// a sign-in, so nothing prints it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PackageEntry {
+    /// Its place in the list.
+    at: usize,
+    pub source: String,
+    /// The entry as it was written, with what it loads of the package.
+    raw: String,
 }
 
 /// Pi's two files in its folder.
@@ -198,15 +210,21 @@ pub fn shown_source(source: &str) -> String {
     }
 }
 
-/// The sources of `packages` in the settings, as they are written there.
-fn sources(settings: &Document) -> Vec<String> {
-    settings
-        .find(&[Key("packages")])
-        .map(Node::items)
+/// The entries of `packages` in the settings, as they are written there.
+fn package_entries(settings: &Document) -> Vec<PackageEntry> {
+    let entries = settings.find(&[Key("packages")]).map(Node::items);
+    entries
         .unwrap_or_default()
         .iter()
-        .filter_map(|entry| entry.text().or_else(|| entry.get("source")?.text()))
-        .map(str::to_owned)
+        .enumerate()
+        .filter_map(|(at, entry)| {
+            let source = entry.text().or_else(|| entry.get("source")?.text())?;
+            Some(PackageEntry {
+                at,
+                source: source.to_owned(),
+                raw: settings.raw(entry).to_owned(),
+            })
+        })
         .collect()
 }
 
@@ -364,8 +382,7 @@ fn new_id(name: &str, taken: &[&str]) -> String {
         id => id,
     };
     // One of Pi's own would be changed by it rather than added.
-    let is_taken =
-        |id: &str| taken.contains(&id) || commands::PROVIDERS.iter().any(|(known, _)| *known == id);
+    let is_taken = |id: &str| taken.contains(&id) || commands::is_own(id);
     (1..)
         .map(|n| {
             if n == 1 {
@@ -410,15 +427,16 @@ impl SetupFiles {
     fn settings(&self) -> Result<Opened, String> {
         let path = self.agent_dir.join("settings.json");
         let before = files::read(&path)?;
-        let file = Document::parse(before.as_deref().unwrap_or("{}\n"), Dialect::Strict).and_then(
-            |file| match file.root().kind {
-                Kind::Object(_) => Ok(file),
-                _ => Err(Fault {
-                    line: file.line_of(file.root()),
-                    message: "It must be an object.".to_owned(),
-                }),
-            },
-        );
+        // Pi takes an empty one for one that sets nothing.
+        let text = before.as_deref().filter(|text| !text.trim().is_empty());
+        let text = text.unwrap_or("{}\n");
+        let file = Document::parse(text, Dialect::Strict).and_then(|file| match file.root().kind {
+            Kind::Object(_) => Ok(file),
+            _ => Err(Fault {
+                line: file.line_of(file.root()),
+                message: "It must be an object.".to_owned(),
+            }),
+        });
         Ok(Opened { path, before, file })
     }
 
@@ -437,7 +455,7 @@ impl SetupFiles {
             .then(|| list("defaultTools"));
         let tools = tools_on(tools.as_deref());
         let extensions = list("extensions");
-        let packages = settings.file.as_ref().map(sources).unwrap_or_default();
+        let packages = settings.file.as_ref().map(package_entries);
         Ok(PiSetup {
             models_file: models.told(),
             settings_file: settings.told(),
@@ -458,7 +476,11 @@ impl SetupFiles {
                     on: !extensions.contains(&switched_off(name)),
                 })
                 .collect(),
-            packages: packages.iter().map(|source| shown_source(source)).collect(),
+            packages: packages
+                .unwrap_or_default()
+                .iter()
+                .map(|entry| shown_source(&entry.source))
+                .collect(),
         })
     }
 
@@ -466,11 +488,45 @@ impl SetupFiles {
     /// where none is.
     pub fn package_shown_as(&self, shown: &str) -> Result<String, String> {
         let settings = self.settings()?;
-        let packages = settings.file.as_ref().map(sources).unwrap_or_default();
+        let packages = settings.file.as_ref().map(package_entries);
         let listed = packages
+            .unwrap_or_default()
             .into_iter()
-            .find(|source| shown_source(source) == shown);
-        Ok(listed.unwrap_or_else(|| shown.to_owned()))
+            .find(|entry| shown_source(&entry.source) == shown);
+        Ok(listed.map_or_else(|| shown.to_owned(), |entry| entry.source))
+    }
+
+    /// The entries of the package `source` names, a path in it being one from
+    /// `folder`.
+    pub fn entries_of(&self, source: &str, folder: &Path) -> Result<Vec<PackageEntry>, String> {
+        let mut entries = package_entries(&self.settings()?.to_change()?);
+        entries.retain(|entry| is_same(source, folder, &entry.source, &self.agent_dir));
+        Ok(entries)
+    }
+
+    /// Has the list name a package by `entries` as they were, each in its
+    /// place, instead of what names it now.
+    pub fn put_back(&self, entries: &[PackageEntry]) -> Result<(), String> {
+        const PACKAGES: [document::Step; 1] = [Key("packages")];
+        let _lock = Lock::take(&self.agent_dir.join("settings.json"))?;
+        let opened = self.settings()?;
+        let mut file = opened.to_change()?;
+        for now in package_entries(&file).iter().rev() {
+            let dir = &self.agent_dir;
+            if entries
+                .iter()
+                .any(|entry| is_same(&entry.source, dir, &now.source, dir))
+            {
+                file.remove(&[PACKAGES[0], At(now.at)])?;
+            }
+        }
+        if file.find(&PACKAGES).is_none() {
+            file.set(&PACKAGES, &[(); 0])?;
+        }
+        for entry in entries {
+            file.put_back(&PACKAGES, entry.at, &entry.raw)?;
+        }
+        opened.write(&file).map(drop)
     }
 
     /// Adds or changes a server, and answers its id with what was written.
@@ -480,12 +536,6 @@ impl SetupFiles {
             return Err("Type a name.".to_owned());
         }
         let api = draft.api.trim();
-        if api.is_empty() {
-            return Err("Choose how the server is spoken to.".to_owned());
-        }
-        let base_url = probe::whole(&draft.base_url);
-        let base_url = base_url.as_str();
-        probe::address(base_url)?;
         let key = draft.key.as_deref().map(given_key).transpose()?;
         let mut seen: Vec<&str> = Vec::new();
         for model in &draft.models {
@@ -521,22 +571,31 @@ impl SetupFiles {
         let before = listed
             .into_iter()
             .find(|server| Some(&server.id) == draft.id.as_ref());
-        let is = |now: Option<&str>, then: &str| now == Some(then);
         let of = |field: fn(&PiServer) -> &str| before.as_ref().map(field);
         let at = |field| [Key("providers"), Key(&id), Key(field)];
-        if !is(of(|server| &server.name), name) {
+        if of(|server| &server.name) != Some(name) {
             file.set(&at("name"), &name)?;
         }
-        if !is(of(|server| &server.base_url), base_url) {
+        if of(|server| &server.base_url) != Some(draft.base_url.trim()) {
+            let base_url = probe::whole(&draft.base_url);
+            probe::address(&base_url)?;
             file.set(&at("baseUrl"), &base_url)?;
         }
-        if !is(of(|server| &server.api), api) {
+        if of(|server| &server.api) != Some(api) {
+            if api.is_empty() {
+                return Err("Choose how the server is spoken to.".to_owned());
+            }
             file.set(&at("api"), &api)?;
         }
+        let had_key = before.as_ref().map(|server| server.key != PiKey::None);
         match key {
-            Some(key) => file.set(&at("apiKey"), &key)?,
-            None if before.is_none() => file.set(&at("apiKey"), &NO_KEY)?,
-            None => {}
+            Some(key) if key != NO_KEY => file.set(&at("apiKey"), &key)?,
+            // It has none already, or its own is left as it is.
+            _ if had_key == Some(false) => {}
+            None if before.is_some() => {}
+            // One of Pi's own then signs in as it does without the file.
+            _ if commands::is_own(&id) => file.remove(&at("apiKey"))?,
+            _ => file.set(&at("apiKey"), &NO_KEY)?,
         }
         for (flag, on, was) in [
             (
@@ -554,7 +613,10 @@ impl SetupFiles {
                 file.set(&[&at("compat")[..], &[Key(flag)]].concat(), &on)?;
             }
         }
-        set_models(&mut file, &at("models"), &draft.models)?;
+        // One of Pi's own with no list of its own has Pi's models.
+        if before.is_none() || !draft.models.is_empty() || file.find(&at("models")).is_some() {
+            set_models(&mut file, &at("models"), &draft.models)?;
+        }
         self.checked(opened, &file).map(|written| (id, written))
     }
 
@@ -685,6 +747,12 @@ pub fn resolved_key(
         );
     }
     // `$$` and `$!` stand for the character itself.
+    let rest = key.replace("$$", "").replace("$!", "");
+    let mut after = rest.split('$').skip(1);
+    if after.any(|name| name.starts_with(|c: char| c == '{' || c == '_' || c.is_ascii_alphabetic()))
+    {
+        return Err("Only Pi puts its key together. Type its models.".to_owned());
+    }
     Ok(Some(key.replace("$$", "$").replace("$!", "!")))
 }
 

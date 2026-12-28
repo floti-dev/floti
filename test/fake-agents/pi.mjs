@@ -253,6 +253,12 @@ function changeSettings(change) {
 
 const sourceOf = (entry) => (typeof entry === 'string' ? entry : entry.source)
 
+/** Whether an entry is the package `named` is, whatever the version, as Pi tells. */
+const isPackage = (named) => (entry) => {
+  const name = (source) => source.replace(/^((?:npm:|git:)@?[^@]+)@.*$/, '$1')
+  return name(sourceOf(entry)) === name(named)
+}
+
 /** Runs a command of Pi's own and answers its exit code. */
 async function runCommand([command, ...rest]) {
   noteAsked(argv.join(' '))
@@ -269,18 +275,22 @@ async function runCommand([command, ...rest]) {
       process.stderr.write(`Error: ${named} was not found\n`)
       return 1
     }
-    if (!packages().some((entry) => sourceOf(entry) === named)) {
-      changeSettings((settings) => (settings.packages = [...(settings.packages ?? []), named]))
-    }
+    // One that is there already keeps its place and what else its entry says.
+    changeSettings((settings) => {
+      const had = settings.packages ?? []
+      settings.packages = had.some(isPackage(named))
+        ? had.map((entry) => (!isPackage(named)(entry) ? entry : typeof entry === 'string' ? named : { ...entry, source: named }))
+        : [...had, named]
+    })
     out(`Installed ${named}\n`)
     return 0
   }
   if (command === 'remove') {
-    if (!packages().some((entry) => sourceOf(entry) === named)) {
+    if (!packages().some(isPackage(named))) {
       process.stderr.write(`Error: No matching package found for ${named}\n`)
       return 1
     }
-    changeSettings((settings) => (settings.packages = settings.packages.filter((entry) => sourceOf(entry) !== named)))
+    changeSettings((settings) => (settings.packages = settings.packages.filter((entry) => !isPackage(named)(entry))))
     out(`Removed ${named}\n`)
     return 0
   }

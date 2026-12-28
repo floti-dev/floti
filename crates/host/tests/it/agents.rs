@@ -7369,14 +7369,34 @@ async fn an_agent_sees_and_changes_pis_configuration_and_the_user_is_told_and_ca
         written.failed && !written.text().contains("sk-secret-text"),
         "{written:?}"
     );
+    for (source, listed) in [("npm:demo@1", "npm:demo@1"), ("npm:demo@2", "npm:demo@2")] {
+        let installed = pi(json!({ "install": source })).await;
+        assert!(!installed.failed, "{installed:?}");
+        assert!(pi(json!({})).await.text().contains(listed));
+    }
     let same = pi(json!({ "saveServer": { "id": "lab", "name": "Lab" } })).await;
     assert!(same.text().contains("so already"), "{same:?}");
 
-    let told = told_to(&mut window, 1).await;
-    assert_eq!(told["piChanged"]["what"], "Added the server Lab");
-    let undo = told["piChanged"]["undo"].as_u64().expect("its undo");
-    let setup = window.request::<PiSetupUndo>(&PiUndo { undo }).await;
-    assert_eq!(setup.expect("it is undone").servers, []);
+    // The upgrade goes back to the version before it, and the install to none.
+    let mut shown = Vec::new();
+    for what in [
+        "Added the server Lab",
+        "Installed npm:demo@1",
+        "Installed npm:demo@2",
+    ] {
+        let told = told_to(&mut window, 1).await;
+        assert_eq!(told["piChanged"]["what"], what);
+        shown.push(told);
+    }
+    let mut undone = Vec::new();
+    for told in shown.iter().rev() {
+        let undo = told["piChanged"]["undo"].as_u64().expect("its undo");
+        let setup = window.request::<PiSetupUndo>(&PiUndo { undo }).await;
+        let setup = setup.expect("it is undone");
+        undone.push((setup.packages, setup.servers.len()));
+    }
+    let demo = vec!["npm:demo@1".to_owned()];
+    assert_eq!(undone, [(demo, 1), (vec![], 1), (vec![], 0)]);
     host.stop(HostStopReason::Stop).await;
 }
 

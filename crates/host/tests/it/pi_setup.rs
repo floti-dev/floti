@@ -172,18 +172,21 @@ async fn a_sign_in_runs_in_a_terminal_and_the_provider_is_signed_in_once_it_ends
 async fn a_package_is_taken_out_and_put_back_and_a_failure_says_what_pi_said() {
     let dirs = TestDirs::new();
     let pi = FakePi::install(&dirs);
-    pi.write("settings.json", r#"{ "packages": ["npm:demo"] }"#);
+    pi.write(
+        "settings.json",
+        r#"{ "packages": [{ "source": "npm:demo@1", "extensions": [] }, "npm:other"] }"#,
+    );
     let endpoint = dirs.endpoint();
     let host = RunningHost::start(config(&dirs, &endpoint, &pi));
     let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
 
     let remove = run(PiRun::Remove {
-        source: "npm:demo".into(),
+        source: "npm:demo@1".into(),
     });
     let ran = client.request::<PiSetupRun>(&remove).await.unwrap();
     assert_eq!(ran.terminal, None);
     let setup = client.request::<PiSetupGet>(&()).await.unwrap();
-    assert!(setup.packages.is_empty());
+    assert_eq!(setup.packages, ["npm:other"]);
     let refused = client.request::<PiSetupRun>(&remove).await.unwrap_err();
     assert!(
         refused.message.contains("No matching package"),
@@ -194,7 +197,9 @@ async fn a_package_is_taken_out_and_put_back_and_a_failure_says_what_pi_said() {
         undo: ran.undo.unwrap(),
     };
     let setup = client.request::<PiSetupUndo>(&undo).await.unwrap();
-    assert_eq!(setup.packages, ["npm:demo"]);
+    assert_eq!(setup.packages, ["npm:demo@1", "npm:other"]);
+    let settings: serde_json::Value = serde_json::from_str(&pi.read("settings.json")).unwrap();
+    assert_eq!(settings["packages"][0]["extensions"], serde_json::json!([]));
 
     let refresh = run(PiRun::RefreshModels);
     client.request::<PiSetupRun>(&refresh).await.unwrap();

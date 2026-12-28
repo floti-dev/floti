@@ -153,6 +153,11 @@ impl Document {
         &self.text
     }
 
+    /// `node` as it is written.
+    pub fn raw(&self, node: &Node) -> &str {
+        &self.text[node.start..node.end]
+    }
+
     pub fn line_of(&self, node: &Node) -> u32 {
         line_at(&self.text, node.start)
     }
@@ -195,6 +200,22 @@ impl Document {
             return Err("there is no list there".to_owned());
         }
         self.insert(path, |document, indent| document.written(value, indent))
+    }
+
+    /// Puts `raw`, a value as it was written, before item `at` of the list at
+    /// `path`, or at its end.
+    pub fn put_back(&mut self, path: &[Step], at: usize, raw: &str) -> Result<(), String> {
+        let list = self.find(path).ok_or("there is no list there")?;
+        let Some(next) = list.items().get(at).map(|item| item.start) else {
+            return self.insert(path, |_, _| Ok(raw.to_owned()));
+        };
+        let own_line = self.text[self.line_start(next)..next].trim().is_empty();
+        let joint = if own_line {
+            format!("{}{}", self.eol(), self.indent_at(next))
+        } else {
+            " ".to_owned()
+        };
+        self.replace(vec![(next, next, format!("{raw},{joint}"))])
     }
 
     /// Takes out what is at `path`, with the comment on its line. Nothing

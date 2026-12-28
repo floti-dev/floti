@@ -348,6 +348,8 @@ fn a_key_is_asked_with_only_where_it_belongs() {
     assert_eq!(of(NO_KEY), Ok(None));
     assert!(of("$OTHER").unwrap_err().contains("OTHER"));
     assert!(of("!pass lab").is_err());
+    assert!(of("${LAB}-x").is_err());
+    assert_eq!(of("a$"), Ok(Some("a$".to_owned())));
 
     assert_eq!(told_key_of("${LAB}-x"), PiKey::Set);
     assert_eq!(told_key_of("!pass lab"), PiKey::Command);
@@ -365,6 +367,66 @@ fn a_package_is_listed_without_a_sign_in_and_still_found_by_what_is_listed() {
     assert_eq!(pi.files.read().unwrap().packages, [shown, ssh]);
     assert_eq!(pi.files.package_shown_as(shown), Ok(source.to_owned()));
     assert_eq!(pi.files.package_shown_as("npm:a"), Ok("npm:a".to_owned()));
+}
+
+#[test]
+fn a_proxied_provider_of_pis_own_is_saved_with_only_what_was_changed() {
+    let pi = pi();
+    let models = "{\n  \"providers\": {\n    \"anthropic\": { \"baseUrl\": \"https://proxy.example.com\" }\n  }\n}\n";
+    pi.put("models.json", models);
+    let mut draft = pi.draft("anthropic");
+    draft.key = Some(String::new());
+    assert!(pi.files.save_server(&draft).unwrap().1.is_none());
+
+    draft.base_url = "https://other.example.com".to_owned();
+    pi.files.save_server(&draft).unwrap();
+    assert_eq!(
+        pi.text("models.json"),
+        models.replace("proxy.example", "other.example")
+    );
+
+    // Given a key and then none, it signs in as Pi does without the file.
+    draft.key = Some("$PROXY_KEY".to_owned());
+    pi.files.save_server(&draft).unwrap();
+    assert!(pi.text("models.json").contains("$PROXY_KEY"));
+    draft.key = Some(String::new());
+    pi.files.save_server(&draft).unwrap();
+    assert_eq!(
+        pi.text("models.json"),
+        models.replace("proxy.example", "other.example")
+    );
+}
+
+#[test]
+fn a_package_is_put_back_as_it_was_written_and_in_its_place() {
+    let pi = pi();
+    let demo = "{\n      \"source\": \"npm:demo@1\",\n      \"extensions\": []\n    }";
+    let list = |items: &str| format!("{{\n  \"packages\": [\n    {items}\n  ]\n}}\n");
+    let settings = list(&format!("\"npm:a\",\n    {demo},\n    \"npm:b\""));
+    pi.put("settings.json", &settings);
+    let before = pi.files.entries_of("npm:demo@2", &pi.folder).unwrap();
+    assert_eq!(before.len(), 1, "told by its name, never its version");
+
+    // Pi has taken it out and added it again as a text at the end.
+    pi.put(
+        "settings.json",
+        &list("\"npm:a\",\n    \"npm:b\",\n    \"npm:demo@1\""),
+    );
+    pi.files.put_back(&before).unwrap();
+    assert_eq!(pi.text("settings.json"), settings);
+
+    // The last of a list, on one line, and with no list left.
+    pi.put(
+        "settings.json",
+        r#"{ "packages": ["npm:a", "npm:last@1"] }"#,
+    );
+    let last = pi.files.entries_of("npm:last", &pi.folder).unwrap();
+    pi.put("settings.json", r#"{ "packages": ["npm:a"] }"#);
+    pi.files.put_back(&last).unwrap();
+    assert_eq!(pi.files.read().unwrap().packages, ["npm:a", "npm:last@1"]);
+    pi.put("settings.json", "");
+    pi.files.put_back(&last).unwrap();
+    assert_eq!(pi.files.read().unwrap().packages, ["npm:last@1"]);
 }
 
 fn told_key_of(key: &str) -> PiKey {

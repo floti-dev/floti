@@ -24,7 +24,7 @@ use super::{Caller, Feature, FeatureContext};
 use crate::agent::PiBackend;
 use crate::agent::ask::Asked;
 use crate::agent::pi::setup::own::Beside;
-use crate::agent::pi::setup::{Written, commands, given_key, probe, resolved_key};
+use crate::agent::pi::setup::{PackageEntry, Written, commands, given_key, probe, resolved_key};
 use crate::plugins::net::transport::Transport;
 use crate::server::events::Events;
 use crate::server::hosted::Hosted;
@@ -70,7 +70,12 @@ struct Undos {
 #[derive(Clone)]
 enum Undo {
     File(Written),
-    Command(PiRun),
+    /// The package `source` names, and its entries before: none where it was
+    /// new.
+    Package {
+        source: String,
+        before: Vec<PackageEntry>,
+    },
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -218,7 +223,17 @@ impl PiSetupHandle {
                 let _writing = lock(&self.0.writing);
                 pi.setup_files().undo(&written)
             })?,
-            Undo::Command(run) => self.with(|_, pi| run_to_its_end(pi, &run))?,
+            Undo::Package { source, before } if before.is_empty() => {
+                self.with(|_, pi| run_to_its_end(pi, &PiRun::Remove { source }))?;
+            }
+            Undo::Package { before, .. } => self.with(|_, pi| {
+                for entry in &before {
+                    let source = pi.package_from_anywhere(&entry.source);
+                    run_to_its_end(pi, &PiRun::Install { source })?;
+                }
+                let _writing = lock(&self.0.writing);
+                pi.setup_files().put_back(&before)
+            })?,
         }
         lock(&self.0.undos).kept.retain(|(kept, _)| *kept != number);
         self.0.changed();
@@ -229,26 +244,32 @@ impl PiSetupHandle {
     /// undoes it.
     pub fn run(&self, run: &PiRun) -> Result<Option<u64>, String> {
         self.with(|_, pi| {
-            let had = pi.setup_files().read()?.packages;
             let run = named_anywhere(pi, run)?;
+            let entries = || match &run {
+                PiRun::Install { source } | PiRun::Remove { source } => pi
+                    .setup_files()
+                    .entries_of(&commands::package_from_home(source, pi.home()), pi.home()),
+                _ => Ok(Vec::new()),
+            };
+            let before = entries()?;
             run_to_its_end(pi, &run)?;
             if run == PiRun::RefreshModels {
                 pi.forget_models();
             }
+            let after = entries();
+            self.0.changed();
+            let after = after?;
             let undo = match &run {
-                PiRun::Remove { source } => Some(PiRun::Install {
-                    source: source.clone(),
-                }),
                 // One that was there already was only fetched again.
-                PiRun::Install { source } if pi.setup_files().read()?.packages != had => {
-                    Some(PiRun::Remove {
+                PiRun::Install { source } | PiRun::Remove { source } if after != before => {
+                    Some(Undo::Package {
                         source: source.clone(),
+                        before,
                     })
                 }
                 _ => None,
             };
-            self.0.changed();
-            Ok(undo.map(|undo| self.keep(Undo::Command(undo))))
+            Ok(undo.map(|undo| self.keep(undo)))
         })
     }
 

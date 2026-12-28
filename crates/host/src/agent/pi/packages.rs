@@ -48,6 +48,12 @@ impl Identity {
     }
 }
 
+/// Whether `source`, a path in it being one from `folder`, names the package
+/// that `entry` of the settings in `agent_dir` does, whatever its version.
+pub fn is_same(source: &str, folder: &Path, entry: &str, agent_dir: &Path) -> bool {
+    Identity::of(source, folder) == Identity::of(entry, agent_dir)
+}
+
 /// `source`, as an entry of the settings in `folder` names it, in a form that
 /// names the same package from any folder.
 pub fn from_anywhere(source: &str, folder: &Path) -> String {
