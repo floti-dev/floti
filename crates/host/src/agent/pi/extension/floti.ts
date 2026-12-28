@@ -318,14 +318,18 @@ function isShell(event: PiEvent): boolean {
   return event.toolName === 'bash' || event.toolName === 'powershell'
 }
 
+/** Pi's own tools whose path says what they act on. Any other tool's input may hold more than a path. */
+const FILE_TOOLS = ['read', 'write', 'edit', 'grep', 'find', 'ls']
+
 function titleOf(event: PiEvent): string {
   return isShell(event) ? 'Run this command?' : `Allow ${shown(event.toolName ?? 'this tool')}?`
 }
 
-/** What a call acts on: its command or its path, or else all it was given. */
+/** What a call acts on: its command, the path of one of Pi's file tools, or else all it was given. */
 function messageOf(event: PiEvent, problem: string | undefined): string {
   const input = record(event.input)
-  const subject = isShell(event) ? input?.command : input?.path
+  const isFile = FILE_TOOLS.includes(event.toolName ?? '')
+  const subject = isShell(event) ? input?.command : isFile ? input?.path : undefined
   const text = shown(typeof subject === 'string' ? subject : (JSON.stringify(event.input) ?? ''))
   const more = text.length - SHOWN_LIMIT
   const cut = more > 0 ? `${text.slice(0, SHOWN_LIMIT)}\n(${more} more characters)` : text

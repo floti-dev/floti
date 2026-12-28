@@ -162,6 +162,17 @@ describe('a tool call', () => {
     expect(pi.confirm).toHaveBeenLastCalledWith('Allow write?', 'a.txt', {})
   })
 
+  it.each([
+    ['mcp__docs__run', { path: '.', command: 'rm -rf x' }],
+    ['deploy', { path: '.', to: 'production' }]
+  ])('shows all that %s was given, whatever path is in it', async (toolName, input) => {
+    const pi = load()
+    const done = pi.fire('tool_call', { toolName, input })
+    await (await run(0)).answers('{"answer":"ask"}')
+    await done
+    expect(pi.confirm).toHaveBeenLastCalledWith(`Allow ${toolName}?`, JSON.stringify(input), {})
+  })
+
   it('shows what cannot be seen in it, and how much is left out', async () => {
     const pi = load()
     const ask = async (n: number, command: string): Promise<string> => {

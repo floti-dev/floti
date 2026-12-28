@@ -185,7 +185,7 @@ fn a_path_is_the_file_pi_opens_for_it() {
     assert_eq!(native("file://[/a"), None);
 
     // As it is, and as Pi read it before 1.11.
-    let both = |path: &str| opened(path, Some(&work()), NativePaths.style()).unwrap();
+    let both = |path: &str| places(as_written(path), Some(&work()), NativePaths.style()).unwrap();
     assert_eq!(both("a.rs"), [inside("a.rs")]);
     assert_eq!(both("@.env"), [inside("@.env"), inside(".env")]);
     assert_eq!(both("a\u{00A0}b"), [inside("a\u{00A0}b"), inside("a b")]);
@@ -204,6 +204,39 @@ fn a_deny_rule_holds_for_a_path_however_pi_takes_it() {
         assert_eq!(answer(path), "deny", "{path}");
     }
     assert_eq!(answer("@other"), "allow");
+}
+
+/// Where no file is there by the name it was given, Pi opens the one macOS
+/// would have named so.
+#[test]
+fn a_deny_rule_holds_for_each_name_pi_looks_for() {
+    let answer = |tool: &str, path: &str, denied: &str| {
+        let event = tool_event(tool, &json!({ "path": path }));
+        let rules = format!("deny: read({denied}), write({denied})");
+        said(&handled(&event, PermissionMode::BypassPermissions, &rules))["answer"].clone()
+    };
+    for (path, denied) in [
+        ("Client's keys.txt", "Client\u{2019}s keys.txt"),
+        ("Shot 9.41 AM.png", "Shot 9.41\u{202F}AM.png"),
+        ("Shot 9.41 pm.png", "Shot 9.41\u{202F}pm.png"),
+        ("caf\u{e9}.txt", "cafe\u{301}.txt"),
+        ("l'\u{e9}t\u{e9}.txt", "l\u{2019}e\u{301}te\u{301}.txt"),
+        ("a\u{A0}l'b.txt", "a l\u{2019}b.txt"),
+        ("Shot\u{A0}9.41\u{A0}AM.png", "Shot 9.41\u{202F}AM.png"),
+    ] {
+        let address = url::Url::from_file_path(inside(path)).unwrap();
+        for tool in ["read", "edit", "grep", "find", "ls"] {
+            for path in [path, address.as_str()] {
+                assert_eq!(answer(tool, path, denied), "deny", "{tool} {path}");
+            }
+        }
+        // It makes the file by the name it was given.
+        assert_eq!(answer("write", path, denied), "allow", "{path}");
+    }
+    assert_eq!(
+        answer("read", "Shot AMx.png", "Shot\u{202F}AMx.png"),
+        "allow"
+    );
 }
 
 #[test]

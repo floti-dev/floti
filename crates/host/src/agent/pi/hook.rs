@@ -33,6 +33,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 use serde_json::Value;
+use unicode_normalization::UnicodeNormalization;
 
 use crate::agent::hook::{Answer, Event, EventFormat, NotUnderstood, Point, Reply, ToolCall};
 use crate::agent::rules::{Action, PathStyle, Shell};
@@ -143,16 +144,24 @@ fn tool_call(
 ) -> Result<ToolCall, NotUnderstood> {
     let field = |field: &str| input.get(field).and_then(Value::as_str);
     let missing = |field: &str| NotUnderstood::new(format!("{name}'s input has no {field}"));
-    let on_path = |path: &str, action: fn(String) -> Action| {
-        let mut actions = opened(path, cwd, style)
-            .ok_or_else(|| {
-                NotUnderstood::new(format!("{name}'s path is not one of this computer"))
-            })?
-            .into_iter()
-            .map(action);
-        Ok(match (actions.next(), actions.next()) {
-            (Some(only), None) => ToolCall::Action(only),
-            (first, second) => ToolCall::Actions(first.into_iter().chain(second).collect()),
+    let on_path = |path: &str,
+                   spelled: &dyn Fn(&str) -> Vec<String>,
+                   action: fn(String) -> Action| {
+        // An address is spelled otherwise in the path it names.
+        let address = path.starts_with("file://");
+        let mut actions: Vec<Action> = if address {
+            placed(path, cwd, style)
+        } else {
+            Some(path.to_owned())
+        }
+        .and_then(|path| places(spelled(&path), cwd, style))
+        .ok_or_else(|| NotUnderstood::new(format!("{name}'s path is not one of this computer")))?
+        .into_iter()
+        .map(action)
+        .collect();
+        Ok(match actions.len() {
+            1 => ToolCall::Action(actions.remove(0)),
+            _ => ToolCall::Actions(actions),
         })
     };
     let read = |path| Action::Read { path };
@@ -169,14 +178,20 @@ fn tool_call(
             },
             cwd: cwd.map(str::to_owned),
         },
-        "read" => return on_path(field("path").ok_or_else(|| missing("path"))?, read),
-        "write" | "edit" => return on_path(field("path").ok_or_else(|| missing("path"))?, write),
+        "read" | "write" | "edit" => {
+            let path = field("path").ok_or_else(|| missing("path"))?;
+            return match name {
+                "read" => on_path(path, &looked_up, read),
+                "edit" => on_path(path, &looked_up, write),
+                _ => on_path(path, &as_written, write),
+            };
+        }
         "grep" | "find" | "ls" => {
             let path = match input.get("path") {
                 None | Some(Value::Null) => ".",
                 Some(path) => path.as_str().ok_or_else(|| missing("path"))?,
             };
-            return on_path(path, read);
+            return on_path(path, &looked_up, read);
         }
         "tool_search" | "codemode" => return Ok(ToolCall::Bookkeeping),
         name => {
@@ -199,25 +214,70 @@ fn tool_call(
     Ok(ToolCall::Action(action))
 }
 
-/// The files Pi's tools may open for `path`, given to one in `cwd`. A rule has
-/// to name what is opened, not what was written. Pi takes the path as it is
-/// from 1.11; before that it drops one leading `@` and takes any Unicode space
-/// for a plain one. An event does not say which Pi sent it, so where the two
-/// differ both are answered. `None` for an address that is no file here.
-fn opened(path: &str, cwd: Option<&str>, style: PathStyle) -> Option<Vec<String>> {
-    let spaced: String = path
-        .chars()
+/// The spellings of `path` Pi's `write` may take it in. A rule has to name
+/// what is opened, not what was asked for. Pi takes the path as written from
+/// 1.11; before that it drops one leading `@` and takes any Unicode space for
+/// a plain one. An event does not say which Pi sent it, so both are answered.
+fn as_written(path: &str) -> Vec<String> {
+    let spaced = plain_spaces(path);
+    let before = spaced.strip_prefix('@').unwrap_or(&spaced).to_owned();
+    vec![path.to_owned(), before]
+}
+
+/// The spellings of `path` a tool that needs an existing entry may open it by.
+/// Where none is there as written, Pi looks for the names macOS gives files
+/// that a model types otherwise: a narrow space before AM or PM, decomposed
+/// accents, a curly apostrophe, each also with every Unicode space a plain
+/// one. What exists when Pi looks is not known here, so all are answered.
+fn looked_up(path: &str) -> Vec<String> {
+    let spaced = plain_spaces(path);
+    as_written(path)
+        .iter()
+        .chain([&spaced])
+        .flat_map(|path| {
+            let decomposed: String = path.nfd().collect();
+            [
+                path.clone(),
+                narrow_before_am_pm(path),
+                path.replace('\'', "\u{2019}"),
+                decomposed.replace('\'', "\u{2019}"),
+                decomposed,
+            ]
+        })
+        .collect()
+}
+
+fn plain_spaces(path: &str) -> String {
+    path.chars()
         .map(|c| match c {
             '\u{00A0}' | '\u{2000}'..='\u{200A}' | '\u{202F}' | '\u{205F}' | '\u{3000}' => ' ',
             c => c,
         })
-        .collect();
-    let mut files = vec![placed(path, cwd, style)?];
-    let before = spaced.strip_prefix('@').unwrap_or(&spaced);
-    if before != path {
-        files.push(placed(before, cwd, style)?);
+        .collect()
+}
+
+/// `path` with a narrow no-break space for the plain one before each `AM.` or
+/// `PM.`, in either case.
+fn narrow_before_am_pm(path: &str) -> String {
+    path.char_indices()
+        .map(|(at, c)| match &path.as_bytes()[at..] {
+            [b' ', b'a' | b'A' | b'p' | b'P', b'm' | b'M', b'.', ..] => '\u{202F}',
+            _ => c,
+        })
+        .collect()
+}
+
+/// Where `spellings`, given to a tool in `cwd`, are, each place once. `None`
+/// for an address that is no file here.
+fn places(spellings: Vec<String>, cwd: Option<&str>, style: PathStyle) -> Option<Vec<String>> {
+    let mut places: Vec<String> = Vec::new();
+    for spelling in spellings {
+        let place = placed(&spelling, cwd, style)?;
+        if !places.contains(&place) {
+            places.push(place);
+        }
     }
-    Some(files)
+    Some(places)
 }
 
 /// `path` as every Pi places it, from `cwd`: a `file:` address is its path
