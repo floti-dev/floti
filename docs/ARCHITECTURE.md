@@ -664,8 +664,8 @@ device's own.
   cleared conversation keeps it, no two sessions that run have the same, and a
   command has none. A panel names its owner, its maker and a session it shows by
   it, never by a row's id.
-- Kept: files, web addresses, terminals, and a session a phone put
-  beside another (`panels`). A
+- Kept: files, web addresses, terminals, and a session kept
+  beside another in no group by an earlier version (`panels`). A
   group's sessions are its panels of kind `session`, so a session is in as many
   groups as a person likes, and removing a group ends nothing.
 - Never kept, because their own rows say it: the sessions and commands a

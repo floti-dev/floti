@@ -245,7 +245,7 @@ export function sidebarGroups(hosts: readonly HostGroups[], rows: readonly Sideb
   const under = (host: string, isShown: boolean, sessions: readonly string[]): SidebarSession[] => {
     const all = sessions.flatMap((id): SidebarSession[] => {
       const row = byId.get(`${host} ${id}`)
-      return row === undefined ? [] : [{ ...row, project: '', beside: undefined, shown: isShown ? row.shown : null }]
+      return row === undefined ? [] : [{ ...row, project: '', beside: undefined, shown: isShown && row.shown === 'focused' ? 'focused' : null }]
     })
     return [...all.filter(needsUser), ...all.filter((row) => !needsUser(row))]
   }
@@ -338,5 +338,5 @@ export function overRequests(groups: readonly SidebarGroup[], sessions: readonly
   const lines = rows
     .slice(0, last + 1)
     .map(({ host, id, asks, notice }) => [host, id, notice?.key ?? null, asks.map((ask) => [ask.id, ask.request !== null, ask.request?.problem ?? null])])
-  return JSON.stringify([groups.length, lines])
+  return JSON.stringify([groups.map(({ host, id }) => [host, id]), lines])
 }
