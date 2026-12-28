@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
+  closePanel,
   dropGone,
   EMPTY_ARRANGEMENT,
   holdsPanel,
@@ -58,7 +59,7 @@ import {
   type PageRef
 } from './arrangements'
 import { desktop } from './bridge'
-import { broughtIn, cameApart, closedIn, dissolved, givenBack, groupMade, takenBack, takenOut, type Kin, type Leaving } from './groups/together'
+import { broughtIn, cameApart, dissolved, givenBack, groupMade, inStep, takenBack, takenOut, withMembersOwn, type Kin, type Leaving } from './groups/together'
 import { createKeptArrangements, groupOfOwner, groupOwner, keptName, ownerName, type EarlierTabs } from './keptArrangements'
 import { fitted, type PanelRoom } from './panels/panelRoom'
 
@@ -148,14 +149,16 @@ export interface ArrangementsState {
   place: (ref: PanelRef, beside: string | null, edge: PaneEdge) => void
   /** Makes the arrangement with this key that of a group its host has made (`groupMade`). */
   makeGroup: (key: string, group: string) => void
-  /** Puts it back as it was before a session came beside its own (`cameApart`). */
-  comeApart: (key: string) => void
+  /** Takes what came into it out again, where its host makes no group of these sessions (`cameApart`). */
+  comeApart: (key: string, asked: readonly SessionRef[]) => void
+  /** Has what a group's sessions have of their own in it (`withMembersOwn`), once its host has said who they are. */
+  bringOwn: (key: string) => void
   /** Takes a session out of the group with this key (`takenOut`). */
   takeOut: (key: string, session: SessionRef, leaving: Leaving) => void
   /** Lets go of a group, each session with its own again (`dissolved`). */
   dissolve: (key: string) => void
-  /** Gives each session what was opened for it in a group that went elsewhere (`givenBack`). */
-  giveBack: (group: Arrangement) => void
+  /** Gives each session, or these, what was opened for it in a group that went elsewhere, or that it left there (`givenBack`). */
+  giveBack: (group: Arrangement, sessions?: SessionRef[]) => void
   /** Puts the arrangements with these keys back as they were (`takenBack`). */
   takeBack: (was: Arrangements, keys: readonly string[]) => void
   /** What a session's place is found by (`placeOf`), and what goes with it as it comes and goes. */
@@ -255,12 +258,28 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
   })
   const now = useCallback(() => drawn.current, [])
 
+  /** What the last run left of a session's arrangement, with the session in it. */
+  const left = useCallback(
+    (session: SessionRef): Arrangement | undefined => {
+      const arrangement = kept.ofSession(session, latest.current.ownerOf(session))
+      return arrangement === undefined ? undefined : takenUp(arrangement, session, latest.current.exists)
+    },
+    [kept]
+  )
+  const kin = useMemo(
+    (): Kin => ({
+      parentOf: (session) => latest.current.parentOf?.(session),
+      leftOf: left,
+      groupLeftOf: (host, group) => kept.get(host, groupOwner(group))
+    }),
+    [kept, left]
+  )
   const change = useCallback((op: (window: Arrangements) => Arrangements) => {
     setArranged((current) => {
       const before = settledWindow(current, staysBy(latest.current), latest.current.hasGroup)
-      return roomy(before, op(before), latest.current.roomOf)
+      return roomy(before, inStep(before, op(before), kin), latest.current.roomOf)
     })
-  }, [])
+  }, [kin])
   const commit = useCallback(
     (op: (arrangement: Arrangement) => Arrangement) => change((current) => changeOnShow(current, op)),
     [change]
@@ -357,14 +376,6 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
     [change, forgetLoose]
   )
 
-  /** What the last run left of a session's arrangement, with the session in it. */
-  const left = useCallback(
-    (session: SessionRef): Arrangement | undefined => {
-      const arrangement = kept.ofSession(session, latest.current.ownerOf(session))
-      return arrangement === undefined ? undefined : takenUp(arrangement, session, latest.current.exists)
-    },
-    [kept]
-  )
   const known = useMemo(
     (): GroupsKnown => ({
       of: (session) => (latest.current.groupsOf?.(session) ?? []).map((group) => ({ group, usedAt: kept.usedAt(hostOf(session), groupOwner(group)) })),
@@ -375,11 +386,11 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
     }),
     [kept]
   )
-  const kin = useMemo((): Kin => ({ parentOf: (session) => latest.current.parentOf?.(session), leftOf: left }), [left])
   const closeAt = useCallback(
     (key: string, id: string) => {
-      change((current) => closedIn(current, key, id, kin))
-      const after = closedIn(window, key, id, kin)
+      const closed = (all: Arrangements): Arrangements => changeAt(all, key, (arrangement) => closePanel(arrangement, id))
+      change(closed)
+      const after = inStep(window, closed(window), kin)
       return !heldPanels(after).some((ref) => paneId(ref) === id)
     },
     [change, window, kin]
@@ -400,13 +411,20 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       }),
     [change, kept, kin]
   )
-  const comeApart = useCallback((key: string) => change((current) => cameApart(current, key)), [change])
+  const comeApart = useCallback(
+    (key: string, asked: readonly SessionRef[]) => change((current) => cameApart(current, key, asked)),
+    [change]
+  )
+  const bringOwn = useCallback((key: string) => change((current) => withMembersOwn(current, key, kin)), [change, kin])
   const takeOut = useCallback(
     (key: string, session: SessionRef, leaving: Leaving) => change((current) => takenOut(current, key, session, kin, leaving)),
     [change, kin]
   )
   const dissolve = useCallback((key: string) => change((current) => dissolved(current, key, kin)), [change, kin])
-  const giveBack = useCallback((group: Arrangement) => change((current) => givenBack(current, group, kin)), [change, kin])
+  const giveBack = useCallback(
+    (group: Arrangement, sessions?: SessionRef[]) => change((current) => givenBack(current, group, kin, sessions)),
+    [change, kin]
+  )
   const takeBack = useCallback(
     (was: Arrangements, keys: readonly string[]) => change((current) => takenBack(current, was, keys)),
     [change]
@@ -580,8 +598,14 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
     return () => clearTimeout(timer)
   }, [stage, window.all, window.shown, owners, kept])
   useEffect(() => {
-    if (stage === 'read' && hasGroup !== undefined) kept.dropGroups(hasGroup)
-  }, [stage, hasGroup, kept])
+    if (stage !== 'read' || hasGroup === undefined) return
+    // Whose a panel is, and what a session has, is known once its host has said which it has.
+    const isKnown = (host: string): boolean => hasTold({ session: null, host, arrangement: EMPTY_ARRANGEMENT })
+    for (const { host, owner, arrangement } of kept.dropGroups((host, group) => hasGroup(host, group) || !isKnown(host))) {
+      // One this window held has given back what it had.
+      if (!over.has(keptName(host, owner))) giveBack(arrangement)
+    }
+  }, [stage, hasGroup, hasTold, kept, over, giveBack])
 
   // Its last panel closed, there is nothing left to show there again.
   useEffect(() => {
@@ -677,6 +701,7 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       place,
       makeGroup,
       comeApart,
+      bringOwn,
       takeOut,
       dissolve,
       giveBack,
@@ -697,6 +722,6 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       showLast,
       reveal
     }),
-    [window, kept, out, now, left, ownOf, onShow, groups, groupLeft, openBefore, loose, terminalsOfSessions, wantsLast, change, commit, commitHeld, commitAt, showGroupHere, place, makeGroup, comeApart, takeOut, dissolve, giveBack, takeBack, known, kin, showLooseHere, closeLooseHere, closeAt, removeLoose, show, showPanel, showBeside, open, openForSession, replace, showLast, reveal]
+    [window, kept, out, now, left, ownOf, onShow, groups, groupLeft, openBefore, loose, terminalsOfSessions, wantsLast, change, commit, commitHeld, commitAt, showGroupHere, place, makeGroup, comeApart, bringOwn, takeOut, dissolve, giveBack, takeBack, known, kin, showLooseHere, closeLooseHere, closeAt, removeLoose, show, showPanel, showBeside, open, openForSession, replace, showLast, reveal]
   )
 }

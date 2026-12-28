@@ -463,6 +463,7 @@ import {
   useGroups,
   type Groups,
 } from "./groups/useGroups";
+import { useNewcomers } from "./groups/useNewcomers";
 import { useTogether } from "./groups/useTogether";
 import { useGroupResume } from "./groups/useGroupResume";
 import { chatFile } from "./chat/chatFile";
@@ -1427,6 +1428,10 @@ export function App(): JSX.Element {
     },
     [recordOf],
   );
+  const { adopt: adoptSession, recordOf: recordOrNewcomer } = useNewcomers(
+    recordOf,
+    { here: sessionState.adopt, there: hostWork.adopt },
+  );
   /** The groups as they were drawn last, for what is above them here. */
   const latestGroups = useRef<Groups | null>(null);
   const arrangements = useArrangements({
@@ -1436,9 +1441,9 @@ export function App(): JSX.Element {
         groupsWith(groupLists, {
           host: hostOf(ref),
           id: ref.id,
-          thread: recordOf(ref)?.thread,
+          thread: recordOrNewcomer(ref)?.thread,
         }),
-      [groupLists, recordOf],
+      [groupLists, recordOrNewcomer],
     ),
     settleGroup: useCallback(
       (host: string, group: string, arrangement: Arrangement) =>
@@ -2187,8 +2192,7 @@ export function App(): JSX.Element {
           cols,
           rows,
         });
-        if (host === LOCAL_HOST_KEY) sessionState.adopt(launched.session);
-        else adoptThere(host, launched.session);
+        adoptSession(host, launched.session);
         place(launched.session.id, false, host);
       } catch (err: unknown) {
         failStart({
@@ -2201,7 +2205,7 @@ export function App(): JSX.Element {
         setLaunchingPath(null);
       }
     },
-    [sessionState, adoptThere, placeSession, beginStart, failStart],
+    [adoptSession, placeSession, beginStart, failStart],
   );
 
   /**
@@ -2248,8 +2252,7 @@ export function App(): JSX.Element {
           rows,
         });
         if (record !== null) {
-          if (on === LOCAL_HOST_KEY) sessionState.adopt(record);
-          else adoptThere(on, record);
+          adoptSession(on, record);
           placeSession(record.id, false, on);
         }
         next();
@@ -2260,8 +2263,7 @@ export function App(): JSX.Element {
     [
       frontSessionAsk,
       sessionAskState.error,
-      sessionState,
-      adoptThere,
+      adoptSession,
       placeSession,
     ],
   );
@@ -2292,11 +2294,10 @@ export function App(): JSX.Element {
   );
   const adoptResumed = useCallback(
     (on: string, record: SessionRecord) => {
-      if (on === LOCAL_HOST_KEY) sessionState.adopt(record);
-      else adoptThere(on, record);
+      adoptSession(on, record);
       placeSession(record.id, false, on);
     },
-    [sessionState, adoptThere, placeSession],
+    [adoptSession, placeSession],
   );
   /**
    * A background session's Open and Stop, in its Details. Open shows
@@ -2544,16 +2545,14 @@ export function App(): JSX.Element {
         launchBox.current,
       );
       if (launched === null) return;
-      if (on === LOCAL_HOST_KEY) sessionState.adopt(launched.session);
-      else adoptThere(on, launched.session);
+      adoptSession(on, launched.session);
       takePlace()(launched.session.id, choice.beside, on);
       firstTurn.launched(on, launched.session.id);
       newSession.hide();
     },
     [
       newSession,
-      sessionState,
-      adoptThere,
+      adoptSession,
       takePlace,
       firstTurn,
     ],
@@ -2579,15 +2578,13 @@ export function App(): JSX.Element {
         )
         .then((launched) => {
           if (launched === null) return;
-          if (host === LOCAL_HOST_KEY) sessionState.adopt(launched.session);
-          else adoptThere(host, launched.session);
+          adoptSession(host, launched.session);
           placeSession(launched.session.id, false, host);
         });
     };
   }, [
     newSession,
-    sessionState,
-    adoptThere,
+    adoptSession,
     placeSession,
   ]);
 
@@ -2899,10 +2896,7 @@ export function App(): JSX.Element {
           adopt: (_, record) => {
             const local = host === LOCAL_HOST_KEY;
             goOnInPlace(host, ended.id, record, {
-              adopt: (resumed) =>
-                local
-                  ? sessionState.adopt(resumed)
-                  : adoptThere(host, resumed),
+              adopt: (resumed) => adoptSession(host, resumed),
               isHeld: isHeld(held, panel),
               replace: (pairs, on) => {
                 wentOn(pairs, on);
@@ -2921,7 +2915,7 @@ export function App(): JSX.Element {
       resumeOnce,
       resumeConversation,
       sessionState,
-      adoptThere,
+      adoptSession,
       arrangements,
       wentOn,
       showSessionHere,
@@ -3473,8 +3467,7 @@ export function App(): JSX.Element {
             grid: historyGrid,
             adopt: (_, started) => {
               back = started.id;
-              if (host === LOCAL_HOST_KEY) sessionState.adopt(started);
-              else adoptThere(host, started);
+              adoptSession(host, started);
               placeSession(started.id, true, host);
             },
           }),
@@ -4961,10 +4954,7 @@ export function App(): JSX.Element {
     resume: historyResume,
     groups,
     grid: historyGrid,
-    adopt: (host, record) =>
-      host === LOCAL_HOST_KEY
-        ? sessionState.adopt(record)
-        : adoptThere(host, record),
+    adopt: adoptSession,
     warn: (warnings) => setResumeWarning(warnings.join(" ")),
     onProblem: setMenuError,
   });
@@ -7505,7 +7495,7 @@ change(closePage)
                 blank={blankProfile}
                 paneSize={() => launchBox.current}
                 onLaunched={(record) => {
-                  adoptThere(host.id, record);
+                  adoptSession(host.id, record);
                   placeSession(record.id, false, host.id);
                 }}
               />

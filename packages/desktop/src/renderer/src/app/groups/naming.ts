@@ -7,12 +7,35 @@ export function nameOfTogether(names: readonly string[]): string {
   return letters.length <= GROUP_NAME_MAX ? name || 'Group' : `${letters.slice(0, GROUP_NAME_MAX - 1).join('').trimEnd()}…`
 }
 
+/** Whether `name` is what Floti calls some three or more of these sessions, in any order. */
+function isNameOfSome(name: string, sessions: readonly string[]): boolean {
+  const left = new Map<string, number>()
+  for (const each of sessions.map((session) => nameOfTogether([session]))) left.set(each, (left.get(each) ?? 0) + 1)
+  // A name that was cut says only how it began.
+  const start = name.endsWith('…') ? name.slice(0, -1) : name
+  const goesOn = (picked: readonly string[]): boolean => {
+    if (picked.length > 2 && nameOfTogether(picked) === name) return true
+    const said = picked.join(', ')
+    if (said.length > start.length || !start.startsWith(said)) return false
+    return [...left].some(([each, count]) => {
+      const next = [...picked, each]
+      const both = next.join(', ')
+      if (count === 0 || !(start.startsWith(both) || both.startsWith(start))) return false
+      left.set(each, count - 1)
+      const is = goesOn(next)
+      left.set(each, count)
+      return is
+    })
+  }
+  return goesOn([])
+}
+
 /**
- * Whether a group still has the name Floti gave it: that of two of these
- * sessions, or of all those in the group. A session called something else since
- * makes it a name of the person's, as nothing says otherwise.
+ * Whether a group still has the name Floti gave it: that of all those in the
+ * group, or of two or more of these sessions. A session called something else
+ * since makes it a name of the person's, as nothing says otherwise.
  */
 export function isNamedByFloti(name: string, inGroup: readonly string[], sessions: readonly string[]): boolean {
   if (inGroup.length > 1 && nameOfTogether(inGroup) === name) return true
-  return sessions.some((first, at) => sessions.some((second, other) => at !== other && nameOfTogether([first, second]) === name))
+  return sessions.some((first, at) => sessions.some((second, other) => at !== other && nameOfTogether([first, second]) === name)) || isNameOfSome(name, sessions)
 }

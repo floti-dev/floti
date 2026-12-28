@@ -74,8 +74,8 @@ export interface KeptArrangements {
    * is there, is left as it was written.
    */
   save: (window: Arrangements, ownerOf: (held: HeldArrangement) => string, known?: (held: HeldArrangement) => boolean) => void
-  /** Forgets the arrangements of groups that are gone. */
-  dropGroups: (hasGroup: (host: string, group: string) => boolean) => void
+  /** Forgets the arrangements of groups that are gone, and answers them. */
+  dropGroups: (hasGroup: (host: string, group: string) => boolean) => Array<{ host: string; owner: string; arrangement: Arrangement }>
 }
 
 export function createKeptArrangements(bridge: Pick<DesktopBridge, 'invoke'>): KeptArrangements {
@@ -172,13 +172,14 @@ export function createKeptArrangements(bridge: Pick<DesktopBridge, 'invoke'>): K
       }
       return pageShown as PageRef | null
     },
-    dropGroups: (hasGroup) => {
-      for (const name of [...kept.keys()]) {
+    dropGroups: (hasGroup) =>
+      [...kept].flatMap(([name, arrangement]) => {
         const [host, owner] = JSON.parse(name) as [string, string]
         const group = groupOfOwner(owner)
-        if (group !== null && !hasGroup(host, group)) forget(host, owner)
-      }
-    },
+        if (group === null || hasGroup(host, group)) return []
+        forget(host, owner)
+        return [{ host, owner, arrangement }]
+      }),
     save: (window, ownerOf, known = () => true) => {
       const held = [...window.all].filter(([, one]) => known(one)).sort(([a], [b]) => Number(a === window.shown) - Number(b === window.shown))
       for (const [key, one] of held) {

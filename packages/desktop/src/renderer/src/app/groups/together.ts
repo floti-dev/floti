@@ -7,6 +7,7 @@ import {
   holdsPanel,
   isSameSession,
   paneId,
+  panelIdOf,
   panelsOf,
   renumbered,
   sessionsOf,
@@ -15,6 +16,7 @@ import {
   withoutSession,
   withTheirs,
   type Arrangement,
+  type PanelRef,
   type ParentOf,
   type SessionRef
 } from '@floti/core/types'
@@ -26,12 +28,14 @@ import { changeAt, freeId, groupKey, hold, numbering, showHeld, without, type Ar
  *
  * A session's own arrangement stays as it is while the session is in a group:
  * what it has open comes into each group it is put in, and it is there again
- * once the session is in none.
+ * once the session is in none (`inStep`).
  */
 export interface Kin {
   parentOf: ParentOf
   /** What the last run left of a session's own arrangement. */
   leftOf: (session: SessionRef) => Arrangement | undefined
+  /** What the last run left of a group, as it was before its host said what it has now. */
+  groupLeftOf?: ((host: string, group: string) => Arrangement | undefined) | undefined
 }
 
 const at = (window: Arrangements, key: string): Arrangement => window.all.get(key)?.arrangement ?? EMPTY_ARRANGEMENT
@@ -46,6 +50,65 @@ function changeOwn(window: Arrangements, session: SessionRef, kin: Kin, op: (own
   return changeAt(hold(window, paneId(session), { session, host: hostOf(session), arrangement: own }), paneId(session), op)
 }
 
+/** The panels of `was` that are not in `now`, but for those of a session that left with them. */
+function closedSince(was: Arrangement, now: Arrangement, { parentOf }: Kin): PanelRef[] {
+  const gone = panelsOf(was).filter((ref) => panelIdOf(now, ref) === null)
+  return gone.filter((ref) => {
+    const whose = whoseIs(was, ref, parentOf)
+    return whose === null || (paneId(whose) !== paneId(ref) && holdsPanel(now, paneId(whose)))
+  })
+}
+
+/** The window with every panel that the sessions of this group have of their own in it: what is missing comes minimized. */
+export function withMembersOwn(window: Arrangements, key: string, kin: Kin): Arrangements {
+  const held = window.all.get(key)
+  if (held?.group === undefined) return window
+  const arrangement = sessionsOf(held.arrangement, kin.parentOf).reduce((all, session) => {
+    const own = ownOf(window, session, kin)
+    return own === undefined ? all : withTheirs(all, own, session, { parentOf: kin.parentOf, isOwn: true })
+  }, held.arrangement)
+  return arrangement === held.arrangement ? window : { ...window, all: new Map(window.all).set(key, { ...held, arrangement }) }
+}
+
+/** What is left of a session coming beside another, once either of them is gone from there. */
+function stillComing(held: HeldArrangement, { parentOf }: Kin): HeldArrangement {
+  const { coming, arrangement } = held
+  if (coming === undefined) return held
+  const sessions = sessionsOf(arrangement, parentOf).map(paneId)
+  const isThere = sessions.some((id) => coming.came.includes(id))
+  if (isThere && sessions.length > 1) return held
+  // What came with one goes with it. Where that one stays and the other went, it is all left.
+  return { ...held, coming: undefined, arrangement: isThere ? arrangement : coming.came.reduce(closePanel, arrangement) }
+}
+
+/**
+ * `now`, which one change made of `was`, with its groups in step with what
+ * their sessions have of their own, whatever the change was: what is closed in
+ * a group, here or on another device, is closed in the session's own too, and
+ * what a session has that the group does not comes into it.
+ */
+export function inStep(was: Arrangements, now: Arrangements, kin: Kin): Arrangements {
+  let next = now
+  for (const [key, held] of now.all) {
+    const before = was.all.get(key)
+    if (held === before && (now.shown !== key || was.shown === key)) continue
+    if (held.group === undefined) {
+      const still = stillComing(held, kin)
+      if (still !== held) next = { ...next, all: new Map(next.all).set(key, still) }
+      continue
+    }
+    const had = before?.arrangement ?? kin.groupLeftOf?.(held.host, held.group)
+    const closed = had === undefined || had === held.arrangement ? [] : closedSince(had, held.arrangement, kin)
+    if (closed.length > 0) {
+      for (const session of sessionsOf(held.arrangement, kin.parentOf)) {
+        next = changeOwn(next, session, kin, (own) => closed.reduce((rest, ref) => closePanel(rest, panelIdOf(rest, ref) ?? ''), own))
+      }
+    }
+    next = withMembersOwn(next, key, kin)
+  }
+  return next
+}
+
 /** The window with `held` under `to` in the place of what was under `from`, on show if that was. */
 function inPlaceOf(window: Arrangements, from: string, to: string, held: HeldArrangement): Arrangements {
   const all = new Map(window.all)
@@ -58,8 +121,8 @@ function inPlaceOf(window: Arrangements, from: string, to: string, held: HeldArr
 /**
  * `now`, in which `session` was put in the arrangement with this key, which it
  * was not in in `was`: what it has open of its own comes too, minimized. Beside
- * another session with no group it notes what was there before, for the group
- * to be made (`useTogether`). A child comes as a panel like any other.
+ * another session with no group it notes what came, for the group to be made
+ * (`useTogether`). A child comes as a panel like any other.
  */
 export function broughtIn(was: Arrangements, now: Arrangements, key: string, session: SessionRef, kin: Kin, names: boolean): Arrangements {
   const id = paneId(session)
@@ -69,16 +132,16 @@ export function broughtIn(was: Arrangements, now: Arrangements, key: string, ses
   const alone = withMarks(held.arrangement, id, { maker: null })
   const arrangement = own === undefined ? alone : withTheirs(alone, own, session, { parentOf: kin.parentOf, isOwn: true })
   const isWithoutGroup = held.group === undefined && sessionsOf(arrangement, kin.parentOf).length > 1
-  const coming = isWithoutGroup ? { before: held.coming?.before ?? at(was, key), names: names || held.coming?.names === true } : undefined
+  const came = panelsOf(arrangement).map(paneId).filter((each) => !holdsPanel(at(was, key), each))
+  const coming = isWithoutGroup ? { came: [...(held.coming?.came ?? []), ...came], names: names || held.coming?.names === true } : undefined
   return { ...now, all: new Map(now.all).set(key, { ...held, arrangement, coming }) }
 }
 
 /** What an arrangement is without the sessions that are not its own, and what is theirs. */
 const alone = ({ session, arrangement, coming }: HeldArrangement, { parentOf }: Kin): Arrangement =>
-  coming?.before ??
   sessionsOf(arrangement, parentOf)
     .filter((each) => !isSameSession(each, session))
-    .reduce((rest, each) => withoutSession(rest, each, parentOf), arrangement)
+    .reduce((rest, each) => withoutSession(rest, each, parentOf), coming?.came.reduce(closePanel, arrangement) ?? arrangement)
 
 /**
  * The arrangement with this key as that of a group its host has made, and on
@@ -107,11 +170,15 @@ export function groupMade(window: Arrangements, key: string, group: string, kin:
   return { ...hold(next, key, { session, host, arrangement: own }), recent }
 }
 
-/** The arrangement with this key as it was before a session was put in it, for which its host made no group. */
-export function cameApart(window: Arrangements, key: string): Arrangements {
+/**
+ * The arrangement with this key without what came into it with a session, where
+ * its host made no group of these sessions. What was done there since stays.
+ * Where one of them is gone, the host was not asked about those there now.
+ */
+export function cameApart(window: Arrangements, key: string, asked: readonly SessionRef[]): Arrangements {
   const held = window.all.get(key)
-  if (held?.coming === undefined) return window
-  const arrangement = numbering(held.coming.before, freeId(window.all))
+  if (held?.coming === undefined || !asked.every((each) => holdsPanel(held.arrangement, paneId(each)))) return window
+  const arrangement = held.coming.came.reduce(closePanel, held.arrangement)
   return { ...window, all: new Map(window.all).set(key, { ...held, arrangement, coming: undefined }) }
 }
 
@@ -142,9 +209,9 @@ export function takenOut(window: Arrangements, key: string, session: SessionRef,
   return inPlaceOf(left, key, paneId(last), { session: last, host, arrangement: all })
 }
 
-/** Gives each session of a group that is gone what was opened for it there. */
-export const givenBack = (window: Arrangements, group: Arrangement, kin: Kin): Arrangements =>
-  sessionsOf(group, kin.parentOf).reduce((all, session) => changeOwn(all, session, kin, (own) => withTheirs(own, group, session, kin)), window)
+/** Gives each session of a group that is gone what was opened for it there, or these that another device took out of it. */
+export const givenBack = (window: Arrangements, group: Arrangement, kin: Kin, sessions = sessionsOf(group, kin.parentOf)): Arrangements =>
+  sessions.reduce((all, session) => changeOwn(all, session, kin, (own) => withTheirs(own, group, session, kin)), window)
 
 /** The window without the group with this key, each session with its own again. In place of one on show comes the session that was in focus. */
 export function dissolved(window: Arrangements, key: string, kin: Kin): Arrangements {
@@ -157,16 +224,6 @@ export function dissolved(window: Arrangements, key: string, kin: Kin): Arrangem
   if (window.shown !== key || session === undefined) return next
   const own = { session, host: hostOf(session), arrangement: ownOf(next, session, kin) ?? arrangementOf(session) }
   return { ...showHeld(hold(next, paneId(session), own), paneId(session)), page: window.page }
-}
-
-/** A panel closed in the arrangement with this key. One that a session has in a group is gone from its own arrangement as well. */
-export function closedIn(window: Arrangements, key: string, id: string, kin: Kin): Arrangements {
-  const held = window.all.get(key)
-  const ref = held && panelsOf(held.arrangement).find((each) => paneId(each) === id)
-  if (held === undefined || ref === undefined) return window
-  const whose = held.group === undefined ? null : whoseIs(held.arrangement, ref, kin.parentOf)
-  const closed = changeAt(window, key, (now) => closePanel(now, id))
-  return whose === null || paneId(whose) === id ? closed : changeOwn(closed, whose, kin, (own) => closePanel(own, id))
 }
 
 /** The arrangements with these keys as they were in `was`, where the host refused what changed them. */

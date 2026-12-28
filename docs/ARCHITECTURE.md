@@ -794,16 +794,21 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   left out, as each device opens its own. A session in two groups is one session
   drawn by both arrangements, of which one is on show.
 - Two sessions that stand for themselves are together only in a group. Whatever
-  puts one beside another notes in the arrangement what was there before, and
+  puts one beside another notes in the arrangement what came with it, and
   `app/groups/useTogether.ts` asks the host for the group; the panels stand
-  meanwhile and keep their numbers, and a refusal puts back what was there. It
-  does the same for an arrangement from before with two sessions, the first time
-  it is shown, and uses a group its host has with the same sessions. A child is
-  a panel like any other and makes none.
-- A session's own arrangement stays as it is while the session is in a group. What
-  it has open is copied into the group, minimized, and what was opened for it
-  there goes back as it leaves (`app/groups/together.ts`). Whose a panel is
-  follows from who opened it (`whoseIs` in `core/layout/arrangement/whose.ts`).
+  meanwhile and keep their numbers, and a refusal takes out what came and leaves
+  what was done since. It does the same for an arrangement from before with two
+  sessions as it is shown, and uses a group its host has with the same sessions.
+  Where two devices make one of the same sessions at once, both keep the first
+  the host lists, and each removes only what it made. A child is a panel like
+  any other and makes none.
+- A session's own arrangement stands behind its groups. Every change of the
+  window goes through `inStep` (`app/groups/together.ts`): a panel a session has
+  of its own that its group does not comes into the group, minimized, and one
+  closed in the group, here or on another device, is closed in the session's own.
+  What was opened for a session in a group goes back as it leaves or the group is
+  removed. Whose a panel is follows from who opened it (`whoseIs` in
+  `core/layout/arrangement/whose.ts`).
 - One rule says where a session is shown (`groupFor` and `placeOf` in
   `app/arrangements.ts`): the group on show, else the group of it used last, else
   its own arrangement.

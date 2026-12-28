@@ -1,11 +1,12 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { arrangementOf, openPanel, paneId, panelsOf, sessionRef, toSavedArrangement, type PanelRef, type PaneRef, type SessionRecord, type SessionRef } from '@floti/core/types'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { arrangementOf, openPanel, paneId, panelsOf, sessionRef, toSavedArrangement, type Arrangement, type PanelRef, type PaneRef, type SessionRecord, type SessionRef } from '@floti/core/types'
 import type { KeptPanel, PanelShows } from '../../../../shared/host/protocol'
 import { groupKey } from '../arrangements'
 import { bridge } from '../bridge.testkit'
 import { useArrangements } from '../useArrangements'
 import { groupsWith, useGroupLists, useGroups, type Groups } from './useGroups'
+import { useNewcomers } from './useNewcomers'
 import { useTogether } from './useTogether'
 
 vi.mock('../bridge', () => import('../bridge.testkit'))
@@ -14,7 +15,8 @@ const file = (path: string): PanelRef => ({ kind: 'file', root: '/work', path })
 const NOTES = file('/work/notes.md')
 const [ONE, TWO, THREE] = [sessionRef(1), sessionRef(2), sessionRef(3)]
 /** 4 was started by 3. */
-const SESSIONS = [1, 2, 3, 4].map((id) => ({ id, thread: `t${String(id)}`, parentId: id === 4 ? 3 : null }) as SessionRecord)
+const ALL = [1, 2, 3, 4].map((id) => ({ id, thread: `t${String(id)}`, parentId: id === 4 ? 3 : null }) as SessionRecord)
+let SESSIONS = ALL
 const problems = vi.fn()
 
 /** The host's groups, as it keeps and tells them. */
@@ -62,14 +64,20 @@ function playHost() {
     queueMicrotask(() => act(tell))
   })
   bridge.answer('panels:keep', () => undefined)
-  return { tell, make, drop: (id: string) => groups.splice(groups.findIndex((each) => each.id === id), 1), has: () => groups.map(({ name, panels }) => [name, panels.flatMap(({ shows }) => (shows.kind === 'session' ? [shows.session] : []))]) }
+  /** Closes the panel that shows this, as another device does. */
+  const close = (group: string, is: (shows: PanelShows) => boolean): void => {
+    const at = groups.find(({ id }) => id === group)!
+    at.panels = at.panels.filter(({ shows }) => !is(shows))
+  }
+  return { tell, make, close, groups, drop: (id: string) => groups.splice(groups.findIndex((each) => each.id === id), 1), has: () => groups.map(({ name, panels }) => [name, panels.flatMap(({ shows }) => (shows.kind === 'session' ? [shows.session] : []))]) }
 }
 
 /** The window as App wires it, with session 1 on show and the notes beside session 2. */
 async function start() {
   const host = playHost()
   const seen: string[] = []
-  const recordOf = ({ id }: SessionRef): SessionRecord | undefined => SESSIONS.find((each) => each.id === id)
+  const listed = ({ id }: SessionRef): SessionRecord | undefined => SESSIONS.find((each) => each.id === id)
+  const recordOf = listed
   const parentOf = (ref: SessionRef): SessionRef | null | undefined => {
     const record = recordOf(ref)
     return record === undefined ? undefined : record.parentId == null ? null : sessionRef(record.parentId)
@@ -80,13 +88,16 @@ async function start() {
   let latest: Groups | null = null
   const useWindow = () => {
     const lists = useGroupLists(['local'])
+    // As it was drawn: what the host lists since is not in it yet.
+    const drawnOf = SESSIONS
+    const newcomers = useNewcomers(({ id }) => drawnOf.find((each) => each.id === id), { here: () => undefined, there: () => undefined })
     const arrangements = useArrangements({
       exists: (ref: PaneRef) => ref.kind !== 'session' || recordOf(ref) !== undefined,
       hasGroup: lists.has,
       hasTold: () => lists.known.has('local'),
       ownerOf: ({ id }) => `c${String(id)}`,
-      sessionOf: () => null,
-      groupsOf: (ref) => groupsWith(lists, { host: 'local', id: ref.id, thread: threadOf(ref) }),
+      sessionOf: (_, owner) => (/^c\d+$/.test(owner) ? sessionRef(Number(owner.slice(1))) : null),
+      groupsOf: (ref) => groupsWith(lists, { host: 'local', id: ref.id, thread: newcomers.recordOf(ref)?.thread }),
       settleGroup: (on, group, arrangement) => latest?.settled(on, group, arrangement) ?? arrangement,
       parentOf,
       earlier: { saved: null, ownerOf: () => null }
@@ -105,11 +116,11 @@ async function start() {
     // What was drawn, each time it was: a panel twice or not at all would show here.
     const drawn = arrangements.onShow.tiled.places.map(({ id, ref }) => `${String(id)} ${paneId(ref)}`).join(', ')
     if (seen.at(-1) !== drawn) seen.push(drawn)
-    return { arrangements, groups, together, lists }
+    return { arrangements, groups, together, lists, newcomers }
   }
-  const { result } = renderHook(useWindow)
+  const { result, rerender } = renderHook(useWindow)
   await waitFor(() => expect(result.current.arrangements.settled).toBe(true))
-  return { host, result, seen, ids: () => panelsOf(result.current.arrangements.onShow).map(paneId).sort(), shown: () => result.current.arrangements.shown }
+  return { host, result, rerender, seen, ids: () => panelsOf(result.current.arrangements.onShow).map(paneId).sort(), shown: () => result.current.arrangements.shown }
 }
 
 const settle = (): Promise<void> => act(async () => void (await new Promise<void>((resolve) => queueMicrotask(resolve))))
@@ -123,6 +134,7 @@ async function apart() {
 }
 
 beforeEach(() => {
+  SESSIONS = ALL
   problems.mockClear()
   bridge.reset()
   bridge.answer('ownArrangements:read', () => ({ kept: [], tabsBroughtOver: true }))
@@ -240,4 +252,262 @@ it('makes a group of the one session on show for the + over Groups', async () =>
   act(() => result.current.together.makeOf('Morning'))
   await waitFor(() => expect(shown()).toMatch(/^group:/))
   expect(host.has()).toEqual([['Morning', ['t1']]])
+})
+
+const [A, B, NEW] = [file('/work/a.ts'), file('/work/b.ts'), file('/work/new.ts')]
+/** What the last run left, by owner. */
+const left = (kept: Record<string, Arrangement>): void =>
+  bridge.answer('ownArrangements:read', () => ({
+    kept: Object.entries(kept).map(([owner, arrangement]) => ({ host: 'local', owner, layout: toSavedArrangement(arrangement) })),
+    tabsBroughtOver: true
+  }))
+const own = (session: SessionRef, ...refs: PanelRef[]): Arrangement =>
+  refs.reduce((now, ref) => openPanel(now, ref, { maker: session, keep: true }), arrangementOf(session))
+const pair = openPanel(own(ONE, A), TWO, { keep: true })
+const aside = (arrangement: Arrangement): string[] => arrangement.aside.map(paneId).sort()
+const settleAll = async (): Promise<void> => {
+  for (let turn = 0; turn < 6; turn += 1) await settle()
+}
+
+describe('what a session has open of its own, in its group', () => {
+  it('comes minimized as a pair from before becomes one', async () => {
+    left({ c1: pair, c2: own(TWO, B) })
+    const { host, result, ids, shown } = await start()
+    act(() => host.tell())
+    act(() => result.current.arrangements.show(ONE))
+    await waitFor(() => expect(shown()).toMatch(/^group:/))
+    await settleAll()
+    expect(ids()).toEqual(['session:1', 'session:2', paneId(A), paneId(B)].sort())
+    expect(aside(result.current.arrangements.onShow)).toEqual([paneId(B)])
+  })
+
+  it.each(['shown at the start', 'shown later'])('comes into a group kept without it, %s', async (when) => {
+    const group = openPanel(arrangementOf(ONE), TWO, { keep: true })
+    left(when === 'shown later' ? { c3: arrangementOf(THREE), 'group:g1': group, c2: own(TWO, B) } : { 'group:g1': group, c2: own(TWO, B) })
+    const { host, result, ids, shown } = await start()
+    expect(host.make('Morning', ['t1', 't2'])).toBe('g1')
+    act(() => host.tell())
+    if (when === 'shown later') act(() => result.current.arrangements.show(TWO))
+    await settleAll()
+    expect(shown()).toBe(groupKey('local', 'g1'))
+    expect(ids()).toEqual(['session:1', 'session:2', paneId(B)].sort())
+    expect(aside(result.current.arrangements.onShow)).toEqual([paneId(B)])
+  })
+
+  it('comes with a session another device puts in', async () => {
+    const { host, result, ids } = await apart()
+    const id = host.make('Morning', ['t1'])
+    act(() => host.tell())
+    act(() => result.current.groups.show('local', id))
+    await act(async () => void (await bridge.invoke('panels:add', { owner: { kind: 'group', group: id }, shows: { kind: 'session', session: 't2' }, kept: true })))
+    await settleAll()
+    expect(ids()).toEqual(['session:1', 'session:2', paneId(NOTES)].sort())
+  })
+
+  it('stays closed once it is closed there, here or on another device, now or while this one was off', async () => {
+    const group = openPanel(openPanel(arrangementOf(ONE), TWO, { keep: true }), B, { maker: TWO, keep: true })
+    const was = { ...group, marks: { ...group.marks, [paneId(B)]: { ...group.marks[paneId(B)]!, listed: true } } }
+    left({ c3: arrangementOf(THREE), 'group:g1': was, c2: own(TWO, A, B, NEW) })
+    const { host, result, ids } = await start()
+    host.make('Morning', ['t1', 't2'])
+    act(() => host.tell())
+    act(() => result.current.arrangements.show(TWO))
+    await settleAll()
+    // B was closed elsewhere meanwhile. What this device alone had comes.
+    expect(ids()).toEqual(['session:1', 'session:2', paneId(A), paneId(NEW)].sort())
+    act(() => void result.current.arrangements.closeAt(groupKey('local', 'g1'), paneId(A)))
+    await settleAll()
+    host.close('g1', (shows) => shows.kind === 'file' && shows.path === '/work/new.ts')
+    act(() => host.tell())
+    await settleAll()
+    act(() => result.current.arrangements.show(THREE))
+    act(() => result.current.arrangements.show(TWO))
+    await settleAll()
+    expect(ids()).toEqual(['session:1', 'session:2'])
+    act(() => result.current.groups.takeOut('local', 'g1', TWO))
+    act(() => result.current.arrangements.show(TWO))
+    expect(ids()).toEqual(['session:2'])
+  })
+
+  it('stays with another session that has it too, as one leaves', async () => {
+    left({ c3: arrangementOf(THREE), c1: own(ONE, A), c2: own(TWO, A) })
+    const { host, result, ids } = await start()
+    const id = host.make('Morning', ['t1', 't2'])
+    act(() => host.tell())
+    act(() => result.current.groups.show('local', id))
+    await settleAll()
+    act(() => result.current.groups.takeOut('local', id, ONE))
+    await settleAll()
+    expect(ids()).toEqual(['session:2', paneId(A)].sort())
+  })
+})
+
+describe('a group that is not open here', () => {
+  const group = openPanel(openPanel(arrangementOf(ONE), TWO, { keep: true }), NEW, { maker: TWO, keep: true })
+  beforeEach(() => left({ c3: arrangementOf(THREE), 'group:g1': group }))
+
+  it('gives its sessions what was opened for them as it is removed here', async () => {
+    const { host, result, ids } = await start()
+    host.make('Morning', ['t1', 't2'])
+    act(() => host.tell())
+    act(() => result.current.groups.remove('local', 'g1'))
+    await settleAll()
+    expect(host.has()).toEqual([])
+    act(() => result.current.arrangements.show(TWO))
+    expect(ids()).toEqual(['session:2', paneId(NEW)].sort())
+  })
+
+  it('gives it to them when it is gone from the host', async () => {
+    const { host, result, ids } = await start()
+    act(() => host.tell())
+    await settleAll()
+    act(() => result.current.arrangements.show(TWO))
+    expect(ids()).toEqual(['session:2', paneId(NEW)].sort())
+  })
+})
+
+it('gives a session another device takes out what was opened for it', async () => {
+  const { host, result, ids } = await apart()
+  const id = host.make('Morning', ['t1', 't2'])
+  act(() => host.tell())
+  act(() => result.current.groups.show('local', id, TWO))
+  act(() => result.current.arrangements.commit((now) => openPanel(now, NEW, { maker: TWO, keep: true })))
+  await settleAll()
+  host.close(id, (shows) => shows.kind === 'session' && shows.session === 't2')
+  act(() => host.tell())
+  host.close(id, (shows) => shows.kind === 'file')
+  act(() => host.tell())
+  await settleAll()
+  act(() => result.current.arrangements.show(TWO))
+  expect(ids()).toEqual(['session:2', paneId(NOTES), paneId(NEW)].sort())
+})
+
+describe('while the host has not answered', () => {
+  /** Holds the answer until it is given. */
+  const slowly = () => {
+    let fail: (error: Error) => void = () => undefined
+    bridge.answer('groups:add', () => new Promise<never>((_, reject) => (fail = reject)))
+    return (): Promise<void> => act(async () => fail(new Error('No.')))
+  }
+
+  it('keeps what was opened and closed since, where it then refuses', async () => {
+    const app = await apart()
+    act(() => app.result.current.arrangements.commit((now) => openPanel(now, A, { maker: ONE, keep: true })))
+    const refuse = slowly()
+    act(() => app.result.current.arrangements.place(TWO, null, 'right'))
+    await settle()
+    act(() => app.result.current.arrangements.commit((now) => openPanel(now, NEW, { maker: ONE, keep: true })))
+    act(() => void app.result.current.arrangements.closeAt('session:1', paneId(A)))
+    await refuse()
+    await settleAll()
+    expect([app.shown(), app.ids()]).toEqual(['session:1', ['session:1', paneId(NEW)].sort()])
+    expect(problems).toHaveBeenCalledTimes(1)
+  })
+
+  it('is over once the one that came is closed again', async () => {
+    const app = await apart()
+    const refuse = slowly()
+    act(() => app.result.current.arrangements.place(TWO, null, 'right'))
+    await settle()
+    act(() => void app.result.current.arrangements.closeAt('session:1', 'session:2'))
+    expect(app.result.current.arrangements.all.get('session:1')).toMatchObject({ coming: undefined })
+    expect(app.ids()).toEqual(['session:1'])
+    act(() => app.result.current.arrangements.commit((now) => openPanel(now, NEW, { maker: ONE, keep: true })))
+    await refuse()
+    await settleAll()
+    expect(app.ids()).toEqual(['session:1', paneId(NEW)].sort())
+  })
+})
+
+it('shows a session resumed from History in its group at once', async () => {
+  SESSIONS = ALL.filter(({ id }) => id !== 2)
+  const { host, result, rerender, ids, shown } = await start()
+  const id = host.make('Morning', ['t1', 't2'])
+  act(() => host.tell())
+  act(() => result.current.arrangements.show(THREE))
+  // It is adopted and shown in one go, as the host answers.
+  const back = { id: 12, thread: 't2', parentId: null } as SessionRecord
+  act(() => {
+    result.current.newcomers.adopt('local', back)
+    SESSIONS = [...SESSIONS, back]
+    result.current.arrangements.show(sessionRef(12))
+    rerender()
+  })
+  await settleAll()
+  expect([shown(), ids()]).toEqual([groupKey('local', id), ['session:1', 'session:12']])
+})
+
+it('asks for a group once, though the window is drawn between its host’s two lists', async () => {
+  const { host, result, shown } = await apart()
+  const add = vi.fn(({ name, sessions }: { name: string; sessions: string[] }) => ({ id: host.make(name, sessions), name, createdAt: '' }))
+  bridge.answer('groups:add', add)
+  act(() => result.current.arrangements.place(TWO, null, 'right'))
+  await settleAll()
+  await act(async () => bridge.emit('groups:list', { groups: host.groups.map(({ id, name }) => ({ id, name, createdAt: '' })) }))
+  await settleAll()
+  act(() => host.tell())
+  await waitFor(() => expect(shown()).toMatch(/^group:/))
+  await settleAll()
+  expect(add).toHaveBeenCalledTimes(1)
+})
+
+it('asks for a refused pair again the next time it is shown or something joins it, and not before', async () => {
+  left({ c1: pair })
+  const { host, result, shown } = await start()
+  const add = vi.fn(() => {
+    throw new Error('No.')
+  })
+  bridge.answer('groups:add', add)
+  act(() => host.tell())
+  act(() => result.current.arrangements.show(ONE))
+  await settleAll()
+  act(() => host.tell())
+  act(() => result.current.arrangements.commit((now) => openPanel(now, NEW, { maker: ONE, keep: true })))
+  await settleAll()
+  expect(add).toHaveBeenCalledTimes(1)
+  act(() => result.current.arrangements.place(THREE, null, 'right'))
+  await settleAll()
+  expect(add).toHaveBeenCalledTimes(2)
+  expect(panelsOf(result.current.arrangements.onShow).map(paneId)).toEqual(expect.arrayContaining(['session:1', 'session:2', paneId(NEW)]))
+  act(() => result.current.arrangements.show(THREE))
+  await settleAll()
+  act(() => result.current.arrangements.show(ONE))
+  await settleAll()
+  expect(add).toHaveBeenCalledTimes(3)
+  expect(shown()).toBe('session:1')
+})
+
+it('keeps the first of two groups that two devices made of one pair, and removes the one it made', async () => {
+  left({ c1: pair })
+  const { host, result, shown } = await start()
+  let first = ''
+  bridge.answer('groups:add', ({ name, sessions }) => {
+    // The other device's came a moment sooner.
+    first = host.make(name, sessions)
+    const id = host.make(name, sessions)
+    queueMicrotask(() => act(host.tell))
+    return { id, name, createdAt: '' }
+  })
+  act(() => host.tell())
+  act(() => result.current.arrangements.show(ONE))
+  await settleAll()
+  expect(shown()).toBe(groupKey('local', first))
+  expect(host.groups.map(({ id }) => id)).toEqual([first])
+})
+
+it('removes a group of three that Floti named once one is left', async () => {
+  left({ c1: openPanel(pair, THREE, { keep: true }) })
+  const { host, result, shown } = await start()
+  act(() => host.tell())
+  act(() => result.current.arrangements.show(ONE))
+  await waitFor(() => expect(shown()).toMatch(/^group:/))
+  await settleAll()
+  const { group } = result.current.arrangements
+  expect(host.has()).toEqual([['s1, s2, s3', ['t1', 't2', 't3']]])
+  act(() => result.current.groups.takeOut('local', group!, THREE))
+  await settleAll()
+  expect(host.has()).toEqual([['s1, s2, s3', ['t1', 't2']]])
+  act(() => result.current.groups.takeOut('local', group!, TWO))
+  await settleAll()
+  expect(host.has()).toEqual([])
 })

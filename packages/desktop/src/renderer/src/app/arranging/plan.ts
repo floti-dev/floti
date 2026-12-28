@@ -62,7 +62,7 @@ import {
   type HeldArrangement
 } from '../arrangements'
 import { isNamedByFloti, nameOfTogether } from '../groups/naming'
-import { broughtIn, dissolved, groupMade, takenOut, type Kin } from '../groups/together'
+import { broughtIn, dissolved, groupMade, inStep, takenOut, type Kin } from '../groups/together'
 import { sizedTo } from '../panels/panelMoves'
 import type { Step } from './steps'
 
@@ -296,7 +296,19 @@ export function planned(steps: readonly Step[], here: Here, made: Made = NOTHING
       refuse('the user is in the panel that has the keyboard, and it would lose it. Only show moves the keyboard')
     }
   }
-  const change = (key: string, op: (arrangement: Arrangement) => Arrangement): void => alter(key, () => changeAt(window, key, op))
+  /** Changes the arrangement with this key. What that closes in a group goes from the own arrangement of a session that has it too (`inStep`). */
+  const change = (key: string, op: (arrangement: Arrangement) => Arrangement): void => {
+    const was = window
+    const before = at(key)
+    alter(key, () => changeAt(window, key, op))
+    const gone = window.all.get(key)?.group === undefined ? [] : panelsOf(before).filter((ref) => panelIdOf(at(key), ref) === null)
+    if (gone.length === 0) return
+    for (const session of sessionsOf(at(key), kin.parentOf)) {
+      const own = window.all.get(paneId(session))?.arrangement ?? kin.leftOf(session)
+      if (own !== undefined && gone.some((ref) => panelIdOf(own, ref) !== null)) keyOfOwn(session)
+    }
+    window = inStep(was, window, kin)
+  }
   /** The panels that steps named in the arrangement `from`, which goes by `to` now. */
   const renamed = (from: string, to: string): void => {
     keys.add(to)
@@ -394,7 +406,10 @@ export function planned(steps: readonly Step[], here: Here, made: Made = NOTHING
   const leave = (key: string, group: GroupThen, ref: SessionRef): void => {
     const before = at(key)
     const inIt = sessionsOf(before, kin.parentOf)
-    const goes = group.madeBy === undefined && inIt.length < 3 && isNamedByFloti(group.name, inIt.map(({ id }) => here.session(id)?.name ?? ''), here.sessionNames)
+    // Those that ended are in it too, and may be resumed there.
+    const listed = here.groups?.find(({ id }) => id === group.id)
+    const ended = listed === undefined ? 0 : Math.max(0, listed.threads.length - sessionsOf(listed.arrangement, kin.parentOf).length)
+    const goes = group.madeBy === undefined && inIt.length + ended < 3 && isNamedByFloti(group.name, inIt.map(({ id }) => here.session(id)?.name ?? ''), here.sessionNames)
     for (const each of goes ? inIt : [ref]) keyOfOwn(each)
     const last = inIt.find((each) => paneId(each) !== paneId(ref))
     alter(key, () => {
@@ -423,9 +438,7 @@ export function planned(steps: readonly Step[], here: Here, made: Made = NOTHING
     const group = groups?.find(({ id }) => groupKey(here.host, id) === key)
     const whose = group === undefined ? null : whoseIs(at(key), ref, kin.parentOf)
     if (group !== undefined && whose !== null && paneId(whose) === paneId(ref)) return leave(key, group, whose)
-    const own = whose === null ? null : keyOfOwn(whose)
     change(key, (now) => quietly(now, (current) => closePanel(current, paneId(ref))))
-    if (own !== null) window = changeAt(window, own, (now) => closePanel(now, paneId(ref)))
   }
 
   const show = (step: Step): void => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { arrangementOf, EMPTY_ARRANGEMENT, holdsPanel, openPanel, paneId, panelsOf, placePanel, sessionRef, type Arrangement, type PanelRef } from '@floti/core/types'
-import { arrangementOnShow, changeOnShow, groupKey, NO_ARRANGEMENTS, openHere, showGroup, showSession, type Arrangements } from '../arrangements'
-import { broughtIn, cameApart, closedIn, dissolved, groupMade, takenBack, takenOut, type Kin } from './together'
+import { arrangementOf, closePanel, EMPTY_ARRANGEMENT, holdsPanel, openPanel, paneId, panelsOf, placePanel, sessionRef, type Arrangement, type PanelRef } from '@floti/core/types'
+import { arrangementOnShow, changeAt, changeOnShow, groupKey, NO_ARRANGEMENTS, openHere, showGroup, showSession, type Arrangements } from '../arrangements'
+import { broughtIn, cameApart, dissolved, groupMade, inStep, takenBack, takenOut, type Kin } from './together'
 
 const file = (path: string): PanelRef => ({ kind: 'file', root: '/work', path })
 const [A, B, NEW] = [file('/work/a.ts'), file('/work/b.ts'), file('/work/new.ts')]
@@ -37,7 +37,7 @@ describe('a session put beside another', () => {
   })
 
   it('is away again where the host makes none', () => {
-    const back = cameApart(together, 'session:1')
+    const back = cameApart(together, 'session:1', [sessionRef(1), sessionRef(2)])
     expect(ids(arrangementOnShow(back))).toEqual(ids(arrangementOnShow(apart)))
     expect(back.all.get('session:1')!.coming).toBeUndefined()
   })
@@ -94,10 +94,10 @@ describe('a session of a group', () => {
     expect(of(left, G)).toBe(of(grown, G))
   })
 
-  it('has a panel closed in the group closed in its own arrangement, and closed itself keeps its place there', () => {
-    const closed = closedIn(made, G, a, kin)
+  it('has a panel closed in the group closed in its own arrangement', () => {
+    const closed = inStep(made, changeAt(made, G, (now) => closePanel(now, a)), kin)
     expect(ids(of(closed, 'session:1'))).toEqual(['session:1'])
-    expect(ids(of(closedIn(made, G, 'session:1', kin), 'session:1'))).toEqual(['session:1', a].sort())
+    expect(ids(of(closed, G))).toEqual(['session:1', 'session:2', b].sort())
   })
 
   it('is back where it was when the host refuses', () => {

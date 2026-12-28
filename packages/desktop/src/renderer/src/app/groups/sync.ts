@@ -53,7 +53,11 @@ export function syncGroup(
   // One whose session was taken up by another row is a new panel here, not one that was closed.
   const isClosed = ({ panel, ref }: PanelHere): boolean =>
     memory.seen.get(panel) === paneId(ref) && panelIdOf(arrangement, ref) === null
-  const closed = here.filter((each) => !memory.closing.has(each.panel) && isClosed(each)).map(({ panel }) => panel)
+  const closed = here
+    .filter((each) => !memory.closing.has(each.panel) && isClosed(each))
+    // A session before what is of it, so that another device sees it leave and not what it has close.
+    .sort((a, b) => Number(b.ref.kind === 'session') - Number(a.ref.kind === 'session'))
+    .map(({ panel }) => panel)
   const closing = new Set([...memory.closing, ...closed].filter((panel) => listed.has(panel)))
 
   const standing = here.filter(({ panel }) => !closing.has(panel))

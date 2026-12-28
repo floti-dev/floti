@@ -68,8 +68,8 @@ export interface HeldArrangement {
 }
 
 export interface Coming {
-  /** The arrangement as it was before, which is put back if the host makes no group. */
-  readonly before: Arrangement
+  /** The panels that came with it, by `paneId`: they go again if the host makes no group. */
+  readonly came: readonly string[]
   /** Whether the person did it here, and is asked for the group's name. */
   readonly names: boolean
 }

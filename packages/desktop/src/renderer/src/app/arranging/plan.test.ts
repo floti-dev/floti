@@ -263,6 +263,22 @@ describe('two sessions that stand for themselves', () => {
     expect(panelsOf(at(named('s2, s3'), 'session:2')).map(paneId)).toEqual(['session:2'])
     expect(named('Release')).toMatchObject({ groups: [{ id: 'g' }], parted: [] })
   })
+
+  it('stay a group while a third that ended is listed in it', () => {
+    const group = { ...GROUPS[0]!, name: 's2, s3', threads: ['t2', 't3', 't9'] }
+    expect(done([{ do: 'group_take_out', group: 'g', sessions: [3] }], { ...HERE, groups: [group] })).toMatchObject({ groups: [{ id: 'g' }], parted: [] })
+  })
+
+  it('have what is closed in their group closed in what each has of its own, which Undo knows of', () => {
+    const own = openPanel(arrangementOf(sessionRef(2)), MAIN, { maker: sessionRef(2), keep: true })
+    const both = openPanel(RELEASE, MAIN, { maker: sessionRef(3), focus: false, keep: true })
+    const here: Here = { ...HERE, groups: [{ ...GROUPS[0]!, arrangement: both }], kin: { ...HERE.kin, leftOf: ({ id }) => (id === 2 ? own : undefined) } }
+    const plan = done([{ do: 'close', panel: main, group: 'g' }], here)
+    for (const key of [groupKey('local', 'g'), 'session:2']) {
+      expect(panelsOf(at(plan, key)).map(paneId)).not.toContain(main)
+      expect(plan.keys).toContain(key)
+    }
+  })
 })
 
 describe('what the user looks at', () => {
