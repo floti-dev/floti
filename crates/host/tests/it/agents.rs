@@ -3517,8 +3517,8 @@ async fn a_resume_of_a_child_whose_conversation_a_person_reopened_is_refused_nam
     let sentence = refused.refused();
     assert!(
         sentence.contains(&format!(
-            "taken is already running as \"{}\"",
-            person.name()
+            "taken is already running as \"untitled\" (session {})",
+            person.id()
         )),
         "{sentence}"
     );

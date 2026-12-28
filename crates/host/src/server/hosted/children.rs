@@ -958,8 +958,9 @@ impl Hosted {
         // session with no parent link that children_of never finds.
         if let Some(runs) = self.running_with(&conversation_id)? {
             return Err(format!(
-                "{name} is already running as \"{}\", so it was not resumed. No agent was started.",
-                self.name_for_agents(runs.id).unwrap_or_default()
+                "{name} is already running as \"{}\" (session {}), so it was not resumed. No agent was started.",
+                self.name_for_agents(runs.id).unwrap_or_default(),
+                runs.id
             ));
         }
         let backend_id = BackendId::new(&child.backend);
