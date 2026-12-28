@@ -203,12 +203,15 @@ it('takes pictures from the button, the clipboard and a drop, and takes one out 
 
 it('shows what is queued and what failed, each with what can be done about it', async () => {
   const items = [
-    outgoing('m1', 'Then the export'),
+    outgoing('m1', 'Then the export', { canSendNow: true }),
     outgoing('m2', 'And this', { behindTyping: true, cancelling: true }),
     outgoing('m3', 'Lost', { standing: 'failed', reason: 'The host said no.', again: true })
   ]
   const { calls } = show({ outbox: { ...EMPTY, items } })
   screen.getByText('Queued behind typing in the terminal')
+  expect(screen.getAllByRole('button', { name: /^(Send now|Cancel)$/ }).map(({ textContent }) => textContent)).toEqual(['Send now', 'Cancel'])
+  await press('Send now')
+  expect(calls.onSendNow).toHaveBeenCalledWith('m1')
   await press('Cancel')
   expect(calls.onCancel).toHaveBeenCalledWith('m1')
   expect(screen.getByRole('alert').textContent).toBe('The host said no.')

@@ -945,6 +945,11 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   which do not hold it (at most 1 MB of clients' texts a session), and `session:messages` says where each stands. It is
   not a person's typing, so it holds no other message and does not move the
   terminal's size; `session:cancelQueued` takes it back while it waits.
+  `session:sendNow` gives it to the agent during the turn it waits for, before
+  those ahead of it, by the keys its backend declares for that
+  (`AgentInput::during_turn`): under every gate but the turn's end, and entered
+  once. `session:messages` says which can be, and a client shows Send now by
+  that alone.
   Its pictures come before it on `session:picture`, in pieces: PNG, JPEG, GIF
   or WebP by content, at most 10 MB each and 10 a message. The host keeps them
   in the session's launch folder under names it makes

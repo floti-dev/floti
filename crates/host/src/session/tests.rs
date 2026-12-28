@@ -1319,7 +1319,7 @@ fn only_a_clients_keys_mark_a_person_typed_and_a_parents_text_and_a_terminals_re
     // What a parent types over nobody is held back from then on.
     assert!(!session.type_for_parent(b"y", Over::NobodyAfter(0)).unwrap());
     assert!(session.type_for_parent(b"y", Over::Anybody).unwrap());
-    session.turn_ended();
+    session.turn_ended(None);
     assert!(!session.person_typed_after(0));
     // It holds back an answer meant for what was there before it, even then.
     assert_eq!(session.touched().count, 2);
@@ -1418,10 +1418,15 @@ fn the_turn_a_parents_message_gave_is_spent_by_its_end_or_by_an_idle_that_began_
     assert!(session.rested_since(u64::MAX));
     assert!(!session.given_a_turn());
     // A turn seen to end spends it too, and says so once.
+    // But not the end of the turn before it, seen only after it was entered.
     session.give_a_turn();
-    assert!(session.turn_ended());
+    assert!(!session.turn_ended(Some(1)));
+    assert!(session.given_a_turn());
+    assert!(session.turn_ended(Some(u64::MAX)));
     assert!(!session.given_a_turn());
-    assert!(!session.turn_ended());
+    session.give_a_turn();
+    assert!(session.turn_ended(None));
+    assert!(!session.turn_ended(None));
     // Neither is a person typing.
     assert!(!session.person_typed_after(0));
     // A lapse takes it as over, once, and never a later message's.

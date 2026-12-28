@@ -1281,3 +1281,10 @@ fn its_instructions_name_no_floti_command_that_its_sandbox_would_refuse() {
         .expect("the title ask and the guide");
     assert!(!text.contains("`floti "), "{text}");
 }
+
+#[test]
+fn enter_during_a_turn_steers_it() {
+    let input = backend(&TestDirs::new()).input().unwrap();
+    let keys = input.during_turn.expect("it takes a text then");
+    assert_eq!((keys.enter, keys.read_now), (b"\r".to_vec(), None));
+}

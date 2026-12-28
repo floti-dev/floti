@@ -150,6 +150,7 @@ fn without_a_picture_or_the_phone_mark_what_is_sent_is_what_4_18_sent() {
             waits_for: None,
             pictures: Vec::new(),
             unsure: false,
+            can_send_now: false,
         }),
         json!({ "id": 1, "text": "look", "at": 7, "state": "sent", "waitsFor": null })
     );

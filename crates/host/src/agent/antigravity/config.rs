@@ -376,6 +376,24 @@ fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> std::result::Result<O
     }
 }
 
+/// What Enter does during a turn, of `settings.json`.
+#[derive(Debug, Default, Deserialize)]
+struct Entering {
+    #[serde(default, rename = "queuedMessages", deserialize_with = "text_only")]
+    queued_messages: Option<String>,
+}
+
+/// Whether the user has set agy to give what is entered during a turn to that
+/// turn. By default agy keeps it until the turn ends, and one whose settings
+/// cannot be read is taken to be set so.
+pub(super) fn enter_gives_at_once(state_dir: &Path) -> bool {
+    read_json::<Entering>(&state_dir.join(SETTINGS_FILE))
+        .ok()
+        .flatten()
+        .and_then(|settings| settings.queued_messages)
+        .is_some_and(|set| set == "send-immediately")
+}
+
 /// The user's `settings.json`, as a layer holding only what may be shown.
 struct Layer {
     file: PathBuf,

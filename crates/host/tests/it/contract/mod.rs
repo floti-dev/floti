@@ -62,6 +62,11 @@ macro_rules! contract_suite {
             }
 
             #[tokio::test(flavor = "multi_thread")]
+            async fn a_queued_message_is_given_during_the_turn_it_waits_for_when_the_client_asks() {
+                scenarios::message_given_during_a_turn::<$subject>().await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
             async fn a_client_reads_an_edit_as_a_diff_and_the_whole_to_do_list_after_each_change() {
                 scenarios::edits_and_todos::<$subject>().await;
             }

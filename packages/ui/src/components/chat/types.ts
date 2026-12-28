@@ -50,6 +50,7 @@ export interface ChatActions {
   onAddFile?: (() => void) | undefined
   /** Takes back a message that waits. */
   onCancel: (key: string) => void
+  onSendNow: (key: string) => void
   onDismiss: (key: string) => void
   onSendAgain: (key: string) => void
   onAnswer: (prompt: SessionPrompt, answer: SessionPrompt['answers'][number]) => void

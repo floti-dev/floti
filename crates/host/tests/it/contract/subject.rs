@@ -97,6 +97,8 @@ pub struct Run {
     /// Each line submitted while a turn of its own was running, which it
     /// took as a turn only once that turn was over.
     pub queued: Vec<String>,
+    /// Each of those it read during that turn instead.
+    pub joined: Vec<String>,
     /// Each bracketed paste it took: the text, and whether the submit key
     /// arrived in the same read.
     pub pastes: Vec<(String, bool)>,

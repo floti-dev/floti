@@ -661,12 +661,18 @@ fn sent_answer(sent: &ChildSent) -> (String, Value) {
     let Some(queued) = sent.queued else {
         let how = if sent.interrupted {
             " after stopping its turn in progress"
+        } else if sent.during_turn {
+            " during its turn in progress"
         } else {
             ""
         };
         return (
             format!("Sent to {name}{how}."),
-            json!({ "sent": name, "interrupted": sent.interrupted }),
+            json!({
+                "sent": name,
+                "interrupted": sent.interrupted,
+                "during_turn": sent.during_turn,
+            }),
         );
     };
     let ahead = match queued.ahead {
@@ -920,6 +926,16 @@ fn send_request(arguments: &JsonObject) -> Result<Sending, String> {
     })?;
     let text = text_argument(arguments, "text");
     let interrupt = flag(arguments, "interrupt")?.unwrap_or(false);
+    let now = flag(arguments, "now")?.unwrap_or(false);
+    if now && interrupt {
+        return Err(
+            "Give interrupt or now, not both: interrupt stops the turn that now gives the text to. Nothing was done."
+                .to_owned(),
+        );
+    }
+    if now && text.is_none() {
+        return Err("now goes with text. Nothing was done.".to_owned());
+    }
     if let Some(message) = arguments.get("cancel").filter(|given| !given.is_null()) {
         let message = message.as_i64().ok_or_else(|| {
             "cancel is the number of a message, as the send that queued it answered.".to_owned()
@@ -936,6 +952,7 @@ fn send_request(arguments: &JsonObject) -> Result<Sending, String> {
             child,
             text,
             interrupt,
+            now,
         })),
         None if interrupt => Ok(Sending::Stop { child }),
         None => Err("Give the text to send: text is the agent's next turn.".to_owned()),
@@ -1585,6 +1602,7 @@ mod tests {
                 child: "worker".to_owned(),
                 text: "line one\nline two".to_owned(),
                 interrupt: false,
+                now: false,
             }))
         );
         assert_eq!(
@@ -1595,6 +1613,18 @@ mod tests {
                 child: "worker".to_owned(),
                 text: "x".to_owned(),
                 interrupt: true,
+                now: false,
+            }))
+        );
+        assert_eq!(
+            send_request(&arguments(
+                json!({ "child": "worker", "text": "x", "now": true })
+            )),
+            Ok(Sending::Text(SendChild {
+                child: "worker".to_owned(),
+                text: "x".to_owned(),
+                interrupt: false,
+                now: true,
             }))
         );
         let child = "worker".to_owned();
@@ -1614,6 +1644,10 @@ mod tests {
             json!({ "child": " ", "text": "x" }),
             json!({ "child": "worker", "text": "  " }),
             json!({ "child": "worker", "text": "x", "interrupt": "yes" }),
+            json!({ "child": "worker", "text": "x", "now": "yes" }),
+            json!({ "child": "worker", "text": "x", "now": true, "interrupt": true }),
+            json!({ "child": "worker", "now": true }),
+            json!({ "child": "worker", "now": true, "cancel": 31 }),
             json!({ "child": "worker", "text": "x", "cancel": 31 }),
             json!({ "child": "worker", "interrupt": true, "cancel": 31 }),
             json!({ "child": "worker", "cancel": "the last" }),

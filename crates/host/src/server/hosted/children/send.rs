@@ -36,6 +36,17 @@
 //! whose child ends before it can be delivered is dropped: no delivered news
 //! comes for it.
 //!
+//! **A message given now goes during the turn.** An agent may take a message
+//! while it works ([`AgentInput::during_turn`]), and the sender may ask for it:
+//! the user of one of theirs that waits, an agent of the text it sends
+//! ([`Hosted::give_now_locked`]). That one message is typed, whatever waits
+//! before it, and the others keep their order. Every gate holds but the turn's
+//! end ([`queue::may_send_now`]), and each is looked at again before the key
+//! that enters it. One whose turn has ended by then is entered as an ordinary
+//! turn, and one whose turn had ended when it was asked for goes the ordinary
+//! way ([`type_during_turn`]). What it gives is the turn in hand, marked as any
+//! other, so what is behind it waits for the running turn to end and no longer.
+//!
 //! **A turn nothing saw.** The next message waits for the turn the last one
 //! gave to end. A text the agent answers without a turn (one it takes as a
 //! command of its own) changes none of its signals, so that turn is taken as
@@ -67,7 +78,9 @@
 //! and the key, having been still before ([`took_the_paste`]): it had read the
 //! paste by then, so the key reached it apart. Any other text gives a turn, and
 //! gets the second key whatever was drawn: a message left unsent is worse than
-//! an empty turn. A plain command line
+//! an empty turn. A message given during a turn never gets the second key: the
+//! agent is at work already, so nothing tells a key it read from one it did
+//! not. A plain command line
 //! declares no bound, so it is never watched and never gets its submit word
 //! twice, whatever its program reports. Nothing is read from the screen.
 //!
@@ -112,7 +125,7 @@ use tokio::time::{Instant, sleep, sleep_until};
 use super::inbox::{self, EventKind, Facts};
 use super::queue::{self, Hold, Moment, Queued, Sender, TakeBack};
 use super::{not_found, off_runtime, pictures, rows};
-use crate::agent::{AgentBackend, AgentInput, StatusOrigin};
+use crate::agent::{AgentBackend, AgentInput, DuringTurn, StatusOrigin};
 use crate::platform::path_style::{Native as NativePaths, PathSpelling as _};
 use crate::server::hosted::{Hosted, signals_of};
 use crate::session::{
@@ -122,12 +135,14 @@ use crate::store::Store;
 use floti_protocol::channels::sessions::SessionActivity;
 
 /// What `agents_send` was asked: the child, the text and whether to stop the
-/// child's turn in progress first.
+/// child's turn in progress first, or to give it the text during that turn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SendChild {
     pub child: String,
     pub text: String,
     pub interrupt: bool,
+    /// Given during the child's turn, where its agent takes a text then.
+    pub now: bool,
 }
 
 /// What a send did.
@@ -137,6 +152,8 @@ pub(crate) struct ChildSent {
     pub name: String,
     /// Whether the stop key is pressed first.
     pub interrupted: bool,
+    /// Whether it was given to the turn the child was in.
+    pub during_turn: bool,
     /// Why the text waits in the child's queue; `None` when it was typed
     /// before the send answered.
     pub queued: Option<QueuedSend>,
@@ -236,6 +253,8 @@ pub(super) struct Submitted {
     /// Whether the text names a command of the agent's own and the agent is
     /// known to have read the key apart from it ([`took_the_paste`]).
     apart: bool,
+    /// Whether it was entered during the turn the agent was in.
+    during_turn: bool,
 }
 
 /// Whether an agent that last wrote at `before` when it was sent a paste at
@@ -279,7 +298,11 @@ pub(super) async fn type_turn(
         && took_the_paste(before, pasted, child.wrote_at(), input.pause);
     let given = child.give_a_turn();
     child.press(&input.submit)?;
-    Ok(Submitted { given, apart })
+    Ok(Submitted {
+        given,
+        apart,
+        during_turn: false,
+    })
 }
 
 /// What became of a message typed.
@@ -314,31 +337,116 @@ async fn type_parts<F>(
 where
     F: Future<Output = bool>,
 {
+    if let Some(broken_off) = paste_parts(child, input, parts, typed_until, may_go_on).await? {
+        return Ok(broken_off);
+    }
+    // A message with pictures is no command.
+    Ok(enter(child, &input.submit, typed_until, false, false))
+}
+
+/// Gives the agent `parts` during the turn it is in, each a paste with its
+/// pause after it, then the keys that enter it then (`keys`). The gates are
+/// [`type_parts`]'s. Where the turn has ended before the key that enters it
+/// (`at_work` says no), it is an ordinary turn with its own submit key. Once it
+/// is entered it is the agent's, whatever becomes of the key after that.
+///
+/// # Errors
+///
+/// A sentence when the terminal does not take the first part.
+async fn type_during_turn<F>(
+    child: &impl Child,
+    input: &AgentInput,
+    keys: &DuringTurn,
+    parts: &[(String, Duration)],
+    typed_until: u64,
+    may_go_on: impl Fn() -> F,
+    at_work: impl Fn() -> bool,
+) -> Result<Typed, String>
+where
+    F: Future<Output = bool>,
+{
+    let (before, pasted) = (child.wrote_at(), child.now());
+    if let Some(broken_off) = paste_parts(child, input, parts, typed_until, &may_go_on).await? {
+        return Ok(broken_off);
+    }
+    if !at_work() {
+        let command = matches!(parts, [(text, _)] if input.names_a_command(text));
+        let apart = command && took_the_paste(before, pasted, child.wrote_at(), input.pause);
+        return Ok(enter(child, &input.submit, typed_until, apart, false));
+    }
+    let entered = enter(child, &keys.enter, typed_until, false, true);
+    if let (Typed::Whole(submitted), Some(chord)) = (&entered, &keys.read_now) {
+        for (pressed, key) in chord.keys.iter().enumerate() {
+            sleep(input.pause).await;
+            // At a prompt it could be an answer, and in the next turn it has
+            // nothing to do.
+            if may_go_on().await
+                && at_work()
+                && !child.signs().rested_after(submitted.given)
+                && child.press_over_nobody(key, typed_until) == Ok(true)
+            {
+                continue;
+            }
+            if pressed > 0 {
+                // What the agent still waits for would be the next message.
+                sleep(chord.lapses_after).await;
+            }
+            break;
+        }
+    }
+    Ok(entered)
+}
+
+/// Presses `key`, which enters what was pasted, where no person has typed
+/// after `typed_until`: a whole message, or one typed in part.
+fn enter(
+    child: &impl Child,
+    key: &[u8],
+    typed_until: u64,
+    apart: bool,
+    during_turn: bool,
+) -> Typed {
+    let given = child.give_a_turn();
+    if child.press_over_nobody(key, typed_until) != Ok(true) {
+        child.gave_no_turn(given);
+        return Typed::InPart;
+    }
+    Typed::Whole(Submitted {
+        given,
+        apart,
+        during_turn,
+    })
+}
+
+/// Pastes `parts`, each with its pause after it. What became of a message that
+/// ends there, or `None` for one whose key may be pressed.
+///
+/// # Errors
+///
+/// A sentence when the terminal does not take the first part.
+async fn paste_parts<F>(
+    child: &impl Child,
+    input: &AgentInput,
+    parts: &[(String, Duration)],
+    typed_until: u64,
+    may_go_on: impl Fn() -> F,
+) -> Result<Option<Typed>, String>
+where
+    F: Future<Output = bool>,
+{
     for (n, (part, pause)) in parts.iter().enumerate() {
         if n > 0 && !may_go_on().await {
-            return Ok(Typed::InPart);
+            return Ok(Some(Typed::InPart));
         }
         match child.press_over_nobody(&input.paste(part), typed_until) {
             Ok(true) => {}
-            Ok(false) if n == 0 => return Ok(Typed::NotBegun),
+            Ok(false) if n == 0 => return Ok(Some(Typed::NotBegun)),
             Err(err) if n == 0 => return Err(err),
-            Ok(false) | Err(_) => return Ok(Typed::InPart),
+            Ok(false) | Err(_) => return Ok(Some(Typed::InPart)),
         }
         sleep(*pause).await;
     }
-    if !may_go_on().await {
-        return Ok(Typed::InPart);
-    }
-    let given = child.give_a_turn();
-    if child.press_over_nobody(&input.submit, typed_until) != Ok(true) {
-        child.gave_no_turn(given);
-        return Ok(Typed::InPart);
-    }
-    // A message with pictures is no command.
-    Ok(Typed::Whole(Submitted {
-        given,
-        apart: false,
-    }))
+    Ok((!may_go_on().await).then_some(Typed::InPart))
 }
 
 /// Presses `stop`, `child`'s stop key, and keeps `turn`, the lock on its
@@ -547,6 +655,18 @@ pub(super) struct Delivery {
     pub delivered: Vec<i64>,
     /// Why the first message left waits, when one does.
     pub held: Option<Hold>,
+    /// The message given now went to the turn the child was in.
+    pub during_turn: bool,
+}
+
+/// What came of typing one message of a queue.
+enum Gave {
+    /// It was typed; whether during the turn the child was in.
+    Given { during_turn: bool },
+    /// It was not, and the queue is looked at again.
+    LookAgain,
+    /// It was not, and nothing more can be typed now.
+    Failed,
 }
 
 impl Hosted {
@@ -596,10 +716,15 @@ impl Hosted {
             .await?
         };
         self.children.news.message_settled();
-        let delivery = self.deliver_locked(child, Some(id)).await;
+        let delivery = if request.now {
+            self.give_now_locked(child, id, Some(id)).await
+        } else {
+            self.deliver_locked(child, Some(id)).await
+        };
         let queued = if delivery.delivered.contains(&id) {
             None
         } else {
+            self.not_broken_off(id, &target.name).await?;
             let hosted = Arc::clone(self);
             let ahead = off_runtime(move || {
                 queue::waiting(&hosted.ledger.store(), child)
@@ -616,8 +741,92 @@ impl Hosted {
         Ok(ChildSent {
             name: target.name,
             interrupted: request.interrupt,
+            during_turn: delivery.during_turn,
             queued,
         })
+    }
+
+    /// Refuses, with a sentence for its sender, message `id` to `name` where
+    /// it was typed only in part.
+    pub(super) async fn not_broken_off(
+        self: &Arc<Self>,
+        id: i64,
+        name: &str,
+    ) -> Result<(), String> {
+        let hosted = Arc::clone(self);
+        let outcome = off_runtime(move || {
+            queue::outcome(&hosted.ledger.store(), id).map_err(|err| err.to_string())
+        })
+        .await?;
+        if outcome == Some(queue::Outcome::BrokenOff) {
+            return Err(format!(
+                "A person typed into {name}'s terminal, or a prompt opened in it, while the text was \
+                 being typed. It was not submitted, and is not typed again."
+            ));
+        }
+        Ok(())
+    }
+
+    /// Gives child `child` message `id`, which waits for it, during the turn it
+    /// is in, whatever waits before it. Where the turn is not all that holds
+    /// it, or the child's agent takes no message during one, its queue is
+    /// delivered as at any other moment. By a caller that holds the child's
+    /// typing lock; `quiet` as for [`Self::deliver_to`].
+    pub(super) async fn give_now_locked(
+        self: &Arc<Self>,
+        child: SessionId,
+        id: i64,
+        quiet: Option<i64>,
+    ) -> Delivery {
+        // As of now, as [`Self::deliver_locked`] reads them.
+        self.read_activity_now().await;
+        let given_now = {
+            let hosted = Arc::clone(self);
+            off_runtime(move || Ok(hosted.given_now(child, id))).await
+        };
+        if let Ok(Some((recipient, keys, message))) = given_now {
+            match self
+                .give(child, &recipient, message, Some(&keys), quiet)
+                .await
+            {
+                Gave::Given { during_turn } => {
+                    return Delivery {
+                        delivered: vec![id],
+                        held: None,
+                        during_turn,
+                    };
+                }
+                Gave::Failed => return Delivery::default(),
+                Gave::LookAgain => {}
+            }
+        }
+        self.deliver_locked(child, quiet).await
+    }
+
+    /// Message `id` with what types it during the turn child `child` is in, or
+    /// `None` where that cannot be done now.
+    fn given_now(&self, child: SessionId, id: i64) -> Option<(Recipient, DuringTurn, Queued)> {
+        let waiting = queue::waiting(&self.ledger.store(), child)
+            .inspect_err(|err| log_line!("floti host: {err}"))
+            .ok()?;
+        let message = waiting.into_iter().find(|message| message.id == id)?;
+        let recipient = self.recipient_of(child)?;
+        let keys = self.now_keys(child, &recipient, &message)?.clone();
+        Some((recipient, keys, message))
+    }
+
+    /// The keys that give `message` to `recipient`, child `child`, during the
+    /// turn it is in, or `None` where something else holds it too or its agent
+    /// takes none then.
+    pub(super) fn now_keys<'a>(
+        &self,
+        child: SessionId,
+        recipient: &'a Recipient,
+        message: &Queued,
+    ) -> Option<&'a DuringTurn> {
+        let keys = recipient.input.during_turn.as_ref()?;
+        let moment = self.moment_of(child, recipient, message.typed_until);
+        queue::may_send_now(&moment).then_some(keys)
     }
 
     /// Stops the turn in progress of `parent`'s child `name`, with nothing
@@ -741,54 +950,70 @@ impl Hosted {
                     return delivery;
                 }
             };
-            // Marked just before the submit key: an idle that began after
-            // this moment is the end of the turn the message gives, and not
-            // the end of a turn its stop key stopped.
-            let typed = self.type_message(child, &recipient, &message).await;
-            match typed {
-                Ok(Typed::Whole(submitted)) => {
-                    self.lapse_after_grace(&recipient.session, submitted.given);
-                    self.confirm_after_submit(child, &recipient, submitted, message.typed_until);
-                }
-                // The next look finds the person who typed.
-                Ok(Typed::NotBegun) => continue,
-                Ok(Typed::InPart) => {
-                    let hosted = Arc::clone(self);
-                    let broken_off = off_runtime(move || hosted.broken_off(&message)).await;
-                    if let Err(err) = broken_off {
-                        log_line!("floti host: {err}");
-                        return delivery;
-                    }
-                    continue;
-                }
-                Ok(Typed::Unsendable(why)) => {
-                    let hosted = Arc::clone(self);
-                    let dropped = off_runtime(move || hosted.unsendable(&message, &why)).await;
-                    if let Err(err) = dropped {
-                        log_line!("floti host: {err}");
-                        return delivery;
-                    }
-                    continue;
-                }
-                Err(_) => {}
-            }
-            let hosted = Arc::clone(self);
-            let news = quiet != Some(message.id);
             let id = message.id;
-            let failed = typed.as_ref().err().cloned();
-            let _ = off_runtime(move || {
-                hosted.delivered_one(child, &message, failed.as_deref(), news);
-                Ok(())
-            })
-            .await;
-            if typed.is_err() {
-                return delivery;
+            match self.give(child, &recipient, message, None, quiet).await {
+                Gave::Given { .. } => delivery.delivered.push(id),
+                Gave::LookAgain => {}
+                Gave::Failed => return delivery,
             }
-            delivery.delivered.push(id);
         }
     }
 
-    /// Types `message` into `recipient`, child `child`.
+    /// Types `message` into `recipient`, child `child`, during the turn it is
+    /// in with `now` as the keys, and keeps what became of it.
+    async fn give(
+        self: &Arc<Self>,
+        child: SessionId,
+        recipient: &Recipient,
+        message: Queued,
+        now: Option<&DuringTurn>,
+        quiet: Option<i64>,
+    ) -> Gave {
+        // Marked just before the submit key: an idle that began after this
+        // moment is the end of the turn the message gives, and not the end of
+        // a turn its stop key stopped.
+        let typed = self.type_message(child, recipient, &message, now).await;
+        let hosted = Arc::clone(self);
+        let kept = match typed {
+            Ok(Typed::Whole(submitted)) => {
+                self.lapse_after_grace(&recipient.session, submitted.given);
+                self.confirm_after_submit(child, recipient, submitted, message.typed_until);
+                let news = quiet != Some(message.id);
+                let _ = off_runtime(move || {
+                    hosted.delivered_one(child, &message, None, news);
+                    Ok(())
+                })
+                .await;
+                return Gave::Given {
+                    during_turn: submitted.during_turn,
+                };
+            }
+            // The next look finds the person who typed.
+            Ok(Typed::NotBegun) => return Gave::LookAgain,
+            Ok(Typed::InPart) => off_runtime(move || hosted.broken_off(&message)).await,
+            Ok(Typed::Unsendable(why)) => {
+                off_runtime(move || hosted.unsendable(&message, &why)).await
+            }
+            Err(failed) => {
+                let _ = off_runtime(move || {
+                    hosted.delivered_one(child, &message, Some(failed.as_str()), false);
+                    Ok(())
+                })
+                .await;
+                return Gave::Failed;
+            }
+        };
+        match kept {
+            Ok(()) => Gave::LookAgain,
+            Err(err) => {
+                log_line!("floti host: {err}");
+                Gave::Failed
+            }
+        }
+    }
+
+    /// Types `message` into `recipient`, child `child`, with the keys `now`
+    /// where it is given during its turn.
     ///
     /// # Errors
     ///
@@ -799,6 +1024,7 @@ impl Hosted {
         child: SessionId,
         recipient: &Recipient,
         message: &Queued,
+        now: Option<&DuringTurn>,
     ) -> Result<Typed, String> {
         let (session, input) = (&*recipient.session, &recipient.input);
         let id = message.id;
@@ -806,7 +1032,7 @@ impl Hosted {
             let hosted = Arc::clone(self);
             off_runtime(move || mark(&hosted.ledger.store(), id).map_err(|err| err.to_string()))
         };
-        if message.pictures.is_empty() {
+        if message.pictures.is_empty() && now.is_none() {
             if !mark(queue::begin_typing).await? {
                 return Ok(Typed::InPart);
             }
@@ -815,15 +1041,19 @@ impl Hosted {
                 .map(Typed::Whole);
         }
         let none = || "the agent takes no pictures".to_owned();
-        let parts = session
-            .launch_folder()
-            .ok_or_else(none)
-            .and_then(|launch| pictures::paths(launch, &message.pictures))
-            .and_then(|paths| {
-                input
-                    .pastes(&paths, &message.text, NativePaths.style())
-                    .ok_or_else(none)
-            });
+        let parts = if message.pictures.is_empty() {
+            Ok(vec![(message.text.clone(), input.pause)])
+        } else {
+            session
+                .launch_folder()
+                .ok_or_else(none)
+                .and_then(|launch| pictures::paths(launch, &message.pictures))
+                .and_then(|paths| {
+                    input
+                        .pastes(&paths, &message.text, NativePaths.style())
+                        .ok_or_else(none)
+                })
+        };
         let parts = match parts {
             Ok(parts) => parts,
             Err(why) => return Ok(Typed::Unsendable(why)),
@@ -833,13 +1063,19 @@ impl Hosted {
             return Ok(Typed::InPart);
         }
         let until = message.typed_until;
-        let typed = type_parts(session, input, &parts, until, || async move {
+        let may_go_on = || async move {
             // A prompt that opened since the last pass is seen too.
             self.read_activity_now().await;
             let typed = *session.typing().borrow() != typing;
             queue::may_go_on(&self.moment_of(child, recipient, until), typed)
-        })
-        .await;
+        };
+        let typed = match now {
+            None => type_parts(session, input, &parts, until, may_go_on).await,
+            Some(keys) => {
+                let at_work = || queue::may_send_now(&self.moment_of(child, recipient, until));
+                type_during_turn(session, input, keys, &parts, until, may_go_on, at_work).await
+            }
+        };
         if typed == Ok(Typed::NotBegun) {
             mark(|store, id| queue::began_nothing(store, id).map(|()| true)).await?;
         }
@@ -899,7 +1135,7 @@ impl Hosted {
     /// and presses its submit key once more if none does in time. What a person
     /// typed up to `typed_until` does not hold that back, as it did not hold
     /// the message. A child is not watched where [`confirm_within`] gives no
-    /// bound.
+    /// bound, nor for a message given during its turn.
     fn confirm_after_submit(
         self: &Arc<Self>,
         child: SessionId,
@@ -907,7 +1143,14 @@ impl Hosted {
         submitted: Submitted,
         typed_until: u64,
     ) {
-        let Submitted { given, apart } = submitted;
+        let Submitted {
+            given,
+            apart,
+            during_turn,
+        } = submitted;
+        if during_turn {
+            return;
+        }
         let Some(within) =
             confirm_within(&recipient.input, apart, recipient.signals, recipient.hook)
         else {
@@ -1265,6 +1508,8 @@ mod tests {
     use std::sync::atomic::Ordering;
     use std::time::Duration;
 
+    use crate::agent::Chord;
+
     use super::*;
 
     /// A child as the tests see it: the keys pressed, each with the instant
@@ -1460,6 +1705,103 @@ mod tests {
         child.person_typed.store(SENT, Ordering::SeqCst);
         let typed = with_pictures(&child, || async { true }).await;
         assert!(matches!(typed, Typed::Whole(_)));
+    }
+
+    /// How long the agent of [`during_a_turn`] waits for the rest of a chord.
+    const LAPSES: Duration = Duration::from_secs(3);
+
+    /// Gives [`parts`] during a turn, entered by `e` and read at once by `n`
+    /// and then `o`.
+    async fn during_a_turn<F: Future<Output = bool>>(
+        child: &Fake,
+        may_go_on: impl Fn() -> F,
+        at_work: impl Fn() -> bool,
+    ) -> Typed {
+        let chord = Chord {
+            keys: vec![b"n".to_vec(), b"o".to_vec()],
+            lapses_after: LAPSES,
+        };
+        let input = input().during_a_turn(b"e", Some(chord));
+        let keys = input.during_turn.clone().unwrap();
+        type_during_turn(child, &input, &keys, &parts(), SENT, may_go_on, at_work)
+            .await
+            .unwrap()
+    }
+
+    fn during(typed: &Typed) -> Option<bool> {
+        match typed {
+            Typed::Whole(submitted) => Some(submitted.during_turn),
+            _ => None,
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_message_given_during_a_turn_is_its_parts_the_key_that_enters_it_and_each_one_after()
+    {
+        let child = Fake::default();
+        let typed = during_a_turn(&child, || async { true }, || true).await;
+        assert_eq!(during(&typed), Some(true));
+        assert_eq!(
+            child.sent()[2..],
+            [
+                input().paste("look"),
+                b"e".to_vec(),
+                b"n".to_vec(),
+                b"o".to_vec()
+            ]
+        );
+        assert_eq!(child.at(4) - child.at(3), PAUSE);
+        assert_eq!(child.at(5) - child.at(4), PAUSE);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_message_whose_turn_ended_as_it_was_pasted_is_an_ordinary_turn() {
+        let child = Fake::default();
+        let typed = during_a_turn(&child, || async { true }, || false).await;
+        assert_eq!(
+            during(&typed),
+            Some(false),
+            "it may get the second submit key"
+        );
+        assert_eq!(child.sent()[3..], [b"\r".to_vec()]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_comes_before_the_key_that_enters_a_message_ends_it_and_after_it_only_the_next_key()
+     {
+        // The looks are before the second and third parts, before the key that
+        // enters it, and before each after that.
+        for before in 1..6 {
+            for person in [true, false] {
+                let child = Fake::default();
+                let asked = std::sync::atomic::AtomicUsize::new(0);
+                let look = || async {
+                    let here = asked.fetch_add(1, Ordering::SeqCst) + 1 == before;
+                    if here && person {
+                        child.person_typed.store(SENT + 1, Ordering::SeqCst);
+                    }
+                    person || !here
+                };
+                let typed = during_a_turn(&child, look, || true).await;
+                assert_eq!(during(&typed), (before >= 4).then_some(true));
+                assert_eq!(child.sent().len(), before);
+            }
+        }
+        // The turn ends once it is entered: a key would meet the next one.
+        // What may be read as the rest of a chord waits until that has lapsed.
+        for (entered, last, held) in [(4, b"e", PAUSE), (5, b"n", PAUSE + LAPSES)] {
+            let child = Fake::default();
+            let look = || async {
+                if child.sent().len() == entered {
+                    child.pass(SessionActivity::Idle);
+                }
+                true
+            };
+            let typed = during_a_turn(&child, look, || true).await;
+            assert_eq!(during(&typed), Some(true));
+            assert_eq!(child.sent().last(), Some(&last.to_vec()));
+            assert_eq!(Instant::now() - child.at(entered - 1), held);
+        }
     }
 
     #[tokio::test(start_paused = true)]

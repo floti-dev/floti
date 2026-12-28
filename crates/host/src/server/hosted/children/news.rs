@@ -488,7 +488,7 @@ impl Hosted {
         let mut events: Vec<(SessionId, EventKind, Facts)> = Vec::new();
         let mut moved = false;
         let mut noticed = false;
-        let mut turns_ended: Vec<SessionId> = Vec::new();
+        let mut turns_ended: Vec<(SessionId, Option<u64>)> = Vec::new();
         let mut recovered: Vec<SessionId> = Vec::new();
         let mut rested: Vec<(SessionId, u64)> = Vec::new();
         let mut signs: Vec<(SessionId, Option<SessionActivity>, Option<u64>)> = Vec::new();
@@ -599,10 +599,10 @@ impl Hosted {
                 if seen.recovered {
                     recovered.push(id);
                 }
+                let since = listed.and_then(|listed| listed.status_since_ms);
                 if seen.turn_ended {
-                    turns_ended.push(id);
+                    turns_ended.push((id, since));
                 } else {
-                    let since = listed.and_then(|listed| listed.status_since_ms);
                     rested.extend(rest_since(state.activity, since).map(|since| (id, since)));
                 }
                 if seen.turn_started && watched.last_report.remove(&id).is_some() {
@@ -638,11 +638,11 @@ impl Hosted {
         // A turn that ended, or a rest that spent what a person typed or the
         // turn a message gave, is a moment a queued message may be taken.
         let mut spent = false;
-        for session in turns_ended
+        for (session, since) in turns_ended
             .into_iter()
-            .filter_map(|id| self.sessions.get(id))
+            .filter_map(|(id, since)| self.sessions.get(id).map(|session| (session, since)))
         {
-            session.turn_ended();
+            session.turn_ended(since);
             spent = true;
         }
         for (session, since) in rested

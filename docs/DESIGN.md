@@ -1843,6 +1843,7 @@ control is written; a component gets them through `makeStyles`.
   of its own. Send has the main fill once there is something to send, and the plain
   one while the agent asks, as the answer is then the one main action. A text shows
   at once as the user's bubble with where it stands under it: Queued with Cancel,
+  and with Send now before it where the agent can have it during its turn,
   then Sent, until the conversation has it. One that may not have been sent says
   so, and only the user sends it again. While the agent asks, a line over the box
   says what and opens the terminal, or a prompt's card is there. While it works,

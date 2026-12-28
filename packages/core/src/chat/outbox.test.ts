@@ -8,7 +8,7 @@ import { Cell } from './store'
 import { settle } from './chat.testkit'
 import { type ChatHost, RequestFailed } from './host'
 import { Outbox, pending, troubleOf } from './outbox'
-import { rowsOf } from './rows'
+import { type Row, rowsOf } from './rows'
 
 const listed = (id: number, text: string, state: ClientMessageState = 'queued', more: Partial<ClientMessage> = {}) =>
   ({ id, text, at: id * 100, state, waitsFor: state === 'queued' ? 'working' : null, ...more }) satisfies ClientMessage
@@ -16,7 +16,14 @@ const listed = (id: number, text: string, state: ClientMessageState = 'queued', 
 function open() {
   const asked: { channel: string; payload: unknown; answer: (value: unknown) => void; fail: (error: Error) => void }[] = []
   let state = 'online'
-  let last: string | null = 'b1'
+  let blocks: readonly ConversationBlock[] = []
+  const view = new Cell<{ rows: readonly Row[] }>({ rows: [] })
+  const tell = (now: readonly ConversationBlock[]) => {
+    blocks = now
+    view.set({ rows: rowsOf(now, []) })
+  }
+  const say = (id: string) => tell([{ id, at: 1, kind: 'assistant', text: id }])
+  say('b1')
   let computer = 'desk'
   const sessions = new Cell<ReturnType<ChatHost['sessions']['get']>>({ list: [{ id: 7 }], current: true })
   const host = {
@@ -31,7 +38,7 @@ function open() {
     subscribe: () => ({ unsubscribe: () => {} })
   } as unknown as ChatHost
   const outbox = new Outbox(host, 7)
-  const stop = outbox.follow(() => last)
+  const stop = outbox.follow({ view, has: (test) => blocks.some(test) })
   const send = (text: string) => {
     outbox.write(text)
     return outbox.send()
@@ -44,7 +51,10 @@ function open() {
     send,
     end: () => sessions.set({ list: [], current: true }),
     move: () => void (computer = 'other'),
-    say: (block: string) => void (last = block),
+    say,
+    tell,
+    blocks: () => blocks,
+    doing: (state: string | undefined) => sessions.set({ list: [{ id: 7, state }], current: true }),
     goAway: () => void (state = 'offline'),
     comeBack: () => void (state = 'online'),
     answer: async (value: unknown) => {
@@ -173,6 +183,34 @@ describe('what waits for a session', () => {
     expect(shown()).toEqual([])
   })
 
+  it('can be sent now where the host says so, once a press, and waits on when it could not be', async () => {
+    const { outbox, asked, answer, fail, items, shown } = open()
+    const now = { canSendNow: true }
+    outbox.snapshot([listed(2, 'before'), listed(3, 'go on', 'queued', now)])
+    expect(items().map(({ canSendNow }) => canSendNow)).toEqual([false, true])
+    const [before = '', key = ''] = items().map((item) => item.key)
+    outbox.sendNow(before)
+    outbox.sendNow(key)
+    outbox.sendNow(key)
+    expect(asked).toMatchObject([{ channel: 'session:sendNow', payload: { hostSessionId: 7, messageId: 3 } }])
+    expect(items()[1]?.canSendNow).toBe(false)
+    await answer({ sent: false })
+    expect(items()[1]).toMatchObject({ standing: 'queued', canSendNow: true })
+    outbox.sendNow(key)
+    await fail(lost())
+    expect(items()[1]?.canSendNow).toBe(true)
+    outbox.cancel(key)
+    expect(items()[1]?.canSendNow).toBe(false)
+    await answer({ cancelled: false })
+    outbox.sendNow(key)
+    outbox.event([listed(2, 'before'), listed(3, 'go on', 'sent')])
+    await answer({ sent: true })
+    expect(shown()).toEqual([
+      ['before', 'queued'],
+      ['go on', 'sent']
+    ])
+  })
+
   it('is shown from any client, with what became of it, and nothing from before', () => {
     const { outbox, shown, items } = open()
     outbox.snapshot([listed(1, 'old', 'sent'), listed(2, 'lost', 'dropped'), listed(3, 'mine', 'queued', { waitsFor: 'personTyped' })])
@@ -208,6 +246,89 @@ describe('a text that was typed in', () => {
     const items = sent('go on')
     expect(texts(items, [said('b0', 'go on', 200), answered('b1')])).toEqual(['go on'])
     expect(texts(items, [answered('b1'), said('b2', 'go on\r\n', 300)])).toEqual([])
+  })
+
+  describe('and was given during a turn', () => {
+    /** One given now, and the conversation's rows as they are drawn: all of it, unless `drawn`. */
+    const given = async (text = 'go on') => {
+      const opened = open()
+      const { outbox, items, answer, doing } = opened
+      doing('working')
+      outbox.snapshot([listed(3, text, 'queued', { canSendNow: true })])
+      outbox.sendNow(items()[0]?.key ?? '')
+      outbox.event([listed(3, text, 'sent')])
+      await answer({ sent: true })
+      return { ...opened, shows: (drawn = opened.blocks()) => texts(items(), [...drawn]) }
+    }
+
+    it('stays while the agent goes on, waits on a prompt, or the connection ends', async () => {
+      const { outbox, tell, doing, shows } = await given()
+      tell([answered('b1'), answered('b2')])
+      expect(shows()).toEqual(['go on'])
+      doing('waiting')
+      expect(shows()).toEqual(['go on'])
+      doing(undefined)
+      outbox.snapshot([listed(3, 'go on', 'sent')])
+      expect(shows()).toEqual(['go on'])
+    })
+
+    it('goes for good once the conversation has it, drawn or not', async () => {
+      const { tell, doing, shows } = await given()
+      tell([answered('b1'), said('b2', 'go on', 300), answered('b3')])
+      expect(shows()).toEqual([])
+      expect(shows([answered('b3')])).toEqual([])
+      // As after /clear, in the next turn.
+      doing('idle')
+      doing('working')
+      tell([])
+      expect(shows()).toEqual([])
+    })
+
+    it('goes for good with its turn when it is not recorded as it was sent', async () => {
+      for (const over of ['idle', 'pending', 'error', 'gone']) {
+        const { doing, shows, end } = await given('/compact')
+        if (over === 'gone') end()
+        else doing(over)
+        expect(shows()).toEqual([])
+        doing('working')
+        expect(shows()).toEqual([])
+      }
+    })
+
+    it('goes with a turn that ended while nobody looked', async () => {
+      const { doing, shows, stop, outbox } = await given('/compact')
+      stop()
+      doing('idle')
+      doing('working')
+      outbox.follow({ view: new Cell({ rows: [] }), has: () => false })
+      outbox.snapshot([listed(3, '/compact', 'sent')])
+      expect(shows()).toEqual([])
+    })
+
+    it('is as any other where its turn had ended by the time that was known', async () => {
+      const { outbox, items, tell, answer, doing } = open()
+      doing('working')
+      outbox.snapshot([listed(3, 'go on', 'queued', { canSendNow: true })])
+      outbox.sendNow(items()[0]?.key ?? '')
+      doing('idle')
+      outbox.event([listed(3, 'go on', 'sent')])
+      await answer({ sent: true })
+      expect(items()).toMatchObject([{ standing: 'sent', duringTurn: false }])
+      tell([answered('b1'), answered('b2')])
+      expect(texts(items(), [answered('b1'), answered('b2')])).toEqual([])
+    })
+
+    it('is known by any client from those ahead of it, and hides none that is typed in after it', () => {
+      const { outbox, items, tell, doing } = open()
+      doing('working')
+      outbox.snapshot([listed(3, 'ahead'), listed(4, 'given')])
+      outbox.event([listed(3, 'ahead'), listed(4, 'given', 'sent')])
+      tell([answered('b1'), answered('b2')])
+      expect(texts(items(), [answered('b1'), answered('b2')])).toEqual(['ahead', 'given'])
+      doing('idle')
+      outbox.event([listed(3, 'ahead', 'sent'), listed(4, 'given', 'sent')])
+      expect(texts(items(), [answered('b1'), answered('b2')])).toEqual(['ahead'])
+    })
   })
 
   it('goes when the next one was typed in', () => {
@@ -453,7 +574,7 @@ describe('a message with pictures that did not get there', () => {
     stop()
     await fail(refusal())
     end()
-    outbox.follow(() => null)
+    outbox.follow({ view: new Cell({ rows: [] }), has: () => false })
     expect(items()).toMatchObject([{ text: 'look', standing: 'failed' }])
   })
 

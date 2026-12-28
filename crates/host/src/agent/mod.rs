@@ -86,7 +86,7 @@ pub use antigravity::AntigravityBackend;
 pub use claude_code::ClaudeCodeBackend;
 pub use codex::CodexBackend;
 pub use hook::{EventFormat, HookCommand};
-pub use input::{AgentInput, PictureInput, PromptKeys};
+pub use input::{AgentInput, Chord, DuringTurn, PictureInput, PromptKeys};
 pub use launch_folder::{HookStatus, LaunchFolder, sweep_launch_folders};
 pub use pi::PiBackend;
 pub use plain::PlainCommandBackend;

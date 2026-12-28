@@ -3,7 +3,6 @@ import {
   Cell,
   commandIn,
   Conversation,
-  lastOf,
   Outbox,
   PAGE_MOST,
   Stop,
@@ -15,11 +14,15 @@ import {
   type Loader,
   type PictureOf
 } from '@floti/core/chat'
+import type { SessionActivity } from '@floti/core/types'
 import { ChatPlace, type ChatPictures, type DrawnPicture } from '@floti/ui'
 import type { ChatsAdapter } from '../host/chats'
 import { attaching, loaderOf, windowCanvas, type Canvas, type PictureName } from './pictures'
 
 export type ChatsOf = Pick<ChatsAdapter, 'follow' | 'state' | 'ask'>
+
+/** What a session does, in the words `ChatHost` has for it. */
+const STATES: Record<SessionActivity, string> = { busy: 'working', waiting: 'waiting', idle: 'idle', shell: 'pending', error: 'error' }
 
 type Running = ChatHost['sessions'] extends { get(): infer T } ? T : never
 
@@ -47,6 +50,7 @@ export class SessionChat {
   readonly place = new ChatPlace()
   readonly pictures: ChatPictures
   readonly #running = new Cell<Running>({ list: [] })
+  #state: string | undefined
   readonly #attach: (file: File) => Attachment
   readonly #ends: (() => void)[]
   #lookers = 0
@@ -84,12 +88,21 @@ export class SessionChat {
     )
     this.#attach = attaching(canvas, clock)
     const following = host.follow('session:conversation', session, this.conversation)
-    this.#ends = [() => following.unsubscribe(), this.outbox.follow(() => lastOf(this.conversation.view.get().rows))]
+    this.#ends = [() => following.unsubscribe(), this.outbox.follow(this.conversation)]
   }
 
   /** Whether the session runs, as its host now says, or as it last did while it is away. */
   tell(running: boolean, current: boolean): void {
-    this.#running.set({ list: running ? [{ id: this.session }] : [], current })
+    this.#running.set({ list: running ? [{ id: this.session, state: this.#state }] : [], current })
+  }
+
+  /** What the session's agent does, or null where that is not known. */
+  does(activity: SessionActivity | null): void {
+    const state = activity === null ? undefined : STATES[activity]
+    if (state === this.#state) return
+    this.#state = state
+    const { list, ...rest } = this.#running.get()
+    this.#running.set({ list: list.map(({ id }) => ({ id, state })), ...rest })
   }
 
   /** The chat is on show: what comes is shown as it is typed, unless `still`. Answers how to stop. */
@@ -156,6 +169,11 @@ export class SessionChats {
     let chat = this.#chats.get(key)
     if (chat === undefined) this.#chats.set(key, (chat = new SessionChat(this.#hosts(host), session)))
     return chat
+  }
+
+  /** What each session of `host` does. Also for a chat that is not on show, whose agent goes on. */
+  does(host: string, activities: ReadonlyMap<number, { readonly activity: SessionActivity | null }>): void {
+    for (const [key, chat] of this.#chats) if (key === keyOf(host, chat.session)) chat.does(activities.get(chat.session)?.activity ?? null)
   }
 
   /** Lets a session's chat go, with what was written in it. */

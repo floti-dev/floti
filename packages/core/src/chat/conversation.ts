@@ -167,6 +167,11 @@ export class Conversation implements ChannelListener<'session:conversation'> {
     this.#draw()
   }
 
+  /** Whether a block for which `test` holds has come and is not held back to be shown as typed, whether or not it is drawn. */
+  has(test: (block: ConversationBlock) => boolean): boolean {
+    return this.#blocks.slice(0, this.#blocks.length - this.#reveal.waiting).some(test)
+  }
+
   /** Draws further back: what is here first, then what the host has. */
   showEarlier(): void {
     if (this.#from > 0) {

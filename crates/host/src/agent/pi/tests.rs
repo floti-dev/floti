@@ -619,3 +619,11 @@ fn a_conversation_is_reopened_from_its_file_and_begins_again_by_its_id_where_the
     assert_eq!(launch.spec.args.last().unwrap(), "carry on");
     assert!(launch.warnings.is_empty(), "{:?}", launch.warnings);
 }
+
+#[test]
+fn enter_during_a_turn_steers_it() {
+    let dirs = TestDirs::new();
+    let input = FakePi::install(&dirs).backend().input().unwrap();
+    let keys = input.during_turn.expect("it takes a text then");
+    assert_eq!((keys.enter, keys.read_now), (b"\r".to_vec(), None));
+}

@@ -3636,6 +3636,13 @@ fn claude_code_takes_text_as_a_paste_submitted_by_enter_and_stopped_by_escape_af
     assert_eq!(input.turn_shows_within, Some(TURN_SHOWS_WITHIN));
     assert_eq!(INPUT_PAUSE, Duration::from_millis(250));
     assert_eq!(INPUT_PAUSE_RECORDED_ON, "2.1.319");
+    // In a turn, Enter puts it in Claude Code's own queue and Ctrl+X Ctrl+S
+    // has it read.
+    let keys = input.during_turn.as_ref().expect("it takes a text then");
+    assert_eq!(keys.enter, b"\r");
+    let chord = keys.read_now.as_ref().expect("the chord that has it read");
+    assert_eq!(chord.keys, [b"\x18", b"\x13"], "each by itself");
+    assert!(chord.lapses_after > Duration::from_secs(3));
     assert_eq!(
         input.paste("one\ntwo"),
         b"\x1b[200~one\ntwo\x1b[201~".to_vec()

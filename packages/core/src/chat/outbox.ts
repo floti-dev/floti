@@ -1,4 +1,4 @@
-import type { ClientMessage } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { ClientMessage, ConversationBlock } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { type Attachment, type ChannelListener, type ChatHost, MOST_PICTURES, RequestFailed, type Store } from './host'
 import type { Row } from './rows'
 import { Cell } from './store'
@@ -28,6 +28,10 @@ export interface Outgoing {
   readonly again: boolean
   /** It waits because a person typed in the session's terminal. */
   readonly behindTyping: boolean
+  /** It waits for the agent's turn alone, and can be given to the agent during it. */
+  readonly canSendNow: boolean
+  /** It was given to the agent during a turn, which reads it only after the step it is on. */
+  readonly duringTurn: boolean
   readonly cancelling: boolean
   /** Why it was refused, in the host's words. */
   readonly reason: string | null
@@ -56,6 +60,13 @@ export interface OutboxView {
 export interface CameBack {
   /** Where its text ends in the draft. */
   readonly caret: number
+}
+
+/** The conversation of the session, as the outbox reads it. */
+export interface Told {
+  readonly view: Store<{ readonly rows: readonly Row[] }>
+  /** Whether a block for which `test` holds has come, drawn or not. */
+  has(test: (block: ConversationBlock) => boolean): boolean
 }
 
 /** A message sent from here. */
@@ -123,33 +134,70 @@ export class Outbox implements ChannelListener<'session:messages'> {
   readonly #shown = new Set<number>()
   /** What each message that is asked back had when it was, until it is known whether it was taken back. */
   readonly #cancelling = new Map<number, Asked>()
+  /** Messages asked to be given now, until that is answered or the connection ends. */
+  readonly #sendingNow = new Set<number>()
+  /** Messages given to the agent during its turn, until the conversation has them or that turn has ended. */
+  readonly #duringTurn = new Set<number>()
+  /** Whether the agent is in a turn, as was last known, or null before that. */
+  #inTurn: boolean | null = null
   /** Messages there is nothing more to show of. */
   readonly #done = new Set<number>()
   /** For each message that was typed in, the last block shown at the time. */
   readonly #after = new Map<number, string | null>()
-  #last: () => string | null = () => null
+  #conversation: Told | null = null
 
   constructor(host: ChatHost, session: number) {
     this.#host = host
     this.#session = session
+    // Also while nobody looks: a turn that ends then is not taken for the next one.
+    host.sessions.subscribe(() => this.#followTurn())
+    this.#followTurn()
   }
 
   get view(): Store<OutboxView> {
     return this.#view
   }
 
-  /** Follows the host's list. `last` answers the last block shown. Answers how to stop. */
-  follow(last: () => string | null): () => void {
-    this.#last = last
+  /** Follows the host's list, and what the session's `conversation` has of it. Answers how to stop. */
+  follow(conversation: Told): () => void {
+    this.#conversation = conversation
     const following = this.#host.subscribe('session:messages', { hostSessionId: this.#session }, this)
     const stop = this.#host.sessions.subscribe(() => this.#keepReturned())
+    const stopTelling = conversation.view.subscribe(() => {
+      if (this.#duringTurn.size > 0) this.#publish()
+    })
     this.#keepReturned()
     return () => {
       following.unsubscribe()
       stop()
+      stopTelling()
       this.#listed = null
-      this.#last = () => null
+      this.#conversation = null
     }
+  }
+
+  /** Lets go what was given during a turn once that turn has ended, whether or not it was recorded. */
+  #followTurn(): void {
+    const sessions = this.#host.sessions.get()
+    if (!this.#isOnline() || sessions.current !== true) return
+    const session = sessions.list.find(({ id }) => id === this.#session)
+    const inTurn = session === undefined ? false : isInTurn(session.state)
+    if (inTurn === null) return
+    this.#inTurn = inTurn
+    if (inTurn || this.#duringTurn.size === 0) return
+    for (const id of this.#duringTurn) this.#settle(id)
+    this.#publish()
+  }
+
+  /** A message was given during the turn the agent is in. Where that has ended meanwhile, it is as any other. */
+  #given(id: number): void {
+    if (this.#inTurn !== false && !this.#done.has(id)) this.#duringTurn.add(id)
+  }
+
+  /** There is nothing more to show of a message that was given during a turn. */
+  #settle(id: number): void {
+    this.#duringTurn.delete(id)
+    this.#done.add(id)
   }
 
   /**
@@ -308,6 +356,28 @@ export class Outbox implements ChannelListener<'session:messages'> {
       .finally(() => this.#publish())
   }
 
+  /** Gives the agent one that waits for its turn during that turn. It goes on waiting where the host could not. */
+  sendNow(key: string): void {
+    const id = this.#idOf(key)
+    const item = this.#view.get().items.find((each) => each.key === key)
+    if (id === null || !item?.canSendNow) return
+    this.#sendingNow.add(id)
+    this.#publish()
+    this.#host
+      .request('session:sendNow', { hostSessionId: this.#session, messageId: id })
+      .then(
+        ({ sent }) => {
+          if (sent) this.#given(id)
+        },
+        // It still waits, for all that is known, and the host's list tells where it stands.
+        () => {}
+      )
+      .finally(() => {
+        this.#sendingNow.delete(id)
+        this.#publish()
+      })
+  }
+
   /** It is known whether a message that was asked back was taken back. */
   #answered(id: number, cancelled: boolean): void {
     const asked = this.#cancelling.get(id)
@@ -397,8 +467,8 @@ export class Outbox implements ChannelListener<'session:messages'> {
     this.#claim()
     // One that still waits on another connection was never taken back, and another client may do so from now on.
     for (const { id, state } of list) if (state === 'queued' && this.#cancelling.get(id)?.lost) this.#cancelling.delete(id)
-    // The conversation comes afresh as well, with what was typed in meanwhile.
-    for (const { id, state } of list) if (state === 'sent') this.#done.add(id)
+    // The conversation comes afresh as well, with what was typed in meanwhile, but for what the agent has yet to read.
+    for (const { id, state } of list) if (state === 'sent' && !this.#duringTurn.has(id)) this.#done.add(id)
     this.#publish()
   }
 
@@ -580,13 +650,22 @@ export class Outbox implements ChannelListener<'session:messages'> {
     })
     const mine = new Map(this.#mine.map((each) => [each.id, each]))
     const items: Outgoing[] = []
-    for (const message of listed) {
+    for (const [index, message] of listed.entries()) {
       const own = mine.get(message.id)
       if (message.state === 'queued' || own) this.#shown.add(message.id)
       // Until then it may be dropped, and sent again from here.
       if (message.state === 'sent') for (const picture of own?.pictures ?? []) picture.drop()
       if (message.state === 'cancelled' || this.#done.has(message.id) || !this.#shown.has(message.id)) continue
-      if (message.state === 'sent' && !this.#after.has(message.id)) this.#after.set(message.id, this.#last())
+      if (message.state === 'sent' && !this.#after.has(message.id)) {
+        this.#after.set(message.id, lastOf(this.#conversation?.view.get().rows ?? []))
+        // Any client may have had it given before those ahead of it.
+        if (listed.slice(0, index).some(({ state }) => state === 'queued')) this.#given(message.id)
+      }
+      if (this.#duringTurn.has(message.id) && this.#conversation?.has((block) => isSaid(block, message.text, message.at, message.pictures?.length ?? 0))) {
+        this.#settle(message.id)
+        continue
+      }
+      const cancelling = this.#cancelling.get(message.id)?.lost === false
       items.push({
         key: own?.key ?? keyOf(message.id),
         text: message.text,
@@ -597,7 +676,9 @@ export class Outbox implements ChannelListener<'session:messages'> {
         // The session is still there after a picture was gone or typing was broken off, but not after a text alone.
         again: message.state === 'dropped' && own !== undefined && own.pictures.length > 0,
         behindTyping: message.waitsFor === 'personTyped',
-        cancelling: this.#cancelling.get(message.id)?.lost === false,
+        canSendNow: message.state === 'queued' && message.canSendNow === true && !cancelling && !this.#sendingNow.has(message.id),
+        duringTurn: this.#duringTurn.has(message.id),
+        cancelling,
         reason: null,
         at: message.at,
         after: this.#after.get(message.id) ?? null
@@ -608,7 +689,7 @@ export class Outbox implements ChannelListener<'session:messages'> {
       const standing = fate === 'asked' || fate === 'taken' ? 'sending' : fate
       const again = (fate === 'unknown' || fate === 'failed') && (text !== '' || pictures.length > 0)
       const more = { pictures, pictureCount: pictures.length, unsure: false, again }
-      items.push({ key, text, ...more, standing, behindTyping: false, cancelling: false, reason, at: null, after: null })
+      items.push({ key, text, ...more, standing, behindTyping: false, canSendNow: false, duringTurn: false, cancelling: false, reason, at: null, after: null })
     }
     this.#view.set({
       draft: this.#draft,
@@ -679,21 +760,26 @@ export function lastOf(rows: readonly Row[]): string | null {
 /**
  * Those of `items` to show under `rows`. One that was typed in goes once the
  * conversation has it, or has gone on, or the next one was typed in: not every
- * text is recorded as it was sent, such as a command's.
+ * text is recorded as it was sent, such as a command's. One given during a turn
+ * stays until the outbox lets it go, as the agent goes on with its step before
+ * it reads it.
  */
 export function pending(items: readonly Outgoing[], rows: readonly Row[]): readonly Outgoing[] {
   const last = lastOf(rows)
-  const isRecorded = ({ text, at, pictureCount }: Outgoing) =>
-    rows.some(
-      (row) =>
-        row.kind === 'text' &&
-        row.block.kind === 'user' &&
-        row.block.at >= (at ?? 0) &&
-        (row.block.pictures?.length ?? 0) === pictureCount &&
-        plain(row.block.text) === plain(text)
-    )
-  const newest = items.findLast(({ standing }) => standing === 'sent')
-  return items.filter((item) => item.standing !== 'sent' || (item === newest && item.after === last && !isRecorded(item)))
+  const isRecorded = ({ text, at, pictureCount }: Outgoing) => rows.some((row) => row.kind === 'text' && isSaid(row.block, text, at ?? 0, pictureCount))
+  const newest = items.findLast(({ standing, duringTurn }) => standing === 'sent' && !duringTurn)
+  const isWaitedFor = (item: Outgoing) => item.duringTurn || (item === newest && item.after === last)
+  return items.filter((item) => item.standing !== 'sent' || (isWaitedFor(item) && !isRecorded(item)))
+}
+
+/** Whether `block` is a message of the user's, as it was sent at `at` or later. */
+const isSaid = (block: ConversationBlock, text: string, at: number, pictureCount: number) =>
+  block.kind === 'user' && block.at >= at && (block.pictures?.length ?? 0) === pictureCount && plain(block.text) === plain(text)
+
+/** Whether an agent whose session's state is `state` is in a turn, or null where that is not known. */
+function isInTurn(state: string | undefined): boolean | null {
+  if (state === 'working' || state === 'waiting') return true
+  return state === 'idle' || state === 'pending' || state === 'error' ? false : null
 }
 
 const plain = (text: string) => text.replaceAll(/\r\n?/g, '\n').trim()

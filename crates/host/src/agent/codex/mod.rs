@@ -746,10 +746,12 @@ impl AgentBackend for CodexBackend {
 
     /// A bracketed paste, submitted by Enter (CR) after [`INPUT_PAUSE`], and
     /// stopped by Escape, which ends a turn as an interrupt; its prompts are
-    /// answered by [`PROMPT_KEYS`].
+    /// answered by [`PROMPT_KEYS`]. Enter during a turn steers it: the message
+    /// joins the turn after the running tool call.
     fn input(&self) -> Option<AgentInput> {
         Some(
             AgentInput::bracketed(b"\r", Some(b"\x1b"), INPUT_PAUSE, TURN_SHOWS_WITHIN)
+                .during_a_turn(b"\r", None)
                 .with_commands('/')
                 .taking_pictures(PictureInput::Pasted {
                     pause: PICTURE_PAUSE,

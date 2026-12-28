@@ -34,11 +34,12 @@ use floti_protocol::channels::sessions::{
     ConversationSnapshot, ConversationState, EditChange, EffortLevel, EnqueueMessageRequest,
     FileEdit, HistoryRefresh, HistoryResume, HostSessionKey, LaunchChoices, LaunchSessionRequest,
     LaunchedSession, MessageWait, PromptAnswer, RenameSessionRequest, ResumeSessionRequest,
-    SessionActivity, SessionActivityState, SessionAnswerPrompt, SessionCancelQueued, SessionClose,
-    SessionConversation, SessionEnqueue, SessionFocus, SessionFocusRequest, SessionInterrupt,
-    SessionInterruptRequest, SessionLastLines, SessionLastLinesRequest, SessionLaunch, SessionList,
-    SessionMessages, SessionPicture, SessionPictureRequest, SessionRename, SessionSetNotify,
-    SessionTasks, SetNotifyRequest, TodoItem, TodoState, ToolState,
+    SendNowRequest, SessionActivity, SessionActivityState, SessionAnswerPrompt,
+    SessionCancelQueued, SessionClose, SessionConversation, SessionEnqueue, SessionFocus,
+    SessionFocusRequest, SessionInterrupt, SessionInterruptRequest, SessionLastLines,
+    SessionLastLinesRequest, SessionLaunch, SessionList, SessionMessages, SessionPicture,
+    SessionPictureRequest, SessionRename, SessionSendNow, SessionSetNotify, SessionTasks,
+    SetNotifyRequest, TodoItem, TodoState, ToolState,
 };
 use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
 use floti_protocol::noise::KeyPair;
@@ -646,6 +647,18 @@ impl Reader {
             assert_eq!(received.received_bytes, (offset + body.len()) as u64);
         }
         Ok(())
+    }
+
+    /// Asks for message `message_id` to be given now: whether it was typed.
+    async fn send_now(&mut self, message_id: u64) -> bool {
+        self.client
+            .request::<SessionSendNow>(&SendNowRequest {
+                host_session_id: self.session.host_session_id,
+                message_id,
+            })
+            .await
+            .expect("the ask is answered")
+            .sent
     }
 
     async fn cancel(&mut self, message_id: u64) -> bool {
@@ -1634,6 +1647,90 @@ pub async fn conversation_followed_and_messages_queued<S: Subject>() {
             "{text:?} was typed: {:?}",
             run.prompts
         );
+    }
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// One queued message is given to the agent during the turn it waits for,
+/// before the one ahead of it, which stays in its place. It is entered once,
+/// and told once in the conversation. An agent that takes none then says so of
+/// no message, and is given it after the turn.
+pub async fn message_given_during_a_turn<S: Subject>() {
+    let world = World::<S>::new();
+    let read = world.backend().live_conversations().is_some();
+    let host = world.host().await;
+    let session = world
+        .launch(world.launch_request(
+            &world.project("given now"),
+            "given now",
+            RULED,
+            PermissionMode::BypassPermissions,
+        ))
+        .await;
+    let mut reader = Reader::follow(&world, &session).await;
+    let turn = reader.enqueue("/busy hold").await;
+    reader.stands(turn, ClientMessageState::Sent).await;
+    let ahead = reader.enqueue("ahead of it").await;
+    let now = reader.enqueue("read this now").await;
+    assert_eq!(
+        reader.stands(now, ClientMessageState::Queued).await,
+        Some(MessageWait::Working)
+    );
+    let input = world.backend().input().expect("it takes typed turns");
+    let Some(keys) = input.during_turn else {
+        assert!(!reader.send_now(now).await);
+        assert!(reader.messages.iter().all(|message| !message.can_send_now));
+        host.stop(HostStopReason::Stop).await;
+        return;
+    };
+    reader
+        .until("both to say that they can be sent now", |reader| {
+            let can = |id| {
+                let mut messages = reader.messages.iter();
+                messages.any(|message| message.id == id && message.can_send_now)
+            };
+            (can(ahead) && can(now)).then_some(())
+        })
+        .await;
+
+    assert!(reader.send_now(now).await);
+    reader.stands(now, ClientMessageState::Sent).await;
+    let entered = |run: &Run| run.queued.iter().any(|line| is_line(line, "read this now"));
+    let joined = |run: &Run| run.joined.iter().any(|line| is_line(line, "read this now"));
+    world
+        .until("the message to reach the turn", &session, |run| {
+            (entered(run) && (keys.read_now.is_none() || joined(run))).then_some(())
+        })
+        .await;
+    assert!(!reader.send_now(now).await, "typed already");
+    reader.stands(ahead, ClientMessageState::Queued).await;
+
+    world.press(&session, "/idle\r").await;
+    reader.stands(ahead, ClientMessageState::Sent).await;
+    let run = world
+        .until("the one ahead to be a turn", &session, |run| {
+            run.prompts
+                .iter()
+                .any(|prompt| is_line(prompt, "ahead of it"))
+                .then(|| run.clone())
+        })
+        .await;
+    assert!(joined(&run), "{:?}", run.joined);
+    assert_eq!(run.joined.len(), 1);
+    let given: Vec<&str> = run
+        .received
+        .iter()
+        .map(|line| line.trim())
+        .skip_while(|line| *line != "/busy hold")
+        .filter(|line| !line.starts_with('/'))
+        .collect();
+    assert_eq!(given, ["read this now", "ahead of it"], "each entered once");
+    if read {
+        reader.said("ahead of it").await;
+        let told = reader.conversation.blocks.iter().filter(|block| {
+            matches!(&block.body, BlockBody::User { text } if text.trim() == "read this now")
+        });
+        assert_eq!(told.count(), 1);
     }
     host.stop(HostStopReason::Stop).await;
 }

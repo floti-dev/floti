@@ -297,12 +297,14 @@ impl SessionsWorld for World {
 
     fn send(&self, sender: u64, request: SendPeer) -> SendFuture<'_> {
         let session = request.session;
-        lock(&self.sent).push((sender, request));
+        lock(&self.sent).push((sender, request.clone()));
         Box::pin(async move {
             Ok(PeerSent {
                 session,
                 name: "alpha".into(),
-                state: PeerState::Delivered,
+                state: PeerState::Delivered {
+                    during_turn: request.now,
+                },
             })
         })
     }
@@ -685,6 +687,15 @@ async fn sessions_send_sends_as_the_tokens_session_to_the_number_asked_and_waits
     )
     .await;
     assert!(!failed);
+    let (failed, text) = ask(
+        &tools,
+        Some(9),
+        SESSIONS_SEND,
+        json!({ "session": 7, "text": "stop there", "now": true }),
+    )
+    .await;
+    assert!(!failed, "{text}");
+    assert!(text.contains("during its turn in progress"), "{text}");
     assert_eq!(
         *lock(&world.sent),
         vec![
@@ -693,6 +704,7 @@ async fn sessions_send_sends_as_the_tokens_session_to_the_number_asked_and_waits
                 SendPeer {
                     session: 7,
                     text: "the launcher work is merged".into(),
+                    now: false,
                     patience: None,
                 }
             ),
@@ -701,9 +713,19 @@ async fn sessions_send_sends_as_the_tokens_session_to_the_number_asked_and_waits
                 SendPeer {
                     session: 7,
                     text: "and wait".into(),
+                    now: false,
                     // An agent that cannot wait in the background is held up
                     // only briefly.
                     patience: Some(SHORT_PATIENCE),
+                }
+            ),
+            (
+                9,
+                SendPeer {
+                    session: 7,
+                    text: "stop there".into(),
+                    now: true,
+                    patience: None,
                 }
             ),
         ]
@@ -724,6 +746,10 @@ async fn sessions_send_refuses_a_missing_number_or_text_and_a_token_with_no_sess
         (json!({ "session": -7, "text": "hello" }), "session number"),
         (json!({ "session": 7 }), "Give the text"),
         (json!({ "session": 7, "text": 5 }), "Give the text"),
+        (
+            json!({ "session": 7, "text": "hello", "now": "yes" }),
+            "now is true or false",
+        ),
     ] {
         let (failed, text) = ask(&tools, Some(9), SESSIONS_SEND, arguments).await;
         assert!(failed && text.contains(says), "{text}");
@@ -1066,6 +1092,9 @@ async fn a_queued_message_is_taken_back_by_its_number() {
     let (failed, _) = ask(&tools, Some(9), SESSIONS_SEND, both).await;
     let (unread, _) = ask(&tools, Some(9), SESSIONS_SEND, cancel(json!("last"))).await;
     assert!(failed && unread);
+    let now = json!({ "session": 7, "cancel": 31, "now": true });
+    let (failed, text) = ask(&tools, Some(9), SESSIONS_SEND, now).await;
+    assert!(failed && text.contains("not with cancel"), "{text}");
     assert!(lock(&world.sent).is_empty());
     assert_eq!(
         *lock(&world.done),

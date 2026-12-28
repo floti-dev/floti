@@ -84,6 +84,7 @@ const DECLARED: &[(&str, ChannelKind, Option<Capability>)] = &[
     ("session:picture", REQUEST, Some(Capability::Terminal)),
     ("session:enqueue", REQUEST, Some(Capability::Terminal)),
     ("session:cancelQueued", REQUEST, Some(Capability::Terminal)),
+    ("session:sendNow", REQUEST, Some(Capability::Terminal)),
     ("session:messages", STATE, None),
     ("session:tasks", STATE, None),
     ("profile:list", REQUEST, None),

@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 41 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 42 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -1411,7 +1411,13 @@ pictures?: Array<string>,
  * it is typed. Only ever true of one that is `dropped`, and left out when
  * it is not. Added in 4.19.
  */
-unsure?: boolean, };
+unsure?: boolean, 
+/**
+ * `session:sendNow` can give it to the agent now: it waits only for the
+ * agent's turn to end, and the agent takes a message during one. Left out
+ * when it cannot, and by a host before protocol 4.42.
+ */
+canSendNow?: boolean, };
 
 /**
  * Where a client's message stands.
@@ -4920,6 +4926,15 @@ available: boolean, secrets: Array<SecretInfo>,
  */
 notice?: string, };
 
+export type SendNowRequest = { hostSessionId: number, messageId: number, };
+
+export type SentNow = { 
+/**
+ * Whether the text was typed. False for one that waits on, one that no
+ * longer waited, and an id that is no client's message to this session.
+ */
+sent: boolean, };
+
 export type SessionActivation = { id: number, };
 
 /**
@@ -6618,6 +6633,7 @@ export interface RequestChannels {
   "session:resize": { request: SessionResizeRequest; response: null; capability: "terminal" };
   "session:restorable": { request: null; response: RestoreOffer | null; capability: null };
   "session:restore": { request: RestoreSessionsRequest; response: RestoreSessionsResult; capability: null };
+  "session:sendNow": { request: SendNowRequest; response: SentNow; capability: "terminal" };
   "session:setNotify": { request: SetNotifyRequest; response: SessionRecord; capability: null };
   "session:size": { request: SessionSizeRequest; response: SessionSizeResult; capability: null };
   "session:start": { request: StartSessionRequest; response: SessionRecord; capability: null };
@@ -6886,6 +6902,7 @@ export const CHANNELS = [
   { name: "session:resize", kind: "request", capability: "terminal" },
   { name: "session:restorable", kind: "request", capability: null },
   { name: "session:restore", kind: "request", capability: null },
+  { name: "session:sendNow", kind: "request", capability: "terminal" },
   { name: "session:setNotify", kind: "request", capability: null },
   { name: "session:size", kind: "request", capability: null },
   { name: "session:start", kind: "request", capability: null },

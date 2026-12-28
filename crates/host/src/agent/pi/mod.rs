@@ -813,15 +813,16 @@ impl AgentBackend for PiBackend {
     }
 
     /// A bracketed paste, submitted by Enter (CR) after [`INPUT_PAUSE`], and
-    /// stopped by Escape. Escape puts what was entered during the turn, and
-    /// not taken yet, back into Pi's editor, where the next text joins it:
-    /// only a person enters anything then, as Floti waits for the turn's end,
-    /// and it is left to them. Ctrl+C would clear it, and quits Pi when
+    /// stopped by Escape. Enter during a turn steers it: the message joins the
+    /// turn after the current response and its tool calls. Escape puts what was
+    /// entered during the turn, and not taken yet, back into Pi's editor, where
+    /// the next text joins it, and it is left to the person there. Ctrl+C would clear it, and quits Pi when
     /// pressed twice in half a second, so it is never sent. A picture is a
     /// path in the message, which Pi opens with its `read` tool.
     fn input(&self) -> Option<AgentInput> {
         Some(
             AgentInput::bracketed(b"\r", Some(b"\x1b"), INPUT_PAUSE, TURN_SHOWS_WITHIN)
+                .during_a_turn(b"\r", None)
                 .with_commands('/')
                 .taking_pictures(PictureInput::Named)
                 .answering(Some(&PROMPT_KEYS)),

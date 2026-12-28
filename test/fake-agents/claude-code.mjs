@@ -84,7 +84,8 @@
 // running turn on Escape. A CR that arrives in the same read as a paste's end
 // is part of the paste, so a host that wants the paste submitted presses CR in
 // a read of its own after a pause. Text submitted while a turn runs is queued
-// and taken as the next turn once that one ends. The run log records each
+// and taken as the next turn once that one ends, or read at once, during the
+// turn, on Ctrl+X Ctrl+S. The run log records each
 // (`pastes`, `submitKeys`, `prompts`, `queued`, `interrupts`; `common.mjs`).
 // A paste that is a picture's path alone attaches the picture.
 // It reports idle only once it reads what is typed, raw, as the real CLI
@@ -1089,8 +1090,8 @@ function writeKey() {
 
 const pictures = new PastedPictures()
 
-/** A prompt's row: its text, and the pictures pasted into it as parts after it. */
-function recordPrompt(text) {
+/** A prompt's row: its text, and the pictures pasted into it as parts after it. One read during a turn is an attachment. */
+function recordPrompt(text, { queued = false } = {}) {
   const timestamp = Date.now()
   mkdirSync(configDir, { recursive: true })
   appendFileSync(
@@ -1100,8 +1101,24 @@ function recordPrompt(text) {
   const attached = pictures
     .in(text)
     .map(({ type, data }) => ({ type: 'image', source: { type: 'base64', media_type: type, data } }))
-  recordRow('user', attached.length === 0 ? text : [{ type: 'text', text }, ...attached])
+  const content = attached.length === 0 ? text : [{ type: 'text', text }, ...attached]
+  if (queued) recordQueued(content)
+  else recordRow('user', content)
   recordRow('assistant', [{ type: 'text', text: `You said: ${text}` }])
+}
+
+/** The row of a message the CLI took from its own queue during a turn. */
+function recordQueued(prompt) {
+  const row = {
+    type: 'attachment',
+    uuid: randomUUID(),
+    sessionId,
+    cwd,
+    timestamp: new Date().toISOString(),
+    attachment: { type: 'queued_command', prompt, commandMode: 'prompt', origin: { kind: 'human' }, source_uuid: randomUUID() }
+  }
+  mkdirSync(dirname(transcriptFile), { recursive: true })
+  appendFileSync(transcriptFile, JSON.stringify(row) + '\n')
 }
 
 /** `/compact`: what the transcript says of a compaction. */
@@ -1316,6 +1333,18 @@ function endTurn(turn, text) {
 /** Takes the lines typed during a turn as turns, one at a time, once idle. */
 function drainQueue() {
   while (queuedLines.length > 0 && !asking && working === 0) run(queuedLines.shift())
+}
+
+/** Ctrl+X Ctrl+S in a turn: what is queued is read now, and the turn goes on. With nothing queued it does nothing. */
+function readQueuedNow() {
+  if (working === 0) return
+  for (const line of queuedLines.splice(0)) {
+    log.joined.push(line)
+    log.prompts.push(line)
+    saveLog()
+    recordPrompt(line, { queued: true })
+    answer(`You said: ${line}`)
+  }
 }
 
 function answer(text) {
@@ -1942,7 +1971,12 @@ function onPaste(text, withSubmit) {
   drawPrompt()
 }
 
+/** Whether the last key was Ctrl+X, the first of a chord. */
+let chord = false
+
 function onKey(key) {
+  const chorded = chord
+  chord = key === '\x18'
   if (asking) {
     if (!['y', 'n', '\r', '\x1b'].includes(key)) return
     const yes = key === 'y' || key === '\r'
@@ -1969,6 +2003,7 @@ function onKey(key) {
     return out('\r\n  Press Ctrl-C again to exit\r\n> ')
   }
   if (key === '\x04' && buffer === '') return exit(0)
+  if (key === '\x13' && chorded) return readQueuedNow()
   if (key === '\r' || key === '\n') {
     const line = buffer
     buffer = ''

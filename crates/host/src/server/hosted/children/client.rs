@@ -27,10 +27,16 @@
 //! The session it was sent to is never given it again, whatever became of the
 //! first, whose id is the answer.
 //!
+//! **Given during the turn it waits for.** The user may have one that waits
+//! only for the turn to end typed at once (`session:sendNow`,
+//! [`super::send`]), where the agent takes a message then. The list says
+//! which these are.
+//!
 //! **Taken back only while it waits.** A cancel takes its turn with the
 //! typing of the recipient's messages, so a text is either never typed or
 //! was typed whole. The pictures of one taken back are removed.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -41,8 +47,9 @@ use floti_protocol::channels::sessions::{
 };
 use tokio::sync::watch;
 
+use super::off_runtime;
 use super::pictures::{self, Sent};
-use super::queue::{self, FromClient, Hold, Outcome, Queued};
+use super::queue::{self, FromClient, Hold, Outcome};
 use super::send::NO_STOP_KEY;
 use crate::agent::live::LaunchedWith;
 use crate::agent::transcript::parse_instant;
@@ -268,6 +275,41 @@ impl Hosted {
         Ok(true)
     }
 
+    /// Gives message `message`, a client's to session `session`, to its agent
+    /// during the turn it waits for, whatever waits before it. One whose turn
+    /// has ended goes the ordinary way. Whether it was typed.
+    ///
+    /// # Errors
+    ///
+    /// A sentence when the queue cannot be read.
+    pub(crate) async fn send_now_from_client(
+        self: &Arc<Self>,
+        session: u64,
+        message: u64,
+    ) -> Result<bool, String> {
+        let (Some(id), Ok(message)) = (session_id(session), i64::try_from(message)) else {
+            return Ok(false);
+        };
+        let turn = self.children.typing_lock(id);
+        let _one_at_a_time = turn.lock().await;
+        let hosted = Arc::clone(self);
+        let waits = off_runtime(move || {
+            queue::from_clients(&hosted.ledger.store(), id)
+                .map(|listed| {
+                    listed
+                        .iter()
+                        .any(|sent| sent.id == message && sent.outcome == Outcome::Waiting)
+                })
+                .map_err(|err| err.to_string())
+        })
+        .await?;
+        if !waits {
+            return Ok(false);
+        }
+        let delivery = self.give_now_locked(id, message, None).await;
+        Ok(delivery.delivered.contains(&message))
+    }
+
     /// The texts clients queued for session `session`, oldest first: every
     /// one that waits and the latest of the others.
     ///
@@ -280,17 +322,19 @@ impl Hosted {
             let store = self.ledger.store();
             queue::from_clients(&store, id).map_err(|err| err.to_string())?
         };
-        let held = if listed
+        let waits = listed
             .iter()
-            .any(|message| message.outcome == Outcome::Waiting)
-        {
-            self.held_now(id)
-        } else {
-            None
-        };
+            .any(|message| message.outcome == Outcome::Waiting);
+        let (held, now) = waits
+            .then(|| self.standing_now(id))
+            .flatten()
+            .unwrap_or_default();
         Ok(listed
             .into_iter()
-            .map(|message| told(message, held))
+            .map(|message| {
+                let now = now.contains(&message.id);
+                told(message, held, now)
+            })
             .collect())
     }
 
@@ -300,13 +344,20 @@ impl Hosted {
     }
 
     /// Why the first message that waits for session `id` cannot be typed now,
-    /// if it cannot: those behind it wait for that too.
-    fn held_now(&self, id: SessionId) -> Option<Hold> {
+    /// if it cannot: those behind it wait for that too. And those that could
+    /// be given during the turn.
+    fn standing_now(&self, id: SessionId) -> Option<(Option<Hold>, HashSet<i64>)> {
         let waiting = queue::waiting(&self.ledger.store(), id).ok()?;
-        let first: Queued = waiting.into_iter().next()?;
+        let first = waiting.first()?;
         let recipient = self.recipient_of(id)?;
         let moment = self.moment_of(id, &recipient, first.typed_until);
-        queue::hold(&moment, first.interrupt)
+        let held = queue::hold(&moment, first.interrupt);
+        let now = waiting
+            .iter()
+            .filter(|message| self.now_keys(id, &recipient, message).is_some())
+            .map(|message| message.id)
+            .collect();
+        Some((held, now))
     }
 }
 
@@ -367,9 +418,10 @@ pub(super) fn unknown(session: u64) -> String {
 }
 
 /// `message` as its client is told it, in a session that holds its messages
-/// for `held`. One that waits though the session could take a turn is behind
-/// another, or being typed.
-fn told(message: FromClient, held: Option<Hold>) -> ClientMessage {
+/// for `held`, and could be given this one during its turn where `now`. One
+/// that waits though the session could take a turn is behind another, or being
+/// typed.
+fn told(message: FromClient, held: Option<Hold>, now: bool) -> ClientMessage {
     let state = match message.outcome {
         Outcome::Waiting => ClientMessageState::Queued,
         Outcome::Delivered => ClientMessageState::Sent,
@@ -393,6 +445,7 @@ fn told(message: FromClient, held: Option<Hold>) -> ClientMessage {
             .map(|picture| picture.id)
             .collect(),
         unsure: message.outcome == Outcome::BrokenOff,
+        can_send_now: now && state == ClientMessageState::Queued,
     }
 }
 
@@ -481,7 +534,9 @@ mod tests {
                     }],
                 },
                 held,
+                true,
             );
+            assert_eq!(told.can_send_now, outcome == Outcome::Waiting);
             assert_eq!((told.id, told.at), (7, 1_791_536_000_000));
             assert_eq!(told.pictures, ["one"]);
             assert_eq!(told.unsure, outcome == Outcome::BrokenOff);

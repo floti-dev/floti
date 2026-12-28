@@ -112,7 +112,9 @@
 // Its input: bracketed paste, submitted by CR, its stop key Escape (which
 // declines what it asks or interrupts a running turn). Ctrl+C once arms its
 // exit and twice exits. A pasted path is text and attaches nothing, as 1.6.3
-// was measured. `@` begins a file mention and opens a completion menu, which a
+// was measured. In a turn Enter keeps the text until the turn ends and Alt+M
+// gives it to the turn, after its running step; `queuedMessages` as
+// `send-immediately` in its settings swaps the two. `@` begins a file mention and opens a completion menu, which a
 // space or a line break closes; Enter in it picks the entry and sends nothing.
 //
 // Commands typed at its prompt, as the other fakes have them:
@@ -913,6 +915,8 @@ let buffer = ''
 let question = null
 const runningTurns = []
 const queuedLines = []
+/** What was entered for the turn in progress, which it reads after its running step. */
+const steers = []
 let toolTurn = false
 let done = false
 let armedExit = false
@@ -963,9 +967,34 @@ function endTurn(running, text, { interrupted = false } = {}) {
   runningTurns.splice(at, 1)
   if (running.timer !== null) clearTimeout(running.timer)
   recordStep('PLANNER_RESPONSE', interrupted ? 'CANCELED' : 'DONE', interrupted ? 'Working on' : text)
-  if (runningTurns.length === 0) turnEnded({ interrupted, review: running.review })
+  if (runningTurns.length === 0) {
+    if (interrupted) queuedLines.unshift(...steers.splice(0))
+    else takeSteers()
+    turnEnded({ interrupted, review: running.review })
+  }
   answer(text)
   drainQueue()
+}
+
+/** The turn reads what was entered for it, before it ends. */
+function takeSteers() {
+  for (const line of steers.splice(0)) {
+    log.joined.push(line)
+    log.prompts.push(line)
+    saveLog()
+    recordStep('USER_INPUT', 'DONE', wrapped(line))
+    recordStep('PLANNER_RESPONSE', 'DONE', `Noted: ${line}`)
+    answer(`Noted: ${line}`)
+  }
+}
+
+/** Whether the user has set Enter to give the turn in progress what is entered. */
+function entersAtOnce() {
+  try {
+    return JSON.parse(readFileSync(join(state, 'settings.json'), 'utf8')).queuedMessages === 'send-immediately'
+  } catch {
+    return false
+  }
 }
 
 function drainQueue() {
@@ -976,7 +1005,9 @@ function submit(line, key) {
   log.received.push(line)
   log.submitKeys.push(key)
   if (busy() && !/^\/idle\b/.test(line.trim())) {
-    queuedLines.push(line)
+    const joins = entersAtOnce() === (key === '\r') && !line.trim().startsWith('/')
+    if (joins) steers.push(line)
+    else queuedLines.push(line)
     log.queued.push(line)
     saveLog()
     return
@@ -1022,6 +1053,7 @@ function useTool({ line, call, entry, perform, settle }) {
         runHook('PostToolUse', { stepIdx, toolCall, error: '', result: String(result?.text ?? 'Done.') })
         recordStep('GENERIC', 'DONE', String(result?.text ?? 'Done.'))
       }
+      takeSteers()
       toolTurn = false
       turnEnded()
       settle(outcome, result)
@@ -1380,6 +1412,14 @@ function onKey(key) {
   }
 }
 
+/** Alt+M enters the text as Enter does, but for what a turn in progress does with it. */
+function onSequence(sequence) {
+  if (sequence !== '\x1bm' || question !== null) return
+  const line = buffer
+  buffer = ''
+  submit(line, sequence)
+}
+
 /** Starts its TUI: the opening prompt, if any, as the first turn. */
 function start() {
   out(`Antigravity CLI ${VERSION} (fake)\r\n  ${cwd}\r\n\r\n`)
@@ -1412,7 +1452,7 @@ holdPresence()
 
 if (process.stdin.isTTY) process.stdin.setRawMode(true)
 process.stdin.setEncoding('utf8')
-const input = new InputReader({ submitKey: '\r', stopKey: '\x1b', onKey, onPaste, onStop })
+const input = new InputReader({ submitKey: '\r', stopKey: '\x1b', onKey, onPaste, onStop, onSequence })
 
 /** Whether its onboarding record says onboarding is finished. */
 function onboarded() {
