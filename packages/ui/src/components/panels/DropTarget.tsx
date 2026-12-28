@@ -40,6 +40,8 @@ export interface DropTargetProps {
   does: 'open' | 'move'
   /** There is nothing here yet, so it takes the whole place and not a side of it. */
   empty?: boolean | undefined
+  /** What a drop does in a place that is no panel's, instead of where it lands: its words alone, on one line. */
+  says?: string | undefined
   /** Whether a drop at an edge would change anything. One the panel is too small to share is refused already. */
   allows?: ((edge: PaneEdge) => boolean) | undefined
   /** On the panel's header it becomes a tab there. */
@@ -49,7 +51,7 @@ export interface DropTargetProps {
 }
 
 /** Where a dragged panel or session will land on the panel this covers. */
-export function DropTarget({ active, does, empty = false, allows = () => true, joins = false, onDrop }: DropTargetProps): JSX.Element {
+export function DropTarget({ active, does, empty = false, says, allows = () => true, joins = false, onDrop }: DropTargetProps): JSX.Element {
   const [landing, setLanding] = useState<Landing | null>(null)
   /** Whether it can be shared side by side and one over the other: measured as a drag comes in, not on each move. */
   const fits = useRef({ beside: true, over: true })
@@ -106,14 +108,14 @@ export function DropTarget({ active, does, empty = false, allows = () => true, j
             className={cn(
               'pointer-events-none absolute flex flex-col items-center justify-center gap-3 overflow-hidden border-accent bg-surface-raised p-3 text-center text-strong text-fg transition-[top,right,bottom,left] duration-100 ease-out motion-reduce:transition-none',
               PREVIEW[shown],
-              shown === 'tab' && 'flex-row p-0'
+              (shown === 'tab' || says !== undefined) && 'flex-row p-0'
             )}
             style={shown === 'tab' ? { height: header } : undefined}
           >
-            {shown !== 'tab' && (
+            {shown !== 'tab' && says === undefined && (
               <SplitIcon width={28} height={28} strokeWidth={1.1} className={cn('shrink-0', (shown === 'top' || shown === 'bottom') && 'rotate-90')} />
             )}
-            {WORDS[does][shown]}
+            {says ?? WORDS[does][shown]}
           </div>
         )}
       </div>

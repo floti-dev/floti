@@ -18,6 +18,7 @@ import {
   placePanel,
   placeTab,
   resizePanels,
+  setAside,
   sessionRef,
   tabsOf,
   zoomPanel,
@@ -118,6 +119,8 @@ describe('a step on panels', () => {
     ['sizes one', { do: 'size', panel: 'session:1', width: 0.7 }, (now) => resizePanels(now, [], [0.7, 0.3])],
     ['zooms the one in focus', { do: 'zoom', panel: 'session:1' }, (now) => zoomPanel(now, 'session:1')],
     ['ends a zoom', { do: 'unzoom' }, (now) => zoomPanel(now, 'session:1'), zoomPanel(ONE, 'session:1')],
+    ['minimizes one', { do: 'minimize', panel: main }, (now) => setAside(now, main)],
+    ['restores one', { do: 'restore', panel: main }, (now) => focusPanel(focusPanel(now, main), 'session:1'), setAside(ONE, main)],
     ['gives one a window', { do: 'float', panel: main }, (now) => floatPanel(now, main)],
     ['docks one', { do: 'dock', panel: main }, (now) => dockPanel(now, main), floatPanel(ONE, main)],
     ['keeps one', { do: 'keep', panel: notes }, (now) => keepPanel(now, notes)],
@@ -135,6 +138,14 @@ describe('a step on panels', () => {
     expect(seen(now)).toEqual(seen(users(from)))
     expect(seen(now)).not.toEqual(seen(from))
     expect(focusOf(now)).toBe('session:1')
+  })
+
+  it('minimizes neither the only panel, nor the one the user is in, and restores only what is minimized', () => {
+    expect(planned([{ do: 'minimize', panel: 'session:1' }], HERE)).toContain('it would lose it')
+    expect(planned([{ do: 'minimize', panel: 'session:1' }], withOne(arrangementOf(sessionRef(1))))).toContain('the only panel')
+    expect(planned([{ do: 'restore', panel: main }], HERE)).toContain('is not minimized')
+    expect(planned([{ do: 'zoom', panel: main }], withOne(setAside(ONE, main)))).toContain('restore it first')
+    expect(done([{ do: 'minimize', panel: main }], withOne(setAside(ONE, main))).said).toEqual([])
   })
 
   it('sizes a panel in a stack by its share of the whole room', () => {

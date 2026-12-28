@@ -12,12 +12,14 @@ export interface PanelKeysHelpProps {
   layer: MenuLayerPort | null
   /** It is for a panel in a window of its own. */
   inWindow?: boolean | undefined
+  /** The pixels at the bottom that the strip of the minimized panels takes. */
+  strip?: number | undefined
   /** It has several tabs. */
   tabs?: boolean | undefined
 }
 
 /** The list of the panels' keys, for who waits after the first one. Mounted while the next key is the panels'. */
-export function PanelKeysHelp({ panelKey, panel, layer, inWindow, tabs }: PanelKeysHelpProps): JSX.Element | null {
+export function PanelKeysHelp({ panelKey, panel, layer, inWindow, strip = 0, tabs }: PanelKeysHelpProps): JSX.Element | null {
   const [isDue, setIsDue] = useState(false)
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -32,7 +34,7 @@ export function PanelKeysHelp({ panelKey, panel, layer, inWindow, tabs }: PanelK
   }, [isDue, layer, panelKey, panel, inWindow, tabs])
   if (!isDue) return null
   return (
-    <div className="pointer-events-none absolute right-3 bottom-2 z-40">
+    <div className="pointer-events-none absolute right-3 z-40" style={{ bottom: strip + 8 }}>
       <PanelKeyList listRef={list} panelKey={panelKey} panel={panel} inWindow={inWindow} tabs={tabs} />
     </div>
   )

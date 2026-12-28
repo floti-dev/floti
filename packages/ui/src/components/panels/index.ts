@@ -8,6 +8,7 @@ export type { EndedSession } from './groupWords'
 export { PageHeader, type PageHeaderProps } from './PageHeader'
 export { PanelHeader, PanelWindowHeader, type PanelAction, type PanelHeaderProps, type PanelWindowHeaderProps, type PanelModes, type PanelTrail, type PanelPopup } from './PanelHeader'
 export type { PanelTab, PanelTabRow } from './PanelTabs'
+export { PanelStrip, type PanelStripProps, type StripPanel } from './PanelStrip'
 export { PanelKeyList, type PanelKeyListProps } from './PanelKeyList'
 export { OpenPicker, type OpenPickerProps, type PickerItem, type PickerSection } from './OpenPicker'
 export { Switcher, type SwitcherPanel, type SwitcherProps, type SwitcherTile } from './Switcher'
@@ -22,7 +23,6 @@ export type {
   CapsuleRequest,
   Landing,
   PageCapsule,
-  PanelCapsule,
   PanelIcon,
   PanelState,
   PanelSubject

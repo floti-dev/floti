@@ -136,7 +136,7 @@
     },
     {
       "name": "desktop_arrange",
-      "description": "Changes the user's groups and panels: the steps in order, all or none. The user gets a toast with one Undo. Steps by do: group_make (name, sessions), group_rename (group, name), group_remove (group), group_order (groups), group_add and group_take_out (group, sessions); open (one of file, address, artifact, terminal, plugin, or panel \"session:12\"; beside, side, or into), move (panel; side, beside, or into), size (panel, width, height), zoom, float, dock, keep and close (panel), unzoom; back and forward (panel) to what the panel showed before, which desktop_panels counts; show (session, group or panel). Panel steps are about your own session's panels unless session or group names others. Without beside, side is that of the whole room; into makes it a tab. A tab in front takes the others along unless alone. close and group_remove end nothing. Use show only when the user asked to be taken there: no other step changes what they look at.",
+      "description": "Changes the user's groups and panels: the steps in order, all or none. The user gets a toast with one Undo. Steps by do: group_make (name, sessions), group_rename (group, name), group_remove (group), group_order (groups), group_add and group_take_out (group, sessions); open (one of file, address, artifact, terminal, plugin, or panel \"session:12\"; beside, side, or into), move (panel; side, beside, or into), size (panel, width, height), zoom, minimize (to the strip along the bottom, where it runs on), restore, float, dock, keep and close (panel), unzoom; back and forward (panel) to what the panel showed before, which desktop_panels counts; show (session, group or panel). Panel steps are about your own session's panels unless session or group names others. Without beside, side is that of the whole room; into makes it a tab. A tab in front takes the others along unless alone. close and group_remove end nothing. Use show only when the user asked to be taken there: no other step changes what they look at.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -148,7 +148,7 @@
               "type": "object",
               "properties": {
                 "do": {
-                  "enum": ["group_make", "group_rename", "group_remove", "group_order", "group_add", "group_take_out", "open", "move", "size", "zoom", "unzoom", "float", "dock", "keep", "back", "forward", "close", "show"]
+                  "enum": ["group_make", "group_rename", "group_remove", "group_order", "group_add", "group_take_out", "open", "move", "size", "zoom", "unzoom", "minimize", "restore", "float", "dock", "keep", "back", "forward", "close", "show"]
                 },
                 "ref": { "type": "string", "description": "Your name for the group or panel made, for later steps" },
                 "group": { "type": "string", "description": "Id or ref" },

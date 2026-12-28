@@ -42,13 +42,11 @@ const props = (more: Partial<SessionPanelProps> = {}): SessionPanelProps => ({
     onOffered: vi.fn(),
     onOpenPort: vi.fn()
   },
-  panels: [],
   nowOf: () => ({ state: 'idle', since: null, message: null }),
   isOpen: () => false,
   now: 0,
   onOpenChild: vi.fn(),
   onOpenPage: vi.fn(),
-  onOpenPanel: vi.fn(),
   onView: vi.fn(),
   onOpenArtifact: vi.fn(),
   onOpenFile: vi.fn(),

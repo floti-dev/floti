@@ -44,14 +44,6 @@ it('says the web pages the session drives, and opens one', async () => {
   expect(onOpenPage).toHaveBeenCalledWith(4)
 })
 
-it('says that a panel set aside is of a public artifact', async () => {
-  const onOpenPanel = vi.fn()
-  const panels = [{ panel: 'artifact:a', name: 'Costs', icon: { kind: 'artifact' } as const, what: 'Artifact', isPublic: true }]
-  render(<Folds starts capsules={[]} pages={[]} panels={panels} main onOpen={vi.fn()} onOpenPage={vi.fn()} onOpenPanel={onOpenPanel} onAnswer={vi.fn()} />)
-  await userEvent.click(screen.getByRole('button', { name: 'Costs, Artifact, public' }))
-  expect(onOpenPanel).toHaveBeenCalledWith('artifact:a')
-})
-
 it('says each child with its state, what it does and how long, and opens it', async () => {
   const { onOpen } = show([capsule(1, 'Silence finder', { doing: 'Checking quiet sections' }), capsule(2, 'Dev server', { backend: null, state: 'running' })])
   screen.getByRole('button', { name: 'Dev server, running, 4m' })

@@ -16,8 +16,9 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
 })
 
-type AreaProps = Omit<PanelAreaProps, 'views' | 'bodies' | 'out' | 'onShowWindow' | 'onReturn'> &
-  Partial<Pick<PanelAreaProps, 'out' | 'onShowWindow' | 'onReturn'>> & { viewOf: (ref: PanelRef, isFocused: boolean) => PanelView }
+type Given = 'out' | 'onShowWindow' | 'onReturn' | 'minimized' | 'onRestore' | 'onMinimized'
+type AreaProps = Omit<PanelAreaProps, 'views' | 'bodies' | Given> &
+  Partial<Pick<PanelAreaProps, Given>> & { viewOf: (ref: PanelRef, isFocused: boolean) => PanelView }
 
 /** The area with what its panels show, as the window draws them beside it. */
 function Area({ viewOf, ...props }: AreaProps): React.JSX.Element {
@@ -27,7 +28,7 @@ function Area({ viewOf, ...props }: AreaProps): React.JSX.Element {
   const out = props.out ?? new Set<string>()
   return (
     <>
-      <PanelArea onShowWindow={vi.fn()} onReturn={vi.fn()} {...props} out={out} views={views} bodies={bodies} />
+      <PanelArea onShowWindow={vi.fn()} onReturn={vi.fn()} minimized={[]} onRestore={vi.fn()} onMinimized={vi.fn()} {...props} out={out} views={views} bodies={bodies} />
       {[...views].map(([id, { body }]) =>
         out.has(id) ? null : (
           <PanelBody key={id} id={id} bodies={bodies} onPress={() => props.onFocus(id)}>
@@ -148,6 +149,62 @@ it('says that a panel is in its own window, with ways to it and back', async () 
 it('has nothing to zoom in a panel alone', () => {
   show(arrangementOf(sessionRef(1)))
   expect(screen.queryByRole('button', { name: 'Zoom' })).toBeNull()
+})
+
+it('minimizes a panel by its header, the others by its menu, and neither when it is alone', async () => {
+  const onMinimized = vi.fn()
+  show(beside, { onMinimized })
+  await userEvent.click(panel('file').getByRole('button', { name: 'Minimize' }))
+  expect(screen.getAllByRole('region').map((each) => each.getAttribute('aria-label'))).toEqual(['session'])
+  expect(onMinimized).toHaveBeenCalledOnce()
+  expect(screen.queryByRole('button', { name: 'Minimize' })).toBeNull()
+  cleanup()
+  show(focusPanel(beside, 'session:1'))
+  await userEvent.click(panel('file').getAllByRole('button', { name: 'More' })[0]!)
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Minimize others' }))
+  expect(screen.getAllByRole('region').map((each) => each.getAttribute('aria-label'))).toEqual(['file'])
+})
+
+it('has the minimized panels under the others, by dragging one onto the strip, and out of it to a side of one', async () => {
+  const terminal: PanelRef = { kind: 'terminal', id: 1, path: '/work' }
+  const start = setAside(openPanel(beside, terminal, { maker: sessionRef(1) }), 'terminal:1')
+  function Window(): React.JSX.Element {
+    const [arrangement, setArrangement] = useState(start)
+    const none = vi.fn()
+    const subject = (ref: PanelRef) => ({ name: ref.kind, icon: { kind: 'file' as const }, owner: null, facts: [] })
+    return (
+      <Area
+        arrangement={arrangement}
+        viewOf={(ref) => ({ subject: subject(ref), body: null })}
+        minimized={arrangement.aside.map((ref) => ({ id: paneId(ref), subject: subject(ref) }))}
+        change={setArrangement}
+        {...{ onBeside: none, onFocus: none, onKeep: none, onZoom: none, onFloat: none, onClose: none, onResize: none, onResizing: none, onDragging: none, bodyRef: none }}
+        gap={0}
+      />
+    )
+  }
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1000, 1000))
+  render(<Window />)
+  const strip = () => screen.getByRole('region', { name: 'Minimized panels' })
+  const inStrip = (): (string | null)[] => within(strip()).getAllByRole('button').map((each) => each.textContent)
+  const drag = async (from: HTMLElement, onto: () => HTMLElement): Promise<void> => {
+    const dataTransfer = { types: [PANEL_MIME], getData: () => 'it', setData: vi.fn(), setDragImage: vi.fn() }
+    const target = (): HTMLElement => onto().querySelector<HTMLElement>('[data-drop-target]')!
+    fireEvent.dragStart(from, { dataTransfer })
+    await waitFor(() => expect(target().className).toContain('pointer-events-auto'))
+    for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
+      const event = createEvent[type](target(), { dataTransfer })
+      Object.defineProperties(event, { clientX: { value: 990 }, clientY: { value: 500 } })
+      fireEvent(target(), event)
+    }
+    fireEvent.pointerDown(window)
+  }
+  expect(inStrip()).toEqual(['terminal'])
+  await drag(screen.getByRole('heading', { name: 'file' }).closest<HTMLElement>('[draggable]')!, strip)
+  expect(inStrip()).toContain('file')
+  await drag(within(strip()).getByRole('button', { name: 'terminal' }), () => screen.getByRole('region', { name: 'session' }))
+  expect(inStrip()).toEqual(['file'])
+  expect(screen.getByRole('separator', { name: 'Between session and terminal' })).toBeDefined()
 })
 
 it('takes a session from the sidebar beside a panel, and shows no place for one it cannot take', () => {

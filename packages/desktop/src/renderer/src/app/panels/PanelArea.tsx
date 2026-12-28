@@ -3,6 +3,7 @@ import {
   focusedPanel,
   frontOf,
   isRead,
+  isTiled,
   joinPanel,
   marksOf,
   paneId,
@@ -10,6 +11,8 @@ import {
   tiledPlace,
   placePanel,
   placeTab,
+  setAside,
+  setOthersAside,
   tiledPanels,
   type Arrangement,
   type PaneEdge,
@@ -26,9 +29,11 @@ import {
   PanelHeader,
   PanelIconView,
   panelName,
+  PanelStrip,
   type PanelHeaderProps,
   type PanelSubject,
-  type ScreenPoint
+  type ScreenPoint,
+  type StripPanel
 } from '@floti/ui'
 import { PanelSlot, type PanelBodies } from './panelBody'
 import { movedToward } from './panelMoves'
@@ -63,6 +68,12 @@ export interface PanelAreaProps {
   /** The same for one of a panel's tabs. */
   onFloatTab?: ((id: string, at: ScreenPoint) => void) | undefined
   onClose: (id: string) => void
+  /** The minimized panels, for the strip under the others. */
+  minimized: readonly StripPanel[]
+  /** Gives a minimized one its place back. */
+  onRestore: (id: string) => void
+  /** The keyboard goes to the panel in focus: the one that had it was minimized. */
+  onMinimized: () => void
   onResize: (path: readonly number[], sizes: readonly number[]) => void
   onResizing: (resizing: boolean) => void
   onDragging: (dragging: boolean) => void
@@ -76,13 +87,15 @@ export interface PanelAreaProps {
 /** The panels of an arrangement, each under its header, on a card each. */
 export function PanelArea(props: PanelAreaProps): JSX.Element {
   const { arrangement, views, bodies, out, onShowWindow, onReturn, onBeside, change, onFocus, onKeep, onZoom, onFloat, onFloatTab, onClose } = props
+  const { minimized, onRestore, onMinimized } = props
   const { onResize, onResizing, onDragging, bodyRef, gap, onDropIn } = props
   const [dragged, setDragged] = useState<{ ref: PanelRef; isTab: boolean } | null>(null)
   const area = useRef<HTMLDivElement>(null)
   const { tiled, zoomed } = arrangement
   const focused = focusedPanel(arrangement)
   const focusedId = focused === null ? null : paneId(focused)
-  const isAlone = zoomed !== null || tiledPanels(arrangement).length === 1
+  const isOnly = tiledPanels(arrangement).length === 1
+  const isAlone = zoomed !== null || isOnly
 
   // The keyboard follows the focus out of another panel, and is never taken
   // from what is outside them. A terminal takes it by itself.
@@ -98,6 +111,11 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
     const ref = id === null ? undefined : panelsOf(arrangement).find((each) => paneId(each) === id)
     setDragged(ref === undefined ? null : { ref, isTab })
     onDragging(ref !== undefined)
+  }
+
+  const minimize = (op: (arrangement: Arrangement) => Arrangement): void => {
+    change(op)
+    onMinimized()
   }
 
   const draw = (ref: PanelRef, view: PanelView | undefined): JSX.Element | null => {
@@ -131,6 +149,8 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
             onFocus(id)
             onBeside()
           }}
+          onMinimize={isOnly ? undefined : () => minimize((current) => setAside(current, id))}
+          onMinimizeOthers={isOnly ? undefined : () => minimize((current) => setOthersAside(current, id))}
           onZoom={isAlone && zoomed === null ? undefined : () => onZoom(id)}
           zoomed={zoomed === id}
           onFloat={isOut ? undefined : (at) => onFloat(id, at)}
@@ -175,18 +195,32 @@ export function PanelArea(props: PanelAreaProps): JSX.Element {
   const drawn = (filling === undefined ? tiled.places : [filling]).map(({ id, ref }) => ({ id, ref, view: views.get(paneId(ref)) }))
 
   return (
-    <div ref={area} className="absolute inset-0">
-      {tiled.root !== null && (
-        <PaneGrid
-          root={tiled.root}
-          maximized={filling?.id ?? null}
-          gap={gap}
-          names={new Map(drawn.flatMap(({ id, view }) => (view === undefined ? [] : [[id, view.subject.name]])))}
-          panes={new Map(drawn.map(({ id, ref, view }) => [id, draw(ref, view)]))}
-          onResize={onResize}
-          onResizing={onResizing}
-        />
-      )}
+    <div ref={area} className="absolute inset-0 flex flex-col" style={{ gap }}>
+      <div className="relative min-h-0 flex-1">
+        {tiled.root !== null && (
+          <PaneGrid
+            root={tiled.root}
+            maximized={filling?.id ?? null}
+            gap={gap}
+            names={new Map(drawn.flatMap(({ id, view }) => (view === undefined ? [] : [[id, view.subject.name]])))}
+            panes={new Map(drawn.map(({ id, ref, view }) => [id, draw(ref, view)]))}
+            onResize={onResize}
+            onResizing={onResizing}
+          />
+        )}
+      </div>
+      <PanelStrip
+        panels={minimized}
+        onRestore={onRestore}
+        onFloat={onFloat}
+        onClose={onClose}
+        onDragging={(id) => drag(id, false)}
+        onDrop={
+          dragged === null || dragged.isTab || isOnly || !isTiled(arrangement, paneId(dragged.ref))
+            ? undefined
+            : () => minimize((current) => setAside(current, paneId(dragged.ref)))
+        }
+      />
     </div>
   )
 }

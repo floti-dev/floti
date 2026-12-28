@@ -4,7 +4,7 @@ import { cn } from '../../lib/cn'
 import { Button } from '../Button'
 import { Facts } from '../Facts'
 import { IconButton } from '../IconButton'
-import { BackIcon, CaretIcon, CloseIcon, ExternalIcon, ForwardIcon, GripIcon, MaximizeIcon, MoreIcon, PinIcon, SplitIcon, UnmaximizeIcon } from '../icons'
+import { BackIcon, CaretIcon, CloseIcon, ExternalIcon, ForwardIcon, GripIcon, MaximizeIcon, MinimizeIcon, MoreIcon, PinIcon, SplitIcon, UnmaximizeIcon } from '../icons'
 import { Menu, type MenuEntry } from '../Menu'
 import { Segmented } from '../Segmented'
 import { StateMark } from '../StateMark'
@@ -65,6 +65,10 @@ export interface PanelHeaderProps {
   tabs?: PanelTabRow | undefined
   /** Asks what to open beside it; absent, nothing can. */
   onBeside?: (() => void) | undefined
+  /** Puts it in the strip along the bottom. Absent while it is the only one standing. */
+  onMinimize?: (() => void) | undefined
+  /** Puts all the others there. */
+  onMinimizeOthers?: (() => void) | undefined
   /** Fills the arrangement with it, or (`zoomed`) gives the others their place back. Absent, there is nothing to fill. */
   onZoom?: (() => void) | undefined
   zoomed?: boolean | undefined
@@ -102,6 +106,7 @@ type HeaderProps = Pick<PanelHeaderProps, 'subject'> &
 type OpenMenu = 'own' | 'more' | 'all' | 'modes'
 
 const RENAME = 'panel:rename'
+const MINIMIZE_OTHERS = 'panel:minimize-others'
 const ACTION = 'panel:does:'
 const MODE = 'panel:shows:'
 const BACK = 'panel:back'
@@ -118,12 +123,12 @@ const ARROWS: Partial<Record<string, PaneEdge>> = {
  * A panel's header: what it is, whose it is, and what can be done with it.
  *
  * It measures itself and not the window. In a narrow panel an action's label
- * goes first, then what every panel has goes into one menu, but for the cross,
- * and under its least width, as in a window taken in, its own actions too, and
+ * goes first, then what every panel has goes into one menu, but for Minimize
+ * and the cross, and under its least width, as in a window taken in, its own actions too, and
  * the grip and the icon go: the name, the menu and the cross are left.
  */
 function Header(props: HeaderProps): JSX.Element {
-  const { subject, focused = false, alone = false, actions = [], onKeep, onBeside, onZoom, zoomed = false, onFloat, onReturn } = props
+  const { subject, focused = false, alone = false, actions = [], onKeep, onBeside, onMinimize, onMinimizeOthers, onZoom, zoomed = false, onFloat, onReturn } = props
   const { modes, trail, tabs, menu: own, onRename, onClose, onMove, onDraggingTab, onFloatTab, drag, ghost } = props
   const inWindow = onReturn !== undefined
   const { name, icon, state, owner, facts, details, isPublic = false } = subject
@@ -159,10 +164,17 @@ function Header(props: HeaderProps): JSX.Element {
     ...(onRename === undefined ? [] : [{ kind: 'item', id: RENAME, label: 'Rename' } as const]),
     ...(own?.entries ?? [])
   ]
+  const others: MenuEntry[] = onMinimizeOthers === undefined ? [] : [{ kind: 'item', id: MINIMIZE_OTHERS, label: 'Minimize others', icon: <MinimizeIcon width={14} height={14} /> }]
+  const withOwn = (rows: MenuEntry[]): MenuEntry[] => [
+    ...rows,
+    ...(rows.length > 0 && ownRows.length > 0 ? [{ kind: 'separator', id: 'own' } as const] : []),
+    ...ownRows
+  ]
   const common: MenuEntry[] = Object.entries(does).flatMap(([id, each]) =>
     each.run === undefined ? [] : [{ kind: 'item', id, label: each.label, icon: each.icon }]
   )
-  const more = [...common, ...(common.length > 0 && ownRows.length > 0 ? [{ kind: 'separator', id: 'own' } as const] : []), ...ownRows]
+  const more = withOwn([...common, ...others])
+  const wide = withOwn(others)
 
   const modeRows: MenuEntry[] = (modes?.options ?? []).map((each) => ({
     kind: 'item',
@@ -204,6 +216,7 @@ function Header(props: HeaderProps): JSX.Element {
     else if (id === BACK) trail?.onBack?.()
     else if (id === FORWARD) trail?.onForward?.()
     else if (id === RENAME) setIsRenaming(true)
+    else if (id === MINIMIZE_OTHERS) onMinimizeOthers?.()
     else if (id === 'keep' || id === 'beside' || id === 'zoom' || id === 'float') does[id].run?.()
     else own?.onSelect(id)
   }
@@ -339,12 +352,19 @@ function Header(props: HeaderProps): JSX.Element {
               {does.float.icon}
             </IconButton>
           )}
+        </span>
+        {onMinimize !== undefined && (
+          <IconButton label="Minimize" size="sm" onClick={onMinimize}>
+            <MinimizeIcon width={14} height={14} />
+          </IconButton>
+        )}
+        <span className="hidden @[380px]:contents">
           {onZoom !== undefined && (
             <IconButton label={does.zoom.label} size="sm" onClick={onZoom}>
               {does.zoom.icon}
             </IconButton>
           )}
-          {ownRows.length > 0 && (
+          {wide.length > 0 && (
             <IconButton
               ref={ownRef}
               label="More"
@@ -405,7 +425,7 @@ function Header(props: HeaderProps): JSX.Element {
           label="More"
           at={{ below: menu.at }}
           anchorRef={menu.of === 'own' ? ownRef : menu.of === 'all' ? allRef : moreRef}
-          entries={menu.of === 'own' ? ownRows : menu.of === 'all' ? all : more}
+          entries={menu.of === 'own' ? wide : menu.of === 'all' ? all : more}
           onSelect={choose}
           onDismiss={() => setMenu(null)}
         />

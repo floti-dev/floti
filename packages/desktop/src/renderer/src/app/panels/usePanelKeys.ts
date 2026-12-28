@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { focusedPanel, paneId, tiledPanels, zoomPanel, type Arrangement } from '@floti/core/types'
+import { focusedPanel, paneId, setAside, setOthersAside, tiledPanels, zoomPanel, type Arrangement } from '@floti/core/types'
 import { overlayOpen, useOverlayOpen } from '@floti/ui'
 import type { PanelCommand } from '../../../../shared/panelKeys'
 import { desktop } from '../bridge'
@@ -64,6 +64,10 @@ export function usePanelKeys(deps: PanelKeysDeps): PanelKeys {
             return tiledPanels(now).length === 1 ? now : movedToward(now, ref, command.edge)
           case 'size':
             return sizedToward(now, id, command.edge, gap)
+          case 'minimize':
+            return setAside(now, id)
+          case 'minimizeOthers':
+            return setOthersAside(now, id)
           case 'zoom':
             return tiledPanels(now).length === 1 ? now : zoomPanel(now, id)
         }

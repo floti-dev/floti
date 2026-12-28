@@ -1,5 +1,5 @@
 import { foldedState, SESSION_URGENCY, type FamilyMember, type FamilyRow, type UrgentState } from '@floti/core/types'
-import type { Capsule, PageCapsule, PanelCapsule } from './types'
+import type { Capsule, PageCapsule } from './types'
 
 /** The capsules of the session at `row` in the session tree: its children, each with the state of what it started. */
 export function capsulesOf<T extends FamilyMember>(
@@ -45,15 +45,14 @@ export function groupCapsules(capsules: readonly Capsule[]): CapsuleGroups {
 
 export const counted = (count: number, what: string): string => `${String(count)} ${what}${count === 1 ? '' : 's'}`
 
-/** How many there are: "3 child sessions, 1 command, 1 web page, 2 panels". */
-export function capsuleCount(capsules: readonly Capsule[], pages: readonly PageCapsule[] = [], panels: readonly PanelCapsule[] = []): string {
+/** How many there are: "3 child sessions, 1 command, 1 web page". */
+export function capsuleCount(capsules: readonly Capsule[], pages: readonly PageCapsule[] = []): string {
   const sessions = capsules.filter((each) => each.backend !== null).length
   const commands = capsules.length - sessions
   return [
     sessions > 0 && counted(sessions, 'child session'),
     commands > 0 && counted(commands, 'command'),
-    pages.length > 0 && counted(pages.length, 'web page'),
-    panels.length > 0 && counted(panels.length, 'panel')
+    pages.length > 0 && counted(pages.length, 'web page')
   ]
     .filter(Boolean)
     .join(', ')

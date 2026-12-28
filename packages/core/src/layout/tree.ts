@@ -121,6 +121,22 @@ export function resized(node: PaneNode, path: readonly number[], sizes: readonly
   return changed === null ? null : { ...node, children: node.children.map((each, index) => (index === at ? changed : each)) }
 }
 
+/** The split place `id` stands in, with the way to it and its place there; null when it stands alone. */
+export function parentOf(
+  node: PaneNode | null,
+  id: number,
+  path: readonly number[] = []
+): { split: PaneSplit; path: readonly number[]; at: number } | null {
+  if (node === null || !isSplit(node)) return null
+  const at = node.children.findIndex((child) => !isSplit(child) && child.place === id)
+  if (at >= 0) return { split: node, path, at }
+  for (const [index, child] of node.children.entries()) {
+    const found = parentOf(child, id, [...path, index])
+    if (found !== null) return found
+  }
+  return null
+}
+
 /**
  * The focus once some places have gone: where it was, or else the nearest
  * place before it in reading order that is still there, or else the first.

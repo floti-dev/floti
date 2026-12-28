@@ -618,8 +618,9 @@ screen. What agents read is written for them and is not held to this.
   where there are several (a note's Preview, Source and Edit, a `Segmented`;
   below 480px a menu, below 190px rows of the panel's menu), then what every
   panel has: Keep,
-  while it stands in the reused spot, **Open beside** (the picker below), Float, Zoom while there is
-  another panel, a menu with what only its kind does, and the cross.
+  while it stands in the reused spot, **Open beside** (the picker below), Float, Minimize and Zoom while there is
+  another panel, a menu with Minimize others and what only its kind does, and the
+  cross.
 
   The panel with the keyboard has its header on `fill-faint`, its icons in `fg`
   and a 3px `accent` mark at its left edge. A panel alone has no mark: nothing
@@ -630,10 +631,10 @@ screen. What agents read is written for them and is not held to this.
   with the keyboard is the current one. A divider is named by what it parts.
 
   It measures itself and not the window. Below 480px an action's label goes,
-  and below 380px everything but its own actions and the cross goes into one
-  menu. Below 190px, which only a window taken in leads to, those go into the
-  menu too, first, and the grip, the arrows and the icon go: the name, the menu and the
-  cross are left. What an action opens hangs from the menu's button then. A double click
+  and below 380px everything but its own actions, Minimize and the cross goes
+  into one menu. Below 190px, which only a window taken in leads to, those go into the
+  menu too, first, and the grip, the arrows and the icon go: the name, Minimize, the menu
+  and the cross are left. What an action opens hangs from the menu's button then. A double click
   on a session's name renames it in place, and so does Rename in its menu.
 - **A panel's tabs** (`PanelTabs`): a 37px row in the header, under its two
   lines, there from two things on. The header above is of the tab in front. A tab
@@ -1038,7 +1039,7 @@ screen. What agents read is written for them and is not held to this.
   address in mono, Open link, Copy link and Stop sharing at the right, or Share
   while it has none. While anybody can open an artifact, `Public` in `warn`
   starts the line under its name in its panel's header, and stands beside its
-  title in the grid, on its panel's capsule while that is set aside, and in the
+  title in the grid, beside its name in the strip while its panel is minimized, and in the
   sidebar on the row of the session that made it, or whose child did. In a narrow
   panel Share is its icon alone, and in the narrowest the version is its icon.
 - **History** (Ctrl+H) is the same palette shape at 680px, over whatever is on
@@ -1228,6 +1229,23 @@ screen. What agents read is written for them and is not held to this.
   panels' key gives the others their place back, and so does asking the rail for
   a view.
 
+  **A minimized panel waits in the strip** (`PanelStrip`), a card 32px high under
+  the panels with the space between two of them over it, there only while something is in it.
+  **Minimize** in a panel's header, M after the panels' key, or its header
+  dragged onto the strip puts it there; what it shows runs on, the others grow
+  into its place, and the keyboard goes to the panel used before it. **Minimize
+  others** in its menu, or Shift and M, puts all the others there. The last panel
+  standing cannot be minimized. What there is no room for is minimized by Floti.
+  Each in the strip is 24px, its icon at 14px and its name in `text-body` at 500,
+  `fg-muted` and with no fill, on `fill` and in `fg` under the pointer; a session has
+  its state's mark after its name, and one that needs the user says so in `fg`.
+  A panel with tabs is one, named by the tab in front. The latest is last. What
+  does not fit is in a menu at the right, "3 more", but one that needs the user
+  is always in the strip. Pressing one puts it back where it was, with the share
+  it had and the keyboard; where nothing it stood with is there, it opens as
+  anything else does. Dragged out, it stands where it is let go. A right-click opens
+  its panel's menu, with Restore first and Close panel last.
+
   **A panel can have a window of its own**: **Float** in its header, F after the
   panels' key, or its header dragged out of the window. Its place closes up. The
   window is the panel's header and its card on the canvas, with the system's
@@ -1243,14 +1261,14 @@ screen. What agents read is written for them and is not held to this.
   Settings has another (**Panel key**, General), and the key after it: an arrow
   goes to the panel on that side, Shift and an arrow moves the panel, Alt and
   an arrow sizes it, V and H split it (the **Open beside** picker, for what
-  goes at the right or below), Z zooms it, F gives it its own window, X closes it and Escape restores the panels
+  goes at the right or below), M minimizes it and Shift and M all the others, Z zooms it, F gives it its own window, X closes it and Escape restores the panels
   while one is zoomed, and else only leaves. S opens the switcher, below. It works
   whatever has the keyboard; with no panel on show, or under a page such as
   Settings, only S does. Moving and sizing stay on for the next arrow;
   anything else ends it, and a key that means nothing types nothing. Pressed
   twice, the key goes to the program. The status bar names the key at its right,
   after a keyboard icon, in `fg` while it is on and `fg-muted` otherwise; when half a second passes with no next key,
-  the keys are listed (`PanelKeyList`) in the window's bottom right corner, over
+  the keys are listed (`PanelKeyList`) in the window's bottom right corner, above the strip and over
   a web page too, with the panel they act on. The list takes neither the
   keyboard nor a press's place.
 
@@ -1295,9 +1313,7 @@ screen. What agents read is written for them and is not held to this.
   ones that finished are one row, "3 finished", which unfolds. A command that
   failed keeps its capsule until it was opened, or the session starts a later
   command. A web page the session still drives that has no panel has a row
-  after them, with its icon, title and site, and so has a panel that was set
-  aside because there was no room for it, with what it is, and `Public` on a public artifact's; pressing it gives it
-  a place again. Capsules never take room beside the session, so starting a child
+  after them, with its icon, title and site. Capsules never take room beside the session, so starting a child
   never resizes its terminal by a column. Pressing one opens the child's panel,
   or goes to it.
 
@@ -1446,7 +1462,7 @@ screen. What agents read is written for them and is not held to this.
 
   **What is open beside a session** is one sign at the end of its row: a window
   with its right part filled and how many panels its own arrangement has but the
-  session, docked, in windows of their own or set aside, in `text-meta` and
+  session, docked, in windows of their own or minimized, in `text-meta` and
   `fg-subtle`, `fg` under the pointer. With none there is no sign, and what a
   group's arrangement has is not counted. Resting on it, or on the row with the
   keyboard, brings a card past the sidebar's edge, "Beside" and the session's
@@ -1520,8 +1536,7 @@ screen. What agents read is written for them and is not held to this.
   sessions to resume, and Remove group. Removing a group ends nothing and asks
   nothing. A group with no panels lists its ended sessions, each with Resume, and
   has Add panel. Over two or more sessions that are no group the bar offers
-  **Keep as group**, which takes a name in place. Panels set aside where no
-  session on show has them as capsules are in a menu in the bar, "3 more".
+  **Keep as group**, which takes a name in place.
 - **Open before** is the tabs an earlier version left with no session, as a group
   on this device alone, with only Open and Remove group. Once it is opened it is
   a group no more: what is in it are ordinary rows and panels.
@@ -1993,7 +2008,7 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
   3. **Changed files**: what the session's own edits changed, with the lines
      added and removed. The count is of the whole conversation; from a host that
      does not say what came before the part that is here, there is none.
-  4. **Artifacts and pages**, a line each, and the panels set aside.
+  4. **Artifacts and pages**, a line each.
   5. **Running**: commands and dev servers, for how long, and a server's address,
      which opens it. Pressing a command opens its terminal, or the file its
      output goes to, at its end and followed while the end is in view. A row with

@@ -75,22 +75,9 @@ it('names a group anew and removes it from its menu', async () => {
   expect(onRemove).toHaveBeenCalledOnce()
 })
 
-it('says which of the panels set aside is a public artifact', async () => {
-  const artifact = (panel: string, name: string, isPublic: boolean) => ({ panel, name, icon: { kind: 'artifact' } as const, what: 'Artifact', isPublic })
-  const aside = { entries: [artifact('artifact:a', 'Costs', true), artifact('artifact:b', 'Times', false)], onOpen: vi.fn() }
-  bar({ aside })
-  await userEvent.click(screen.getByRole('button', { name: '2 more' }))
-  expect(screen.getAllByRole('menuitem').map((row) => row.textContent)).toEqual(['CostsPublic', 'Times'])
-})
-
-it('leads to the panels set aside, and counts panels where it has no session', async () => {
-  const onOpen = vi.fn()
-  const aside = { entries: [{ panel: 'file:a', name: 'a.md', icon: { kind: 'file' } as const, what: 'app' }], onOpen }
-  bar({ sessions: 0, panels: 4, aside })
+it('counts panels where it has no session', () => {
+  bar({ sessions: 0, panels: 4 })
   expect(screen.getByText('4 panels')).toBeDefined()
-  await userEvent.click(screen.getByRole('button', { name: '1 more' }))
-  await userEvent.click(screen.getByRole('menuitem', { name: 'a.md' }))
-  expect(onOpen).toHaveBeenCalledWith('file:a')
 })
 
 it('offers its ended sessions to resume in its menu', async () => {

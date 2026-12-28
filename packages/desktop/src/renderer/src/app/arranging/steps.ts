@@ -44,6 +44,8 @@ const STEPS = {
   move: { needs: ['panel'], takes: ['side', 'beside', 'into', 'alone', 'group', 'session'] },
   size: { needs: ['panel'], takes: ['width', 'height', 'group', 'session'] },
   zoom: { needs: ['panel'], takes: ['group', 'session'] },
+  minimize: { needs: ['panel'], takes: ['group', 'session'] },
+  restore: { needs: ['panel'], takes: ['group', 'session'] },
   unzoom: { needs: [], takes: ['group', 'session'] },
   float: { needs: ['panel'], takes: ['alone', 'group', 'session'] },
   dock: { needs: ['panel'], takes: ['group', 'session'] },

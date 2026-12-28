@@ -58,6 +58,18 @@ function trailProblem(trail: unknown): string | null {
   return null
 }
 
+/** Whether `home` is a tree of panels' names (`HomeTree`). */
+const isHome = (home: unknown): boolean =>
+  typeof home === 'string' ||
+  (isRecord(home) &&
+    (home.axis === 'row' || home.axis === 'column') &&
+    Array.isArray(home.children) &&
+    Array.isArray(home.sizes) &&
+    home.children.length > 1 &&
+    home.children.length === home.sizes.length &&
+    home.sizes.every((size) => Number.isFinite(size) && (size as number) > 0) &&
+    home.children.every(isHome))
+
 /** Whether a place has more than its one panel, whose tabs are written down apart (`SavedArrangement.tabs`). */
 const hasCrowdedGroup = (node: SavedPaneNode): boolean =>
   isSavedSplit(node) ? node.children.some(hasCrowdedGroup) : node.panes.length > 1
@@ -66,7 +78,7 @@ const hasCrowdedGroup = (node: SavedPaneNode): boolean =>
 function arrangementProblem(value: unknown): string | null {
   if (!isRecord(value)) return 'expected an arrangement'
   if (value.format !== ARRANGEMENT_FORMAT) return `expected form ${String(ARRANGEMENT_FORMAT)}`
-  const { tiled, floating, floatFocused, aside = [], tabs = {}, zoomed, marks } = value
+  const { tiled, floating, floatFocused, aside = [], homes = {}, tabs = {}, zoomed, marks } = value
   if (tiled === null) return 'expected the tiled panels'
   const problem = validateSetting('paneLayout', tiled)
   if (problem !== null) return problem
@@ -91,6 +103,7 @@ function arrangementProblem(value: unknown): string | null {
     const isAside = paneProblem(pane)
     if (isAside !== null) return isAside
   }
+  if (!isRecord(homes) || !Object.values(homes).every(isHome)) return 'expected where the panels set aside go back to'
   if (!isRecord(tabs)) return 'expected the tabs behind each panel'
   for (const behind of Object.values(tabs)) {
     if (!isRecord(behind) || !Array.isArray(behind.before) || !Array.isArray(behind.after)) return "expected a panel's tabs"

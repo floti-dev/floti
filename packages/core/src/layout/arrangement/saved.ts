@@ -13,6 +13,7 @@ import {
   type SessionRef
 } from '../panes'
 import type { PaneRect } from '../tree'
+import { prunedHome, type HomeTree } from './home'
 import {
   focusedPanel,
   isPanel,
@@ -50,6 +51,8 @@ export interface SavedArrangement {
   floatFocused: string | null
   /** The panels set aside. Absent for none. */
   aside?: SavedPane[]
+  /** Where each of those goes back to, by its `paneId` (`Arrangement.homes`). Absent for none, and from a build that did not write it down. */
+  homes?: Record<string, HomeTree>
   /** The tabs behind a panel, by the `paneId` of the one in front, which stands where the panel does. Absent for none. */
   tabs?: Record<string, SavedTabs>
   zoomed: string | null
@@ -139,6 +142,10 @@ export function toSavedArrangement(held: Arrangement): SavedArrangement {
   const tabs = Object.entries(arrangement.tabs).map(
     ([id, { before, after }]): [string, SavedTabs] => [id, { before: before.flatMap(written), after: after.flatMap(written) }]
   )
+  const homes = Object.entries(arrangement.homes).flatMap(([id, tree]) => {
+    const home = kept.has(id) ? prunedHome(tree, kept) : null
+    return home === null || home === id ? [] : [[id, home] as const]
+  })
   const named = (id: string | null): string | null => (id !== null && kept.has(id) ? id : null)
   return {
     format: ARRANGEMENT_FORMAT,
@@ -146,6 +153,7 @@ export function toSavedArrangement(held: Arrangement): SavedArrangement {
     floating,
     floatFocused: null,
     ...(aside.length === 0 ? {} : { aside }),
+    ...(homes.length === 0 ? {} : { homes: Object.fromEntries(homes) }),
     ...(tabs.length === 0 ? {} : { tabs: Object.fromEntries(tabs) }),
     zoomed: named(arrangement.zoomed),
     marks: Object.fromEntries(
@@ -211,6 +219,7 @@ export function fromSavedArrangement(written: SavedArrangement): Arrangement {
     tiled: fromSavedTiled(saved.tiled, isPanel),
     floating,
     aside: (saved.aside ?? []).flatMap(keptPanels),
+    homes: saved.homes ?? {},
     tabs: Object.fromEntries(tabs),
     used: [],
     zoomed: saved.zoomed,

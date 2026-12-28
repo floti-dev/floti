@@ -16,7 +16,7 @@ import { TerminalPane, type TerminalPaneProps } from '../TerminalPane'
 import { SessionCapsules, type SessionCapsulesProps } from './SessionCapsules'
 import { useSessionSide, type SessionSideOf } from './useSessionSide'
 
-export interface SessionPanelProps extends Pick<SessionCapsulesProps, 'family' | 'pages' | 'panels' | 'nowOf' | 'isOpen' | 'now' | 'onOpenPage' | 'onOpenPanel'> {
+export interface SessionPanelProps extends Pick<SessionCapsulesProps, 'family' | 'pages' | 'nowOf' | 'isOpen' | 'now' | 'onOpenPage'> {
   /** What only its chat's side is given. */
   side: Pick<SessionSideOf, 'pages' | 'publicArtifacts' | 'shown' | 'resources' | 'onLook' | 'hidden' | 'onOffered' | 'onOpenPort'>
   host: string
@@ -42,7 +42,7 @@ export interface SessionPanelProps extends Pick<SessionCapsulesProps, 'family' |
 
 /** A session's panel: its terminal or its chat, under what it last reported and with what it started. */
 export function SessionPanel(props: SessionPanelProps): JSX.Element {
-  const { host, session, focused, view, terminal, family, pages, panels, nowOf, isOpen, now, onOpenChild, onOpenPage, onOpenPanel } = props
+  const { host, session, focused, view, terminal, family, pages, nowOf, isOpen, now, onOpenChild, onOpenPage } = props
   const note = reportNote(session)
   return (
     <div className="absolute inset-0 flex flex-col">
@@ -55,7 +55,7 @@ export function SessionPanel(props: SessionPanelProps): JSX.Element {
           <div className="relative min-h-0 flex-1">
             <TerminalPane session={session} host={host} active={focused} {...terminal} />
           </div>
-          <SessionCapsules key={session.id} session={session.id} {...{ host, family, pages, panels, nowOf, isOpen, now, onOpenPage, onOpenPanel }} main={focused} onOpen={onOpenChild} />
+          <SessionCapsules key={session.id} session={session.id} {...{ host, family, pages, nowOf, isOpen, now, onOpenPage }} main={focused} onOpen={onOpenChild} />
         </>
       )}
     </div>
@@ -72,13 +72,11 @@ function ChatView({
   artifacts,
   family,
   side,
-  panels,
   nowOf,
   isOpen,
   now,
   onOpenChild,
   onOpenPage,
-  onOpenPanel,
   onView,
   onOpenArtifact,
   onOpenFile,
@@ -120,7 +118,7 @@ function ChatView({
     onOpenArtifact: useCallback((artifact: Published) => onOpenArtifact(host, id, artifact), [onOpenArtifact, host, id]),
     onOpenChild: useCallback((child: number) => openChild.current(child), []),
     onOpenFile: useCallback((path: string, line: number | null) => onOpenFile(host, { id, cwd }, path, line), [onOpenFile, host, id, cwd]),
-    side: useSessionSide({ host, session, artifacts, family, panels, nowOf, isOpen, now, onOpenArtifact, onOpenPage, onOpenPanel, ...side }),
+    side: useSessionSide({ host, session, artifacts, family, nowOf, isOpen, now, onOpenArtifact, onOpenPage, ...side }),
     boxRef: box
   })
 

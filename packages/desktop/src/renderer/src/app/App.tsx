@@ -95,7 +95,6 @@ import {
   standingPanels,
   dockPanel,
   floatPanel,
-  type Arrangement,
   zoomPanel,
 } from "@floti/core/types";
 import {
@@ -203,7 +202,6 @@ import {
   type HostChoiceHost,
   type HostSharing,
   AddHostDialog,
-  type PanelCapsule,
   type PanelModes,
   PageHeader,
   panelName,
@@ -416,11 +414,13 @@ import { useSessionOwners } from "./sessionOwners";
 import { retitled } from "./pluginPanels";
 import { useKeyboardToPanel } from "./panels/panelKeyboard";
 import { PanelKeysHelp } from "./panels/PanelKeysHelp";
+import { stripRoom } from "./panels/panelRoom";
 import { PanelApart } from "./panels/PanelApart";
 import { PanelBody } from "./panels/panelBody";
 import { panelWindowName } from "./panels/flotiWindows";
 import {
   allOut,
+  minimizedPanels,
   panelViews,
   tabToward,
   type DrawnAt,
@@ -6100,42 +6100,6 @@ change(closePage)
     add(sessionFamilies(there, new Set(shown)));
   }
 
-  /** The panels of an arrangement set aside that are found at `session`: its own, and at the first there the rest. Null for those no session there has. */
-  const asideAt = (
-    session: SessionRef | null,
-    arrangement: Arrangement,
-  ): PanelCapsule[] => {
-    const first = standingPanels(arrangement).find(
-      (ref) => ref.kind === "session",
-    );
-    return arrangement.aside.flatMap((ref): PanelCapsule[] => {
-      const id = paneId(ref);
-      const { maker } = marksOf(arrangement, id);
-      const at =
-        maker !== null && hasPanel(arrangement, paneId(maker)) ? maker : first;
-      if ((at === undefined ? null : paneId(at)) !== (session && paneId(session)))
-        return [];
-      // A child has its capsule already.
-      const children = session && familiesById.get(paneId(session))?.children;
-      if (
-        ref.kind === "session" &&
-        children?.some(({ session: child }) => child.id === ref.id)
-      )
-        return [];
-      const subject = panelSubject(ref, null, panelFacts);
-      return subject === undefined
-        ? []
-        : [
-            {
-              panel: id,
-              name: subject.name,
-              icon: subject.icon,
-              what: (subject.details ?? subject.facts)[0] ?? "",
-              isPublic: subject.isPublic,
-            },
-          ];
-    });
-  };
   /** Opens what a session serves on `port`: from another computer over this PC's loopback, where main brings it. */
   const openPort = (host: string, session: number, port: number): void => {
     if (host === LOCAL_HOST_KEY)
@@ -6146,14 +6110,14 @@ change(closePage)
         (error: unknown) => setMenuError(readable(error)),
       );
   };
-  const showAside = (id: string): void => {
+  const restorePanel = (id: string): void => {
     commit((current) => focusPanel(current, id));
     keyboardToPanel();
   };
 
   const renderSession = (
     ref: SessionRef,
-    { arrangement, focused, isOut }: DrawnAt,
+    { arrangement, focused }: DrawnAt,
   ): ReactNode => {
     const host = hostOf(ref);
     const record = sessionAt(ref)?.record;
@@ -6196,7 +6160,6 @@ change(closePage)
         artifacts={artifacts.get(host)}
         family={familiesById.get(paneId(ref))}
         pages={isLocal ? drivenPages(ref.id, browserViews, held, browsers.icons) : NO_PAGES}
-        panels={asideAt(ref, arrangement)}
         side={{
           pages: isLocal
             ? drivenPages(
@@ -6216,8 +6179,6 @@ change(closePage)
           onOffered: chatSides.onOffered,
           onOpenPort: openPort,
         }}
-        // From its own window it is shown here, where it has its place.
-        onOpenPanel={isOut ? reveal : showAside}
         nowOf={(session) => nowOf(host, session)}
         isOpen={(child) =>
           hasPanel(arrangement, paneId(sessionRef(child, host)))
@@ -6881,6 +6842,9 @@ change(closePage)
           if (body === null) panelBodies.current.delete(id);
           else panelBodies.current.set(id, body);
         }}
+        minimized={minimizedPanels(onShow, commit, viewOf)}
+        onRestore={restorePanel}
+        onMinimized={keyboardToPanel}
         gap={paneGap}
         onDropIn={
           dropping === null
@@ -6904,7 +6868,6 @@ change(closePage)
         sessions={sessionsOnShow.length}
         panels={panelsOf(onShow).length}
         ended={groupOnShow.ended}
-        aside={{ entries: asideAt(null, onShow), onOpen: showAside }}
         onAdd={() => openPicker("Add panel")}
         onRename={(name) =>
           groups.rename(groupOnShow.host, groupOnShow.id, name)
@@ -7683,6 +7646,7 @@ change(closePage)
                 : (panelSubject(inFocus, null, panelFacts)?.name ?? "")
             }
             layer={pagesOnShow.size === 0 ? null : browsers.menuLayer}
+            strip={page === null ? stripRoom(onShow, paneGap) : 0}
             tabs={frontTabs !== undefined}
           />
         )}

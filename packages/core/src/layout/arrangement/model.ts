@@ -1,5 +1,6 @@
 import { paneId, type PaneRef, type SessionRef } from '../panes'
 import { isSplit, type PaneEdge, type PaneNode } from '../tree'
+import type { HomeTree } from './home'
 import { NOTHING_TILED, tiledPlace, tileAt, type Tiled } from './tiles'
 
 /**
@@ -23,10 +24,12 @@ export interface Arrangement {
   /** The panels out in a window each, the one that went last at the end. Which window has the keyboard is the system's to say. */
   readonly floating: readonly FloatingPanel[]
   /**
-   * The panels set aside while there is no room for them, the one that was on
-   * show last first. They belong here as the others do, and stand as capsules.
+   * The panels set aside, minimized by somebody or for want of room, the
+   * latest first. They belong here as the others do, and what they show runs on.
    */
   readonly aside: readonly PanelRef[]
+  /** Where each of those goes back to, by its `paneId`. None for one kept by a build that did not write it down. */
+  readonly homes: Readonly<Record<string, HomeTree>>
   /** The tabs behind a panel, by the `paneId` of the one in front, which `tiled`, `floating` or `aside` has. None for a panel by itself. */
   readonly tabs: Readonly<Record<string, TabsBehind>>
   /** The panels that had the keyboard, by their `paneId`, the one that has it first. It is not written down. */
@@ -131,6 +134,7 @@ export const EMPTY_ARRANGEMENT: Arrangement = {
   tiled: NOTHING_TILED,
   floating: [],
   aside: [],
+  homes: {},
   tabs: {},
   used: [],
   zoomed: null,
@@ -297,6 +301,12 @@ export function settled(arrangement: Arrangement): Arrangement {
     tiled,
     floating,
     aside,
+    homes: Object.fromEntries(
+      aside.flatMap((ref) => {
+        const home = arrangement.homes[paneId(ref)]
+        return home === undefined ? [] : [[paneId(ref), home]]
+      })
+    ),
     tabs,
     used: arrangement.used.filter((id) => seen.has(id)),
     zoomed: zoomed !== null && tiledPlace(tiled, zoomed) !== undefined ? zoomed : null,
