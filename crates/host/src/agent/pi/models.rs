@@ -276,6 +276,17 @@ impl Choices {
         self.models.iter().map(|(name, _)| name.clone()).collect()
     }
 
+    /// Each model with its provider.
+    pub fn providers(&self) -> Vec<(String, String)> {
+        self.models
+            .iter()
+            .filter_map(|(name, _)| {
+                let (provider, _) = name.split_once('/')?;
+                Some((name.clone(), provider.to_owned()))
+            })
+            .collect()
+    }
+
     /// The user's favorites among them, in the user's order.
     pub fn favorites(&self) -> Vec<String> {
         self.favorites.clone()

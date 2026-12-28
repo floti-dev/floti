@@ -269,7 +269,12 @@ async fn a_changed_file_of_pis_has_its_models_read_again_and_nothing_else_does()
         .map(ToString::to_string)
         .collect();
     assert_eq!(levels, ["minimal", "low", "medium", "high"]);
-    assert_eq!(backend.favorite_models(), ["openai-codex/two"]);
+    // As a client's picker is told of them.
+    let told = backend.descriptor();
+    assert_eq!(told.favorite_models, ["openai-codex/two"]);
+    let provider = |model: &str| told.model_providers.get(model).map(String::as_str);
+    assert_eq!(provider("ollama/one"), Some("ollama"));
+    assert_eq!(provider("openai-codex/two"), Some("openai-codex"));
 }
 
 #[test]

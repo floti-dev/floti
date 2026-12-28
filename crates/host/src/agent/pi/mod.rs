@@ -279,13 +279,6 @@ impl PiBackend {
             .map(|catalog| self.choices(catalog))
     }
 
-    /// The user's favorites among [`AgentBackend::models`], in their order.
-    pub fn favorite_models(&self) -> Vec<String> {
-        self.choices_known()
-            .map(|choices| choices.favorites())
-            .unwrap_or_default()
-    }
-
     /// Why a launch of `model` cannot be given `effort`, or `None` when it
     /// can: the model's own levels, or with no model named those of every
     /// model Pi lists.
@@ -508,6 +501,21 @@ impl AgentBackend for PiBackend {
     fn models(&self) -> Vec<String> {
         self.choices_known()
             .map(|choices| choices.names())
+            .unwrap_or_default()
+    }
+
+    /// Each model's provider, as Pi's list names it.
+    fn model_providers(&self) -> Vec<(String, String)> {
+        self.choices_known()
+            .map(|choices| choices.providers())
+            .unwrap_or_default()
+    }
+
+    /// The models the user picked to switch between (`enabledModels` in Pi's
+    /// settings), in their order.
+    fn favorite_models(&self) -> Vec<String> {
+        self.choices_known()
+            .map(|choices| choices.favorites())
             .unwrap_or_default()
     }
 
