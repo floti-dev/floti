@@ -46,6 +46,7 @@ import { IconButton } from './IconButton'
 import { BackendIcon, FolderPlusIcon, HistoryIcon, LayersIcon, RefreshIcon, TerminalIcon, WorkspaceIcon } from './icons'
 import { MissingPin, ProjectActions, type LauncherProjectActions } from './LauncherProjects'
 import { LaunchSentence, RunningHere } from './LaunchNotes'
+import { ModelPicker } from './ModelPicker'
 import { KeyButton } from './KeyButton'
 import { Overlay } from './Overlay'
 import { Picker } from './Picker'
@@ -383,12 +384,14 @@ export function NewSessionDialog({
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     const target = event.target as HTMLElement
-    if (event.key === 'Enter' && event.altKey && !event.shiftKey && target.tagName !== 'BUTTON') {
+    // Enter presses a button. On a picker it starts, the model's too.
+    const onButton = target.tagName === 'BUTTON' && target.getAttribute('role') !== 'combobox'
+    if (event.key === 'Enter' && event.altKey && !event.shiftKey && !onButton) {
       event.preventDefault()
       terminal(hasPrimaryModifier(event))
       return
     }
-    if (event.key === 'Enter' && !event.altKey && !event.shiftKey && target.tagName !== 'BUTTON') {
+    if (event.key === 'Enter' && !event.altKey && !event.shiftKey && !onButton) {
       event.preventDefault()
       start(hasPrimaryModifier(event))
       return
@@ -418,6 +421,26 @@ export function NewSessionDialog({
           command: launch.command,
           backend: resume === null ? launchedOn : resumedOn(resume)
         })
+
+  const severalPrograms = launch.backends.length > 1
+  const modelPicker = (
+    <>
+      <label
+        htmlFor={`${ids}-model`}
+        className={cn('text-secondary text-fg-muted', severalPrograms ? 'ml-2.5 w-[41px]' : 'w-[52px]')}
+      >
+        Model
+      </label>
+      <ModelPicker
+        id={`${ids}-model`}
+        size="sm"
+        program={launch.descriptor}
+        value={model}
+        onChange={(chosen) => setTouched((was) => ({ ...was, model: { model: chosen, backend: launch.backend } }))}
+        className={severalPrograms ? 'w-[170px]' : 'w-[118px]'}
+      />
+    </>
+  )
 
   // The rows of the pinned projects, with their conversations, and then the others'.
   const firstOther = ((): number => {
@@ -585,9 +608,9 @@ export function NewSessionDialog({
             {hostName} has no role called {dropped}.
           </p>
         )}
-        {/* A row of its own, above the choices it decides: beside Agent and
-            Profile it outgrows the dialog and wraps apart from its label. */}
-        {launch.backends.length > 1 && (
+        {/* Above the choices it decides, with the model, whose names are long
+            where there are several programs. */}
+        {severalPrograms && (
           <div className="flex items-center gap-2">
             <label htmlFor={`${ids}-backend`} className="w-[52px] text-secondary text-fg-muted">
               Program
@@ -599,6 +622,7 @@ export function NewSessionDialog({
               onChange={(id) => setTouched((was) => ({ ...was, backend: { id } }))}
               className="w-[190px]"
             />
+            {modelPicker}
           </div>
         )}
         {plain ? (
@@ -607,25 +631,11 @@ export function NewSessionDialog({
           </p>
         ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor={`${ids}-model`} className="w-[52px] text-secondary text-fg-muted">
-            Model
-          </label>
-          <Picker
-            id={`${ids}-model`}
-            value={model ?? ''}
-            onChange={(value) =>
-              setTouched((was) => ({ ...was, model: { model: value === '' ? null : value, backend: launch.backend } }))
-            }
-            className="w-[118px]"
+          {!severalPrograms && modelPicker}
+          <label
+            htmlFor={`${ids}-effort`}
+            className={cn('text-secondary text-fg-muted', severalPrograms ? 'w-[52px]' : 'ml-2.5')}
           >
-            <option value="">Default</option>
-            {launch.models.map((choice) => (
-              <option key={choice} value={choice}>
-                {choice}
-              </option>
-            ))}
-          </Picker>
-          <label htmlFor={`${ids}-effort`} className="ml-2.5 text-secondary text-fg-muted">
             Effort
           </label>
           <Picker

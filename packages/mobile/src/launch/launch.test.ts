@@ -200,7 +200,11 @@ test('a model and an effort hold on the program they were chosen for, and an eff
   const other = chooseOfProgram({ ...both, program: 'codex' }, planOf({ ...both, program: 'codex' }, CHOICES), { effort: 'medium' })
   expect(other).toEqual({ program: 'codex', on: 'codex', effort: 'medium' })
   expect(planOf({ ...both, model: 'haiku' }, CHOICES)).toMatchObject({ model: 'haiku', effort: null, efforts: [] })
-  expect(planOf({ ...both, model: 'newest' }, CHOICES).models).toEqual(['opus', 'haiku', 'newest'])
+  // One the program does not list is kept whole, with the program's own levels.
+  for (const model of ['ollama/qwen2.5-coder:7b', 'constructor']) {
+    expect(planOf({ ...both, model }, CHOICES)).toMatchObject({ model, effort: 'high' })
+    expect(requestOf(planOf({ ...both, model }, CHOICES), folder('/w'), { cols: 50, rows: 40 }).chosen).toEqual({ model, effort: 'high' })
+  }
 })
 
 test('only a program that has it is offered Auto', () => {

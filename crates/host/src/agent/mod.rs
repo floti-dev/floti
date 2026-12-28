@@ -408,6 +408,19 @@ pub trait AgentBackend: Send + Sync {
         Vec::new()
     }
 
+    /// Who provides each listed model, for a picker to group them by. None
+    /// by default: a picker then goes by the part of the id before `/`.
+    fn model_providers(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+
+    /// The user's favorites among [`AgentBackend::models`], in their order,
+    /// from the agent's own settings, for a picker to put first. None by
+    /// default.
+    fn favorite_models(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Starts reading, off the caller's thread, what [`AgentBackend::models`]
     /// and [`AgentBackend::efforts`] come from where the agent has to be
     /// asked for it; until it has been read they answer without it. Nothing
@@ -500,6 +513,7 @@ pub trait AgentBackend: Send + Sync {
         )
         .with_workspace(self.workspace())
         .with_choices(self.models(), self.efforts(), self.has_auto())
+        .with_model_groups(self.model_providers(), self.favorite_models())
         .with_model_efforts(self.model_efforts())
         .with_sandbox_runs_workspace_actions(self.sandbox_runs_workspace_actions())
         .with_resume_command(self.resumer().map(Resumer::command))

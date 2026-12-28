@@ -173,6 +173,21 @@ describe('launchAgentsFromHost', () => {
     expect(listed?.modelEfforts).toEqual({ 'gpt-6.3-mini': ['low', 'medium'] })
   })
 
+  it('takes the providers and favorites of a 4.39 host’s models, and has none from an older one', () => {
+    const now = {
+      ...descriptor('pi', 'Pi', ['run', 'resume']),
+      models: ['ollama/qwen2.5-coder:7b', 'gemini-pro'],
+      modelProviders: { 'gemini-pro': 'Google' },
+      favoriteModels: ['gemini-pro']
+    }
+    const [listed] = installedBackends([now])
+    expect(listed?.modelProviders).toEqual({ 'gemini-pro': 'Google' })
+    expect(listed?.favoriteModels).toEqual(['gemini-pro'])
+    const [older] = installedBackends([descriptor('pi', 'Pi', ['run', 'resume'])])
+    expect(older).not.toHaveProperty('modelProviders')
+    expect(older).not.toHaveProperty('favoriteModels')
+  })
+
   it('offers only the agent CLIs setup finds installed, from the listing as a host sends it', () => {
     // A host lists every adapter it has, Claude Code first, installed or not.
     const listing: P.AgentsListing = {

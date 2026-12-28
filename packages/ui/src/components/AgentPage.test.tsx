@@ -1,4 +1,4 @@
-import type { InstalledBackend } from '@floti/core/types'
+import { readAgentDraft, type InstalledBackend } from '@floti/core/types'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState, type JSX } from 'react'
@@ -257,12 +257,33 @@ describe('AgentPage', () => {
     expect(cell('codex').value).toBe('ultra')
     expect(cell('codex').hasAttribute('aria-invalid')).toBe(false)
 
-    const model = document.querySelector('[data-agent-model="codex"]') as HTMLInputElement
-    fireEvent.change(model, { target: { value: 'gpt-6.3-mini' } })
+    fireEvent.click(screen.getByRole('combobox', { name: 'Model for Codex' }))
+    fireEvent.click(screen.getByRole('option', { name: 'gpt-6.3-mini' }))
     const written = vi.mocked(onDraftChange).mock.calls.at(-1)?.[0] as string
     expect(written).toContain('codex: gpt-6.3-mini')
     expect(written).not.toContain('codex: ultra')
     expect(written).toContain('claude-code: high')
+  })
+
+  it('writes a model the backend does not list as it is typed, and takes it out for Default', () => {
+    const onDraftChange = vi.fn()
+    const { rerender } = render(<AgentPage {...props({ draft: TEXT, backends: [CLAUDE], onDraftChange })} />)
+    const open = (): void => {
+      fireEvent.click(screen.getByRole('combobox', { name: 'Model for Claude Code' }))
+    }
+    open()
+    fireEvent.click(screen.getByRole('option', { name: 'Other…' }))
+    const typed = screen.getByRole('combobox', { name: 'Search or type a model' })
+    fireEvent.change(typed, { target: { value: ' ollama/qwen2.5-coder:7b ' } })
+    fireEvent.keyDown(typed, { key: 'Enter' })
+    const written = vi.mocked(onDraftChange).mock.calls.at(-1)?.[0] as string
+    expect(readAgentDraft(written).models['claude-code']).toBe('ollama/qwen2.5-coder:7b')
+
+    rerender(<AgentPage {...props({ draft: written, backends: [CLAUDE], onDraftChange })} />)
+    open()
+    fireEvent.click(within(screen.getByRole('listbox', { name: 'Models' })).getByRole('option', { name: 'Default' }))
+    const cleared = vi.mocked(onDraftChange).mock.calls.at(-1)?.[0] as string
+    expect(readAgentDraft(cleared).models['claude-code']).toBeUndefined()
   })
 
   it('draws the instructions as their markdown source alone, with no rendered preview beside them', () => {

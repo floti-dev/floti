@@ -13,6 +13,7 @@ import { effortsOf } from '../lib/launchAgent'
 import { Checkbox } from './Checkbox'
 import { FIELD, FIELD_LABEL } from './Field'
 import { CaretIcon, CloseIcon, GripIcon } from './icons'
+import { ModelPicker } from './ModelPicker'
 
 /** The form's fields, by the field the host names in a problem. */
 export const FORM_FIELDS = [
@@ -353,7 +354,7 @@ interface BackendRow {
   id: string
   name: string
   installed: boolean
-  /** Its descriptor, whose levels the Effort cell offers; null for a backend the host lacks. */
+  /** Its descriptor, whose models and levels the cells offer; null for a backend the host lacks. */
   descriptor: InstalledBackend | null
 }
 
@@ -453,16 +454,15 @@ function BackendTable({
               <span className="shrink-0 font-mono text-meta text-fg-subtle">{row.id}</span>
               {!row.installed && <span className="truncate text-meta text-fg-subtle">not installed on {hostName}</span>}
             </span>
-            <input
+            <ModelPicker
               data-agent-model={row.id}
-              aria-label={`Model for ${row.name}`}
-              placeholder="Default"
-              value={models[row.id] ?? ''}
-              readOnly={readOnly}
-              spellCheck={false}
-              onChange={(e) => onModels({ ...models, [row.id]: e.target.value.trim() })}
-              aria-invalid={danger.model(row.id) || undefined}
-              className={cn(INPUT, 'h-7 px-2 font-mono text-meta')}
+              label={`Model for ${row.name}`}
+              size="xs"
+              program={row.descriptor}
+              value={models[row.id]?.trim() || null}
+              disabled={readOnly}
+              invalid={danger.model(row.id)}
+              onChange={(model) => onModels({ ...models, [row.id]: model ?? '' })}
             />
             <span className="relative block">
               <select

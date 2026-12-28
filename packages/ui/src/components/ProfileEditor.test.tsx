@@ -122,6 +122,19 @@ const type = (name: string, value: string): void => {
 const choose = (name: string, value: string): void => {
   fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } })
 }
+const chooseModel = (name: string): void => {
+  fireEvent.click(screen.getByRole('combobox', { name: 'Model' }))
+  fireEvent.click(within(screen.getByRole('listbox', { name: 'Models' })).getByRole('option', { name }))
+}
+/** What the Model picker lists; it is closed again after. */
+const models = (): string[] => {
+  const field = screen.getByRole('combobox', { name: 'Model' })
+  fireEvent.click(field)
+  const rows = within(screen.getByRole('listbox', { name: 'Models' })).getAllByRole('option')
+  const names = rows.map((row) => row.textContent ?? '')
+  fireEvent.click(field)
+  return names
+}
 const tick = (name: string): void => {
   fireEvent.click(screen.getByRole('checkbox', { name }))
 }
@@ -155,7 +168,7 @@ describe('ProfileEditor', () => {
     type('Folder', HUB)
     tick('Include tools from tools')
     tick('Allow file access to docs')
-    choose('Model', 'sonnet')
+    chooseModel('sonnet')
     type('First message', '/recap')
     fireEvent.click(screen.getByRole('button', { name: 'Save and start' }))
 
@@ -346,7 +359,7 @@ describe('ProfileEditor', () => {
           />
         )
         expect(screen.queryByRole('combobox', { name: 'Program' })).toBeNull()
-        expect(optionsOf('Model')).toEqual(['Default'])
+        expect(models()).toEqual(['Default', 'Other…'])
         expect(optionsOf('Effort')).toEqual(['Default'])
         expect(optionsOf('Permissions')).toEqual(['Default', 'Plan', 'Ask first', 'Accept edits', 'Don’t ask', 'Bypass permissions'])
         unmount()
@@ -366,14 +379,14 @@ describe('ProfileEditor', () => {
         }
       })
       expect(screen.queryByRole('combobox', { name: 'Program' })).toBeNull()
-      expect(optionsOf('Model')).toEqual(['Default', 'large'])
+      expect(models()).toEqual(['Default', 'large', 'Other…'])
       expect(optionsOf('Effort')).toEqual(['Default', 'high'])
     })
 
     it('offers no Program picker with Claude Code alone, and Claude Code’s lists', () => {
       renderEditor({ backends: [CLAUDE] })
       expect(screen.queryByRole('combobox', { name: 'Program' })).toBeNull()
-      expect(optionsOf('Model')).toEqual(['Default', 'opus', 'sonnet', 'haiku', 'fable'])
+      expect(models()).toEqual(['Default', 'opus', 'sonnet', 'haiku', 'fable', 'Other…'])
       expect(optionsOf('Permissions')).toEqual(['Default', 'Plan', 'Ask first', 'Accept edits', 'Don’t ask', 'Bypass permissions', 'Auto'])
     })
 
@@ -381,7 +394,7 @@ describe('ProfileEditor', () => {
       renderEditor({ backends: [CLAUDE, OTHER] })
       expect(optionsOf('Program')).toEqual(['Default (Claude Code)', 'Claude Code', 'Other Agent'])
       choose('Program', 'other-agent')
-      expect(optionsOf('Model')).toEqual(['Default', 'small', 'large'])
+      expect(models()).toEqual(['Default', 'small', 'large', 'Other…'])
       expect(optionsOf('Effort')).toEqual(['Default', 'low', 'medium', 'high'])
       expect(optionsOf('Permissions')).toEqual(['Default', 'Plan', 'Ask first', 'Accept edits', 'Don’t ask', 'Bypass permissions'])
     })
@@ -396,7 +409,7 @@ describe('ProfileEditor', () => {
       choose('Program', 'other-agent')
       expect(screen.queryByRole('combobox', { name: 'Role' })).toBeNull()
       expect(screen.queryByText('MCP servers')).toBeNull()
-      choose('Model', 'large')
+      chooseModel('large')
       fireEvent.click(screen.getByRole('button', { name: 'Save and start' }))
       expect(props.onSave).toHaveBeenCalledWith(
         expect.objectContaining({ backend: 'other-agent', models: { 'other-agent': 'large' }, agent: 'helper', mcp: ['github'] })
@@ -450,10 +463,10 @@ describe('ProfileEditor', () => {
       const effort = (): string => (screen.getByRole('combobox', { name: 'Effort' }) as HTMLSelectElement).value
       expect(optionsOf('Effort')).toEqual(['Default', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'])
       expect(effort()).toBe('ultra')
-      choose('Model', 'gpt-6.3-mini')
+      chooseModel('gpt-6.3-mini')
       expect(optionsOf('Effort')).toEqual(['Default', 'low', 'medium'])
       expect(effort()).toBe('')
-      choose('Model', 'gpt-6.3-astra')
+      chooseModel('gpt-6.3-astra')
       choose('Effort', 'persistent')
       fireEvent.click(screen.getByRole('button', { name: 'Save and start' }))
       expect(props.onSave).toHaveBeenCalledWith(
@@ -482,7 +495,7 @@ describe('ProfileEditor', () => {
       choose('Program', 'other-agent')
       // Other Agent's own, and Default where it has none: never Claude Code's.
       expect([value('Model'), value('Effort')]).toEqual(['small', ''])
-      choose('Model', 'large')
+      chooseModel('large')
       choose('Effort', 'medium')
       choose('Program', 'claude-code')
       expect([value('Model'), value('Effort')]).toEqual(['opus', 'max'])
@@ -504,7 +517,7 @@ describe('ProfileEditor', () => {
     it('says which agent CLI Default means, and offers that one’s lists on Default', () => {
       renderEditor({ backends: [CLAUDE, OTHER], defaultBackend: 'other-agent' })
       expect(optionsOf('Program')).toEqual(['Default (Other Agent)', 'Claude Code', 'Other Agent'])
-      expect(optionsOf('Model')).toEqual(['Default', 'small', 'large'])
+      expect(models()).toEqual(['Default', 'small', 'large', 'Other…'])
       expect(screen.queryByRole('combobox', { name: 'Role' })).toBeNull()
       const picker = screen.getByRole('combobox', { name: 'Program' }).closest('label, div')
       expect(picker?.textContent ?? '').not.toContain('Default is Claude Code')
@@ -513,7 +526,7 @@ describe('ProfileEditor', () => {
     it('means the first installed agent CLI by Default when the host’s default is not installed', () => {
       renderEditor({ backends: [OTHER, CLAUDE], defaultBackend: 'codex' })
       expect(optionsOf('Program')[0]).toBe('Default (Other Agent)')
-      expect(optionsOf('Model')).toEqual(['Default', 'small', 'large'])
+      expect(models()).toEqual(['Default', 'small', 'large', 'Other…'])
     })
 
     it('saves Default as no backend, and keeps a saved backend the host does not have', () => {

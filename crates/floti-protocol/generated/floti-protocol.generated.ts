@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 38 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 39 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -931,6 +931,19 @@ workspace: WorkspaceSupport,
  * own default runs.
  */
 models: Array<string>, 
+/**
+ * Who provides each model, by its id, for a picker to group them by.
+ * Empty, and left out, for an agent that does not say: a picker then
+ * takes the part of the id before `/`, where every id has one. Added in
+ * 4.39.
+ */
+modelProviders?: { [key in string]?: string }, 
+/**
+ * The user's favorites among `models`, in their order, for a picker to
+ * put first. Empty, and left out, for an agent that keeps none. Added
+ * in 4.39.
+ */
+favoriteModels?: Array<string>, 
 /**
  * The effort levels it takes, its own words, lowest first. Empty is an
  * agent with no effort setting, or a host before protocol 4.4, and a
