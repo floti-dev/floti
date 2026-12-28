@@ -1087,11 +1087,16 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   it and leaves a still of the page in its place (`browser:snapshot`).
   `pageCovers.ts` decides it for each page: a dialog or a menu
   (`ui/src/lib/overlay.ts`) covers the pages of the window it is in, and a panel
-  being dragged or a divider drag those of Floti's window. The attention toasts (needs you, While you were away)
+  being dragged those of Floti's window. The attention toasts (needs you, While you were away)
   are drawn clear of the view while the sidebar shows, and hide it as a dialog
   does while the sidebar is hidden. The view never enters the top 36px, where
   Windows draws the window controls, except in fullscreen, when the page has
   the whole window and there is no title bar.
+- A page stays up while a panel divider is dragged, and is resized at each
+  step. A native view takes the mouse before the window can, so while the
+  divider is held (`browser:dividerHeld`) main keeps the mouse from the pages in
+  Floti's window and passes it on to the window (`passToDivider` in
+  `browser.ts`), until the button is let go.
 - A blank page (a new one sent nowhere yet: no address, nothing pending,
   loading, refused or wrong; `browserPageBlank` in `BrowserPane.tsx`) is kept
   off the screen too. Its view is clear until its first navigation, and a

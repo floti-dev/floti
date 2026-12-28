@@ -167,7 +167,7 @@ describe('PaneGrid', () => {
     expect(capture.mock.contexts[0]).toBe(divider)
   })
 
-  it('says a drag has begun on the press and is over on the release, so the browser views stand down for it', () => {
+  it('says a drag has begun on the press and is over on the release, so the mouse over a web page is passed on for it', () => {
     const { onResizing } = renderGrid(ROW)
     fireEvent.pointerDown(screen.getByRole('separator'), { button: 0, pointerId: 1, clientX: 503 })
     expect(onResizing.mock.calls).toEqual([[true]])
@@ -187,6 +187,18 @@ describe('PaneGrid', () => {
     fireEvent.pointerDown(screen.getByRole('separator'), { button: 0, pointerId: 1, clientX: 603 })
     unmount()
     expect(onResizing.mock.calls).toEqual([[true], [false], [true], [false]])
+  })
+
+  it('ends a drag when the window loses the keyboard, where the pointer had got to', () => {
+    const { onResize, onResizing } = renderGrid(ROW)
+    fireEvent.pointerDown(screen.getByRole('separator'), { button: 0, pointerId: 1, clientX: 503 })
+    fireEvent.pointerMove(window, { buttons: 1, clientX: 703 })
+    fireEvent.blur(window)
+    expect(onResizing.mock.calls).toEqual([[true], [false]])
+    expect(onResize.mock.calls[0]![1][0]).toBeCloseTo(0.7)
+    fireEvent.pointerMove(window, { buttons: 1, clientX: 803 })
+    fireEvent.pointerUp(window)
+    expect(onResize).toHaveBeenCalledTimes(1)
   })
 
   it('stops a pane at its minimum, and writes nothing for a press that never moved', () => {

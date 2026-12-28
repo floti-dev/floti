@@ -1382,13 +1382,12 @@ screen. What agents read is written for them and is not held to this.
 
   | surface | how it tracks | requires the button |
   |---|---|---|
-  | panel dividers | `mousemove` on `window` | yes - `buttons === 0` ends the drag, and writes where it ended |
+  | panel dividers | pointer capture, `pointermove` on `window`; over a web page main passes the mouse on | yes - `buttons === 0` ends the drag, and writes where it ended |
   | a panel moved by its header | HTML5 `dragstart`/`drop` | n/a - the platform owns the gesture; the drag ends at the window's `drop`, because the header's own `dragend` is lost when it is drawn anew where it went |
   | profile list reorder | HTML5 `dragstart`/`drop` | n/a |
   | terminal text selection | xterm's own handlers | n/a - not Floti's code |
 
-  The pointer-capture form is the better one and the divider is the older one;
-  capture also fixes the case a `buttons` check only mitigates, which is a
+  Capture also fixes the case a `buttons` check only mitigates, which is a
   release *outside the window* that delivers no `mouseup` at all. A new handle
   takes capture. The HTML5 rows are a different event family that
   `sendInputEvent` cannot produce at all, which is worth knowing before writing

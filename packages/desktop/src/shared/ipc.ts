@@ -2353,6 +2353,12 @@ export interface IpcSends {
    * the next frame's bounds supersede this one's.
    */
   'browser:bounds': BrowserBounds
+  /**
+   * A panel divider of Floti's window was pressed, or its drag is over. While
+   * one is held main passes the mouse over a page on to the window, so the drag
+   * goes on across the page and the page is not told of it.
+   */
+  'browser:dividerHeld': { held: boolean }
   /** Stop the page's load, and any quiet reconnect. Main announces the state. */
   'browser:stop': { id: number }
   /** Gives a page on show the keyboard. */
@@ -2926,6 +2932,7 @@ export const SEND_CHANNELS = Object.keys({
   'windowSessions:quitConfirmed': true,
   'probe:res': true,
   'browser:bounds': true,
+  'browser:dividerHeld': true,
   'browser:stop': true,
   'browser:focus': true,
   'panelKeys:leave': true,

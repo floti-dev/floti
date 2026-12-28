@@ -3110,7 +3110,7 @@ export function App(): JSX.Element {
   );
 
   /** A panel's drag starting or ending. */
-  const { setSuppressed: suppressBrowsers } = browsers;
+  const { setSuppressed: suppressBrowsers, setDividerHeld } = browsers;
   // A native view paints over where it would land and over what follows the
   // pointer, so it stands down for the length of the gesture.
   const onPanelDragging = useCallback(
@@ -3127,17 +3127,6 @@ export function App(): JSX.Element {
       endDrag.current = dragging ? followDrag(window) : null;
     },
     [onPanelDragging],
-  );
-
-  /**
-   * A panel divider held or let go. A native view takes the mouse at the OS
-   * level, before any pointer capture in this window, so a divider dragged
-   * toward a page stopped where the pointer reached it. The views stand down
-   * for the gesture and the pointer stays with the window.
-   */
-  const onPaneResizing = useCallback(
-    (resizing: boolean) => suppressBrowsers("pane-resize", resizing),
-    [suppressBrowsers],
   );
 
   // ---------------------------------------------------------------------------
@@ -6849,7 +6838,7 @@ change(closePage)
         onResize={(path, sizes) =>
           commit((current) => resizePanels(current, path, sizes))
         }
-        onResizing={onPaneResizing}
+        onResizing={setDividerHeld}
         onDragging={onHeaderDragging}
         bodyRef={(id, body) => {
           if (body === null) panelBodies.current.delete(id);

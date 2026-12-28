@@ -28,11 +28,10 @@ export type Stills = ReadonlyMap<number, string>
 export const NO_STILLS: Stills = new Map()
 
 /**
- * Why every view is off the screen: a panel being dragged, a pane divider
- * being dragged, or a notice standing over the panes, which is no overlay: it
- * waits, and the window's keys go on.
+ * Why every view is off the screen: a panel being dragged, or a notice standing
+ * over the panes, which is no overlay: it waits, and the window's keys go on.
  */
-export type SuppressReason = 'panel-drag' | 'pane-resize' | 'notice'
+export type SuppressReason = 'panel-drag' | 'notice'
 
 export interface PageCoversDeps {
   send: (bounds: PageHole & { id: number; visible: boolean; window?: string }) => void

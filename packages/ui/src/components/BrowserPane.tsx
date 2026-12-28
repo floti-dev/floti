@@ -487,8 +487,8 @@ export function BrowserPane({
   }, [width, consoleOpen, report])
 
   // The still keeps the size it was taken at, so a pane resized while the view
-  // is down - a divider being dragged - crops the picture or shows the canvas
-  // beside it, as a page does before it reflows, rather than squeezing it.
+  // is down - a divider dragged under a notice - crops the picture or shows the
+  // canvas beside it, as a page does before it reflows, rather than squeezing it.
   useLayoutEffect(() => {
     const hole = holeRef.current
     setStillSize(still === null || hole === null ? null : { width: hole.clientWidth, height: hole.clientHeight })

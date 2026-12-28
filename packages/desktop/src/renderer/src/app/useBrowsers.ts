@@ -115,12 +115,14 @@ export interface BrowserPanesState {
    * Take every view off the screen, whatever the panes last said, for one
    * `reason` - until that reason says it is over.
    *
-   * A panel's drag and a divider drag: the cases that cannot be expressed as a
+   * A panel's drag and a notice: the cases that cannot be expressed as a
    * bounds report, because nothing resizes and so nothing re-measures. Each
    * reason is held on its own, so one reason ending never ends another that
    * is still running.
    */
   setSuppressed: (reason: SuppressReason, suppressed: boolean) => void
+  /** Says a panel divider was pressed, or that its drag is over: until then the mouse over a page is the divider's. */
+  setDividerHeld: (held: boolean) => void
   /**
    * The address bar's suggestions for what is typed, from the history main
    * keeps. Nothing leaves the machine; the answer names the text it is for.
@@ -494,6 +496,7 @@ export function useBrowsers(): BrowserPanesState {
     }
   }, [])
   const menuLayer = useMemo(() => menuLayerIn(undefined), [menuLayerIn])
+  const setDividerHeld = useCallback((held: boolean) => desktop.send('browser:dividerHeld', { held }), [])
 
   return {
     views,
@@ -521,6 +524,7 @@ export function useBrowsers(): BrowserPanesState {
     sendBounds: covers.place,
     setShowing: covers.show,
     setSuppressed: covers.suppress,
+    setDividerHeld,
     suggest,
     forget,
     clearHistory,
