@@ -114,8 +114,7 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   a shell is carried on once the host's list has it, and is lost otherwise, as
   on a host that cannot list its terminals (`app/host/terminals.ts`). A
   project's page opens its terminal in a panel, so closing the page ends nothing.
-  Closing its panel ends a terminal this device opened and leaves any other, and
-  one nobody is known to have opened, running.
+  Closing its panel leaves it running, whoever opened it.
   Floti's setting is `quitSessions`, kept in `desktop.db` keyed by host
   (this PC's is `local`, End when absent; a remote host's is its id, Keep when
   absent). Quitting with sessions it would end asks first: End sessions and quit, Quit and
