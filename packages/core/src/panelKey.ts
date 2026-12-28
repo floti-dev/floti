@@ -9,6 +9,10 @@ export const DEFAULT_PANEL_KEY = 'Ctrl+Space'
 /** On a Mac, where Ctrl+Space goes to the next input source. */
 export const MAC_PANEL_KEY = 'Ctrl+Shift+Space'
 
+/** The keys that go to the next session and the one before it, unless `nextSessionKey` and `previousSessionKey` have others. */
+export const DEFAULT_NEXT_SESSION_KEY = 'Ctrl+Shift+ArrowDown'
+export const DEFAULT_PREVIOUS_SESSION_KEY = 'Ctrl+Shift+ArrowUp'
+
 /** The key the setting stands for: null is the standard one of the OS the window runs on. */
 export const panelKeyIn = (setting: string | null, mac: boolean): string => setting ?? (mac ? MAC_PANEL_KEY : DEFAULT_PANEL_KEY)
 
@@ -67,11 +71,14 @@ export const isModifierPress = ({ code }: Pick<KeyPress, 'code'>): boolean => MO
  * Alt or Meta held, or a function key, and none that terminals need. Escape
  * leaves the panels' keys and an arrow is one of them, so neither starts them.
  */
-export function isPanelKey(value: string): boolean {
+export const isPanelKey = (value: string): boolean => isSessionKey(value) && !ARROW.test(value.split('+').at(-1) ?? '')
+
+/** Whether `value` is a key that can go to the next session or the one before it: one that can be the panels', or an arrow with Ctrl, Alt or Meta held. */
+export function isSessionKey(value: string): boolean {
   const match = CHORD.exec(value)
   if (match === null) return false
   const [, control, alt, , meta, code] = match
-  if (code === undefined || code === 'Escape' || ARROW.test(code) || NEEDED.test(value) || isModifierPress({ code })) return false
+  if (code === undefined || code === 'Escape' || NEEDED.test(value) || isModifierPress({ code })) return false
   return control !== undefined || alt !== undefined || meta !== undefined || FUNCTION_KEY.test(code)
 }
 

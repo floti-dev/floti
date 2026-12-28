@@ -14,6 +14,7 @@ function world() {
   const did: string[] = []
   const keys = createPanelKeys({
     panelKey: () => state.key,
+    sessionKeys: () => ({ next: 'Ctrl+Shift+ArrowDown', previous: 'Ctrl+Shift+ArrowUp' }),
     window: () => window,
     panelWindow: (contents) => (contents === apart ? 'apart' : null),
     zoom: (name) => did.push(`zoom ${name}`),
@@ -271,6 +272,74 @@ describe('the panels’ key', () => {
   })
 })
 
+describe('the switcher and the session keys', () => {
+  const cycle = { control: true, shift: true }
+
+  it.each(['page', 'no-panel'] as const)('need no panel (%s), where the other keys do nothing', (why) => {
+    const { told, keys, press, prefix } = world()
+    keys.usable({ isUsable: false, why })
+    expect(prefix()).toBe(false)
+    expect(press('KeyV')).toBe(false)
+    expect(told.at(-1)).toEqual({ on: false, command: null })
+    prefix()
+    // Said again, as the window does when the keys end.
+    keys.usable({ isUsable: false, why })
+    expect(press('KeyS')).toBe(false)
+    expect(told.at(-1)).toEqual({ on: false, command: { do: 'switch' } })
+    expect(press('ArrowDown', cycle)).toBe(false)
+    expect(told.at(-1)).toEqual({ on: false, command: { do: 'cycle', step: 1 } })
+  })
+
+  it('open it once for a key held down, and tell the program nothing of its release', () => {
+    const { told, press, prefix } = world()
+    prefix()
+    expect(press('KeyS')).toBe(false)
+    expect(press('KeyS', { isAutoRepeat: true })).toBe(false)
+    expect(press('KeyS', { type: 'keyUp' })).toBe(false)
+    expect(told.filter(({ command }) => command?.do === 'switch')).toHaveLength(1)
+    expect(press('KeyS')).toBe(true)
+    expect(press('KeyS', { type: 'keyUp' })).toBe(true)
+  })
+
+  it('go on for as long as one is held, taking the keyboard from a web page', () => {
+    const { state, told, press, page } = world()
+    press('ArrowUp', cycle, page)
+    press('ArrowUp', { ...cycle, isAutoRepeat: true }, page)
+    expect(told.map(({ command }) => command)).toEqual([{ do: 'cycle', step: -1 }, { do: 'cycle', step: -1 }])
+    expect(state.focused).toBe(2)
+  })
+
+  it('are the program’s under a dialog or a menu', () => {
+    const { told, keys, press } = world()
+    keys.usable({ isUsable: false, why: 'overlay' })
+    expect(press('ArrowDown', cycle)).toBe(true)
+    expect(told).toEqual([])
+  })
+
+  it('come to Floti’s window from a panel’s own, which is named', () => {
+    const { told, did, press, prefix, apart } = world()
+    prefix({}, apart)
+    expect(press('KeyS', {}, apart)).toBe(false)
+    expect(told.slice(1)).toEqual([
+      { on: false, command: null, window: 'apart' },
+      { on: false, command: { do: 'switch' }, from: 'apart' }
+    ])
+    press('ArrowDown', cycle, apart)
+    expect(told.at(-1)).toEqual({ on: false, command: { do: 'cycle', step: 1 }, from: 'apart' })
+    expect(did).toEqual(['home', 'home'])
+  })
+
+  it('are recorded with an arrow, which the panels’ key cannot be', async () => {
+    const { heard, keys, press } = world()
+    const key = keys.record(true)
+    press('ArrowDown', { alt: true })
+    await expect(key).resolves.toBe('Alt+ArrowDown')
+    void keys.record()
+    press('ArrowDown', { alt: true })
+    expect(heard.at(-1)?.refused).toBe('Alt+ArrowDown')
+  })
+})
+
 describe('the panels’ key in a panel’s own window', () => {
   it.each([
     ['KeyF', { do: 'float' }],
@@ -304,7 +373,7 @@ describe('the panels’ key in a panel’s own window', () => {
     expect(told).toEqual([{ on: true, command: null }, { on: false, command: null }])
     keys.usable({ isUsable: false })
     expect(prefix({}, apart)).toBe(false)
-    keys.usable({ isUsable: false, window: 'apart' })
+    keys.usable({ isUsable: false, why: 'overlay', window: 'apart' })
     expect(told.at(-1)).toEqual({ on: false, command: null, window: 'apart' })
     expect(prefix({}, apart)).toBe(true)
   })

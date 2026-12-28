@@ -34,6 +34,14 @@ describe('the arrangements kept on this device', () => {
     expect(kept.get('local', 'c1')).toBeUndefined()
   })
 
+  it('say when each was used last, where the read did', async () => {
+    const layout = toSavedArrangement(arrangementOf(sessionRef(1)))
+    bridge.answer('ownArrangements:read', () => ({ kept: [{ host: 'local', owner: 'c1', layout, usedAt: 5000 }, { host: 'local', owner: 'c2', layout }], tabsBroughtOver: true }))
+    const kept = createKeptArrangements(bridge)
+    await kept.read()
+    expect(['c1', 'c2', 'c3'].map((owner) => kept.usedAt('local', owner))).toEqual([5000, null, null])
+  })
+
   it('are written when they change and when another comes on show, the one on show last', async () => {
     answered([])
     const kept = createKeptArrangements(bridge)

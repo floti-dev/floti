@@ -61,6 +61,8 @@ function samples(values: SettingValues): { good: unknown[]; bad: unknown[] } {
       }
     case 'key':
       return { good: [null, 'Ctrl+Space', 'Ctrl+Shift+KeyB', 'F9'], bad: [...common, '', 'KeyB', 'Shift+KeyB', 'Ctrl+Escape', 'Ctrl+KeyC', 4] }
+    case 'sessionKey':
+      return { good: [null, 'Ctrl+Shift+ArrowDown', 'Alt+KeyN', 'F9'], bad: [...common, '', 'ArrowDown', 'Shift+ArrowDown', 'Ctrl+Escape', 'Ctrl+KeyC', 4] }
     case 'folders': {
       const twice = [ABSOLUTE, ABSOLUTE.toUpperCase()]
       return {

@@ -43,6 +43,7 @@ import {
   THEME_ID_PATTERN,
   THEME_PREFERENCES,
   isPanelKey,
+  isSessionKey,
   isPushRelay,
   isRelay,
   REACH_SSH_PORT,
@@ -364,6 +365,9 @@ function paneTreeProblem(node: unknown, depth: number, count: { groups: number; 
   return null
 }
 
+const sessionKey = (value: unknown): string | null =>
+  value === null || (typeof value === 'string' && isSessionKey(value)) ? null : `expected a key such as Ctrl+Shift+ArrowDown or null, got ${describe(value)}`
+
 export const SETTING_VALIDATORS: SettingValidators = {
   theme: oneOf(THEME_PREFERENCES),
 
@@ -582,6 +586,9 @@ export const SETTING_VALIDATORS: SettingValidators = {
 
   panelKey: (value) =>
     value === null || (typeof value === 'string' && isPanelKey(value)) ? null : `expected a key such as Ctrl+Space or null, got ${describe(value)}`,
+
+  nextSessionKey: sessionKey,
+  previousSessionKey: sessionKey,
 
   /**
    * Known destinations and plugins' rail ids (`plugin:<id>`), each once.

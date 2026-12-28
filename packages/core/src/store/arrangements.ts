@@ -16,6 +16,8 @@ export interface KeptArrangement {
   owner: string
   host: string
   layout: SavedArrangement
+  /** When it was last changed or shown, in milliseconds, as a read says it. */
+  usedAt?: number | undefined
 }
 
 /** Set once today's tabs were brought over. No setting: every reader of settings passes over it. */
@@ -145,9 +147,9 @@ export function readArrangements(store: Store): KeptArrangement[] {
     .from(arrangements)
     .all()
     .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
-    .flatMap(({ owner, host, layout: text }) => {
+    .flatMap(({ owner, host, layout: text, updatedAt }) => {
       const layout = readLayout(text)
-      return layout === null ? [] : [{ owner, host, layout }]
+      return layout === null ? [] : [{ owner, host, layout, usedAt: Date.parse(updatedAt) }]
     })
 }
 

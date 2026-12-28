@@ -6,8 +6,8 @@ export const LIST_AFTER_MS = 500
 
 export interface PanelKeysHelpProps {
   panelKey: string
-  /** The panel in focus, by its name. */
-  panel: string
+  /** The panel in focus, by its name, or null while there is none to act on. */
+  panel: string | null
   /** Where it is drawn over a web page, which paints over all of the window. Null while there is none on show. */
   layer: MenuLayerPort | null
   /** It is for a panel in a window of its own. */

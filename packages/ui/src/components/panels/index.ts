@@ -10,6 +10,7 @@ export { PanelHeader, PanelWindowHeader, type PanelAction, type PanelHeaderProps
 export type { PanelTab, PanelTabRow } from './PanelTabs'
 export { PanelKeyList, type PanelKeyListProps } from './PanelKeyList'
 export { OpenPicker, type OpenPickerProps, type PickerItem, type PickerSection } from './OpenPicker'
+export { Switcher, type SwitcherPanel, type SwitcherProps, type SwitcherTile } from './Switcher'
 export { PanelIconView } from './PanelIconView'
 export { panelName } from './panelState'
 export { PANEL_MIME, usePanelDrag, type PanelDragProps, type ScreenPoint } from './usePanelDrag'

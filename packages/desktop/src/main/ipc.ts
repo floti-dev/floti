@@ -540,7 +540,7 @@ export function registerIpc(ctx: IpcContext): void {
     'browser:availability': () => ctx.browsers.availability,
     'browser:share': ({ id, session }) => ctx.browsers.share(id, session),
     'browser:suggest': ({ text }) => ctx.browsers.suggest(text),
-    'panelKeys:record': () => ctx.panelKeys.record(),
+    'panelKeys:record': ({ arrows }) => ctx.panelKeys.record(arrows),
     'panelWindow:open': (place, event) => ctx.panelWindows.give(event.sender.id, place),
     'panelWindow:dragCancelled': () => ctx.panelDrag.cancelled(),
     'window:keysRest': () => ctx.lastUse.keysRest()

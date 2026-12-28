@@ -7,8 +7,8 @@ import { KeyboardIcon } from '../icons'
 export interface PanelKeyListProps {
   /** The `panelKey` setting. */
   panelKey: string
-  /** The panel the keys act on. */
-  panel: string
+  /** The panel the keys act on, or null while there is none, and only what needs none is listed. */
+  panel: string | null
   /** It is in a window of its own, where there is no other to go to or to put it beside. */
   inWindow?: boolean | undefined
   /** It has several tabs, which Ctrl+Tab goes through. */
@@ -22,14 +22,20 @@ export function PanelKeyList({ panelKey, panel, inWindow = false, tabs = false, 
   const mac = isMac()
   const label = panelKeyLabel(panelKey, mac)
   const tabKeys = tabs ? ([['Next tab', mac ? '⌃ + Tab' : 'Ctrl + Tab'], ['Close tab', mac ? '⌘ + W' : 'Ctrl + W']] as const) : []
-  const rows: readonly (readonly [string, string])[] = inWindow
+  const always = [
+    ['Switch session', 'S'],
+    ['Send to program', label],
+    ['Cancel', 'Esc']
+  ] as const
+  const rows: readonly (readonly [string, string])[] = panel === null
+    ? always
+    : inWindow
     ? [
         ['Return', 'F'],
         ['Zoom window', 'Z'],
         ['Go to Floti', '← ↑ ↓ →'],
         ...tabKeys,
-        ['Send to program', label],
-        ['Cancel', 'Esc']
+        ...always
       ]
     : [
     ['Focus panel', '← ↑ ↓ →'],
@@ -40,8 +46,7 @@ export function PanelKeyList({ panelKey, panel, inWindow = false, tabs = false, 
     ['Float panel', 'F'],
     ['Close panel', 'X'],
     ...tabKeys,
-    ['Send to program', label],
-    ['Cancel', 'Esc']
+    ...always
   ]
   return (
     <div ref={listRef} role="status" data-panel-keys className={cn('popup w-[250px] px-3 py-2 text-fg', className)}>

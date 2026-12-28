@@ -749,7 +749,7 @@ export interface BrowserLayerSuggestions {
 export interface BrowserLayerKeys {
   kind: 'keys'
   panelKey: string
-  panel: string
+  panel: string | null
   inWindow?: boolean
   tabs?: boolean
 }
@@ -2064,10 +2064,10 @@ export interface IpcRequests {
   'browser:suggest': { request: { text: string }; response: BrowserSuggestions }
 
   /**
-   * The next key pressed that can be `panelKey`, or null once it is given up (`panelKeys:leave`, Escape). What is
+   * The next key pressed that can be `panelKey`, or with `arrows` one of the keys that go to another session, or null once it is given up (`panelKeys:leave`, Escape). What is
    * pressed until then is told on `panelKeys:heard`.
    */
-  'panelKeys:record': { request: void; response: string | null }
+  'panelKeys:record': { request: { arrows: boolean }; response: string | null }
   /**
    * A name to open a panel's window by, once, with `window.open('about:blank', name)`
    * (`main/panelWindows.ts`). Null for any page but Floti's window.

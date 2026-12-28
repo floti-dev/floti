@@ -1154,10 +1154,13 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   terminal, a web page, a plugin's page and an artifact, and the keyboard never
   leaves what has it. Main keeps whether they are on and which key it is; the
   table is `shared/panelKeys.ts`; the window hears `panelKeys:state` and does what
-  was asked (`usePanelKeys`). A key taken reaches no page, its repeats included,
-  and the second press of the panels' key is let through as it is. While no
-  panel is there to act on - a page or a dialog is over them - the window has
-  told main so (`panelKeys:usable`), and the key is the program's. A notice is
+  was asked (`usePanelKeys`). A key taken reaches no page, its repeats and its
+  release included, and the second press of the panels' key is let through as it
+  is. The window tells main what is in the way (`panelKeys:usable`): under a
+  dialog or a menu the keys are the program's, and where no panel is there to
+  act on, only the switcher and the keys for the next session and the one before
+  do anything (`app/switcher`). Pressed in a panel's own window, those three act
+  in Floti's, which comes forward. A notice is
   no dialog: it floats, and the keys go on. A key that a program passes on
   without its `code` is told from what it types. `main.log` says why each time
   the keys are given up, and never which key. A new key is waited for until one

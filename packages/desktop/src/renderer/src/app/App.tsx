@@ -161,6 +161,7 @@ import {
   RestoreWaitingPane,
   SaveAsTemplateDialog,
   HistoryPalette,
+  Switcher,
   DropTarget,
   EmptyState,
   GroupBar,
@@ -432,6 +433,8 @@ import { useLearnAddresses, useTrails, type TrailAt } from "./panels/trails";
 import { usePointerTrail } from "./panels/usePointerTrail";
 import { comeHome, keysTaken, useWindowKeys } from "./panels/useWindowKeys";
 import { usePanelKeys } from "./panels/usePanelKeys";
+import { usedBefore } from "./switcher/stops";
+import { useSwitcher } from "./switcher/useSwitcher";
 import { useKeyboardReturn } from "./panels/useKeyboardReturn";
 import { takeTabPress, useTabPress } from "./panels/tabPress";
 import { useSplitPlace } from "./panels/useSplitPlace";
@@ -1755,6 +1758,7 @@ export function App(): JSX.Element {
     useKeyboardReturn(keyboardToPanel);
   const { note: noteForPicker, end: endPicker } =
     useKeyboardReturn(keyboardToPanel);
+  const switcherKeyboard = useKeyboardReturn(keyboardToPanel);
   const openHistory = useCallback(() => {
     setHistorySeed("");
     noteForHistory();
@@ -5065,6 +5069,29 @@ export function App(): JSX.Element {
       ? null
       : { host: arrangements.host, group: arrangements.group },
   );
+  const switcher = useSwitcher({
+    groups: groupRows,
+    sessions: sidebarRows,
+    inside: groups.inside,
+    recordOf: recordOfRow,
+    arrangements,
+    ownerOf,
+    stays: (ref) => exists(ref) || mayReturn(ref),
+    facts: panelFacts,
+    covered: page !== null,
+    now,
+    go: ({ kind, host, id }, panel) => {
+      const record = kind === "session" ? recordOfRow(host, id) : undefined;
+      if (kind === "group") {
+        groups.show(host, id);
+        if (panel !== null) arrangements.reveal(panel);
+      } else if (panel !== null && record !== undefined)
+        arrangements.showPanelOf(sessionRef(record.id, host), panel);
+      else openRow(host, id);
+      keyboardToPanel();
+    },
+    keyboard: switcherKeyboard,
+  });
   /** Where a new group goes: the computer on show, or else this PC, or else any that keeps groups. */
   const groupHost = [
     arrangements.host,
@@ -5750,12 +5777,14 @@ export function App(): JSX.Element {
         devices={devicesSettings}
         filesWrap={filesWrap}
         onFilesWrapChange={setFilesWrap}
-        panelKey={{
-          value: settings?.panelKey ?? null,
-          onChange: (next) => writeSettings({ panelKey: next }),
-          record: (onHeard) => {
+        keys={{
+          values: settings ?? DEFAULT_SETTINGS,
+          onChange: (setting, next) => writeSettings({ [setting]: next }),
+          record: (setting, onHeard) => {
             const off = desktop.on("panelKeys:heard", onHeard);
-            return desktop.invoke("panelKeys:record").finally(off);
+            return desktop
+              .invoke("panelKeys:record", { arrows: setting !== "panelKey" })
+              .finally(off);
           },
           onGiveUp: () => desktop.send("panelKeys:leave"),
         }}
@@ -7638,11 +7667,13 @@ change(closePage)
             />
           );
         })}
-        {panelKeys.on && inFocus !== null && (
+        {panelKeys.on && (
           <PanelKeysHelp
             panelKey={panelKey}
             panel={
-              panelSubject(inFocus, null, panelFacts)?.name ?? ""
+              inFocus === null || !panelKeys.hasPanel
+                ? null
+                : (panelSubject(inFocus, null, panelFacts)?.name ?? "")
             }
             layer={pagesOnShow.size === 0 ? null : browsers.menuLayer}
             tabs={frontTabs !== undefined}
@@ -7728,6 +7759,14 @@ change(closePage)
               setQuickOpen(null);
               keyboardToPanel();
             }}
+          />
+        )}
+        {switcher.isOpen && (
+          <Switcher
+            find={switcher.find}
+            first={usedBefore}
+            onGo={switcher.go}
+            onDismiss={switcher.dismiss}
           />
         )}
         {historyOpen && (

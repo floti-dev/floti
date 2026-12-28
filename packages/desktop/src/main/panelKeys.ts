@@ -1,6 +1,6 @@
 import type { Input, WebContents } from 'electron'
-import { isModifierPress, isPanelKey, panelKeyOf, placeOf } from '@floti/core/types'
-import { panelCommand, staysOn, type PanelKeyHeard, type PanelKeysState, type PanelKeysUsable } from '../shared/panelKeys'
+import { isModifierPress, isPanelKey, isSessionKey, panelKeyOf, placeOf } from '@floti/core/types'
+import { panelCommand, staysOn, type PanelCommand, type PanelKeyHeard, type PanelKeysState, type PanelKeysUsable } from '../shared/panelKeys'
 
 /**
  * The panels' key (`panelKey`, Ctrl+Space unless it is changed) and the keys
@@ -16,6 +16,11 @@ import { panelCommand, staysOn, type PanelKeyHeard, type PanelKeysState, type Pa
  * X put it back, Z fills the screen, an arrow goes to Floti's window, and the
  * others do nothing.
  *
+ * S, for the switcher, and the two keys that go to the next session and the
+ * one before (`nextSessionKey`, `previousSessionKey`), which follow no other,
+ * need no panel: only a dialog or a menu keeps them from the window. Pressed in
+ * a panel's own window, Floti's comes to the front and does them.
+ *
  * Each time the keys are given up with nothing done, the log says why and never
  * which key it was. While a new key is asked for, it has the shape of a press of
  * the panels' key and of one that does not say which key it is, and of no other.
@@ -23,19 +28,21 @@ import { panelCommand, staysOn, type PanelKeyHeard, type PanelKeysState, type Pa
 export interface PanelKeys {
   /** Reads a key on its way to `contents`. True when it was taken and is nobody else's. */
   press(contents: WebContents, event: { preventDefault: () => void }, input: Input): boolean
-  /** Whether a window has a panel for the keys to act on. While it has none, the panels' key is the program's. */
+  /** Whether a window has a panel for the keys to act on. While it has none they do only what needs none, and under a dialog or a menu they are the program's. */
   usable(usable: PanelKeysUsable): void
   /** Ends what is on: somebody pressed the mouse in the window, which says itself whether that gives up a new key. */
   pressed(): void
   /** Ends what is on and gives up a new key: somebody left the window or went to a page. */
   leave(why: string): void
-  /** The next key pressed that can be the panels', as the setting writes it, or null once it is given up. */
-  record(): Promise<string | null>
+  /** The next key pressed that can be the panels', or with `arrows` a session key, as the setting writes it, or null once it is given up. */
+  record(arrows?: boolean): Promise<string | null>
 }
 
 export interface PanelKeysDeps {
   /** The key, read at every press, so that a change holds at once. */
   panelKey: () => string
+  /** The keys that go to the next session and the one before, read as that one is. */
+  sessionKeys: () => { next: string; previous: string }
   /** Floti's window, or null while there is none. */
   window: () => WebContents | null
   /** The panel window that `contents` are in, by its name, or null for Floti's. */
@@ -60,12 +67,18 @@ const WHY_NOT: Readonly<Record<NonNullable<PanelKeysUsable['why']>, string>> = {
   'no-panel': 'no panel is in focus'
 }
 
-export function createPanelKeys({ panelKey, window, panelWindow, zoom, goHome, tell, hear, log, now = Date.now }: PanelKeysDeps): PanelKeys {
+/** Why there is no panel to act on in a window, and whether it takes no key at all. */
+interface WhyNot {
+  why: string
+  isClosed: boolean
+}
+
+export function createPanelKeys({ panelKey, sessionKeys, window, panelWindow, zoom, goHome, tell, hear, log, now = Date.now }: PanelKeysDeps): PanelKeys {
   /** The window the next key is the panels' in: a panel window's name, null for Floti's, or false while it is not. */
   let on: string | null | false = false
   /** Why there is nothing to act on in a window, by its name, null for Floti's. One with something is not in it. */
-  const whyNot = new Map<string | null, string>([[null, 'the window has not said what is in focus']])
-  let recording: ((key: string | null) => void) | null = null
+  const whyNot = new Map<string | null, WhyNot>([[null, { why: 'the window has not said what is in focus', isClosed: true }]])
+  let recording: { answer: (key: string | null) => void; isKey: (key: string) => boolean } | null = null
   /** The key taken last: held down, it repeats, and none of that is for the program either. */
   let taken: string | null = null
   /** The key that is down, as far as main has seen. */
@@ -92,7 +105,7 @@ export function createPanelKeys({ panelKey, window, panelWindow, zoom, goHome, t
   }
 
   const recorded = (key: string | null): void => {
-    recording?.(key)
+    recording?.answer(key)
     recording = null
   }
 
@@ -110,6 +123,14 @@ export function createPanelKeys({ panelKey, window, panelWindow, zoom, goHome, t
     say(at, false)
   }
 
+  /** Has Floti's window do what needs no panel, from whichever window it was pressed in. */
+  const doAtHome = (command: PanelCommand, at: string | null, contents: WebContents): void => {
+    if (at !== null) goHome()
+    const own = window()
+    if (own !== null && own !== contents) own.focus()
+    tell({ on: false, command, ...(at === null ? {} : { from: at }) })
+  }
+
   return {
     press(contents, event, pressedKey) {
       const input = { ...pressedKey, code: placeOf(pressedKey) }
@@ -121,6 +142,12 @@ export function createPanelKeys({ panelKey, window, panelWindow, zoom, goHome, t
       if (input.type === 'keyDown') held.add(input.code)
       else if (!held.delete(input.code) && held.size > 0 && panelKeyOf(input) === panelKey()) {
         log("panels' key: let go, but its press never reached Floti; another program may have taken it")
+      }
+      if (input.type === 'keyUp' && taken !== null && input.code === taken) {
+        // What was not told of the press is not told of its release.
+        event.preventDefault()
+        taken = null
+        return true
       }
       if (input.type !== 'keyDown' || isModifierPress(input)) return false
       // Sent by a program and no key of a keyboard's, as some send to hide a modifier.
@@ -139,14 +166,20 @@ export function createPanelKeys({ panelKey, window, panelWindow, zoom, goHome, t
       if (recording !== null) {
         if (isHeld) return take()
         if (input.code === 'Escape') recorded(null)
-        else if (isPanelKey(pressed)) recorded(pressed)
+        else if (recording.isKey(pressed)) recorded(pressed)
         else if (input.code !== '') hear({ held: panelKeyOf({ ...input, code: '' }), refused: pressed })
         return take()
       }
       const isPanels = pressed === panelKey()
       const at = panelWindow(contents)
       if (on !== at) end('a key was pressed in another window')
+      const nothing = whyNot.get(at)
       if (on === false) {
+        const { next, previous } = sessionKeys()
+        if (!isPanels && (pressed === next || pressed === previous) && nothing?.isClosed !== true) {
+          doAtHome({ do: 'cycle', step: pressed === next ? 1 : -1 }, at, contents)
+          return take()
+        }
         if (isHeld) return take()
         taken = null
         if (isRepeat) return false
@@ -155,9 +188,8 @@ export function createPanelKeys({ panelKey, window, panelWindow, zoom, goHome, t
           if (isAlmost) givenUp('Alt or the Windows key is down too')
           return false
         }
-        const nothing = whyNot.get(at)
-        if (nothing !== undefined) {
-          givenUp(nothing)
+        if (nothing?.isClosed === true) {
+          givenUp(nothing.why)
           // The window answers with what it has now, so nothing it said and main missed keeps the key off.
           say(at, false)
           return false
@@ -173,6 +205,15 @@ export function createPanelKeys({ panelKey, window, panelWindow, zoom, goHome, t
         return false
       }
       const command = panelCommand(input)
+      if (command?.do === 'switch') {
+        end(null)
+        doAtHome(command, at, contents)
+        return take()
+      }
+      if (nothing !== undefined) {
+        end(command?.do === 'restore' ? null : nothing.why)
+        return take()
+      }
       if (at !== null) {
         end(command === null ? 'the next key is none of the panels’' : null)
         if (command?.do === 'zoom') zoom(at)
@@ -193,8 +234,10 @@ export function createPanelKeys({ panelKey, window, panelWindow, zoom, goHome, t
     usable({ isUsable, why = 'no-panel', window: name = null }) {
       if (isUsable) whyNot.delete(name)
       else {
-        whyNot.set(name, WHY_NOT[why])
-        if (on === name) end(WHY_NOT[why])
+        const hadPanel = !whyNot.has(name)
+        const isClosed = why === 'overlay'
+        whyNot.set(name, { why: WHY_NOT[why], isClosed })
+        if (on === name && (hadPanel || isClosed)) end(WHY_NOT[why])
       }
     },
 
@@ -206,11 +249,11 @@ export function createPanelKeys({ panelKey, window, panelWindow, zoom, goHome, t
       end(why)
     },
 
-    record() {
+    record(arrows = false) {
       this.leave('a new key is asked for')
       shape = ''
       return new Promise((resolve) => {
-        recording = resolve
+        recording = { answer: resolve, isKey: arrows ? isSessionKey : isPanelKey }
       })
     }
   }

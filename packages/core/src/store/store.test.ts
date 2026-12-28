@@ -289,6 +289,8 @@ describe('settings', () => {
       terminalShell: join(dir, 'pwsh.exe'),
       filesWrap: true,
       panelKey: 'Ctrl+KeyB',
+      nextSessionKey: 'Alt+ArrowDown',
+      previousSessionKey: 'Alt+ArrowUp',
       railHidden: ['profiles', 'artifacts'],
       transcriptArchiveMaxBytes: 256 * 1024 * 1024,
       updateCheck: false,
@@ -1033,6 +1035,16 @@ describe('settings validation', () => {
       bad: ['', 'Space', 'space+ctrl', 1]
     },
     {
+      key: 'nextSessionKey',
+      good: [null, 'Ctrl+Shift+ArrowDown', 'F9'],
+      bad: ['', 'ArrowDown', 'Ctrl+KeyC', 1]
+    },
+    {
+      key: 'previousSessionKey',
+      good: [null, 'Ctrl+Shift+ArrowDown', 'F9'],
+      bad: ['', 'ArrowDown', 'Ctrl+KeyC', 1]
+    },
+    {
       // `settings` is the one destination that may never be hidden, so it is
       // refused here rather than trusted to the rail's menu.
       key: 'railHidden',
@@ -1406,6 +1418,8 @@ describe('settings validation', () => {
       terminalShell: join(dir, 'cmd.exe'),
       filesWrap: true,
       panelKey: 'Ctrl+KeyB',
+      nextSessionKey: 'Alt+ArrowDown',
+      previousSessionKey: 'Alt+ArrowUp',
       railHidden: ['artifacts'],
       transcriptArchiveMaxBytes: 512 * 1024 * 1024,
       updateCheck: true,
@@ -1473,6 +1487,8 @@ const DEFAULT_SETTINGS_SHAPE = (dir: string): typeof DEFAULT_SETTINGS => ({
   terminalShell: join(dir, 'cmd.exe'),
   filesWrap: true,
   panelKey: 'Ctrl+KeyB',
+  nextSessionKey: 'Alt+ArrowDown',
+  previousSessionKey: 'Alt+ArrowUp',
   railHidden: ['artifacts'],
   transcriptArchiveMaxBytes: 512 * 1024 * 1024,
   updateCheck: true,
