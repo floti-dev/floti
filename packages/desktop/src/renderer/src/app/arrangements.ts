@@ -8,6 +8,7 @@ import {
   focusPanel,
   focusStays,
   hasPanel,
+  isAside,
   holdsPanel,
   focusedPanel,
   keepPanel,
@@ -220,6 +221,12 @@ export function showSession(window: Arrangements, session: SessionRef, kept?: Ar
     (now) => focusPanel(withOwnPanel(now, session), id)
   )
 }
+
+/** Shows a session's arrangement as the last run left it: with its own panel minimized, if it was. */
+export const showAsLeft = (window: Arrangements, session: SessionRef, kept?: Arrangement): Arrangements =>
+  kept !== undefined && isAside(kept, paneId(session))
+    ? show(window, paneId(session), () => ({ session, host: hostOf(session), arrangement: kept }), (now) => now)
+    : showSession(window, session, kept)
 
 /**
  * What is open beside `session` in `own`, its own arrangement, wherever that

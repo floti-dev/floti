@@ -4335,11 +4335,19 @@ export function App(): JSX.Element {
     [suppressBrowsers, noticeOverPanes],
   );
   const stackMaxWidth = useStackWidth(sidebarShown, attentionShowing);
+  const stripTakes = page === null ? stripRoom(onShow, paneGap) : 0;
   const attentionStack = attentionShowing ? (
     // Taller than the window, it scrolls from its newest at the bottom. The
     // padding is room for the shadows, which a box that scrolls cuts off, and
-    // its scrollbar would stand on the panes.
-    <div className="pointer-events-none fixed bottom-0 left-0 z-40 flex max-h-[calc(100vh-36px)] flex-col-reverse overflow-y-auto [scrollbar-width:none]! pt-4 pr-4 pb-8 pl-2">
+    // its scrollbar would stand on the panes. With no sidebar under it, it
+    // stands over the strip of the minimized panels and never on it.
+    <div
+      className="pointer-events-none fixed left-0 z-40 flex flex-col-reverse overflow-y-auto [scrollbar-width:none]! pt-4 pr-4 pb-8 pl-2"
+      style={{
+        bottom: sidebarShown ? 0 : stripTakes,
+        maxHeight: `calc(100vh - ${String(36 + (sidebarShown ? 0 : stripTakes))}px)`,
+      }}
+    >
       <div
         data-attention-stack
         className="flex flex-col gap-2"
@@ -7646,7 +7654,7 @@ change(closePage)
                 : (panelSubject(inFocus, null, panelFacts)?.name ?? "")
             }
             layer={pagesOnShow.size === 0 ? null : browsers.menuLayer}
-            strip={page === null ? stripRoom(onShow, paneGap) : 0}
+            strip={stripTakes}
             tabs={frontTabs !== undefined}
           />
         )}
