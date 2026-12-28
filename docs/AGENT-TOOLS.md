@@ -483,7 +483,9 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   or its source in parts; `artifact_publish` the id, the version and what is
   wrong with the page; `artifact_edit` the path and version of a copy.
 - A publish with `from` is refused when there is a newer version, naming it.
-- A publish is refused, naming the file, when a rule of the session's denies
+- A publish takes a page from any folder on the computer, but for what holds an
+  agent's or GitHub's sign-in or a key (`workspace/reading.rs`) and an agent's or
+  Floti's own folders. It is refused, naming the file, when a rule of the session's denies
   reading the page or a file it takes, by its path or by where a link leads.
 - `artifact_edit` copies into `.floti/artifacts/<id>` of the session's folder.
   It, and a publish from under `.floti/`, add `.floti/` to the repository's

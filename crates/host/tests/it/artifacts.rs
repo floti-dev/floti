@@ -8,6 +8,7 @@ use floti_host::fake_agent;
 use floti_host::server::{ArtifactBook, HostConfig, HostRun, Maker, Publish, Reach};
 use floti_host::store::Store;
 use floti_host::testkit::{FakeAgent, RunningHost, TestClient, TestDirs};
+use floti_host::workspace::reading::Readable;
 use floti_host::workspace::roots::KnownRoots;
 use floti_protocol::channels::artifacts::{
     ARTIFACT_FILE_PIECE_LEN, ArtifactDeleteRequest, ArtifactFileRequest, ArtifactPictureRequest,
@@ -38,8 +39,12 @@ pub(crate) fn kept_before(dirs: &TestDirs, bytes: &[u8]) -> String {
     let store = Arc::new(Mutex::new(Store::open(&dirs.data).unwrap()));
     let known = folder.display().to_string();
     let roots = KnownRoots::new(Arc::clone(&store), move || vec![known.clone()]);
-    let book =
-        ArtifactBook::open(&dirs.data, store, Reach::new(Arc::new(roots), Vec::new)).unwrap();
+    let book = ArtifactBook::open(
+        &dirs.data,
+        store,
+        Reach::new(Arc::new(Readable::new(Arc::new(roots), Vec::new)), Vec::new),
+    )
+    .unwrap();
     let publish = |id: Option<&str>| {
         book.publish(
             &Publish {

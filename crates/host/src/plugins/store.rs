@@ -59,8 +59,6 @@ pub fn find_folder(conn: &Connection, path: &str) -> Result<Option<PluginFolder>
     .map_err(sql("find a plugin folder"))
 }
 
-/// Registers a folder, enabled and with its tools offered. One already
-/// registered is answered as it is.
 /// Registers the folder `path`, its plugin and its tools switched on or off as
 /// said. One registered already stays as it is.
 pub fn add_folder(

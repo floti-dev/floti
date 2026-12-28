@@ -19,6 +19,7 @@ use crate::platform::process_tree;
 use crate::server::features::shares::Reach as Audience;
 use crate::store::Store;
 use crate::testkit::{TestDirs, link_file, link_folder};
+use crate::workspace::reading::Readable;
 use crate::workspace::roots::KnownRoots;
 
 struct World {
@@ -122,7 +123,9 @@ fn open(dirs: &TestDirs, folder: &Path, config: &Path) -> ArtifactBook {
     let session = folder.display().to_string();
     let roots = KnownRoots::new(Arc::clone(&store), move || vec![session.clone()]);
     let config = config.to_path_buf();
-    let reach = Reach::new(Arc::new(roots), move || vec![config.clone()]);
+    let sign_in = dirs.home.join("sign-in.html");
+    let reading = Readable::new(Arc::new(roots), move || vec![sign_in.clone()]);
+    let reach = Reach::new(Arc::new(reading), move || vec![config.clone()]);
     ArtifactBook::open(&dirs.data, store, reach).unwrap()
 }
 
@@ -285,6 +288,32 @@ fn a_version_names_the_session_that_goes_on_with_the_conversation_that_made_it()
 }
 
 #[test]
+fn a_page_is_published_from_any_folder_but_not_a_sign_in_nor_with_one() {
+    let world = World::new();
+    let elsewhere = world.dirs.folder("elsewhere");
+    let page = elsewhere.join("page.html");
+    std::fs::write(&page, "<p>there</p>").unwrap();
+    let id = world.publish(&page).unwrap().id;
+    assert_eq!(world.content(&id, 1, "page.html"), "<p>there</p>");
+
+    let home = &world.dirs.home;
+    std::fs::create_dir_all(home).unwrap();
+    std::fs::write(home.join("sign-in.html"), "secret").unwrap();
+    std::fs::write(home.join("index.html"), "x").unwrap();
+    // Under another name it is the same file.
+    std::fs::hard_link(home.join("sign-in.html"), elsewhere.join("other.html")).unwrap();
+    for path in [
+        home.join("sign-in.html"),
+        home.clone(),
+        elsewhere.join("other.html"),
+    ] {
+        let refused = world.publish(&path).unwrap_err();
+        assert!(refused.contains("holds a sign-in"), "{refused}");
+    }
+    assert_eq!(world.kept(), [id]);
+}
+
+#[test]
 fn what_floti_does_not_publish_is_refused_with_why_and_leaves_nothing() {
     let world = World::new();
     let outside = world.dirs.folder("elsewhere");
@@ -295,17 +324,11 @@ fn what_floti_does_not_publish_is_refused_with_why_and_leaves_nothing() {
     world.write("bare/a.txt", "x");
     world.write("linked/index.html", "<img src='out/page.html'>");
     link_folder(&outside, &world.folder.join("linked").join("out"));
-    link_folder(&outside, &world.folder.join("way out"));
     // The agent's own folder is met on the way into one that holds it.
     world.write("index.html", "x");
 
     let folder = &world.folder;
     for (path, why) in [
-        (outside.join("page.html"), "not in a folder Floti knows"),
-        (
-            folder.join("way out").join("page.html"),
-            "not in a folder Floti knows",
-        ),
         (
             world.config.join("page.html"),
             "which Floti never publishes",
@@ -324,9 +347,6 @@ fn what_floti_does_not_publish_is_refused_with_why_and_leaves_nothing() {
         let refused = world.publish(&path).unwrap_err();
         assert!(refused.contains(why), "{}: {refused}", path.display());
     }
-    std::fs::remove_dir(folder.join("way out"))
-        .or_else(|_| std::fs::remove_file(folder.join("way out")))
-        .unwrap();
     std::fs::remove_dir_all(folder.join("repo")).unwrap();
     std::fs::remove_dir(folder.join("linked").join("out"))
         .or_else(|_| std::fs::remove_file(folder.join("linked").join("out")))

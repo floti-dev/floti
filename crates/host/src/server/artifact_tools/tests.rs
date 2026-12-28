@@ -10,6 +10,7 @@ use crate::server::events::Events;
 use crate::server::features::Reach;
 use crate::store::Store;
 use crate::testkit::{TestDirs, link_folder};
+use crate::workspace::reading::Readable;
 use crate::workspace::roots::KnownRoots;
 
 /// Session 3, which runs in `folder`, over a book of its own.
@@ -74,8 +75,12 @@ fn ruled(writes: bool, rules: Option<&str>) -> Fixture {
     let store = Arc::new(Mutex::new(Store::open(&dirs.data).unwrap()));
     let known = folder.display().to_string();
     let roots = KnownRoots::new(Arc::clone(&store), move || vec![known.clone()]);
-    let book =
-        ArtifactBook::open(&dirs.data, store, Reach::new(Arc::new(roots), Vec::new)).unwrap();
+    let book = ArtifactBook::open(
+        &dirs.data,
+        store,
+        Reach::new(Arc::new(Readable::new(Arc::new(roots), Vec::new)), Vec::new),
+    )
+    .unwrap();
     let book = Arc::new(book);
     let tools = ArtifactTools::new(Arc::new(DesktopRelay::new(
         &Arc::new(Events::new()),

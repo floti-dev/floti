@@ -125,7 +125,7 @@ impl Artifacts {
             home: context.workspace.run.home.clone(),
             ..UserEnv::from_process()
         };
-        let reach = Reach::new(Arc::clone(&context.workspace.roots), move || {
+        let reach = Reach::new(Arc::clone(&context.workspace.reading), move || {
             protected(&backends, &config, &folders, &env)
         });
         let book = Arc::new(ArtifactBook::open(

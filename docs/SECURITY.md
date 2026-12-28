@@ -395,8 +395,8 @@ rules of its own:
 A page an agent publishes (`server/features/artifacts`) is untrusted: an agent
 wrote it, from whatever it read.
 
-- What may be published is decided on the resolved path: under a folder the host
-  knows, at or under no agent's config folder or credential path, GitHub's
+- What may be published is decided on the resolved path: in any folder, but
+  at or under no agent's config folder or credential path, GitHub's
   `hosts.yml` or Floti's own data, log and config folders, and with no link out of
   the page's folder. A file the session's rules deny reading is refused by its path
   and by where that leads. A dotfile is left out, whatever link or short name leads

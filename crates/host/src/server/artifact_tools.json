@@ -43,7 +43,7 @@
         "properties": {
           "path": {
             "type": "string",
-            "description": "An .html or .md file, or a folder with an index.html, absolute or from your own folder."
+            "description": "An .html or .md file, or a folder with an index.html, anywhere on this computer: absolute or from your own folder."
           },
           "title": { "type": "string", "description": "The page's own title when left out." },
           "summary": { "type": "string", "description": "One line on what it says, to find it by." },
