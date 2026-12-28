@@ -190,7 +190,7 @@ fn levels_in(map: &LevelMap) -> Vec<EffortLevel> {
 
 /// `file` as JSON with the line comments and trailing commas Pi allows in it,
 /// or the default where there is none of that shape.
-fn read<T: DeserializeOwned + Default>(file: &Path) -> T {
+pub(super) fn read<T: DeserializeOwned + Default>(file: &Path) -> T {
     std::fs::read_to_string(file)
         .ok()
         .and_then(|text| {

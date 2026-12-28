@@ -2,10 +2,11 @@
 //!
 //! The commands are its agent's ([`crate::agent::commands`]): those built in,
 //! and those of the files a launch in the session's profile, or its folder,
-//! would be given. A session's list is read once and kept until one of those
-//! files changes, which only a look at their folders' entries tells. The
-//! order is worked out for each answer from the uses counted so far and those
-//! since ([`crate::history::command_use`]).
+//! would be given, or those an agent lists itself
+//! ([`AgentCommands::given`]). A list from files is read once and kept until
+//! one of those files changes, which only a look at their folders' entries
+//! tells. The order is worked out for each answer from the uses counted so far
+//! and those since ([`crate::history::command_use`]).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -13,12 +14,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
 use floti_protocol::channel::Router;
+use floti_protocol::channels::common::SessionRecord;
 use floti_protocol::channels::sessions::{SessionCommand, SessionCommands};
 use floti_protocol::channels::workspace::{EffectiveView, EffectiveViewRequest};
 
 use super::blocking::BlockingRoutes;
 use super::{Caller, Feature, FeatureContext};
-use crate::agent::commands::{AgentCommands, Listed, best_first, listed, names};
+use crate::agent::commands::{AgentCommands, Listed, best_first, listed, listed_with, names};
 use crate::agent_config::{ConfigReader, EffectiveInput, NO_AGENT_CONFIG};
 use crate::history::command_use::CommandUses;
 use crate::server::hosted::Hosted;
@@ -59,17 +61,14 @@ impl Feature for Commands {
             let hosted = Arc::clone(&self.hosted);
             let reader = self.reader.clone();
             let kept = Arc::clone(&self.kept);
-            move || {
-                let reader = reader.ok_or_else(|| NO_AGENT_CONFIG.to_owned())?;
-                commands_of(&hosted, &reader, &kept, session.host_session_id)
-            }
+            move || commands_of(&hosted, reader.as_deref(), &kept, session.host_session_id)
         });
     }
 }
 
 fn commands_of(
     hosted: &Hosted,
-    reader: &ConfigReader,
+    reader: Option<&ConfigReader>,
     kept: &Kept,
     session: u64,
 ) -> Result<Vec<SessionCommand>, String> {
@@ -80,6 +79,35 @@ fn commands_of(
         .find(|backend| *backend.id() == record.backend)
         .and_then(|backend| backend.commands())
         .ok_or_else(|| format!("{agent} has no commands Floti knows."))?;
+    let all = match commands.given(&hosted.conversation_of(session)?.launched) {
+        Some(given) => Arc::new(listed_with(commands, given)),
+        None => {
+            let reader = reader.ok_or_else(|| NO_AGENT_CONFIG.to_owned())?;
+            from_files(reader, kept, session, &record, commands)?
+        }
+    };
+    let remembered = commands.remembered();
+    let used = kept
+        .uses
+        .used(
+            &record.backend,
+            &names(&all),
+            remembered.as_ref(),
+            epoch_ms(),
+        )
+        .map_err(|err| err.to_string())?;
+    Ok(best_first(&all, &used))
+}
+
+/// `commands`' list with the files a launch in session `session`'s profile, or
+/// its folder, would be given.
+fn from_files(
+    reader: &ConfigReader,
+    kept: &Kept,
+    session: u64,
+    record: &SessionRecord,
+    commands: &dyn AgentCommands,
+) -> Result<Arc<Vec<Listed>>, String> {
     let request = |profile_id: Option<u64>| EffectiveViewRequest {
         cwd: profile_id.is_none().then(|| record.cwd.clone()),
         profile_id,
@@ -93,20 +121,9 @@ fn commands_of(
             .or_else(|_| reader.composition(&request(None))),
         None => reader.composition(&request(None)),
     }?;
-    let all = kept.lists.of(session, commands, &input, || {
+    kept.lists.of(session, commands, &input, || {
         reader.view(Some(&record.backend), &input)
-    })?;
-    let remembered = commands.remembered();
-    let used = kept
-        .uses
-        .used(
-            &record.backend,
-            &names(&all),
-            remembered.as_ref(),
-            epoch_ms(),
-        )
-        .map_err(|err| err.to_string())?;
-    Ok(best_first(&all, &used))
+    })
 }
 
 /// The most sessions a list is kept for.

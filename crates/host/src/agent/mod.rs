@@ -66,6 +66,7 @@ pub mod workspace;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use floti_protocol::channels::common::PermissionMode;
 use floti_protocol::channels::sessions::{
@@ -476,6 +477,12 @@ pub trait AgentBackend: Send + Sync {
         false
     }
 
+    /// Gives the backend what tells it where sessions ran, once and before
+    /// anything is asked of its conversations: for an agent that keeps some
+    /// where a project's own settings say. It is asked at each look, and
+    /// takes no lock of the store's. The default has no use for it.
+    fn use_whereabouts(&self, _read: Arc<WhereaboutsRead>) {}
+
     /// Why `launch` cannot start, its command line being past what the OS
     /// starts (`overrun`), and what the person launching can do. A backend
     /// that puts a session's own content on its command line says which part
@@ -768,6 +775,18 @@ pub struct ToolSupport {
     pub mcp_tools: bool,
 }
 
+/// Where sessions ran, as Floti keeps it.
+#[derive(Debug, Clone, Default)]
+pub struct Whereabouts {
+    /// The folders of its sessions, its history and the projects it found.
+    pub folders: Vec<PathBuf>,
+    /// The files the backend's conversations were in at the last pass.
+    pub records: Vec<PathBuf>,
+}
+
+/// Answers a backend's [`Whereabouts`] as they are now.
+pub type WhereaboutsRead = dyn Fn() -> Result<Whereabouts> + Send + Sync;
+
 /// The agent's transcripts, and its record of prompts when it keeps one.
 pub trait HistorySource: Send + Sync {
     /// Every conversation on disk, most recent first.
@@ -784,6 +803,14 @@ pub trait HistorySource: Send + Sync {
     /// without reading it says so itself.
     fn holds(&self, conversation_id: &str) -> Result<bool> {
         Ok(self.transcript(conversation_id)?.is_some())
+    }
+
+    /// Whether a conversation can go back and on another way, so that what
+    /// was a message of it may no longer be one: the archive then keeps those
+    /// it has now, and drops the others. No, the default, for an agent whose
+    /// conversations only go on.
+    fn branches(&self) -> bool {
+        false
     }
 
     /// The folder its transcripts are kept under, which the history index

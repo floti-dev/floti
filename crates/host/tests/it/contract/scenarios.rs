@@ -787,6 +787,10 @@ pub async fn edits_and_todos<S: Subject>() {
     );
     assert!(!edited.truncated);
 
+    if !S::RECORDS_TODOS {
+        host.stop(HostStopReason::Stop).await;
+        return;
+    }
     let todo = |text: &str, state| TodoItem {
         text: text.to_owned(),
         state,

@@ -410,6 +410,15 @@ impl Tail {
         }
     }
 
+    /// The size and time of the file beside the record that
+    /// [`counted`](Self::counted) reads in the session `launched`: another
+    /// one is to be counted again.
+    pub fn counted_stamp(&self, launched: &LaunchedWith) -> Option<(u64, Option<SystemTime>)> {
+        let file = self.backend.live_conversations()?.counted_from(launched)?;
+        let meta = std::fs::metadata(file).ok()?;
+        Some((meta.len(), meta.modified().ok()))
+    }
+
     /// Where picture `index` of block `block` is, and the record it is in or
     /// named by, as far as the record was read.
     pub fn picture(&self, block: &str, index: usize) -> Option<(PathBuf, PictureAt)> {
@@ -479,8 +488,11 @@ impl Tail {
         };
         let held = self.place.take().filter(|place| place.file == file);
         let mut afresh = held.is_none();
-        let mut place =
-            held.unwrap_or_else(|| Place::at_start_of(file, source.reader(&self.conversation_id)));
+        let at_start = |file: PathBuf| {
+            let reader = source.reader(&self.conversation_id, &file);
+            Place::at_start_of(file, reader)
+        };
+        let mut place = held.unwrap_or_else(|| at_start(file));
         let failed = |file: &Path| {
             let file = file.to_path_buf();
             move |err: io::Error| Error::path("read", &file, err)
@@ -493,7 +505,7 @@ impl Tail {
         }
         if !afresh && !continues(&place, meta.len()).map_err(failed(&place.file))? {
             afresh = true;
-            place = Place::at_start_of(place.file, source.reader(&self.conversation_id));
+            place = at_start(place.file);
         }
         let mut new: Vec<ConversationBlock> = Vec::new();
         let mut changed: Vec<ConversationBlock> = Vec::new();
@@ -531,9 +543,18 @@ impl Tail {
                     }
                 }
             }
-            ControlFlow::Continue(())
+            if reader.branched() {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
         })
         .map_err(failed(&place.file))?;
+        if place.reader.branched() {
+            // What was made of it stands no more. A new reader begins with
+            // the way the conversation takes now.
+            return self.read_on(now);
+        }
         place.next.start += read.bytes;
         place.next.number += read.lines;
         place.mark = mark_before(&place.file, place.next.start).map_err(failed(&place.file))?;
@@ -568,7 +589,7 @@ pub fn page(
     let Some(file) = last_written(&copies, None) else {
         return Ok(None);
     };
-    let mut reader = source.reader(conversation_id);
+    let mut reader = source.reader(conversation_id, file);
     let mut window = Window::new(limit.clamp(1, CONVERSATION_BLOCKS));
     let mut reached = false;
     let mut changes = Vec::new();
@@ -626,7 +647,7 @@ pub fn whole(
     let Some(file) = last_written(&copies, None) else {
         return Ok(None);
     };
-    let mut reader = source.reader(conversation_id);
+    let mut reader = source.reader(conversation_id, file);
     let mut blocks: Vec<(String, String)> = Vec::new();
     let mut places: HashMap<String, usize> = HashMap::new();
     let mut changes = Vec::new();

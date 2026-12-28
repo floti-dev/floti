@@ -914,7 +914,9 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   most 10 MB, never by a path from a client, and never from another computer. A
   backend gives the files a conversation is kept in and a
   reader of their lines (`agent/live.rs`); the host reads what is added to the
-  one last written (`conversation/`), once however many clients follow. A session that moves to
+  one last written (`conversation/`), once however many clients follow. A
+  conversation that goes back and on another way (Pi's `/tree`) is read again
+  and sent as a reset. A session that moves to
   another conversation sends a reset. Nothing recorded yet, and records that
   cannot be read or that Floti has no reader for, are told apart. No agent
   tool reads any of it.
@@ -952,7 +954,8 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   the next start. A backend says how its agent is given pictures
   (`AgentInput::pictures`): each as a paste of its path alone, which Claude Code
   and Codex attach, before the text's paste; or for Antigravity, which attaches
-  no pasted path, as `@<path>` lines before the text in one paste. One submit
+  no pasted path, as `@<path>` lines before the text in one paste; or for Pi,
+  whose `read` tool opens it, as lines of the bare paths. One submit
   key follows. After the first paste the gates are looked at again before each:
   once a person types or a prompt opens, nothing more is typed, and the message
   is told as one that may not have been sent (`unsure`). So is one a host or
@@ -980,7 +983,8 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   backend declares its CLI's own commands and which open a screen in the
   terminal (`agent/<backend>/commands.rs`), taken from the CLI's reference for
   the versions Floti is tested with; its files add theirs, less a skill marked
-  as not for the user. A command's aliases are answered with it, and a use by
+  as not for the user. Pi lists its own instead (`AgentCommands::given`).
+  A command's aliases are answered with it, and a use by
   one is its own. Uses are counted from the history index and the texts sent
   through Floti (`history/command_use.rs`), which keeps and gives out only the
   names of commands it was asked about. The counts are kept, and a request reads
@@ -1467,7 +1471,9 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   (`agent/pi/extension/floti.ts`, given with `-e`), as `floti hook pi`: before
   every tool call, and as a session starts, works, waits at a dialog, settles
   and ends. A refusal stops the call with its reason, and an ask is Pi's own
-  `confirm`, refused where Pi has no dialog. A hook that is missing, fails,
+  `confirm`, refused where Pi has no dialog. The hook is told as that dialog
+  opens and closes, so a client is shown it and can answer it; another
+  extension's is answered in the terminal. A hook that is missing, fails,
   prints nothing it knows or takes 30 s is an ask, or a refusal in Don't ask.
   The record it leaves also names the session's file. The extension registers
   Floti's tool families with `pi.registerMcpServer`, and answers Pi's question
@@ -1502,6 +1508,22 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     sets `PI_PROGRAM_STATUS=1`.
   - Turns: a bracketed paste, a 250 ms pause and Enter; one Escape stops.
     Ctrl+C is never sent.
+  - Conversations are its session files, `<time>_<id>.jsonl`, which are there
+    from the first message on. They are looked for in `sessions` in its folder
+    and wherever `PI_CODING_AGENT_SESSION_DIR` or `sessionDir` in the user's
+    settings, or those of a project Floti knows, says, and where they were
+    last found (`history.rs`). The projects are read from the host's rows at
+    each look, so a host that has just started finds them too. A file
+    is a tree of entries, and the conversation the way to the last one
+    (`entries.rs`), which History, the archive and the chat (`live.rs`) read
+    alike.
+  - A resume finds the file first, as Pi begins a new conversation without a
+    word where it is not there. With none, as for a session nothing was said
+    in, it is `--session-id <id>` again and the launch says that it starts
+    empty.
+  - The context's tokens and window come from `pi.json` while the session
+    runs, and the tokens from its last answer after. Its commands are those in
+    `pi.json`, or for an ended session the templates and skills on disk.
   - No session inherits what Pi sets for the programs it runs
     (`PI_SESSION_ID` and the others in `STRIPPED_ENV`), so one started from
     inside Pi is not taken for part of it. The user's own `PI_*` settings
@@ -1750,8 +1772,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   its descriptor names (`resume_command`, protocol 4.6): `claude --resume`
   for Claude Code, `codex resume <id> -C <folder>` for Codex,
   `agy --conversation <id>` (in the folder, with the mode given again, as
-  agy keeps none) for Antigravity, each with this launch's hook, tools and
-  rules. agy runs no SessionStart on a resume, so a resumed launch knows its
+  agy keeps none) for Antigravity, `pi --session <file>` for Pi, each with
+  this launch's hook, tools and rules. agy runs no SessionStart on a resume, so a resumed launch knows its
   id from the resume itself. Claude Code's transcripts are found by
   scanning `projects/*` for `<uuid>.jsonl`, never by deriving a path; Codex's
   by walking `$CODEX_HOME/sessions/<year>/<month>/<day>` for
@@ -1800,7 +1822,9 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   same tables of `floti.db`, each row naming its backend (`backend`); a
   backend's pass writes and forgets only its own rows and archive cursors,
   and every read lists them all together. A backend with no prompt record
-  (Codex, Antigravity) has its prompts read from its transcripts. A
+  (Codex, Antigravity, Pi) has its prompts read from its transcripts. Where a
+  conversation can go back and on another way (`HistorySource::branches`), the
+  archive drops the messages it went on without. A
   conversation's id is the one its first report names (Codex's and
   Antigravity's from its hook's record), kept as the one it started in.
 
