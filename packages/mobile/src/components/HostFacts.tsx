@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Pressable, View } from 'react-native'
 import { useStore } from '../hosts'
-import { inShort } from '../runtime/steps'
+import { chatLine, inShort } from '../runtime/steps'
 import type { HostRuntime } from '../runtime/types'
 import { control, makeStyles, space } from '../theme'
 import { Icon } from './Icon'
@@ -13,7 +13,8 @@ export function HostFacts({ host }: { host: HostRuntime }) {
   const styles = useStyles()
   const facts = useStore(host.facts)
   const tried = useStore(host.tried)
-  const took = tried && inShort(tried)
+  const chat = useStore(host.chat)
+  const took = [tried && inShort(tried), chat && chatLine(chat)].filter(Boolean).join('\n')
   const [open, setOpen] = useState(false)
   if (!facts) return null
   return (
@@ -38,7 +39,7 @@ export function HostFacts({ host }: { host: HostRuntime }) {
           <Key label="Floti" value={facts.flotiHostKey} />
         </View>
       )}
-      {took && (
+      {took !== '' && (
         <Text size="meta" tone="fgSubtle" style={styles.took}>
           {took}
         </Text>

@@ -51,6 +51,7 @@ pub mod connection;
 pub mod door;
 pub mod error;
 pub mod floti;
+mod heard;
 mod keys;
 pub mod listeners;
 mod mailbox;
@@ -72,7 +73,8 @@ mod ways;
 
 pub use add_key::{AddKeyOptions, add_key};
 pub use connection::{
-    ConnectOptions, Connected, Connection, Fingerprints, Pins, Reach, Stream, Subscription,
+    ConnectOptions, Connected, Connection, Fingerprints, LastWay, Pins, Reach, Received, Stream,
+    Subscription,
 };
 pub use door::{Door, HostCode, read_code};
 pub use error::{

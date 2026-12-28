@@ -7,10 +7,11 @@
 //! host knows the phone by its device key.
 
 use std::fmt;
+use std::sync::Arc;
 
 use bytes::{Bytes, BytesMut};
 use floti_protocol::phone_code::{BadPhoneCode, CODE_SECRET_LEN, PhoneCode};
-use floti_route::{Closing, DialError, DoorRefusal, RouteStream, Way, dial_host};
+use floti_route::{Closing, DialError, DoorRefusal, LastRelay, RouteStream, Trying, dial_host};
 use serde::Deserialize;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf};
 use tokio::sync::oneshot;
@@ -18,6 +19,7 @@ use zeroize::Zeroizing;
 
 use crate::connection::invalid;
 use crate::error::{CodeError, ConnectError};
+use crate::heard::Heard;
 use crate::listeners::CloseReason;
 use crate::steps::{Step, Steps};
 use crate::ways::{NotThrough, until_there};
@@ -117,34 +119,42 @@ impl DoorTarget {
         })
     }
 
-    /// Goes there, and tries again until it is dropped: a host that is away
-    /// says nothing. It has not let the phone in yet, which only its answer to
-    /// the handshake says.
-    pub async fn reach(&self, steps: &Steps) -> Result<(DoorOutput, DoorInput, Way), ConnectError> {
+    /// Goes there, through the relay that led there `last` first, and tries
+    /// again until it is dropped: a host that is away says nothing. It has not
+    /// let the phone in yet, which only its answer to the handshake says.
+    pub async fn reach(
+        &self,
+        last: Option<&LastRelay>,
+        steps: &Steps,
+        heard: &Arc<Heard>,
+    ) -> Result<RouteStream, ConnectError> {
         steps.begin(Step::Tcp);
-        let dial = || async {
-            dial_host(&self.endpoint, &self.relays, self.secret.as_deref())
-                .await
-                .map_err(|error| match error {
-                    DialError::BadAddress(_) => NotThrough::Never,
-                    _ => NotThrough::Again,
-                })
+        let dial = |heard: Arc<Heard>| async move {
+            let trying = Trying {
+                last,
+                heard: Some(&|| heard.note(0)),
+            };
+            let secret = self.secret.as_deref();
+            let dialled = dial_host(&self.endpoint, &self.relays, secret, trying).await;
+            dialled.map_err(|error| match error {
+                DialError::BadAddress(_) => NotThrough::Never,
+                _ => NotThrough::Again,
+            })
         };
-        let stream = until_there(dial)
+        until_there(dial, heard)
             .await
-            .ok_or_else(|| invalid("the host's door is at no address"))?;
-        let way = stream.way();
-        let (output, input) = halves(stream);
-        Ok((output, input, way))
+            .ok_or_else(|| invalid("the host's door is at no address"))
     }
 }
 
-fn halves(stream: RouteStream) -> (DoorOutput, DoorInput) {
+/// What is said by `stream` and what is heard by it, which `heard` is told of.
+pub fn halves(stream: RouteStream, heard: Arc<Heard>) -> (DoorOutput, DoorInput) {
     let closing = stream.closing();
     let (read, write) = tokio::io::split(stream);
     let (ending, ended) = oneshot::channel();
     let output = DoorOutput {
         read,
+        heard,
         closing,
         finished: false,
         _ending: ending,
@@ -155,6 +165,7 @@ fn halves(stream: RouteStream) -> (DoorOutput, DoorInput) {
 /// What the host says.
 pub struct DoorOutput {
     read: ReadHalf<RouteStream>,
+    heard: Arc<Heard>,
     closing: Closing,
     /// The host ended what it says, rather than the connection breaking.
     finished: bool,
@@ -171,7 +182,10 @@ impl DoorOutput {
                 self.finished = true;
                 None
             }
-            Ok(_) => Some(data.freeze()),
+            Ok(read) => {
+                self.heard.note(read);
+                Some(data.freeze())
+            }
             Err(_) => None,
         }
     }

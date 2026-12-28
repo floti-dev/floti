@@ -11,10 +11,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 
-use floti_route::{RouteStream, Way};
+use floti_route::{LastRelay, RouteStream, Way};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
 use tokio::sync::oneshot;
+
+use crate::heard::Heard;
 
 /// A way to the SSH server, open.
 pub enum Line {
@@ -28,6 +30,14 @@ impl Line {
         match self {
             Self::Tcp(_) => None,
             Self::Route(route) => Some(route.way()),
+        }
+    }
+
+    /// The relay that led there, where one did.
+    pub fn relay(&self) -> Option<LastRelay> {
+        match self {
+            Self::Tcp(_) => None,
+            Self::Route(route) => route.relay().cloned(),
         }
     }
 }
@@ -69,18 +79,21 @@ pub struct HeldStream {
     line: Line,
     /// `None` once the hold was dropped.
     held: Option<oneshot::Receiver<Infallible>>,
-    heard: bool,
+    has_answered: bool,
+    heard: Arc<Heard>,
     negotiating: Arc<AtomicBool>,
 }
 
 impl HeldStream {
-    pub fn new(line: Line) -> (Self, Hold) {
+    /// `heard` is told of what comes by `line`.
+    pub fn new(line: Line, heard: Arc<Heard>) -> (Self, Hold) {
         let (open, held) = oneshot::channel();
         let negotiating = Arc::new(AtomicBool::new(false));
         let stream = Self {
             line,
             held: Some(held),
-            heard: false,
+            has_answered: false,
+            heard,
             negotiating: Arc::clone(&negotiating),
         };
         let hold = Hold {
@@ -113,7 +126,11 @@ impl AsyncRead for HeldStream {
         }
         let before = buf.filled().len();
         let read = on_line!(&mut self.line, stream => stream.poll_read(cx, buf));
-        self.heard |= buf.filled().len() > before;
+        let came = buf.filled().len() - before;
+        if came > 0 {
+            self.has_answered = true;
+            self.heard.note(came);
+        }
         read
     }
 }
@@ -127,7 +144,7 @@ impl AsyncWrite for HeldStream {
         if self.let_go(cx) {
             return Poll::Ready(Err(io::ErrorKind::ConnectionAborted.into()));
         }
-        if self.heard {
+        if self.has_answered {
             self.negotiating.store(true, Ordering::Relaxed);
         }
         on_line!(&mut self.line, stream => stream.poll_write(cx, buf))

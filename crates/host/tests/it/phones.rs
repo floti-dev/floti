@@ -41,7 +41,7 @@ use floti_protocol::noise::KeyPair;
 use floti_protocol::phone_code::PhoneCode;
 use floti_protocol::{Bytes, Message};
 use floti_route::testkit::{Relay, Strangers};
-use floti_route::{Closing, DoorRefusal, dial_host};
+use floti_route::{Closing, DoorRefusal, Trying, dial_host};
 use tokio::sync::watch;
 
 /// The subscriptions of the client beside the host.
@@ -88,7 +88,7 @@ impl Phone {
             secret,
             ..
         } = &self.code;
-        let dialled = dial_host(endpoint, relays, coded.then_some(secret));
+        let dialled = dial_host(endpoint, relays, coded.then_some(secret), Trying::default());
         let stream = tokio::time::timeout(PATIENCE, dialled)
             .await
             .expect("the dial comes to something")

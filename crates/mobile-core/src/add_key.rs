@@ -11,6 +11,7 @@ use crate::authorized_keys::{DONE, KeyLine, script};
 use crate::connection::{RUNTIME, invalid, parse_pin};
 use crate::error::{AddKeyError, ConnectError};
 use crate::floti::SYSTEM_LINE;
+use crate::heard::Heard;
 use crate::keys::ssh_public_key;
 use crate::ssh::{Password, SshSession, SshTarget};
 use crate::steps::Steps;
@@ -83,8 +84,11 @@ async fn add(options: AddKeyOptions, password: Password, steps: &Steps) -> Resul
         port,
         user,
         route: None,
+        route_first: false,
+        last_relay: None,
     };
-    let ssh = SshSession::open_with_password(&target, server_key, password, steps).await?;
+    let ssh =
+        SshSession::open_with_password(&target, server_key, password, steps, &Heard::new()).await?;
     let system = ssh.look(SYSTEM_LINE).await?;
     let script = script(system.as_deref(), &key);
     let (said, output) = ssh.run_to_end(&script.line, script.input).await?;

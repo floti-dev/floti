@@ -7,13 +7,17 @@ import type { Host, HostCode, HostProblem, HostState, KeyFailure } from './types
 /** A connection that lasted this long was a good one: the waits start over. */
 const STEADY = 10_000
 
-/** On resume, how long the old connection has to answer before a new one is begun beside it. */
-const HEAD_START = 250
+/**
+ * On resume, how long the old connection has to answer before a new one is begun
+ * beside it: twice its last round trip, within these.
+ */
+const LEAST_HEAD_START = 250
+const MOST_HEAD_START = 2_000
 
 /** On resume, how long what was live may still be shown as live, unproven. */
 const BENEFIT = 1_000
 
-/** On resume, how long the old connection has to answer at all. */
+/** On resume, how long the old connection may say nothing at all. */
 const PROBE = 5_000
 
 const SILENT: HostProblem = { kind: 'lost', reason: 'The host did not answer.' }
@@ -31,6 +35,8 @@ interface Live {
   readonly link: Link
   readonly welcome: Welcome
   readonly since: number
+  /** How long its last round trip took, or null while none was timed. */
+  roundTrip: number | null
 }
 
 /**
@@ -218,7 +224,7 @@ export class Connector {
         if (this.#attempt?.link !== link) return link.close()
         this.#attempt = null
         this.options.learned(known, welcome)
-        this.#install({ link, welcome, since: this.options.clock.now() })
+        this.#install({ link, welcome, since: this.options.clock.now(), roundTrip: link.steps().welcome ?? null })
       },
       (error: unknown) => {
         link.close()
@@ -293,7 +299,14 @@ export class Connector {
     this.#giveUpAttempt()
     const race = ++this.#races
     this.#asking = race
-    this.#after(HEAD_START, () => this.#dial())
+    const { clock } = this.options
+    const headStart = Math.min(Math.max(2 * (live.roundTrip ?? 0), LEAST_HEAD_START), MOST_HEAD_START)
+    // One that something still comes by is only slow.
+    const dialOnce = () => {
+      if (live.link.quiet() < headStart) this.#after(headStart, dialOnce)
+      else this.#dial()
+    }
+    this.#after(headStart, dialOnce)
     this.#after(BENEFIT, () => {
       this.state.set({ state: 'connecting', step: 'reaching', after: null })
     })
@@ -311,7 +324,17 @@ export class Connector {
       if (!this.#attempt) this.#dial()
       this.#ended(SILENT)
     }
-    live.link.probe(PROBE).then(settle, () => settle(false))
+    const ask = (): void => {
+      const asked = clock.now()
+      const answered = (answers: boolean) => {
+        if (answers) live.roundTrip = clock.now() - asked
+        const isRacing = this.#asking === race && this.#live === live
+        if (isRacing && !answers && live.link.quiet() < PROBE) ask()
+        else settle(answers)
+      }
+      live.link.probe(PROBE).then(answered, () => settle(false))
+    }
+    ask()
   }
 
   #lostNetwork(): void {
