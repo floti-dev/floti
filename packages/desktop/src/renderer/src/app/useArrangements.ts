@@ -54,7 +54,7 @@ import {
   type PageRef
 } from './arrangements'
 import { desktop } from './bridge'
-import { createKeptArrangements, groupOfOwner, groupOwner, ownerName, type EarlierTabs } from './keptArrangements'
+import { createKeptArrangements, groupOfOwner, groupOwner, keptName, ownerName, type EarlierTabs } from './keptArrangements'
 import { fitted, type PanelRoom } from './panels/panelRoom'
 
 export interface ArrangementsDeps {
@@ -161,6 +161,20 @@ export interface ArrangementsState {
 
 /** How long the panels stand still before they are kept: a divider let go is a change, and each write is a round trip. */
 export const SAVE_PANES_MS = 500
+
+/** An owner on a host whose arrangement the window has held, and the session it was held for. */
+interface Had {
+  host: string
+  owner: string
+  name: string
+  session: SessionRef | null
+}
+
+/** It with what tells it from the others: a session that took up another has its owner name. */
+const hadAs = (host: string, owner: string, session: SessionRef | null): [string, Had] => {
+  const name = keptName(host, owner)
+  return [`${name}${session === null ? '' : paneId(session)}`, { host, owner, name, session }]
+}
 
 const never = (): boolean => false
 const always = (): boolean => true
@@ -285,16 +299,33 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
     },
     [change, window.all]
   )
-  /** The hosts whose panels with no session this window has held or let go of: what the last run left there is over. */
-  const [looseHeld, setLooseHeld] = useState<ReadonlySet<string>>(new Set())
-  const nowHeld = [...window.all.values()].flatMap(({ session, group, host }) =>
-    session === null && group === undefined && !looseHeld.has(host) ? [host] : []
+  const ownerOfHeld = useCallback(
+    ({ session, group }: HeldArrangement): string =>
+      group !== undefined ? groupOwner(group) : session === null ? LOOSE_OWNER : ownerOf(session),
+    [ownerOf]
   )
-  if (nowHeld.length > 0) setLooseHeld(new Set([...looseHeld, ...nowHeld]))
+  /**
+   * What this window has held or let go of, by owner and session. What was kept
+   * there is over: what is held is saved a moment later, and nothing is drawn
+   * again once it is, so what is on show has to win over it.
+   */
+  const [had, setHad] = useState<ReadonlyMap<string, Had>>(new Map())
+  const hadNow = [...window.all.values()].flatMap((held) => {
+    const owner = ownerOfHeld(held)
+    // What was open before there were panels is opened as what has no session.
+    return (owner === LOOSE_OWNER ? [owner, OPEN_BEFORE_OWNER] : [owner]).map((each) => hadAs(held.host, each, held.session))
+  })
+  const newlyHad = hadNow.filter(([key]) => !had.has(key))
+  if (newlyHad.length > 0) setHad(new Map([...had, ...newlyHad]))
+  /** The names of those that are over. One whose session is gone is not: what was kept is there for the one that takes it up. */
+  const over = useMemo(
+    () => new Set([...had.values()].flatMap(({ name, session }) => (session === null || exists(session) ? [name] : []))),
+    [had, exists]
+  )
   const removeLoose = useCallback(
     (host: string) => {
       forgetLoose(host)
-      setLooseHeld((held) => new Set([...held, host]))
+      setHad((had) => new Map([...had, hadAs(host, LOOSE_OWNER, null), hadAs(host, OPEN_BEFORE_OWNER, null)]))
       change((current) => withoutLoose(current, host))
     },
     [change, forgetLoose]
@@ -452,11 +483,6 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
     for (const { each } of found) taken.current.add(each)
   }, [apart, kept, sessionOf, left, change])
 
-  const ownerOfHeld = useCallback(
-    ({ session, group }: HeldArrangement): string =>
-      group !== undefined ? groupOwner(group) : session === null ? LOOSE_OWNER : ownerOf(session),
-    [ownerOf]
-  )
   /** The owners as one string: what a session does changes `ownerOf` several times a minute, and its name hardly ever. */
   const owners = [...window.all.values()].map((one) => `${String(hasTold(one))} ${ownerOfHeld(one)}`).join('\n')
   const keeping = useRef({ window, ownerOfHeld, hasTold })
@@ -478,28 +504,28 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
 
   // Its last panel closed, there is nothing left to show there again.
   useEffect(() => {
-    for (const host of looseHeld) {
-      if (!window.all.has(looseKey(host)) && latest.current.hasTold?.({ session: null, host, arrangement: EMPTY_ARRANGEMENT }) !== false)
-        forgetLoose(host)
+    for (const { host, owner } of had.values()) {
+      if (owner !== LOOSE_OWNER || window.all.has(looseKey(host))) continue
+      if (latest.current.hasTold?.({ session: null, host, arrangement: EMPTY_ARRANGEMENT }) !== false) forgetLoose(host)
     }
-  }, [looseHeld, window.all, forgetLoose])
+  }, [had, window.all, forgetLoose])
   const { loose, openBefore } = useMemo(() => {
-    const leftTo = (owner: string) => (stage === 'read' ? [...kept.onHosts(owner)].filter(([host]) => !looseHeld.has(host)) : [])
+    const leftTo = (owner: string) => (stage === 'read' ? [...kept.onHosts(owner)].filter(([host]) => !over.has(keptName(host, owner))) : [])
     const held = [...window.all].flatMap(([key, { host, arrangement }]) => (key === looseKey(host) ? [[host, arrangement] as const] : []))
     const there = (all: ReadonlyArray<readonly [string, Arrangement]>) =>
       new Map(all.map(([host, arrangement]) => [host, dropGone(arrangement, stays)] as const).filter(([, arrangement]) => panelsOf(arrangement).length > 0))
     const loose = there([...leftTo(LOOSE_OWNER), ...held])
     return { loose, openBefore: there(leftTo(OPEN_BEFORE_OWNER).filter(([host]) => !loose.has(host))) }
-  }, [stage, kept, looseHeld, window.all, stays])
+  }, [stage, kept, over, window.all, stays])
   const terminalsOfSessions = useMemo(() => {
-    const left = stage === 'read' ? kept.all() : []
+    const left = stage === 'read' ? kept.allBut(over) : []
     return [...[...window.all.values()].map(({ arrangement }) => arrangement), ...left].flatMap((arrangement) =>
       panelsOf(arrangement).flatMap((ref) => {
         const { maker } = marksOf(arrangement, paneId(ref))
         return ref.kind === 'terminal' && maker !== null ? [{ ref, maker }] : []
       })
     )
-  }, [stage, kept, window.all])
+  }, [stage, kept, over, window.all])
   const groupLeft = useCallback((host: string, group: string) => kept.get(host, groupOwner(group)), [kept])
 
   const ownOf = useCallback(

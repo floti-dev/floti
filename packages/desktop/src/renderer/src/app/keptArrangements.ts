@@ -24,7 +24,8 @@ import type { Arrangements, HeldArrangement, PageRef } from './arrangements'
  */
 export type KeptMap = Map<string, Arrangement>
 
-const nameOf = (host: string, owner: string): string => JSON.stringify([host, owner])
+/** An owner on a host, as one string. */
+export const keptName = (host: string, owner: string): string => JSON.stringify([host, owner])
 
 /** What a session's arrangement is kept by. */
 export const ownerName = (id: number, conversation: string | null | undefined): string => conversation ?? `row-${String(id)}`
@@ -47,8 +48,8 @@ export interface KeptArrangements {
   get: (host: string, owner: string) => Arrangement | undefined
   /** What is kept for this owner on each host, by the host. */
   onHosts: (owner: string) => Map<string, Arrangement>
-  /** Everything kept, whoever's it is. */
-  all: () => Arrangement[]
+  /** Everything kept, whoever's it is, but what is under these names (`keptName`). */
+  allBut: (over: ReadonlySet<string>) => Arrangement[]
   /** Forgets what is kept for an owner. */
   forget: (host: string, owner: string) => void
   /** Every owner, the one changed last first, as they were read. */
@@ -86,7 +87,7 @@ export function createKeptArrangements(bridge: Pick<DesktopBridge, 'invoke'>): K
   let lastShown: string | null = null
 
   const rename = (host: string, from: string, to: string): void => {
-    const [old, now] = [nameOf(host, from), nameOf(host, to)]
+    const [old, now] = [keptName(host, from), keptName(host, to)]
     const json = written.get(old)
     if (kept.has(old)) {
       kept.delete(now)
@@ -99,13 +100,13 @@ export function createKeptArrangements(bridge: Pick<DesktopBridge, 'invoke'>): K
   }
 
   const forget = (host: string, owner: string): void => {
-    const name = nameOf(host, owner)
+    const name = keptName(host, owner)
     kept.delete(name)
     if (written.delete(name)) bridge.invoke('ownArrangements:remove', { host, owner }).catch(warn)
   }
 
   return {
-    get: (host, owner) => kept.get(nameOf(host, owner)),
+    get: (host, owner) => kept.get(keptName(host, owner)),
     owners: () => order,
     onHosts: (owner) =>
       new Map(
@@ -114,17 +115,17 @@ export function createKeptArrangements(bridge: Pick<DesktopBridge, 'invoke'>): K
           return its === owner ? [[host, arrangement] as const] : []
         })
       ),
-    all: () => [...kept.values()],
+    allBut: (over) => [...kept].flatMap(([name, arrangement]) => (over.has(name) ? [] : [arrangement])),
     forget,
     ofSession: ({ id, host }, owner) => {
       const [on, row] = [host ?? LOCAL_HOST_KEY, ownerName(id, null)]
-      if (owner !== row && !kept.has(nameOf(on, owner)) && kept.has(nameOf(on, row))) rename(on, row, owner)
-      return kept.get(nameOf(on, owner))
+      if (owner !== row && !kept.has(keptName(on, owner)) && kept.has(keptName(on, row))) rename(on, row, owner)
+      return kept.get(keptName(on, owner))
     },
     replace: (pairs, host) => {
       for (const [from, to] of pairs) {
         const row = ownerName(from, null)
-        if (kept.has(nameOf(host, row))) rename(host, row, ownerName(to, null))
+        if (kept.has(keptName(host, row))) rename(host, row, ownerName(to, null))
       }
       // In the order they were changed in, so that the one used last stays that.
       for (const [name, arrangement] of kept) {
@@ -145,8 +146,8 @@ export function createKeptArrangements(bridge: Pick<DesktopBridge, 'invoke'>): K
       const read = await bridge.invoke('ownArrangements:read')
       order = read.kept.map(({ host, owner }) => ({ host, owner }))
       for (const { host, owner, layout } of [...read.kept].reverse()) {
-        kept.set(nameOf(host, owner), fromSavedArrangement(layout))
-        written.set(nameOf(host, owner), JSON.stringify(layout))
+        kept.set(keptName(host, owner), fromSavedArrangement(layout))
+        written.set(keptName(host, owner), JSON.stringify(layout))
       }
       return !read.tabsBroughtOver
     },
@@ -159,9 +160,9 @@ export function createKeptArrangements(bridge: Pick<DesktopBridge, 'invoke'>): K
       })
       if (!isFirst) return null
       for (const { host, owner, arrangement } of [...all].reverse()) {
-        if (kept.has(nameOf(host, owner))) continue
-        kept.set(nameOf(host, owner), arrangement)
-        written.set(nameOf(host, owner), JSON.stringify(toSavedArrangement(arrangement)))
+        if (kept.has(keptName(host, owner))) continue
+        kept.set(keptName(host, owner), arrangement)
+        written.set(keptName(host, owner), JSON.stringify(toSavedArrangement(arrangement)))
         order.unshift({ host, owner })
       }
       return pageShown as PageRef | null
@@ -181,7 +182,7 @@ export function createKeptArrangements(bridge: Pick<DesktopBridge, 'invoke'>): K
         const before = ownerAt.get(key)
         if (before !== undefined && before !== owner) rename(host, before, owner)
         ownerAt.set(key, owner)
-        const name = nameOf(host, owner)
+        const name = keptName(host, owner)
         if (kept.get(name) !== arrangement || key === window.shown) kept.delete(name)
         kept.set(name, arrangement)
         if (!panelsOf(arrangement).some(isPersistable)) {
