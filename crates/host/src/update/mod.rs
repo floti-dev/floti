@@ -31,19 +31,31 @@
 //!    ([`release_file`]).
 //! 5. Only when everything has passed does it replace anything: floti
 //!    first ([`Standalone::replace`], as `floti install-self` puts it in
-//!    place), and this computer's host is asked to start the new floti in
-//!    its place ([`HostStopReason::Relaunch`]): it lets go of its session
-//!    keeper, so every session and plain terminal runs on, and the new host
-//!    takes them back. Then, once no process of the app is left, the app
-//!    ([`Installs::install_desktop`]), and then, where the app's own
-//!    installer does not, `floti install-self` from the new app's floti
-//!    ([`Installs::carried_floti`]), so the Node beside floti is the new
-//!    app's. While the app
-//!    runs it says it is waiting for it to quit, and looks again every
-//!    second. An app that quit for it is updated in view where the OS's
-//!    install takes a while ([`Installs::updates_in_view`]): a small window
-//!    stands in for the app from then on, and the installer opens the app
-//!    itself, so nothing here does.
+//!    place). Then, once no process of the app is left, the app
+//!    ([`Installs::install_desktop`]). While the app runs it says it is
+//!    waiting for it to quit, and looks again every second; it asks this
+//!    computer's host to follow it ([`WithDesktop::follow_in_host`]), as the
+//!    host does not know of an update run in a terminal, and the app hears
+//!    that from the host and quits, its sessions running on.
+//! 6. The host is asked to start the new floti in its place
+//!    ([`HostStopReason::Relaunch`]): it lets go of its session keeper, so
+//!    every session and plain terminal runs on, and the new host takes them
+//!    back. That is once the app is replaced, so the app that quits still
+//!    has its host, and before the next step, whose `floti setup` waits for
+//!    the host to welcome it: a host still on the old floti refuses a newer
+//!    protocol's hello.
+//! 7. Where the app's own installer does not, it runs `floti install-self`
+//!    from the new app's floti ([`Installs::carried_floti`]), so the Node
+//!    beside floti is the new app's.
+//! 8. An app that quit for it is opened again ([`Installs::opener`]),
+//!    replaced or, when that failed, as it was, with the display and
+//!    session-bus variables it ran with ([`Installs::display_env`]).
+//!
+//! An app that quit for it is updated in view where the OS's install takes a
+//! while ([`Installs::updates_in_view`]): a small window stands in for the
+//! app from then on, and the installer opens the app itself, so nothing here
+//! does. The host is then asked as soon as the app has quit, and the new app
+//! finds it on the new floti.
 //!
 //! Any failed check stops the update with one line on standard error that
 //! names the file and what failed, and nothing is replaced; what was
@@ -64,17 +76,8 @@
 //! replaced.
 //!
 //! `floti update --from-desktop` is what the desktop's Update runs, through
-//! its host (`update:install`). A desktop on this computer quits when the
-//! run file says the update waits for it, its sessions running on. The host
-//! is asked to start the new floti only once the app is replaced, and before
-//! `floti install-self` runs from the new app's floti: that runs
-//! `floti setup`, which waits for the host to welcome it, and a host still
-//! on the old floti refuses a newer protocol's hello. The app that quit for
-//! it is then opened again ([`Installs::opener`]), replaced or, when that
-//! failed, as it was, with the display and session-bus variables it ran
-//! with ([`Installs::display_env`]). Updated in view, the installer opens it,
-//! so the host is asked as soon as the app has quit, and the new app finds it
-//! on the new floti.
+//! its host (`update:install`), which follows it from its start and so is
+//! not asked to.
 //!
 //! `floti update --desktop-to-floti` is what a host runs for a desktop it
 //! refused as too old for its protocol: `--from-desktop` for the app alone,
@@ -90,10 +93,7 @@
 //! never to a version equal to or older than this floti's. The files are the
 //! ones the release's two signed SHA-256 lists give, floti's and the desktop
 //! app's. It is for this once: the remembered channel is neither read nor
-//! changed. It replaces floti and the app together, in the order
-//! `--from-desktop` does. It is run in a terminal, so the host does not know
-//! of it until it waits for the app: then it asks the host to follow it
-//! ([`Updater::follow_in_host`]), and the app hears that and quits.
+//! changed.
 //!
 //! Before any of it, on Windows, it deletes the logon task "Floti host" an
 //! earlier floti registered, and its XML
@@ -300,13 +300,14 @@ pub type OpenDesktop<'a> = &'a dyn Fn(&Desktop, &[(String, String)]) -> Result<(
 /// desktop app hears it and quits, or says why it could not.
 pub type FollowInHost<'a> = &'a dyn Fn() -> Result<(), String>;
 
-/// What an update that replaces floti and the app together does besides the
-/// rest (`floti update --from-desktop`, `--desktop-to-floti` and
-/// `--preview`).
-pub struct FromDesktop<'a> {
+/// What an update that updates the desktop app too does for it.
+pub struct WithDesktop<'a> {
     /// Opens the desktop app again, with the display and session-bus
     /// variables it ran with, or says why it could not.
     pub open: OpenDesktop<'a>,
+    /// Asks this computer's host to follow this update once it waits for the
+    /// app; `None` where the host started it, and so follows it already.
+    pub follow_in_host: Option<FollowInHost<'a>>,
 }
 
 /// `floti update --floti-only`'s status when floti is up to date on its
@@ -380,13 +381,9 @@ pub struct Updater<'a> {
     /// floti is replaced; `None` where the host itself is updating, which
     /// relaunches itself after.
     pub relaunch_host: Option<RelaunchHost<'a>>,
-    /// Asks this computer's host to follow this update once it waits for the
-    /// app; `None` where the host follows it already, or the user quits the
-    /// app themself.
-    pub follow_in_host: Option<FollowInHost<'a>>,
-    /// Whether the desktop app is updated too. The host's background
-    /// update leaves it.
-    pub with_desktop: bool,
+    /// Set where the desktop app is updated too. The host's background
+    /// update and `--floti-only` leave it.
+    pub with_desktop: Option<WithDesktop<'a>>,
     /// Whether floti is left as it is while the desktop app installed on
     /// this computer is older than the release, or its version cannot be
     /// told: the host's background update, which never replaces the app,
@@ -402,10 +399,6 @@ pub struct Updater<'a> {
     pub running_binary: PathBuf,
     /// Floti's data folder: the remembered channel, and the staging folder.
     pub data: PathBuf,
-    /// Set when floti and the app are replaced together: the host is asked
-    /// to start the new floti once the app is replaced, and the app is opened
-    /// again.
-    pub from_desktop: Option<FromDesktop<'a>>,
     /// Where progress lines go.
     pub out: &'a mut dyn Write,
     /// The run file while the update runs: `None` where an updater is made.
@@ -454,7 +447,7 @@ impl Updater<'_> {
         let installed = self
             .installs
             .desktop(&self.env)
-            .filter(|_| self.with_desktop);
+            .filter(|_| self.with_desktop.is_some());
         let bundled_in = installed
             .clone()
             .filter(|app| self.installs.bundles(app, &self.running_binary));
@@ -533,19 +526,16 @@ impl Updater<'_> {
                 "floti is updated from {} to {version}.",
                 self.running_version
             ));
-            if self.from_desktop.is_none() {
-                self.relaunch_host(&version);
-            }
         }
 
-        // From the desktop, the host that started this hears it to its end:
-        // it is asked to start the new floti once the app is replaced, and
-        // before the app's floti runs install-self, whose setup waits for the
-        // host to welcome it: one still on the old floti refuses a newer
-        // protocol's hello. Then the app that quit for it opens again.
+        // The host follows this to its end and has the app quit for it: it is
+        // asked to start the new floti once the app is replaced, and before
+        // the app's floti runs install-self, whose setup waits for the host to
+        // welcome it: one still on the old floti refuses a newer protocol's
+        // hello. Then the app that quit for it opens again.
         // An app updated in view is opened by its installer, so there the host
         // is asked as soon as the app has quit.
-        let mut relaunch_after_app = self.from_desktop.is_some() && new_binary.is_some();
+        let mut relaunch_after_app = new_binary.is_some();
         let updated_desktop = match desktop {
             Some((app, entry)) => {
                 let mut waited = None;
@@ -632,10 +622,10 @@ impl Updater<'_> {
         }
     }
 
-    /// Opens `app` again with the variables `display`, when the desktop
-    /// started the update, and says how that went.
+    /// Opens `app` again with the variables `display`, and says how that
+    /// went.
     fn open_desktop(&mut self, app: &Desktop, display: &[(String, String)]) {
-        let Some(open) = self.from_desktop.as_ref().map(|from| from.open) else {
+        let Some(open) = self.with_desktop.as_ref().map(|with| with.open) else {
             return;
         };
         match open(app, display) {
@@ -870,7 +860,11 @@ impl Updater<'_> {
                 self.report(&format!("Waiting for {} to quit.", app.name), true);
                 *waited = Some(self.installs.display_env(running.pid));
                 // Only now, with the run file saying so: the host reads it.
-                if let Some(Err(why)) = self.follow_in_host.map(|follow| follow()) {
+                let follow = self
+                    .with_desktop
+                    .as_ref()
+                    .and_then(|with| with.follow_in_host);
+                if let Some(Err(why)) = follow.map(|follow| follow()) {
                     self.report(
                         &format!(
                             "{} could not be asked to quit ({why}); quit it yourself.",
@@ -1184,8 +1178,7 @@ fn run_native(
         desktop_to_floti,
         preview,
     } = options;
-    let with_app = from_desktop || desktop_to_floti || preview.is_some();
-    let follow_in_host = preview.is_some().then_some(follow_in_host);
+    let started_by_host = from_desktop || desktop_to_floti;
     let source = match preview {
         Some(preview) => Source::Preview(preview),
         None if desktop_to_floti => Source::Running,
@@ -1218,14 +1211,15 @@ fn run_native(
         processes: &process_table::Native,
         is_alive: &is_alive,
         relaunch_host: Some(relaunch_host),
-        follow_in_host,
-        with_desktop: !floti_only,
+        with_desktop: (!floti_only).then_some(WithDesktop {
+            open: &open_native,
+            follow_in_host: (!started_by_host).then_some(follow_in_host),
+        }),
         hold_for_desktop: false,
         pause: &pause,
         env,
         running_binary,
         data: folders.data,
-        from_desktop: with_app.then_some(FromDesktop { open: &open_native }),
         out: &mut stdout,
         held: None,
     };

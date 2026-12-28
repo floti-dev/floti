@@ -82,8 +82,9 @@
 //! no name or one it does not know lists what it can add
 //! ([`floti_host::add`]).
 //! `floti update [--channel <name>]` replaces this floti with its channel's
-//! newest release, then the desktop app where it is installed and older,
-//! once the app has quit, ending no session and asking nothing; every
+//! newest release, then the desktop app where it is installed and older: an
+//! open app quits for it and opens again. It ends no session and asks
+//! nothing; every
 //! download is checked against its SHA-256 and its minisign signature with
 //! the key built into the binary before it is used, and a failed check stops
 //! it with one line and nothing replaced ([`floti_host::update`]).
@@ -91,10 +92,9 @@
 //! later runs. `--floti-only` leaves the desktop app and exits 4 when floti
 //! is up to date: what another computer's desktop runs over the login.
 //! `--from-desktop` is what a host runs for the desktop's Update
-//! (`update:install`): progress as JSON lines, and the app opened again once
-//! it is replaced. `--preview` goes to the newest preview with this
+//! (`update:install`). `--preview` goes to the newest preview with this
 //! computer's files, or to the one named after it, once and whatever the
-//! channel: an open app quits for it and opens again. `floti phone add` shows a code that adds one phone, until
+//! channel. `floti phone add` shows a code that adds one phone, until
 //! it is used, its time is over or the command ends; `floti phone list` and
 //! `floti phone remove <name>` are for the phones added so
 //! ([`floti_host::phone_cli`]).

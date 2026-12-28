@@ -220,6 +220,13 @@ impl super::FakeDesktop for Native {
         std::fs::write(Self::info_plist(&app), fake_plist(version)).expect("write the fake app");
     }
 
+    fn fake_program(&self, apps: &Path) -> PathBuf {
+        apps.join(Self::bundle_name(DESKTOP_NAME))
+            .join("Contents")
+            .join("MacOS")
+            .join(DESKTOP_NAME)
+    }
+
     fn fake_release(&self, work: &Path, version: &str, installer: &Path) -> (String, Vec<u8>) {
         let app = work.join(Self::bundle_name(DESKTOP_NAME));
         let resources = app.join("Contents").join("Resources");

@@ -17,7 +17,7 @@
 //! build served as a newer release, with its sessions in a real keeper.
 
 use std::path::{Path, PathBuf};
-use std::process::Child;
+use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
 use crate::common::{Served, Server, Signer};
@@ -34,11 +34,13 @@ use floti_host::update::background;
 use floti_host::update::signature::TEST_UPDATE_MARKER;
 use floti_host::version::{cpu_name, os_name};
 use floti_host::workspace::settings;
+use floti_protocol::channel::EventChannel;
 use floti_protocol::channels::common::SessionStatus;
 use floti_protocol::channels::host::{HostStop, HostStopReason, HostStopRequest};
 use floti_protocol::channels::sessions::{
     SessionList, SessionRestorable, SessionStart, StartSessionRequest,
 };
+use floti_protocol::channels::update::{UpdateState, UpdateStatus};
 use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
 use floti_protocol::{KEEPER_LINK_VERSION, Knowable};
 
@@ -276,32 +278,40 @@ impl HostWorld {
             host: None,
             dirs,
         };
-        world.publish();
+        let floti = std::fs::read(env!("CARGO_BIN_EXE_floti")).expect("read the built floti");
+        world.publish(&floti, None);
         world.turn_update_check(false);
         world
     }
 
-    /// The same build as a newer release on the server, signed with the
-    /// test's key, which the host's data folder names with the server.
-    fn publish(&self) {
+    /// A newer release on the server whose floti is `floti` and whose desktop
+    /// file, when it has one, is `desktop` (its name and bytes), signed with
+    /// the test's key, which the host's data folder names with the server.
+    fn publish(&self, floti: &[u8], desktop: Option<(&str, &[u8])>) {
         let target = format!("{}-{}", os_name(), cpu_name());
         let folder = format!("/download/v{NEWER}/");
         let file = format!("floti-{NEWER}-{target}{}", std::env::consts::EXE_SUFFIX);
-        let floti = std::fs::read(env!("CARGO_BIN_EXE_floti")).expect("read the built floti");
-        let manifest = serde_json::json!({
-            "schema": 1,
-            "channels": {"stable": {
-                "version": NEWER,
-                "url": self.server.url(&folder),
-                "floti": {&target: {"file": file, "sha256": hex_digest(&floti)}},
-            }}
-        })
-        .to_string()
-        .into_bytes();
+        let mut release = serde_json::json!({
+            "version": NEWER,
+            "url": self.server.url(&folder),
+            "floti": {&target: {"file": file, "sha256": hex_digest(floti)}},
+        });
+        if let Some((name, bytes)) = desktop {
+            release["desktop"] =
+                serde_json::json!({&target: {"file": name, "sha256": hex_digest(bytes)}});
+            self.serve_signed(
+                &format!("{folder}{name}"),
+                bytes,
+                &format!("floti {NEWER} {name}"),
+            );
+        }
+        let manifest = serde_json::json!({"schema": 1, "channels": {"stable": release}})
+            .to_string()
+            .into_bytes();
         self.serve_signed("/update.json", &manifest, "floti update.json");
         self.serve_signed(
             &format!("{folder}{file}"),
-            &floti,
+            floti,
             &format!("floti {NEWER} {file}"),
         );
         let marker = serde_json::json!({
@@ -561,5 +571,69 @@ async fn after_a_background_update_whose_floti_cannot_take_the_keeper_back_its_s
         offer.sessions.iter().map(|s| s.id).collect::<Vec<_>>(),
         [session]
     );
+    world.stop(client).await;
+}
+
+// ---------------------------------------------------------------------------
+// `floti update` from a terminal, with the desktop app open: the host did
+// not start it, and tells its clients that it waits for the app once the
+// update has asked it to, which is what has the app quit.
+// ---------------------------------------------------------------------------
+
+/// A program the test ends, whatever becomes of the test.
+struct Ends(Child);
+
+impl Drop for Ends {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_host_tells_its_clients_that_an_update_from_a_terminal_waits_for_the_app() {
+    let mut world = HostWorld::new();
+    let apps = world.dirs.folder("apps dir");
+    Native.fake_install(&apps, OLDER);
+    // Never run: the update is ended while it waits for the app.
+    world.publish(
+        b"a newer floti",
+        Some(("Floti-new-desktop", b"a newer app".as_slice())),
+    );
+    let program = Native.fake_program(&apps);
+    std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_floti-fake-gui"), &program).expect("put the fake app there");
+    let app = Command::new(&program)
+        .current_dir(world.dirs.root())
+        .spawn()
+        .expect("run the fake app");
+    let app = Ends(app);
+
+    world.start_host();
+    let mut client = world.client().await;
+    let mut command = world.dirs.floti_command(&world.standalone);
+    command
+        .arg("update")
+        .env("LOCALAPPDATA", &world.local_app_data)
+        .env(DESKTOP_DIR_VAR, &apps);
+    let update = Ends(command.spawn().expect("run floti update"));
+
+    let waits = |state: &UpdateState| {
+        state
+            .installing
+            .as_ref()
+            .is_some_and(|installing| installing.waiting_for_app)
+    };
+    client
+        .state_on::<UpdateState>(
+            1,
+            UpdateStatus::NAME,
+            "the update waiting for the app",
+            waits,
+        )
+        .await;
+    // Before the app: an update that saw it quit would go on.
+    drop(update);
+    drop(app);
     world.stop(client).await;
 }

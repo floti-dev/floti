@@ -18,8 +18,8 @@ use url::Url;
 
 use super::fakes::{FakeNetwork, Served, Signer};
 use super::{
-    APP_POLL, FINISHED_LINE, FromDesktop, HostRelaunch, Options, Outcome, STAGING_FOLDER, Source,
-    UpdateError, Updater, channel, failure_line,
+    APP_POLL, FINISHED_LINE, HostRelaunch, Options, Outcome, STAGING_FOLDER, Source, UpdateError,
+    Updater, WithDesktop, channel, failure_line,
 };
 use crate::Result;
 use crate::platform::folders::UserEnv;
@@ -455,12 +455,8 @@ impl World {
             self.done.borrow_mut().push("follow".into());
             self.follow.borrow().clone()
         };
-        let preview = self.preview.borrow().clone();
-        let follow_in_host = preview
-            .is_some()
-            .then_some(&follow as &dyn Fn() -> std::result::Result<(), String>);
-        let with_app = self.from_desktop.get() || preview.is_some();
-        let source = match preview {
+        let started_by_host = self.from_desktop.get() || self.desktop_to_floti.get();
+        let source = match self.preview.borrow().clone() {
             Some(preview) => Source::Preview(preview),
             None if self.desktop_to_floti.get() => Source::Running,
             None => Source::Channel(channel.map(str::to_owned)),
@@ -507,14 +503,16 @@ impl World {
             is_alive: &is_alive,
             relaunch_host: (!self.host_s_own.get())
                 .then_some(&relaunch as &dyn Fn() -> HostRelaunch),
-            follow_in_host,
-            with_desktop: !self.host_s_own.get(),
+            with_desktop: (!self.host_s_own.get()).then_some(WithDesktop {
+                open: &open,
+                follow_in_host: (!started_by_host)
+                    .then_some(&follow as &dyn Fn() -> std::result::Result<(), String>),
+            }),
             hold_for_desktop: self.host_s_own.get(),
             pause: &pause,
             env: UserEnv::default(),
             running_binary: self.running_binary.clone(),
             data: self.dirs.data.clone(),
-            from_desktop: with_app.then_some(FromDesktop { open: &open }),
             out: &mut out,
             held: None,
         }
@@ -1230,7 +1228,7 @@ fn once_floti_is_replaced_this_computer_s_host_is_asked_to_start_it_in_its_place
         .find("This computer's host is starting floti 2.1.0.")
         .unwrap_or_else(|| panic!("{}", run.out));
     let app = run.out.find("Floti is updated to 2.1.0.").unwrap();
-    assert!(replaced < relaunched && relaunched < app, "{}", run.out);
+    assert!(replaced < app && app < relaunched, "{}", run.out);
 }
 
 #[test]
@@ -1659,6 +1657,25 @@ fn from_the_desktop_the_host_relaunches_once_the_app_is_replaced_and_before_it_o
 }
 
 #[test]
+fn from_a_terminal_an_open_app_quits_and_opens_again_also_when_it_alone_is_older() {
+    let release = Published::new("2.1.0").with_desktop();
+    for (running, relaunched) in [(RUNNING, true), ("2.1.0", false)] {
+        for channel in [None, Some("stable")] {
+            let world = World::new();
+            world.running_version.set(running);
+            world.publish(&[("stable", &release)]);
+            let run = world.update(&world.installs(true).at_version("2.0.0"), 1, channel);
+            assert!(run.result.is_ok(), "{}", run.out);
+            let app = world.dirs.folder("apps").join(APP).join("Floti.exe");
+            let mut done = vec!["follow".to_owned()];
+            done.extend(relaunched.then(|| "relaunch".to_owned()));
+            done.push(format!("open {}", app.display()));
+            assert_eq!(*world.done.borrow(), done);
+        }
+    }
+}
+
+#[test]
 fn an_app_updated_in_view_is_opened_by_its_installer_alone_and_finds_the_new_host() {
     for from_desktop in [true, false] {
         let world = World::new();
@@ -1667,7 +1684,12 @@ fn an_app_updated_in_view_is_opened_by_its_installer_alone_and_finds_the_new_hos
         world.publish(&[("stable", &release)]);
         let run = world.update(&world.installs(true).in_view(), 1, None);
         assert!(run.result.is_ok(), "{}", run.out);
-        assert_eq!(*world.done.borrow(), ["relaunch", "install and open Floti"]);
+        // The host started the desktop's own, so it is not asked to follow.
+        let mut done = vec!["follow", "relaunch", "install and open Floti"];
+        if from_desktop {
+            done.remove(0);
+        }
+        assert_eq!(*world.done.borrow(), done);
         // The run file's word to quit is gone before the new app reads it.
         let waiting = run.out.find(WAITING).unwrap();
         let installing = run.out.find("Installing Floti 2.1.0.").unwrap();
