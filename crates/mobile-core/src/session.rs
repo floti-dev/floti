@@ -8,7 +8,7 @@ use floti_protocol::message::{ClientInfo, ClientKind, Hello, Welcome};
 use floti_protocol::noise::{
     Initiator, InitiatorStep, KeyPair, NoiseError, Opener, PublicKey, Sealer,
 };
-use floti_protocol::{FrameDecoder, Message, PROTOCOL_VERSION, UpdateSide, encode_frame};
+use floti_protocol::{Capability, FrameDecoder, Framing, Message, PROTOCOL_VERSION, UpdateSide};
 use russh::ChannelWriteHalf;
 use russh::client::Msg;
 
@@ -153,6 +153,7 @@ pub struct Incoming {
 pub struct Outgoing {
     input: Input,
     sealer: Sealer,
+    framing: Framing,
 }
 
 /// Why a handshake was not finished.
@@ -215,7 +216,11 @@ pub async fn handshake(
                         opener,
                         decoder,
                     },
-                    Outgoing { input, sealer },
+                    Outgoing {
+                        input,
+                        sealer,
+                        framing: Framing::Plain,
+                    },
                 ));
             }
             Err(NoiseError::HostNotProven) => return Err(Unfinished::NotProven),
@@ -234,18 +239,20 @@ pub enum SendError {
 }
 
 /// Says `hello` as the phone called `device_name`, which draws what
-/// `capabilities` name, and is welcomed.
+/// `capabilities` name, and is welcomed. What follows is compressed, where the
+/// host can.
 pub async fn say_hello(
     incoming: &mut Incoming,
     outgoing: &mut Outgoing,
     device_name: Option<String>,
-    capabilities: Vec<String>,
+    mut capabilities: Vec<String>,
     at: &str,
 ) -> Result<Welcome, ConnectError> {
     let failed = |reason: String| ConnectError::Failed {
         at: at.to_owned(),
         reason,
     };
+    capabilities.push(Capability::Compressed.name().to_owned());
     let hello = Message::Hello(Hello {
         protocol: PROTOCOL_VERSION,
         client: ClientInfo {
@@ -261,7 +268,11 @@ pub async fn say_hello(
         Err(SendError::NoFrame(reason)) => return Err(failed(reason)),
     }
     match incoming.next(|| {}).await {
-        Ok(Some(Message::Welcome(welcome))) => Ok(welcome),
+        Ok(Some(Message::Welcome(welcome))) => {
+            outgoing.framing = Framing::agreed(&welcome.capabilities);
+            incoming.decoder.reads(outgoing.framing);
+            Ok(welcome)
+        }
         Ok(Some(Message::Refused(refused))) => Err(ConnectError::VersionMismatch {
             at: at.to_owned(),
             reason: refused.message,
@@ -322,7 +333,10 @@ impl Incoming {
 impl Outgoing {
     /// Sends one message, sealed.
     pub async fn send(&mut self, message: &Message) -> Result<(), SendError> {
-        let frame = encode_frame(message).map_err(|err| SendError::NoFrame(err.to_string()))?;
+        let frame = self
+            .framing
+            .encode(message)
+            .map_err(|err| SendError::NoFrame(err.to_string()))?;
         let sealed = self.sealer.seal(&frame).map_err(|_| SendError::Ended)?;
         if self.input.send(sealed).await {
             Ok(())

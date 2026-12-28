@@ -476,6 +476,34 @@ async fn a_floti_off_the_logins_path_is_found_kept_and_found_again_once_moved() 
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn what_comes_is_compressed_and_a_session_is_listed_without_its_command_line() {
+    let world = World::start(0).await;
+    world.start_session("my project").await;
+    let phone = Phone::new(1);
+    phone.install_on(&world);
+    let (connection, _) = phone.connect(&world, Pins::default()).await.unwrap();
+    let listed = request(&connection, "session:list", Value::Null).await;
+    assert_eq!(listed[0]["argv"], json!([]), "{listed}");
+
+    // The host names the channel it does not know.
+    let before = connection.received().bytes;
+    let refused = connection
+        .request(
+            "x".repeat(100_000),
+            Packed {
+                json: "null".to_owned(),
+                bytes: Vec::new(),
+            },
+        )
+        .await;
+    assert!(refused.is_err());
+    let came = connection.received().bytes - before;
+    assert!(came < 10_000, "{came} bytes");
+    connection.close().await;
+    world.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn sessions_are_followed_until_the_host_stops() {
     let mut world = World::start(0).await;
     let phone = Phone::new(1);

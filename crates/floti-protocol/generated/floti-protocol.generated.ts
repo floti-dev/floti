@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 35 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 36 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -1183,7 +1183,7 @@ export type CancelledMessage = {
  */
 cancelled: boolean, };
 
-export type Capability = "terminal" | "files" | "pluginPages" | "browser" | "desktop";
+export type Capability = "terminal" | "files" | "pluginPages" | "browser" | "desktop" | "compressed";
 
 /**
  * An archived conversation's row as the client kept it.
@@ -1742,8 +1742,8 @@ export type ConversationSnapshot = { state: ConversationState,
  */
 conversationId: string | null, 
 /**
- * The latest blocks, oldest first: at most 200, and fewer when they
- * would not fit one frame.
+ * The latest blocks, oldest first: at most 200, or 30 for a phone, and
+ * fewer when they would not fit one frame.
  */
 blocks: Array<ConversationBlock>, 
 /**
@@ -4918,7 +4918,8 @@ projectPath: string | null,
 profileId: number | null, 
 /**
  * Arguments after the executable, as spawned. A command child's holds the
- * shell program it ran through first, then its arguments.
+ * shell program it ran through first, then its arguments. A phone is told
+ * none.
  */
 argv: Array<string>, 
 /**

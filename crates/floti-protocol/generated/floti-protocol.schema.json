@@ -2395,6 +2395,11 @@
           "const": "desktop",
           "description": "Opens Floti's views (a file, Files, a project page, History, a\nSettings section) when a session's agent asks, through the\nfloti-desktop tools.",
           "type": "string"
+        },
+        {
+          "const": "compressed",
+          "description": "Reads compressed frames ([`crate::frame`]), and is sent them. Not\nsomething it draws: a client on a slow way to the host names it. Added\nin 4.36.",
+          "type": "string"
         }
       ]
     },
@@ -4082,7 +4087,7 @@
           "description": "What the blocks before the first of these came to. Left out when there\nare none, and by a host before protocol 4.33, which does not say."
         },
         "blocks": {
-          "description": "The latest blocks, oldest first: at most 200, and fewer when they\nwould not fit one frame.",
+          "description": "The latest blocks, oldest first: at most 200, or 30 for a phone, and\nfewer when they would not fit one frame.",
           "items": {
             "$ref": "#/$defs/ConversationBlock"
           },
@@ -12523,7 +12528,7 @@
           ]
         },
         "argv": {
-          "description": "Arguments after the executable, as spawned. A command child's holds the\nshell program it ran through first, then its arguments.",
+          "description": "Arguments after the executable, as spawned. A command child's holds the\nshell program it ran through first, then its arguments. A phone is told\nnone.",
           "items": {
             "type": "string"
           },
@@ -17779,5 +17784,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.35"
+  "x-protocolVersion": "4.36"
 }
