@@ -38,7 +38,7 @@ export function UndoToast({ title, detail, undoing, error, action = 'Undo', onUn
           <CloseIcon width={12} height={12} />
         </button>
       </div>
-      {detail !== null && <p className="m-0 text-secondary text-fg-muted">{detail}</p>}
+      {detail !== null && <p className="m-0 text-secondary whitespace-pre-line text-fg-muted">{detail}</p>}
       {error !== null && <p className="m-0 text-secondary text-danger">{error}</p>}
       {action !== null && (
         <div className="mt-1 flex gap-1.5">

@@ -138,6 +138,15 @@ describe('arrangements kept', () => {
     }
   })
 
+  it('open without where what was set aside goes back to when that is damaged', () => {
+    const { homes, ...saved } = toSavedArrangement(setAside(openPanel(arrangementOf(CHAT), FILE, { maker: CHAT }), paneId(CHAT)))
+    expect(homes).toBeDefined()
+    for (const [at, damaged] of [null, 'x', [4], { x: { axis: 'row', children: ['a'], sizes: [1] } }].entries()) {
+      put(`c${String(at)}`, JSON.stringify({ ...saved, homes: damaged }))
+      expect(readArrangement(store, 'local', `c${String(at)}`)).toEqual(saved)
+    }
+  })
+
   it('leave out the Browser and what named it', () => {
     const browser: PaneRef = { kind: 'browser' }
     const saved = toSavedArrangement(zoomPanel(openPanel(arrangementOf(CHAT), browser), 'browser'))

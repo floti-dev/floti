@@ -225,7 +225,7 @@ it('makes a group of three with one on the right in one call, and one Undo takes
   expect(panelsAt(app, group).at(-1)).toBe('session:4')
   expect(app.window().shown).toBe('session:1')
   await waitFor(() =>
-    expect(app.result.current.toast.toast).toMatchObject({ title: 's1 arranged your panels', detail: 'Made the group Release · Moved s4 · Closed a.ts' })
+    expect(app.result.current.toast.toast).toMatchObject({ title: 's1 arranged your panels', detail: 'Made the group Release\nMoved s4\nClosed a.ts' })
   )
 
   await undo(app)
@@ -260,6 +260,7 @@ it('puts a removed group, a name, an order and a session taken out back', async 
     { do: 'group_add', group: c!.id, sessions: [3] },
     { do: 'group_order', groups: [c!.id] }
   )
+  await waitFor(() => expect(app.result.current.toast.toast?.detail?.split('\n').slice(3)).toEqual([expect.stringContaining('Last'), '1 more']))
   await waitFor(() => expect(app.host.has()).toEqual([['Last', ['t3']], ['A', ['t2']]]))
   // The call before it had a toast too, which is the newest until this one is drawn.
   await waitFor(() => expect(app.result.current.toast.toast?.detail).toContain('Took s3 out of A'))

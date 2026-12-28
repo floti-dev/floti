@@ -339,6 +339,8 @@ What was done without asking has a toast with **Undo** (`UndoToast`). Each has
 its own, one over the other with the newest at the bottom, so a change never
 takes away the Undo of the one before it. Only a toast about the same settings
 takes the place of the last, and one with **Show** that of the last with Show.
+After an agent arranges panels it names at most four steps, a line each, with
+"3 more" under them.
 A session that was ended has **Resume**, and what cannot be undone no button.
 A stack taller than the window scrolls.
 
@@ -1243,7 +1245,8 @@ screen. What agents read is written for them and is not held to this.
   does not fit is in a menu at the right, "3 more", but one that needs the user
   is always in the strip. Pressing one puts it back where it was, with the share
   it had and the keyboard; where nothing it stood with is there, it opens as
-  anything else does. Dragged out, it stands where it is let go. A right-click opens
+  anything else does. Pressing its session's row in the sidebar does the same.
+  Dragged out, it stands where it is let go. A right-click opens
   its panel's menu, with Restore first and Close panel last.
 
   **A panel can have a window of its own**: **Float** in its header, F after the
