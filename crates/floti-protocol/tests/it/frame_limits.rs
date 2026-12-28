@@ -7,10 +7,11 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use std::io::Write;
 
 use floti_protocol::message::{Request, StreamData};
 use floti_protocol::{
-    Bytes, FrameDecoder, MAX_FRAME_LEN, Message, Payload, ProtocolError, encode_frame,
+    Bytes, FrameDecoder, Framing, MAX_FRAME_LEN, Message, Payload, ProtocolError, encode_frame,
 };
 
 struct LargestAllocation;
@@ -197,4 +198,32 @@ fn request() -> Request {
         channel: "session:list".into(),
         payload: Payload::Null,
     }
+}
+
+#[test]
+fn a_compressed_body_that_inflates_past_the_maximum_loses_the_framing_and_is_never_held() {
+    let mut encoder = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());
+    let zeros = vec![0; 1024 * 1024];
+    for _ in 0..64 {
+        encoder.write_all(&zeros).unwrap();
+    }
+    let body = encoder.finish().unwrap();
+    assert!(body.len() < 128 * 1024, "{} bytes", body.len());
+
+    let mut decoder = FrameDecoder::new();
+    decoder.reads(Framing::Compressed);
+    decoder.push(&(1 << 31 | body.len() as u32).to_be_bytes());
+    decoder.push(&body);
+    let mut result = Ok(None);
+    let largest = largest_allocation_during(|| result = decoder.next_message());
+    assert!(
+        matches!(result, Err(ProtocolError::FrameTooLarge { max, .. }) if max == MAX_FRAME_LEN),
+        "{result:?}"
+    );
+    assert!(
+        largest <= MAX_FRAME_LEN as usize,
+        "allocated {largest} bytes"
+    );
+    decoder.push(&encode_frame(&Message::Request(request())).unwrap());
+    assert_eq!(decoder.next_message(), result, "it stays failed");
 }

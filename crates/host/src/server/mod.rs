@@ -56,6 +56,7 @@ mod features;
 pub(crate) mod floti_agents;
 mod hosted;
 pub mod idle;
+mod phone;
 mod plugin_tools;
 pub(crate) mod records;
 mod session_tools;

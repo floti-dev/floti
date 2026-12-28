@@ -31,6 +31,10 @@ pub(super) fn declare(catalogue: &mut Catalogue) {
 /// holds.
 pub const CONVERSATION_BLOCKS: usize = 200;
 
+/// The most blocks a phone's subscription starts with: about a screenful, as
+/// its connection may be slow.
+pub const PHONE_CONVERSATION_BLOCKS: usize = 30;
+
 /// The most a tool call's one-line summary holds, in characters.
 pub const TOOL_SUMMARY_CHARS: usize = 200;
 
@@ -134,8 +138,8 @@ pub struct ConversationSnapshot {
     pub state: ConversationState,
     /// The agent's id for the conversation, where the session is in one.
     pub conversation_id: Option<String>,
-    /// The latest blocks, oldest first: at most 200, and fewer when they
-    /// would not fit one frame.
+    /// The latest blocks, oldest first: at most 200, or 30 for a phone, and
+    /// fewer when they would not fit one frame.
     pub blocks: Vec<ConversationBlock>,
     /// Whether the conversation holds blocks before the first of these,
     /// which `conversation:before` answers.

@@ -30,8 +30,10 @@ import { RowView } from './RowView'
 const NEAR = 40
 /** This far from it, there is a way back. */
 const FAR = 120
-/** This many screens from its start, it goes further back. */
+/** This many screens from its start, one who scrolls up is brought what came before. */
 const BACK = 1.5
+/** How long new rows have to be laid out before the list is looked at, in ms. */
+const LAID_OUT = 100
 /** How often it tries again to get to the end. */
 const TRIES = 5
 /** The widest a line of text runs. */
@@ -154,7 +156,9 @@ export function Chat({ conversation, place, foot, sends }: ChatProps) {
     const where = at.current
     if (back.current !== null) return
     // Its sizes in here can be older than the ones it was told of below.
+    const goesUp = nativeEvent.contentOffset.y < where.offset
     where.offset = nativeEvent.contentOffset.y
+    if (placed && goesUp && where.offset < BACK * where.height) goBack()
     const near = where.content - where.height - where.offset < NEAR
     // Growing under the last row moves the end away too, and that is no scroll.
     if (where.touched || where.moving > 0) where.pinned = near
@@ -205,15 +209,16 @@ export function Chat({ conversation, place, foot, sends }: ChatProps) {
   const goBack = () => {
     if (earlier === 'more') conversation.showEarlier()
   }
-  // It passes its start on the way to its end, which asks for nothing. Once
-  // there, one that is short has its start in reach and says so no more.
-  const goBackNow = useRef(goBack)
+  // A host begins a chat with a few blocks, which may be a row or two: more is
+  // asked for until they fill the screen. One left near its start has more too.
   useEffect(() => {
-    goBackNow.current = goBack
-  })
-  useEffect(() => {
-    if (placed && at.current.offset < BACK * at.current.height) goBackNow.current()
-  }, [placed])
+    if (!placed || earlier !== 'more') return
+    const timer = setTimeout(() => {
+      const { pinned, offset, height, content } = at.current
+      if (content <= height || (!pinned && offset < BACK * height)) conversation.showEarlier()
+    }, LAID_OUT)
+    return () => clearTimeout(timer)
+  }, [placed, earlier, rows, conversation])
   const jump = () => {
     const where = at.current
     const near = where.content - where.height - where.offset < 2 * where.height
@@ -258,10 +263,6 @@ export function Chat({ conversation, place, foot, sends }: ChatProps) {
               keyboardShouldPersistTaps="handled"
               removeClippedSubviews={false}
               maintainVisibleContentPosition={KEEP_PLACE}
-              onStartReached={() => {
-                if (placed) goBack()
-              }}
-              onStartReachedThreshold={BACK}
               onScroll={scrolled}
               scrollEventThrottle={16}
               onScrollBeginDrag={() => {

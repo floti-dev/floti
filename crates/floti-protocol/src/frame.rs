@@ -10,9 +10,22 @@
 //! framing for good, so the decoder stays failed; a malformed body inside a
 //! valid frame is reported and skipped, since the next frame still starts
 //! where the length said.
+//!
+//! **A body may be compressed** where both sides named
+//! [`Capability::Compressed`]: from the message after `welcome` on, the top
+//! bit of a frame's length, which no length reaches, says that its body is raw
+//! deflate of the CBOR value. Each body is compressed by itself, so the length
+//! of one says nothing of the text of another. It is inflated a piece at a
+//! time and given up on once it passes [`MAX_FRAME_LEN`], which ends the
+//! framing as a length over the limit does.
 
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read, Write};
 
+use flate2::Compression;
+use flate2::read::DeflateDecoder;
+use flate2::write::DeflateEncoder;
+
+use crate::capability::Capability;
 use crate::error::ProtocolError;
 use crate::message::Message;
 
@@ -20,6 +33,87 @@ use crate::message::Message;
 pub const MAX_FRAME_LEN: u32 = 16 * 1024 * 1024;
 
 const PREFIX_LEN: usize = 4;
+
+/// Set in a frame's length where its body is compressed.
+const COMPRESSED: u32 = 1 << 31;
+
+/// A body shorter than this is sent as it is: there is little to win.
+const LEAST_COMPRESSED: usize = 1024;
+
+/// How much is inflated at a time.
+const PIECE: usize = 16 * 1024;
+
+/// How one side of a connection writes its frames.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Framing {
+    #[default]
+    Plain,
+    /// Longer bodies are compressed, where that makes them shorter.
+    Compressed,
+}
+
+impl Framing {
+    /// What a connection welcomed with `capabilities` writes, and reads
+    /// ([`FrameDecoder::reads`]), after its `welcome`.
+    pub fn agreed(capabilities: &[Capability]) -> Self {
+        if capabilities.contains(&Capability::Compressed) {
+            Self::Compressed
+        } else {
+            Self::Plain
+        }
+    }
+
+    /// One message as one frame.
+    pub fn encode(self, message: &Message) -> Result<Vec<u8>, ProtocolError> {
+        let frame = encode_frame(message)?;
+        if self == Self::Plain || frame.len() - PREFIX_LEN < LEAST_COMPRESSED {
+            return Ok(frame);
+        }
+        Ok(compressed(&frame[PREFIX_LEN..]).unwrap_or(frame))
+    }
+}
+
+/// A frame of `body` compressed, or `None` where that is no shorter.
+fn compressed(body: &[u8]) -> Option<Vec<u8>> {
+    let mut encoder = DeflateEncoder::new(vec![0; PREFIX_LEN], Compression::fast());
+    encoder.write_all(body).ok()?;
+    let mut frame = encoder.finish().ok()?;
+    let len = frame.len() - PREFIX_LEN;
+    if len >= body.len() {
+        return None;
+    }
+    let prefix = u32::try_from(len).ok()? | COMPRESSED;
+    frame[..PREFIX_LEN].copy_from_slice(&prefix.to_be_bytes());
+    Some(frame)
+}
+
+/// `body` inflated. What is held never passes [`MAX_FRAME_LEN`].
+fn inflated(body: &[u8]) -> Result<Vec<u8>, ProtocolError> {
+    let max = MAX_FRAME_LEN as usize;
+    let mut decoder = DeflateDecoder::new(body);
+    let mut whole = Vec::new();
+    let mut piece = [0; PIECE];
+    loop {
+        let read = decoder
+            .read(&mut piece)
+            .map_err(|error| ProtocolError::Malformed(format!("a compressed body: {error}")))?;
+        if read == 0 {
+            return Ok(whole);
+        }
+        let len = whole.len() + read;
+        if len > max {
+            return Err(ProtocolError::FrameTooLarge {
+                len: len as u64,
+                max: MAX_FRAME_LEN,
+            });
+        }
+        if len > whole.capacity() {
+            let room = (whole.capacity() * 2).clamp(len, max);
+            whole.reserve_exact(room - whole.len());
+        }
+        whole.extend_from_slice(&piece[..read]);
+    }
+}
 
 /// One message as one frame.
 pub fn encode_frame(message: &Message) -> Result<Vec<u8>, ProtocolError> {
@@ -45,11 +139,18 @@ pub struct FrameDecoder {
     start: usize,
     /// Set once framing is lost; every later call reports it.
     failed: Option<ProtocolError>,
+    framing: Framing,
 }
 
 impl FrameDecoder {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The frames after the last one answered are written as `framing`. Until
+    /// this is called a compressed one is a length over the limit.
+    pub fn reads(&mut self, framing: Framing) {
+        self.framing = framing;
     }
 
     /// Bytes as they arrived. Ignored once the decoder has failed.
@@ -73,29 +174,47 @@ impl FrameDecoder {
         let Some(prefix) = unread.first_chunk::<PREFIX_LEN>() else {
             return Ok(None);
         };
-        let len = u32::from_be_bytes(*prefix);
+        let prefix = u32::from_be_bytes(*prefix);
+        let is_compressed = self.framing == Framing::Compressed && prefix & COMPRESSED != 0;
+        let len = if is_compressed {
+            prefix & !COMPRESSED
+        } else {
+            prefix
+        };
         if len > MAX_FRAME_LEN {
-            let error = ProtocolError::FrameTooLarge {
+            return Err(self.fail(ProtocolError::FrameTooLarge {
                 len: u64::from(len),
                 max: MAX_FRAME_LEN,
-            };
-            self.failed = Some(error.clone());
-            self.buffer = Vec::new();
-            self.start = 0;
-            return Err(error);
+            }));
         }
         let frame_len = PREFIX_LEN + len as usize;
         if unread.len() < frame_len {
             return Ok(None);
         }
         let body = &unread[PREFIX_LEN..frame_len];
-        let decoded = decode_body(body);
+        let decoded = if is_compressed {
+            inflated(body).and_then(|body| decode_body(&body))
+        } else {
+            decode_body(body)
+        };
+        if let Err(error @ ProtocolError::FrameTooLarge { .. }) = decoded {
+            return Err(self.fail(error));
+        }
         self.start += frame_len;
         if self.start == self.buffer.len() {
             self.buffer.clear();
             self.start = 0;
         }
         decoded.map(Some)
+    }
+
+    /// The framing is lost: nothing is kept, and every later call answers
+    /// `error`.
+    fn fail(&mut self, error: ProtocolError) -> ProtocolError {
+        self.failed = Some(error.clone());
+        self.buffer = Vec::new();
+        self.start = 0;
+        error
     }
 
     /// Every whole message buffered so far, stopping at the first error.

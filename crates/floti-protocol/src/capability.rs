@@ -27,15 +27,20 @@ pub enum Capability {
     /// Settings section) when a session's agent asks, through the
     /// floti-desktop tools.
     Desktop,
+    /// Reads compressed frames ([`crate::frame`]), and is sent them. Not
+    /// something it draws: a client on a slow way to the host names it. Added
+    /// in 4.36.
+    Compressed,
 }
 
 impl Capability {
-    pub const ALL: [Capability; 5] = [
+    pub const ALL: [Capability; 6] = [
         Capability::Terminal,
         Capability::Files,
         Capability::PluginPages,
         Capability::Browser,
         Capability::Desktop,
+        Capability::Compressed,
     ];
 
     /// The wire name, as a client writes it in `hello`.
@@ -46,6 +51,7 @@ impl Capability {
             Capability::PluginPages => "pluginPages",
             Capability::Browser => "browser",
             Capability::Desktop => "desktop",
+            Capability::Compressed => "compressed",
         }
     }
 

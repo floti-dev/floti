@@ -85,7 +85,7 @@ use floti_protocol::noise::{
 };
 use floti_protocol::{
     CapabilitySet, ClientChannels, CreditReceiver, CreditSender, DEFAULT_INITIAL_CREDIT,
-    FrameDecoder, HostIdentity, Message, Outbox, Payload, ProtocolError, ProtocolVersion,
+    FrameDecoder, Framing, HostIdentity, Message, Outbox, Payload, ProtocolError, ProtocolVersion,
     UpdateSide, encode_frame,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadHalf, WriteHalf};
@@ -99,7 +99,7 @@ use super::features::{
 };
 use super::hosted::Hosted;
 use super::stopper::ReservedStop;
-use super::{CATALOGUE, Stopper, unserved};
+use super::{CATALOGUE, Stopper, phone, unserved};
 use crate::phones::{Inside, NotLetIn, Phones, Secret};
 use crate::platform::socket::LocalStream;
 use crate::route::Entrance;
@@ -371,6 +371,7 @@ pub(crate) async fn serve(
         sealer,
         opener,
         decoder: FrameDecoder::new(),
+        framing: Framing::Plain,
         client,
         protocol: identity.protocol,
         phone: false,
@@ -816,6 +817,8 @@ struct Connection {
     /// Opens every byte read, before the frames in it are decoded.
     opener: Opener,
     decoder: FrameDecoder,
+    /// How its frames are written, once it has been welcomed.
+    framing: Framing,
     client: ClientId,
     /// The protocol version its `hello` agreed: answers leave out what that
     /// version cannot read.
@@ -1013,6 +1016,8 @@ impl Connection {
         }
         self.write(&answer).await.ok()?;
         let capabilities = capabilities?;
+        self.framing = Framing::agreed(&capabilities.to_vec());
+        self.decoder.reads(self.framing);
         Some((
             ClientChannels::new(&CATALOGUE, capabilities),
             device_name(&hello),
@@ -1215,7 +1220,11 @@ impl Connection {
         {
             self.stop_after_flush = Some((reserved, self.in_flight.earlier()));
         }
-        answer
+        if self.phone {
+            phone::answer(&request.channel, answer)
+        } else {
+            answer
+        }
     }
 
     /// Starts a subscription: with its channel's state when it carries one,
@@ -1251,6 +1260,11 @@ impl Connection {
         match start {
             Some(Start::Snapshot { seq, state }) => {
                 self.snapshot_seq.insert(subscription, seq);
+                let state = if self.phone {
+                    phone::state(decl.name(), state)
+                } else {
+                    state
+                };
                 let snapshot = Message::Snapshot(Snapshot {
                     subscription,
                     seq,
@@ -1268,11 +1282,16 @@ impl Connection {
                         held: Vec::new(),
                     },
                 );
+                let (channel, is_phone) = (decl.name(), self.phone);
                 self.later.push(Box::pin(async move {
+                    let mut start = start.await;
+                    if is_phone {
+                        start = start.map(|(seq, state)| (seq, phone::state(channel, state)));
+                    }
                     Worked::Started {
                         subscription,
                         token,
-                        start: start.await,
+                        start,
                     }
                 }));
             }
@@ -1316,11 +1335,7 @@ impl Connection {
                 }));
                 for published in starting.held {
                     if published.seq > seq {
-                        self.outbox.push(Message::Event(Event {
-                            subscription,
-                            seq: published.seq,
-                            payload: Payload::clone(&published.payload),
-                        }));
+                        self.push_event(subscription, &published);
                     }
                 }
             }
@@ -1359,13 +1374,21 @@ impl Connection {
             {
                 continue;
             }
-            let event = Message::Event(Event {
-                subscription,
-                seq: published.seq,
-                payload: Payload::clone(&published.payload),
-            });
-            self.outbox.push(event);
+            self.push_event(subscription, &published);
         }
+    }
+
+    fn push_event(&mut self, subscription: u64, published: &Publication) {
+        let payload = if self.phone {
+            phone::event(published.channel, &published.payload)
+        } else {
+            Payload::clone(&published.payload)
+        };
+        self.outbox.push(Message::Event(Event {
+            subscription,
+            seq: published.seq,
+            payload,
+        }));
     }
 
     /// Opens a stream: the feature serving its channel attaches the client
@@ -1746,7 +1769,10 @@ impl Connection {
     fn fill(&mut self) -> std::io::Result<()> {
         loop {
             while let Some(message) = self.outbox.next_message() {
-                let frame = encode_frame(&message).map_err(std::io::Error::other)?;
+                let frame = self
+                    .framing
+                    .encode(&message)
+                    .map_err(std::io::Error::other)?;
                 let sealed = self.sealer.seal(&frame).map_err(std::io::Error::other)?;
                 self.unsent.extend_from_slice(&sealed);
             }

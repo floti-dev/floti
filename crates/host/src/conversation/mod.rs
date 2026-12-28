@@ -39,8 +39,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use floti_protocol::channels::sessions::{
-    BlockBody, CONVERSATION_BLOCKS, ConversationBlock, ConversationPage, DiffHunk, EarlierWork,
-    EditChange, FileEdit, ToolState,
+    BlockBody, CONVERSATION_BLOCKS, ConversationBlock, ConversationPage, ConversationSnapshot,
+    DiffHunk, EarlierWork, EditChange, FileEdit, ToolState,
 };
 
 use crate::agent::AgentBackend;
@@ -135,6 +135,20 @@ pub fn in_messages(blocks: Vec<ConversationBlock>) -> Vec<Vec<ConversationBlock>
         }
     }
     runs
+}
+
+/// `snapshot` with its last `most` blocks alone. What those before them came to
+/// is counted with what was before it.
+pub fn last_of(mut snapshot: ConversationSnapshot, most: usize) -> ConversationSnapshot {
+    if snapshot.blocks.len() > most {
+        let before = snapshot.before.get_or_insert_default();
+        let gone = snapshot.blocks.len() - most;
+        for block in snapshot.blocks.drain(..gone) {
+            count(before, &block);
+        }
+        snapshot.has_earlier = true;
+    }
+    snapshot
 }
 
 /// Adds what `block` came to: the files it changed, and the to-do list it

@@ -383,6 +383,9 @@ host up:
 - A connection is slow while something still comes by it, and dead once it is
   silent. Every limit on one counts how long nothing has come (`heard.rs` in the
   core, `Link.quiet` in the runtime), with 90 s at most until the welcome.
+- What the phone and the host say after `welcome` is compressed where both can
+  (`frame.rs` in `floti-protocol`), each message by itself. `floti bridge` asks
+  for the same towards a host on another computer; on one computer nothing is.
 - `src/native` is what is passed in: the core, the OS's secure storage, files,
   and the phone's network and app state.
 - `modules/push` is Android's notifications, in Kotlin, and `src/notify` their
@@ -897,7 +900,9 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   host counts them as they leave its latest blocks, so a client has the whole
   conversation's changes without reading it back. A tool call carries the files it changed as diffs
   (`agent/edits.rs`, at most 32 KB of lines a call) and the agent's whole
-  to-do list after a call that writes it, where the agent records them. A block
+  to-do list after a call that writes it, where the agent records them. A phone
+  is started with the last 30 blocks and asks for more until its screen is full
+  (`server/phone.rs`, which also leaves a session's `argv` out). A block
   says which pictures it has (type, size, and size in pixels where the record's
   first bytes tell it), never their bytes: `conversation:picture` answers one by
   its block and place, in pieces, from the record or the file the record names

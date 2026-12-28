@@ -157,7 +157,7 @@ fn the_json_schema_defines_every_message_and_payload_type_and_lists_the_channels
         assert!(defs.contains_key(name), "$defs lacks {name}");
     }
     assert_eq!(schema["$ref"], "#/$defs/Message");
-    assert_eq!(schema["x-protocolVersion"], "4.34");
+    assert_eq!(schema["x-protocolVersion"], "4.36");
 
     let channels = schema["x-channels"].as_array().unwrap();
     let data = channels
