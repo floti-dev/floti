@@ -8,6 +8,7 @@ import {
   focusPanel,
   focusStays,
   hasPanel,
+  isAside,
   holdsPanel,
   focusedPanel,
   keepPanel,
@@ -204,14 +205,17 @@ export function takenUp(kept: Arrangement, session: SessionRef, exists: (ref: Pa
   return before === undefined ? kept : replaceSessions(kept, new Map([[before.id, session.id]]), host)
 }
 
+/** Whether a session stands in this arrangement or is minimized in it. */
+const hasSession = (arrangement: Arrangement, id: string): boolean => hasPanel(arrangement, id) || isAside(arrangement, id)
+
 /**
- * Shows a session: where it is, when it has a panel on show already, else in
- * its own arrangement as it was left. `kept` is what the last run left of that.
+ * Shows a session: where it is, when what is on show has it already, brought
+ * back if it was minimized there, else in its own arrangement as it was left. `kept` is what the last run left of that.
  * One in a window of its own, with nothing else to show here, changes nothing.
  */
 export function showSession(window: Arrangements, session: SessionRef, kept?: Arrangement): Arrangements {
   const id = paneId(session)
-  if (hasPanel(arrangementOnShow(window), id)) return changeOnShow(closePage(window), (now) => focusPanel(now, id))
+  if (hasSession(arrangementOnShow(window), id)) return changeOnShow(closePage(window), (now) => focusPanel(now, id))
   if (isSeenApart(window, id, window.all.get(id)?.arrangement ?? kept)) return window
   return show(
     window,
@@ -220,6 +224,12 @@ export function showSession(window: Arrangements, session: SessionRef, kept?: Ar
     (now) => focusPanel(withOwnPanel(now, session), id)
   )
 }
+
+/** Shows a session's arrangement as the last run left it: with its own panel minimized, if it was. */
+export const showAsLeft = (window: Arrangements, session: SessionRef, kept?: Arrangement): Arrangements =>
+  kept !== undefined && isAside(kept, paneId(session))
+    ? show(window, paneId(session), () => ({ session, host: hostOf(session), arrangement: kept }), (now) => now)
+    : showSession(window, session, kept)
 
 /**
  * What is open beside `session` in `own`, its own arrangement, wherever that
@@ -361,7 +371,7 @@ export function changeAt(window: Arrangements, key: string, op: (arrangement: Ar
 export function showChild(window: Arrangements, child: SessionRef, parent: SessionRef, kept?: Arrangement): Arrangements {
   if (panelIsOut(window, paneId(child))) return window
   const front = arrangementOnShow(window)
-  const isHere = [child, parent].some((ref) => hasPanel(front, paneId(ref)))
+  const isHere = [child, parent].some((ref) => hasSession(front, paneId(ref)))
   // Its own place, though the parent is in a window: the child stands here.
   const apart = isHere ? undefined : panelsOut(window).find(({ id }) => id === paneId(parent))
   const at = isHere

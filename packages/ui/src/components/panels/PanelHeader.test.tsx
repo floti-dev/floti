@@ -130,6 +130,22 @@ it('has its own actions in its menu too, for the narrowest panel, and opens what
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
+it('is minimized between Float and Zoom, in a narrow panel by its own button and no menu, and the others by its menu', async () => {
+  const [onMinimize, onMinimizeOthers] = [vi.fn(), vi.fn()]
+  show({ onFloat: vi.fn(), onMinimize, onMinimizeOthers, onZoom: vi.fn() })
+  const names = screen.getAllByRole('button').map((each) => each.getAttribute('aria-label'))
+  expect(names).toEqual(['Move Waveform', 'Float', 'Minimize', 'Zoom', 'More', 'More', 'Close Waveform'])
+  await userEvent.click(screen.getByRole('button', { name: 'Minimize' }))
+  expect(onMinimize).toHaveBeenCalledOnce()
+  const [wide, narrow] = screen.getAllByRole('button', { name: 'More' })
+  await userEvent.click(narrow!)
+  expect(screen.getAllByRole('menuitem').map((row) => row.textContent)).toEqual(['Zoom', 'Float', 'Minimize others'])
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Minimize others' }))
+  await userEvent.click(wide!)
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Minimize others' }))
+  expect(onMinimizeOthers).toHaveBeenCalledTimes(2)
+})
+
 it('marks the panel with the keyboard, unless it is the only one', () => {
   const mark = '[data-panel-mark]'
   expect(show().container.querySelector(mark)).toBeNull()

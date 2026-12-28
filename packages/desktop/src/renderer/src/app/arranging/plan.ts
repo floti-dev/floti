@@ -8,6 +8,7 @@ import {
   EMPTY_ARRANGEMENT,
   floatPanel,
   floatTab,
+  focusPanel,
   focusedPanel,
   focusStays,
   frontOf,
@@ -16,6 +17,7 @@ import {
   isRead,
   hostOf,
   holdsPanel,
+  isAside,
   isFloating,
   isLoopbackUrl,
   isTiled,
@@ -32,6 +34,8 @@ import {
   sessionInFocus,
   tabsOf,
   sessionRef,
+  setAside,
+  tiledPanels,
   unzoomed,
   zoomPanel,
   type Arrangement,
@@ -271,7 +275,7 @@ export function planned(steps: readonly Step[], here: Here, made: Made = NOTHING
   const tiled = (key: string, name: string): string => {
     const front = frontOf(at(key), paneId(panelIn(key, name)))!
     if (isTiled(at(key), front)) return front
-    return refuse(isFloating(at(key), front) ? `${name} is in a window of its own: dock it first` : `${name} is set aside, as there is no room for it`)
+    return refuse(isFloating(at(key), front) ? `${name} is in a window of its own: dock it first` : `${name} is minimized: restore it first`)
   }
   /** A panel in a window that somebody is in stays there. */
   /** The panel a step makes a tab in, by the tab in front. */
@@ -471,6 +475,21 @@ export function planned(steps: readonly Step[], here: Here, made: Made = NOTHING
         const front = tiled(key, step.panel!)
         change(key, (now) => (now.zoomed === front ? now : zoomPanel(now, front)))
         said.push(`Zoomed ${titleOf(ref)}`)
+        return
+      }
+      case 'minimize': {
+        if (isAside(at(key), frontOf(at(key), id)!)) return
+        const front = tiled(key, step.panel!)
+        if (tiledPanels(at(key)).length < 2) refuse(`${step.panel!} is the only panel standing there`)
+        change(key, (now) => quietly(now, (current) => setAside(current, front)))
+        said.push(`Minimized ${titleOf(ref)}`)
+        return
+      }
+      case 'restore': {
+        const front = frontOf(at(key), id)!
+        if (!isAside(at(key), front)) return refuse(`${step.panel!} is not minimized`)
+        change(key, (now) => quietly(now, (current) => focusPanel(current, front)))
+        said.push(`Restored ${titleOf(ref)}`)
         return
       }
       case 'float':

@@ -4,21 +4,18 @@ import { CaretIcon, ChildIcon } from '../icons'
 import { NeedsYou } from '../NeedsYou'
 import { capsuleCount, groupCapsules, needsYou } from './capsuleGroups'
 import { CapsuleRow, FinishedRow, QuietRow } from './CapsuleRow'
-import type { Capsule, CapsuleAnswer, PageCapsule, PanelCapsule } from './types'
+import type { Capsule, CapsuleAnswer, PageCapsule } from './types'
 
 export interface CapsulesProps {
   /** The session's child sessions and commands. */
   capsules: readonly Capsule[]
   /** The web pages it drives that have no panel. Nothing is drawn when it has none of either. */
   pages: readonly PageCapsule[]
-  /** The panels that are set aside here. */
-  panels?: readonly PanelCapsule[] | undefined
   /** Whether its first request has the window's one main button. */
   main: boolean
   /** Opens a capsule's panel, or goes to it when it is open. */
   onOpen: (id: number) => void
   onOpenPage: (page: number) => void
-  onOpenPanel?: ((panel: string) => void) | undefined
   onAnswer: (id: number, answer: CapsuleAnswer) => void
   /** Whether the user unfolded it. */
   unfolded: boolean
@@ -29,10 +26,10 @@ export interface CapsulesProps {
  * What a session started, under its terminal: one line until it is unfolded,
  * and under it what needs the user, which is there either way.
  */
-export function Capsules({ capsules, pages, panels = [], main, onOpen, onOpenPage, onOpenPanel, onAnswer, unfolded, onUnfolded }: CapsulesProps): JSX.Element | null {
+export function Capsules({ capsules, pages, main, onOpen, onOpenPage, onAnswer, unfolded, onUnfolded }: CapsulesProps): JSX.Element | null {
   const listId = useId()
   const [showsFinished, setShowsFinished] = useState(false)
-  if (capsules.length === 0 && pages.length === 0 && panels.length === 0) return null
+  if (capsules.length === 0 && pages.length === 0) return null
   const { rows, open, finished } = groupCapsules(capsules)
   const asking = rows.filter(needsYou)
   const working = capsules.filter(({ state }) => state === 'busy').length
@@ -41,7 +38,7 @@ export function Capsules({ capsules, pages, panels = [], main, onOpen, onOpenPag
     <CapsuleRow key={capsule.id} capsule={capsule} main={main && capsule === first} onOpen={onOpen} onAnswer={onAnswer} />
   )
   return (
-    <section aria-label={capsules.length > 0 ? 'Child sessions and commands' : panels.length > 0 ? 'Panels' : 'Web pages'} data-capsules className="@container flex min-h-0 flex-col text-fg">
+    <section aria-label={capsules.length > 0 ? 'Child sessions and commands' : 'Web pages'} data-capsules className="@container flex min-h-0 flex-col text-fg">
       <div className="flex h-9 shrink-0 items-center gap-2.5 text-secondary text-fg-muted">
         <button
           type="button"
@@ -51,7 +48,7 @@ export function Capsules({ capsules, pages, panels = [], main, onOpen, onOpenPag
           className="flex min-w-0 items-center gap-2.5 rounded-small py-1 pr-1.5 pl-0.5 hover:bg-fill-faint"
         >
           <CaretIcon width={11} height={11} className={cn('shrink-0', unfolded && 'rotate-90')} />
-          <span className="truncate text-label text-fg">{capsuleCount(capsules, pages, panels)}</span>
+          <span className="truncate text-label text-fg">{capsuleCount(capsules, pages)}</span>
         </button>
         {open.length > 0 && <span className="shrink-0">{open.length} open</span>}
         {!unfolded && working > 0 && <span className="shrink-0">{working} working</span>}
@@ -77,11 +74,6 @@ export function Capsules({ capsules, pages, panels = [], main, onOpen, onOpenPag
         {unfolded && pages.map(({ page, name, site, picture }) => (
           <li key={`page:${String(page)}`} data-page-capsule={page}>
             <QuietRow name={name} icon={{ kind: 'page', picture }} what={site} said={['web page', site]} onOpen={() => onOpenPage(page)} />
-          </li>
-        ))}
-        {unfolded && panels.map(({ panel, name, icon, what, isPublic }) => (
-          <li key={`panel:${panel}`} data-panel-capsule={panel}>
-            <QuietRow name={name} icon={icon} what={what} said={isPublic === true ? [what, 'public'] : [what]} isPublic={isPublic} onOpen={() => onOpenPanel?.(panel)} />
           </li>
         ))}
         {unfolded && finished.length > 0 && (

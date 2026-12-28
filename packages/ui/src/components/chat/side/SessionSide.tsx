@@ -66,10 +66,10 @@ export function SessionSide({ sections, holds, acts, main, request }: SessionSid
 
 const TITLES: Record<Exclude<SideKind, 'pages'>, string> = { todos: 'To-do', files: 'Changed files', runs: 'Running', children: 'Child sessions' }
 
-function titleOf(kind: SideKind, { artifacts, pages, panels }: SideHolds): string {
+function titleOf(kind: SideKind, { artifacts, pages }: SideHolds): string {
   if (kind !== 'pages') return TITLES[kind]
-  if (pages.length === 0 && panels.length === 0) return 'Artifacts'
-  if (artifacts.length === 0) return panels.length === 0 ? 'Pages' : 'Pages and panels'
+  if (pages.length === 0) return 'Artifacts'
+  if (artifacts.length === 0) return 'Pages'
   return 'Artifacts and pages'
 }
 
@@ -81,7 +81,7 @@ function countOf(kind: SideKind, holds: SideHolds): string | null {
     case 'files':
       return holds.allFiles ? String(holds.files.length) : null
     case 'pages':
-      return String(holds.artifacts.length + holds.pages.length + holds.panels.length)
+      return String(holds.artifacts.length + holds.pages.length)
     case 'runs':
       return String(holds.runs.filter(isRunning).length || '') || null
     case 'children':
@@ -162,11 +162,6 @@ export function SideList({ kind, holds, acts }: SideProps & { kind: SideKind }):
           {holds.pages.map(({ page, name, site, picture, open }) => (
             <li key={`page:${String(page)}`}>
               <QuietRow name={name} icon={{ kind: 'page', picture }} what={site} said={['web page', site]} open={open} onOpen={() => acts.onOpenPage(page)} />
-            </li>
-          ))}
-          {holds.panels.map(({ panel, name, icon, what, isPublic }) => (
-            <li key={`panel:${panel}`}>
-              <QuietRow name={name} icon={icon} what={what} said={[what, isPublic === true ? 'public' : '']} isPublic={isPublic} onOpen={() => acts.onOpenPanel(panel)} />
             </li>
           ))}
         </ul>

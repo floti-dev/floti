@@ -1,6 +1,6 @@
 import type { ChangedFile, TodoItem } from '@floti/core/chat'
 import { counted, groupCapsules, needsYou, type CapsuleGroups } from '../../panels/capsuleGroups'
-import type { Capsule, CapsuleAnswer, PageCapsule, PanelCapsule, PanelState } from '../../panels/types'
+import type { Capsule, CapsuleAnswer, PageCapsule, PanelState } from '../../panels/types'
 
 /** An artifact the session made. */
 export interface SideArtifact {
@@ -45,8 +45,6 @@ export interface SideHolds {
   readonly allFiles: boolean
   readonly artifacts: readonly SideArtifact[]
   readonly pages: readonly SidePage[]
-  /** The panels set aside here, which are nothing else of these. */
-  readonly panels: readonly PanelCapsule[]
   readonly runs: readonly SideRun[]
   readonly children: readonly Capsule[]
   /** The child sessions and commands that wait on the user, the first one first. */
@@ -58,7 +56,6 @@ export interface SideActs {
   onAnswer: (child: number, answer: CapsuleAnswer) => void
   onOpenArtifact: (artifact: string) => void
   onOpenPage: (page: number) => void
-  onOpenPanel: (panel: string) => void
   onOpenPort: (session: number, port: number) => void
 }
 
@@ -68,7 +65,7 @@ export type SideKind = 'todos' | 'files' | 'pages' | 'runs' | 'children'
 const HAS: readonly (readonly [SideKind, (holds: SideHolds) => boolean])[] = [
   ['todos', ({ todos }) => todos.length > 0],
   ['files', ({ files }) => files.length > 0],
-  ['pages', ({ artifacts, pages, panels }) => artifacts.length + pages.length + panels.length > 0],
+  ['pages', ({ artifacts, pages }) => artifacts.length + pages.length > 0],
   ['runs', ({ runs }) => runs.length > 0],
   ['children', ({ children }) => children.length > 0]
 ]
@@ -87,7 +84,7 @@ export function childRows(children: readonly Capsule[]): Pick<CapsuleGroups, 'ro
 
 /** What an item of the one line says of its section. */
 export function itemWords(kind: SideKind, holds: SideHolds): string {
-  const { todos, files, allFiles, artifacts, pages, panels, runs, children } = holds
+  const { todos, files, allFiles, artifacts, pages, runs, children } = holds
   switch (kind) {
     case 'todos':
       return `${String(todos.filter(({ state }) => state === 'done').length)} of ${String(todos.length)} done`
@@ -96,8 +93,7 @@ export function itemWords(kind: SideKind, holds: SideHolds): string {
     case 'pages':
       return [
         artifacts.length > 0 && counted(artifacts.length, 'artifact'),
-        pages.length > 0 && counted(pages.length, 'page'),
-        panels.length > 0 && counted(panels.length, 'panel')
+        pages.length > 0 && counted(pages.length, 'page')
       ]
         .filter(Boolean)
         .join(', ')

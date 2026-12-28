@@ -44,6 +44,7 @@ import {
   showHolding,
   showLoose,
   showPanelOf,
+  showAsLeft,
   showSession,
   takenUp,
   withoutLoose,
@@ -445,7 +446,7 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
       if (session === null) continue
       const arrangement = left(session)
       // A page that is there already stays over it.
-      change((current) => ({ ...showSession(current, session, arrangement), page: current.page }))
+      change((current) => ({ ...showAsLeft(current, session, arrangement), page: current.page }))
       return
     }
     if (wantsLast?.other != null) show(wantsLast.other)

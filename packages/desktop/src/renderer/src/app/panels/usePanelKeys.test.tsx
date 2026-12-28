@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react'
 import { useState } from 'react'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { arrangementOf, EMPTY_ARRANGEMENT, focusedPanel, focusPanel, openPanel, paneId, placeRects, panelsOf, sessionRef, type Arrangement, type PanelRef } from '@floti/core/types'
+import { arrangementOf, EMPTY_ARRANGEMENT, focusedPanel, focusPanel, openPanel, paneId, placeRects, panelsOf, sessionRef, tiledPanels, type Arrangement, type PanelRef } from '@floti/core/types'
 import type { PanelCommand } from '../../../../shared/panelKeys'
 import { overlayMounted } from '@floti/ui'
 import { bridge } from '../bridge.testkit'
@@ -50,6 +50,16 @@ it('moves, sizes and zooms the panel in focus', () => {
   expect(panelsOf(now()).map(paneId)).toEqual([paneId(FILE), SESSION])
 })
 
+it('minimizes the panel in focus or all the others, and gives the keyboard to one that stands', () => {
+  const { press, now, keyboardToPanel } = show(two)
+  press({ do: 'minimize' })
+  expect([tiledPanels(now()).map(paneId), inFocus(now())]).toEqual([[paneId(FILE)], paneId(FILE)])
+  expect(keyboardToPanel).toHaveBeenCalledOnce()
+  const others = show(two)
+  others.press({ do: 'minimizeOthers' })
+  expect([tiledPanels(others.now()).map(paneId), others.now().aside]).toEqual([[SESSION], [FILE]])
+})
+
 it('gives the panels their places back on Escape, and changes nothing while none is zoomed', () => {
   const { press, now, keyboardToPanel } = show(two)
   press({ do: 'restore' })
@@ -74,7 +84,7 @@ it('gives the panel in focus a window of its own, one alone too, and hears nothi
 it('leaves a panel alone as it is', () => {
   const alone = arrangementOf(sessionRef(1))
   const { press, now } = show(alone)
-  for (const command of [{ do: 'zoom' }, { do: 'move', edge: 'left' }, { do: 'size', edge: 'left' }, { do: 'go', edge: 'left' }] as const) press(command)
+  for (const command of [{ do: 'zoom' }, { do: 'minimize' }, { do: 'minimizeOthers' }, { do: 'move', edge: 'left' }, { do: 'size', edge: 'left' }, { do: 'go', edge: 'left' }] as const) press(command)
   expect(now()).toBe(alone)
 })
 

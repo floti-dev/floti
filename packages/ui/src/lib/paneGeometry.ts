@@ -17,6 +17,9 @@ import { isSplit, type PaneAxis, type PaneEdge, type PaneNode } from '@floti/cor
 export const PANE_MIN_WIDTH = 200
 export const PANE_MIN_HEIGHT = 140
 
+/** How tall the strip of the minimized panels is, under the panes. */
+export const STRIP_HEIGHT = 32
+
 /**
  * Sent on `window` whenever the panes are moved or resized. A pane can move
  * without changing size - the one after a divider - and `ResizeObserver` only

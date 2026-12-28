@@ -12,6 +12,7 @@ import {
   panelsOf,
   placePanel,
   sessionRef,
+  setAside,
   standingPanels,
   toSavedArrangement,
   type Arrangement,
@@ -67,6 +68,15 @@ describe('the window’s arrangements', () => {
     expect(result.current.settled).toBe(false)
     await waitFor(() => expect(result.current.settled).toBe(true))
     expect(idsOf(result.current.onShow)).toEqual(['session:1', paneId(FILE)])
+  })
+
+  it('begin with the session’s own panel minimized where it was, until the session is shown', async () => {
+    const left = setAside(openPanel(arrangementOf(session(1)), FILE, { maker: sessionRef(1) }), 'session:1')
+    const { result } = start([{ owner: 'c1', arrangement: left }], [1])
+    await waitFor(() => expect(result.current.settled).toBe(true))
+    expect([standingPanels(result.current.onShow), result.current.onShow.aside]).toEqual([[FILE], [session(1)]])
+    act(() => result.current.show(sessionRef(1)))
+    expect(standingPanels(result.current.onShow).map(paneId)).toEqual(['session:1', paneId(FILE)])
   })
 
   it('have what was open before there were panels as a group until it is opened, and then as what is open with no session', async () => {

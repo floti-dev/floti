@@ -743,10 +743,16 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   session, a group or a page in Floti's window leaves it as it is.
   Drawing, focus and sizes read `onShow`. A panel's number is its own across all
   of them.
-- No panel is drawn under its least size while another can be set aside
-  (`aside`, `app/panels/panelRoom.ts`): the one longest out of focus is, as a
-  capsule of its session, and is still open. This is done as an arrangement comes
-  on show or its panels change, and not as the window is sized.
+- A minimized panel is `aside` in its arrangement: held as the others are, drawn
+  nowhere, and named in the strip under them. Beside it `homes` keeps the tree
+  as it stood before (`core/layout/arrangement/home.ts`), by the panels' names,
+  so that it goes back to its place and share whichever others were minimized
+  since. Both are written with the arrangement; one written without `homes`
+  opens, and what is in it goes back as a new panel would.
+- No panel is drawn under its least size while another can be minimized
+  (`app/panels/panelRoom.ts`): the one longest out of focus is. The strip's
+  height is not theirs. This is done as an arrangement comes on show or its
+  panels change, and not as the window is sized.
 - A panel can stand in a window of its own. The window is `about:blank`, opened by
   Floti's page (`app/panels/panelWindows.ts`) under a name main gives it and
   takes back at the first use (`main/panelWindows.ts`), and Floti's page draws

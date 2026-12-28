@@ -1,10 +1,11 @@
-import { useLayoutEffect, useRef, useState, type JSX, type KeyboardEvent, type RefObject } from 'react'
+import { useCallback, useRef, useState, type JSX, type KeyboardEvent } from 'react'
 import { cn } from '../../lib/cn'
 import { windowOf } from '../../lib/ownWindow'
 import { CaretIcon, CloseIcon } from '../icons'
 import { Menu, type MenuEntry } from '../Menu'
 import { PanelIconView } from './PanelIconView'
 import type { PanelSubject } from './types'
+import { useFitting } from './useFitting'
 import { usePanelDrag, type ScreenPoint } from './usePanelDrag'
 
 /** One of the things a panel holds. */
@@ -60,7 +61,7 @@ export function PanelTabs({ tabs, front, onShow, onClose, onDragging, onFloat }:
   const [menu, setMenu] = useState<DOMRect | null>(null)
   const at = Math.max(0, tabs.findIndex(({ id }) => id === front))
   const said = tabs.map(({ subject }) => subject.name).join('\n')
-  const shown = useFitting(row, measure, at, said)
+  const shown = useFitting(row, measure, `${String(at)}\n${said}`, useCallback((widths, room, more) => tabsThatFit(widths, at, room, more), [at]))
   if (tabs.length < 2) return null
 
   const isFront = (index: number): boolean => index === at
@@ -213,27 +214,4 @@ function Tab({ tab, isFront, onShow, onClose, onDragging, onFloat }: TabProps): 
       {ghost}
     </div>
   )
-}
-
-/** The tabs there is room for, measured as the row and what is in it change. Null before the first time. */
-function useFitting(row: RefObject<HTMLDivElement | null>, measure: RefObject<HTMLDivElement | null>, front: number, said: string): number[] | null {
-  const [shown, setShown] = useState<{ said: string; tabs: number[] } | null>(null)
-  useLayoutEffect(() => {
-    const [rowElement, copy] = [row.current, measure.current]
-    if (rowElement === null || copy === null) return undefined
-    const fit = (): void => {
-      // Not laid out: there is nothing to go by.
-      if (rowElement.clientWidth === 0) return
-      const widths = [...copy.children].map((each) => (each as HTMLElement).offsetWidth)
-      const tabs = tabsThatFit(widths.slice(0, -1), front, rowElement.clientWidth, widths.at(-1)!)
-      setShown((now) => (now?.said === said && now.tabs.join() === tabs.join() ? now : { said, tabs }))
-    }
-    fit()
-    const watch = new (windowOf(rowElement).ResizeObserver)(fit)
-    // The copy too: a name is as wide as its font, which may load after it.
-    watch.observe(rowElement)
-    watch.observe(copy)
-    return () => watch.disconnect()
-  }, [row, measure, front, said])
-  return shown !== null && shown.said === said ? shown.tabs : null
 }

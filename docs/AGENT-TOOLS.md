@@ -250,7 +250,7 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
 - `desktop_panels` says what is on show, every group with its sessions, and
   the panels of what is on show or of the session or group asked for: what each
   shows, which panel it is beside, its share of the room, whether it is
-  kept, zoomed, in focus, a tab behind another or in a window of its own, and how many things it can go
+  kept, zoomed, minimized, in focus, a tab behind another or in a window of its own, and how many things it can go
   back and forward to, but not which. It answers for the caller's
   host alone; of something on show from another computer it says only that. It
   holds nothing of what is in a panel (`app/arranging/describe.ts` has no field

@@ -21,7 +21,6 @@ export const holds = (more: Partial<SideHolds> = {}): SideHolds => ({
   allFiles: true,
   artifacts: [],
   pages: [],
-  panels: [],
   runs: [],
   children: [],
   asks: [],
@@ -33,6 +32,5 @@ export const acts = () =>
     onAnswer: vi.fn(),
     onOpenArtifact: vi.fn(),
     onOpenPage: vi.fn(),
-    onOpenPanel: vi.fn(),
     onOpenPort: vi.fn()
   }) satisfies SideActs

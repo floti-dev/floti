@@ -245,13 +245,20 @@ interface Done {
   kept: readonly PanelRef[]
 }
 
+/** How many steps the toast names. */
+const STEPS_NAMED = 4
+
+/** What was done, a step on each line, and how many more there were. */
+const stepsSaid = (said: readonly string[]): string =>
+  [...said.slice(0, STEPS_NAMED), ...(said.length > STEPS_NAMED ? [`${String(said.length - STEPS_NAMED)} more`] : [])].join('\n')
+
 /** Shows the toast with its Undo, and answers what there is now. */
 function finished(call: DesktopCall, done: Done, window: ArrangeWindow): DesktopToolResult {
   const { host, session } = call
   const { plan, kept } = done
   const after = window.here(host, session)
   if (plan.said.length > 0) {
-    window.raise(`${window.sessionName(host, session)} arranged your panels`, plan.said.join(' · '), undoOf(call, done, after.window, window), () => window.letGo(kept))
+    window.raise(`${window.sessionName(host, session)} arranged your panels`, stepsSaid(plan.said), undoOf(call, done, after.window, window), () => window.letGo(kept))
   }
   if (plan.shows) window.goTo(plan.raise)
   const about = [...plan.keys].flatMap((key) => after.window.all.get(key) ?? [])

@@ -83,6 +83,15 @@ describe('the arrangements a window holds', () => {
     expect(idsOf(arrangementOnShow(again))).toHaveLength(3)
   })
 
+  it('bring a session back in the group on show it was minimized in, as itself or as a child', () => {
+    const members = [1, 2].reduce((all, id) => openPanel(all, sessionRef(id)), EMPTY_ARRANGEMENT)
+    const group = showGroup(two, 'local', 'g', setAside(members, 'session:1'), (same) => same)
+    const child = showChild(group, sessionRef(1), sessionRef(9))
+    for (const back of [showSession(group, sessionRef(1)), child]) {
+      expect([back.shown, focusOf(back), arrangementOnShow(back).aside]).toEqual([groupKey('local', 'g'), 'session:1', []])
+    }
+  })
+
   it('show a child beside its parent, on show or not', () => {
     const child = showChild(two, sessionRef(3), sessionRef(1))
     expect([child.shown, focusOf(child)]).toEqual(['session:1', 'session:3'])

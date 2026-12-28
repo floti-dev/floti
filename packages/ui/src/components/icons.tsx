@@ -517,6 +517,15 @@ export function ArtifactIcon(props: IconProps): JSX.Element {
   )
 }
 
+/** A panel in the strip along the bottom: a line, low. */
+export function MinimizeIcon(props: IconProps): JSX.Element {
+  return (
+    <Icon {...props}>
+      <path d="M3 11.5h10" />
+    </Icon>
+  )
+}
+
 /** A pane taking the whole window: four corners pointing out. */
 export function MaximizeIcon(props: IconProps): JSX.Element {
   return (

@@ -202,6 +202,7 @@ export {
   nudged,
   PANE_MIN_HEIGHT,
   PANE_MIN_WIDTH,
+  STRIP_HEIGHT,
   PANES_MOVED_EVENT
 } from './lib/paneGeometry'
 export { Rail, RAIL_ICON, type RailItem, type RailProps } from './components/Rail'

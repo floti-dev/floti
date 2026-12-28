@@ -31,6 +31,7 @@ import {
   replaceSessions,
   resizePanels,
   setAside,
+  setOthersAside,
   standingPanels,
   tabsOf,
   TABS_MAX,
@@ -79,12 +80,12 @@ describe('a panel set aside', () => {
   const without = setAside(three, paneId(CHILD))
   const standing = (arrangement: Arrangement): string[] => standingPanels(arrangement).map(paneId)
 
-  it('is held without a place, and gets one again when it is opened or focused', () => {
+  it('is held without a place, and gets its own again when it is opened or focused', () => {
     expect(standing(without)).toEqual([CHAT, TERMINAL].map(paneId))
     expect(ids(without)).toEqual([CHAT, TERMINAL, CHILD].map(paneId))
     expect(openPanel(without, CHILD, quiet())).toBe(without)
     const back = openPanel(without, CHILD, { maker: CHAT })
-    expect(standing(back)).toEqual([CHAT, TERMINAL, CHILD].map(paneId))
+    expect(standing(back)).toEqual([CHAT, CHILD, TERMINAL].map(paneId))
     expect(focus(back)).toBe(paneId(CHILD))
     expect(focus(focusPanel(without, paneId(CHILD)))).toBe(paneId(CHILD))
   })
@@ -111,6 +112,90 @@ describe('a panel set aside', () => {
     expect(replaceSessions(without, new Map([[CHILD.id, 9]])).aside).toEqual([sessionRef(9)])
     expect(standing([CHAT, TERMINAL].map(paneId).reduce(closePanel, without))).toEqual([paneId(CHILD)])
     expect(setAside(arrangementOf(CHAT), paneId(CHAT))).toEqual(arrangementOf(CHAT))
+  })
+})
+
+describe('a panel brought back', () => {
+  const D = file('d.ts')
+  const E = file('e.ts')
+  /** Placed by hand, so each stands where it is said. */
+  const put = (arrangement: Arrangement, ref: PanelRef, beside: PanelRef | null, edge: 'left' | 'right' | 'top' | 'bottom'): Arrangement =>
+    placePanel(arrangement, ref, beside && paneId(beside), edge)
+  const aside = (arrangement: Arrangement, ...refs: PanelRef[]): Arrangement => refs.map(paneId).reduce((all, id) => setAside(all, id), arrangement)
+  const back = (arrangement: Arrangement, ...refs: PanelRef[]): Arrangement => refs.map(paneId).reduce(focusPanel, arrangement)
+  const stands = (arrangement: Arrangement): Record<string, number[]> =>
+    Object.fromEntries([CHAT, A, B, C, D, E, TERMINAL].flatMap((ref) => (at(arrangement, ref) === null ? [] : [[paneId(ref), at(arrangement, ref)!]])))
+
+  /** CHAT | A over (B | C) | D, none of them as wide as another. */
+  const six = ((): Arrangement => {
+    const row = put(put(arrangementOf(CHAT), A, null, 'right'), D, null, 'right')
+    const stacked = put(put(row, B, A, 'bottom'), C, B, 'right')
+    return resizePanels(resizePanels(stacked, [], [0.2, 0.5, 0.3]), [1], [0.4, 0.6])
+  })()
+  const orders = (refs: readonly PanelRef[]): PanelRef[][] =>
+    refs.length < 2 ? [[...refs]] : refs.flatMap((ref) => orders(refs.filter((each) => each !== ref)).map((rest) => [ref, ...rest]))
+
+  it('stands where it stood, with the room it had, whichever others were set aside and in whatever order they come back', () => {
+    for (const out of orders([A, B, C, D])) {
+      const alone = aside(six, ...out)
+      expect(standingPanels(alone).map(paneId)).toEqual([paneId(CHAT)])
+      for (const way of orders(out)) expect(stands(back(alone, ...way))).toEqual(stands(six))
+    }
+    for (const ref of [CHAT, A, B, C, D]) expect(stands(back(aside(six, ref), ref))).toEqual(stands(six))
+  })
+
+  it('gives its room to all that stood with it, and takes no more from what was opened there since', () => {
+    const row = resizePanels(put(put(arrangementOf(CHAT), A, null, 'right'), B, null, 'right'), [], [0.2, 0.6, 0.2])
+    expect(stands(aside(row, A))).toEqual({ [paneId(CHAT)]: [0, 0, 50, 100], [paneId(B)]: [50, 0, 50, 100] })
+    const since = put(aside(row, B), E, A, 'bottom')
+    expect(stands(back(since, B))[paneId(B)]).toEqual([80, 0, 20, 100])
+  })
+
+  it('knows what it stood beside by what that shows now, and opens as anything else does where that is gone', () => {
+    const row = put(arrangementOf(CHAT), A, null, 'left')
+    const read = openPanel(aside(row, CHAT), B, { into: paneId(A) })
+    expect(at(back(read, CHAT), CHAT)).toEqual([50, 0, 50, 100])
+    expect(at(back(replaceSessions(aside(row, A), new Map([[CHAT.id, 9]])), A), A)).toEqual([0, 0, 50, 100])
+    const gone = closePanel(openPanel(aside(row, A), TERMINAL, quiet()), paneId(CHAT))
+    expect(at(back(gone, A), A)).toEqual([50, 0, 50, 100])
+  })
+
+  it('has the keyboard, and gives it to the panel used before it when it is set aside', () => {
+    const used = back(six, B, D, A)
+    expect(focus(aside(used, A))).toBe(paneId(D))
+    expect(focus(aside(used, A, D))).toBe(paneId(B))
+    expect(focus(back(aside(used, A, D), D))).toBe(paneId(D))
+    expect(focus(aside(used, D))).toBe(paneId(A))
+  })
+
+  it('ends the zoom of the panel set aside, and is how a session shown again comes back', () => {
+    expect(aside(zoomPanel(six, paneId(A)), A).zoomed).toBeNull()
+    expect(stands(withOwnPanel(aside(six, CHAT), CHAT))).toEqual(stands(six))
+  })
+
+  it('goes to a window of its own from there, and back to where it stood, with the others left as they are', () => {
+    const out = floatPanel(aside(six, A), paneId(A))
+    expect([out.aside, out.floating.map(({ ref }) => ref), stands(out)]).toEqual([[], [A], stands(aside(six, A))])
+    expect(at(dockPanel(out, paneId(A)), A)![1]).toBe(0)
+    expect(focus(out)).toBe(focus(aside(six, A)))
+  })
+
+  it('is one of all the others, which leave the one to itself', () => {
+    const one = setOthersAside(zoomPanel(six, paneId(C)), paneId(B))
+    expect(standingPanels(one).map(paneId)).toEqual([paneId(B)])
+    expect([focus(one), one.zoomed]).toEqual([paneId(B), null])
+    expect(one.aside.toReversed()).toEqual([CHAT, A, C, D])
+    expect(setOthersAside(one, paneId(B))).toBe(one)
+  })
+
+  it('is written down with where it stood, without what is not, and comes back from a row that has no such thing', () => {
+    const page: PanelRef = { kind: 'browser', page: 4 }
+    const out = aside(put(six, page, A, 'left'), A, C)
+    const saved = JSON.parse(JSON.stringify(toSavedArrangement(out))) as SavedArrangement
+    expect(JSON.stringify(saved)).not.toContain('browser')
+    expect(stands(back(fromSavedArrangement(saved), A, C))).toEqual(stands(six))
+    const { homes: _, ...older } = saved
+    expect(at(back(fromSavedArrangement(older), A), A)).not.toBeNull()
   })
 })
 

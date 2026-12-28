@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { filesOf, wholePath } from '@floti/core/chat'
-import { paneId, type KeptArtifact, type SessionRecord, type SessionResources } from '@floti/core/types'
-import type { ChatProps, PageCapsule, PanelCapsule } from '@floti/ui'
-import { artifactRef } from '../artifacts'
+import type { KeptArtifact, SessionRecord, SessionResources } from '@floti/core/types'
+import type { ChatProps, PageCapsule } from '@floti/ui'
 import { hostChats } from '../bridge'
 import { sessionChats } from '../chat/useSessionChat'
 import { isMadeBy, spelled } from '../sessionOwners'
@@ -19,8 +18,6 @@ export interface SessionSideOf extends CapsulesFrom {
   publicArtifacts: ReadonlySet<string>
   /** Every web page it drives, but for one with a panel somewhere else. */
   pages: readonly PageCapsule[]
-  /** The panels set aside in the arrangement on show that are found here. */
-  panels: readonly PanelCapsule[]
   shown: ShownPanels
   /** What each session of its host holds, while somebody looks (`onLook`). */
   resources: ReadonlyMap<number, SessionResources>
@@ -31,13 +28,12 @@ export interface SessionSideOf extends CapsulesFrom {
   onOffered: (host: string, session: number, offered: boolean) => void
   onOpenArtifact: (host: string, session: number, artifact: { id: string; version: number }) => void
   onOpenPage: (page: number) => void
-  onOpenPanel: (panel: string) => void
   onOpenPort: (host: string, session: number, port: number) => void
 }
 
 /** What a session has beside its conversation, for its chat to draw. */
 export function useSessionSide(props: SessionSideOf): NonNullable<ChatProps['side']> {
-  const { host, session, artifacts, publicArtifacts, pages, panels, shown, resources, onLook, onOffered, now } = props
+  const { host, session, artifacts, publicArtifacts, pages, shown, resources, onLook, onOffered, now } = props
   const { id, cwd } = session
   const { capsules, onAnswer } = useCapsules(props)
   const { conversation } = sessionChats.of(host, id)
@@ -56,7 +52,6 @@ export function useSessionSide(props: SessionSideOf): NonNullable<ChatProps['sid
   const clock = useSecondsClock(now, (tasks?.length ?? 0) > 0)
 
   const made = (artifacts ?? []).filter((artifact) => isMadeBy(artifact, session))
-  const madePanels = new Set(made.map((artifact) => paneId(artifactRef(host, artifact.id))))
   return {
     holds: {
       todos: work.todos,
@@ -70,7 +65,6 @@ export function useSessionSide(props: SessionSideOf): NonNullable<ChatProps['sid
         open: shown.artifacts.has(artifact.id)
       })),
       pages: pages.map((page) => ({ ...page, open: shown.pages.has(page.page) })),
-      panels: panels.filter(({ panel }) => !madePanels.has(panel)),
       runs: runsOf({ session, commands, tasks, resources, clock, isOpen: (path) => shown.files.has(spelled(path)) }),
       children: capsules.filter(({ backend }) => backend !== null),
       asks: capsules.filter(({ state }) => state === 'waiting')
@@ -82,7 +76,6 @@ export function useSessionSide(props: SessionSideOf): NonNullable<ChatProps['sid
         if (version !== undefined) props.onOpenArtifact(host, id, { id: artifact, version })
       },
       onOpenPage: props.onOpenPage,
-      onOpenPanel: props.onOpenPanel,
       onOpenPort: (holder, port) => props.onOpenPort(host, holder, port)
     },
     hidden: props.hidden,

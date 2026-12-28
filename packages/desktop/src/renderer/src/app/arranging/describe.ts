@@ -60,8 +60,8 @@ export interface PanelSaid {
   zoomed?: true
   /** In a window of its own. */
   window?: true
-  /** There is no room for it. */
-  setAside?: true
+  /** In the strip along the bottom. */
+  minimized?: true
 }
 
 /** Whose an arrangement is: a session's, a group's, or neither. Of one on another computer, which that is. */
@@ -136,7 +136,7 @@ function panelSaid(arrangement: Arrangement, ref: PanelRef, here: Here, names: P
     ...(place !== undefined && place.id === arrangement.tiled.focused && { focused: true as const }),
     ...(arrangement.zoomed === id && { zoomed: true as const }),
     ...(isFloating(arrangement, id) && { window: true as const }),
-    ...(isAside(arrangement, id) && { setAside: true as const })
+    ...(isAside(arrangement, id) && { minimized: true as const })
   }
 }
 
@@ -214,7 +214,7 @@ function panelWords(panel: PanelSaid): string {
     ...(panel.focused ? ['in focus'] : []),
     ...(panel.zoomed ? ['zoomed'] : []),
     ...(panel.window ? ['in its own window'] : []),
-    ...(panel.setAside ? ['set aside, no room'] : [])
+    ...(panel.minimized ? ['minimized'] : [])
   ].join(', ')
 }
 

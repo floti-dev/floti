@@ -5,6 +5,7 @@ import {
   floatPanel,
   fromSavedArrangement,
   openPanel,
+  setAside,
   toSavedArrangement,
   zoomPanel,
   type SavedArrangement
@@ -124,6 +125,25 @@ describe('arrangements kept', () => {
     expect(fromSavedArrangement(readArrangement(store, 'local', 'a')!)).toEqual({ ...tabs, tiled: expect.anything(), used: [] })
     for (const behind of [[], { before: [FILE] }, { before: Array(50).fill(FILE), after: [] }, { before: [], after: [{ kind: 'odd' }] }]) {
       expect(() => writeArrangement(store, kept('a', { ...one, tabs: { x: behind } } as never))).toThrow(/rejected/)
+    }
+  })
+
+  it('come back with where what was set aside goes back to, and are refused with a place that is none', () => {
+    const aside = setAside(openPanel(arrangementOf(CHAT), FILE, { maker: CHAT }), paneId(CHAT))
+    writeArrangement(store, kept('a', toSavedArrangement(aside)))
+    expect(fromSavedArrangement(readArrangement(store, 'local', 'a')!).homes).toEqual(aside.homes)
+    const split = { axis: 'row', children: ['a', 'b'], sizes: [0.5, 0.5] }
+    for (const home of [null, 4, { ...split, axis: 'odd' }, { ...split, sizes: [1] }, { ...split, sizes: [0, 1] }, { ...split, children: ['a', 4] }]) {
+      expect(() => writeArrangement(store, kept('a', { ...one, homes: { x: home } } as never))).toThrow(/rejected/)
+    }
+  })
+
+  it('open without where what was set aside goes back to when that is damaged', () => {
+    const { homes, ...saved } = toSavedArrangement(setAside(openPanel(arrangementOf(CHAT), FILE, { maker: CHAT }), paneId(CHAT)))
+    expect(homes).toBeDefined()
+    for (const [at, damaged] of [null, 'x', [4], { x: { axis: 'row', children: ['a'], sizes: [1] } }].entries()) {
+      put(`c${String(at)}`, JSON.stringify({ ...saved, homes: damaged }))
+      expect(readArrangement(store, 'local', `c${String(at)}`)).toEqual(saved)
     }
   })
 

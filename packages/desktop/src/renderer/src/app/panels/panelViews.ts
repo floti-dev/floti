@@ -1,5 +1,5 @@
 import { drawnPanels, focusedPanel, marksOf, paneId, tabsOf, type Arrangement, type PanelRef, type SessionRef } from '@floti/core/types'
-import type { PanelSubject, PanelTabRow } from '@floti/ui'
+import type { PanelSubject, PanelTabRow, StripPanel } from '@floti/ui'
 import type { OutPanel } from '../arrangements'
 import type { PanelView } from './PanelArea'
 
@@ -76,6 +76,15 @@ export function panelViews({ onShow, out, inFront, arrangementAt, commit, commit
     add(ref, { arrangement: onShow, commit, focused: focused !== null && paneId(focused) === id, alone, isOut: false })
   }
   return views
+}
+
+/** The minimized panels as the strip has them, the latest last. */
+export function minimizedPanels(arrangement: Arrangement, commit: DrawnAt['commit'], viewOf: ViewOf): StripPanel[] {
+  return arrangement.aside.toReversed().flatMap((ref) => {
+    const id = paneId(ref)
+    const view = viewOf(ref, { arrangement, commit, maker: marksOf(arrangement, id).maker, focused: false, alone: false, isOut: false })
+    return view === null ? [] : [{ id, subject: view.subject, menu: view.menu, onRename: view.onRename }]
+  })
 }
 
 /** The tab `step` on from the one in front, round past either end. */

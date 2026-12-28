@@ -169,6 +169,15 @@ describe('the panels’ key', () => {
     ])
   })
 
+  it('minimizes with M, and the others with Shift+M', () => {
+    const { told, press, prefix } = world()
+    for (const held of [{}, { shift: true }, { alt: true }]) {
+      prefix()
+      press('KeyM', held)
+    }
+    expect(told.filter(({ on }) => !on).map(({ command }) => command)).toEqual([{ do: 'minimize' }, { do: 'minimizeOthers' }, null])
+  })
+
   it('lets nothing of a held key through, nor does what it says again', () => {
     const { told, press, prefix } = world()
     prefix()

@@ -8,7 +8,6 @@ import { Menu, type MenuAnchor } from '../Menu'
 import { GroupIcon } from './GroupIcon'
 import { chooseInGroupMenu, countSessions, GROUP_NAME_MAX, groupHolds, groupMenu, type EndedSession } from './groupWords'
 import { RenameField } from './RenameField'
-import type { PanelCapsule } from './types'
 
 export interface GroupBarProps {
   name: string
@@ -19,8 +18,6 @@ export interface GroupBarProps {
   panels: number
   /** Its sessions that ended, to resume. */
   ended: readonly EndedSession[]
-  /** The panels set aside, where no session on show has them as its capsules. */
-  aside?: { entries: readonly PanelCapsule[]; onOpen: (panel: string) => void } | undefined
   /** Asks what to add to it. */
   onAdd: () => void
   onRename: (name: string) => void
@@ -29,13 +26,11 @@ export interface GroupBarProps {
 }
 
 /** A group in the title bar: its name, and what is done with it as a whole. */
-export function GroupBar({ name, layout, sessions, panels, ended, aside, onAdd, onRename, onResume, onRemove }: GroupBarProps): JSX.Element {
+export function GroupBar({ name, layout, sessions, panels, ended, onAdd, onRename, onResume, onRemove }: GroupBarProps): JSX.Element {
   const [isRenaming, setIsRenaming] = useState(false)
-  const [menu, setMenu] = useState<{ of: 'more' | 'aside'; at: MenuAnchor } | null>(null)
+  const [menu, setMenu] = useState<MenuAnchor | null>(null)
   const moreRef = useRef<HTMLButtonElement>(null)
-  const asideRef = useRef<HTMLButtonElement>(null)
-  const open = (of: 'more' | 'aside', button: HTMLElement): void =>
-    setMenu((was) => (was?.of === of ? null : { of, at: { below: button.getBoundingClientRect() } }))
+  const open = (button: HTMLElement): void => setMenu((was) => (was === null ? { below: button.getBoundingClientRect() } : null))
   return (
     <div role="group" aria-label={`Group ${name}`} data-group-bar className="flex min-w-0 flex-1 items-center gap-2 text-fg-muted">
       <GroupIcon layout={layout} />
@@ -57,36 +52,16 @@ export function GroupBar({ name, layout, sessions, panels, ended, aside, onAdd, 
         </h2>
       )}
       <span className="min-w-0 flex-1 truncate text-secondary">{groupHolds({ sessions, panels, ended: ended.length })}</span>
-      {aside !== undefined && aside.entries.length > 0 && (
-        <Button ref={asideRef} kind="quiet" size="sm" aria-haspopup="menu" onClick={(event) => open('aside', event.currentTarget)}>
-          {aside.entries.length} more
-        </Button>
-      )}
       <Button kind="quiet" size="sm" icon={<PlusIcon width={13} height={13} />} aria-haspopup="dialog" onClick={onAdd}>
         Add panel
       </Button>
-      <IconButton ref={moreRef} label="Group menu" size="sm" open={menu?.of === 'more'} aria-haspopup="menu" onClick={(event) => open('more', event.currentTarget)}>
+      <IconButton ref={moreRef} label="Group menu" size="sm" open={menu !== null} aria-haspopup="menu" onClick={(event) => open(event.currentTarget)}>
         <MoreIcon width={14} height={14} />
       </IconButton>
-      {menu?.of === 'aside' && aside !== undefined && (
-        <Menu
-          label="More panels"
-          at={menu.at}
-          anchorRef={asideRef}
-          entries={aside.entries.map(({ panel, name, isPublic }) => ({
-            kind: 'item',
-            id: panel,
-            label: name,
-            ...(isPublic === true && { hint: 'Public', hintTone: 'warn', hintSans: true })
-          }))}
-          onSelect={aside.onOpen}
-          onDismiss={() => setMenu(null)}
-        />
-      )}
-      {menu?.of === 'more' && (
+      {menu !== null && (
         <Menu
           label="Group"
-          at={menu.at}
+          at={menu}
           anchorRef={moreRef}
           entries={groupMenu(ended)}
           onSelect={(id) => chooseInGroupMenu(id, { onRename: () => setIsRenaming(true), onResume, onRemove })}
