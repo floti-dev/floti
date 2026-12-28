@@ -26,6 +26,7 @@ export { Tooltip } from './components/Tooltip'
 export { EmptyState, type EmptyStateAction, type EmptyStateProps } from './components/EmptyState'
 export { CommandPalette, commandScore, type CommandPaletteProps, type PaletteCommand } from './components/CommandPalette'
 export { PluginIcon } from './components/PluginIcon'
+export { PiPage, type PiPageProps } from './components/PiSettings'
 export {
   PluginPage,
   PluginsPage,

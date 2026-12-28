@@ -43,6 +43,7 @@
               "hosts",
               "devices",
               "programs",
+              "pi",
               "tools",
               "agents",
               "workspace",

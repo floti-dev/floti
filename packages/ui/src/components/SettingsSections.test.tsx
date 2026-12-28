@@ -2,8 +2,8 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { SETTINGS_SECTIONS, SettingsSections, pluginSection, settingsGroupOf } from './SettingsSections'
 
-/** Every section, Hosts and Devices included. */
-const EVERY = SETTINGS_SECTIONS.map((section) => section.label)
+/** Every section every host has, Hosts and Devices included. */
+const EVERY = SETTINGS_SECTIONS.filter((section) => section.under === undefined).map((section) => section.label)
 
 describe('SettingsSections', () => {
   it('lists every section in order, marks the one on screen, and picks another', () => {
@@ -47,6 +47,7 @@ describe('SettingsSections', () => {
     ])
     expect(SETTINGS_SECTIONS.filter((section) => section.group === 'host').map((section) => section.id)).toEqual([
       'programs',
+      'pi',
       'tools',
       'agents',
       'workspace',
@@ -89,6 +90,17 @@ describe('SettingsSections', () => {
     expect(
       within(screen.getByRole('group', { name: /^Floti desktop/ })).queryByRole('radiogroup')
     ).toBeNull()
+  })
+})
+
+describe('SettingsSections: Pi', () => {
+  it('lists Pi under Programs where the host has it', () => {
+    const { rerender } = render(<SettingsSections current="general" onSelect={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: 'Pi' })).toBeNull()
+    rerender(<SettingsSections current="general" onSelect={vi.fn()} pi />)
+    const rows = screen.getAllByRole('button').map((row) => row.textContent)
+    expect(rows.slice(rows.indexOf('Programs'))).toEqual(expect.arrayContaining(['Programs', 'Pi']))
+    expect(rows[rows.indexOf('Programs') + 1]).toBe('Pi')
   })
 })
 
