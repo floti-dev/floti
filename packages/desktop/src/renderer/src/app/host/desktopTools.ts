@@ -18,7 +18,9 @@ import type { PageLink } from './link'
  * the tool's name with what is registered for it (`answerWith`), so a tool
  * added to the family adds a handler and nothing here. Until the window has
  * drawn and registered its handlers, a call is answered that the window is
- * still starting; a tool the window has no handler for is answered saying so.
+ * still starting, but for what an agent did for the user (`agent_did`), which
+ * waits for them: the host holds it until a window says it was shown. A tool
+ * the window has no handler for is answered saying so.
  */
 
 /** One call, as a handler takes it: the host it came from and the session that made it. */
@@ -48,14 +50,25 @@ export interface DesktopTools {
 /** The answer while the window has not registered what it opens yet. */
 export const WINDOW_STARTING = "Floti's window is still starting. Try again in a moment."
 
+/** The host's own call, which no agent makes: what one did, for the user to be shown. */
+const AGENT_DID = 'agent_did'
+
 const failed = (message: string): P.AgentDesktopOutcome => ({ status: 'failed', message })
 
 export function createDesktopTools(log: (line: string) => void): DesktopTools {
   let handlers: DesktopToolHandlers | null = null
+  /** What waits for the handlers. */
+  let waiting: (() => void)[] = []
+
+  const registered = async (): Promise<DesktopToolHandlers> => {
+    while (handlers === null) await new Promise<void>((resolve) => waiting.push(resolve))
+    return handlers
+  }
 
   const outcomeOf = async (call: DesktopCall): Promise<P.AgentDesktopOutcome> => {
-    if (handlers === null) return failed(WINDOW_STARTING)
-    const handler = handlers[call.tool]
+    const known = call.tool === AGENT_DID ? await registered() : handlers
+    if (known === null) return failed(WINDOW_STARTING)
+    const handler = known[call.tool]
     if (handler === undefined) return failed(`Floti's window has no tool named ${call.tool}.`)
     try {
       return { status: 'done', value: await handler(call) }
@@ -77,6 +90,9 @@ export function createDesktopTools(log: (line: string) => void): DesktopTools {
   return {
     answerWith(next) {
       handlers = next
+      const heard = waiting
+      waiting = []
+      for (const resolve of heard) resolve()
       return () => {
         if (handlers === next) handlers = null
       }

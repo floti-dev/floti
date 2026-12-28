@@ -74,7 +74,7 @@ pub const TOKEN_VAR: &str = "FLOTI_AGENT_TOKEN";
 pub const SESSIONS_URL_VAR: &str = "FLOTI_AGENT_SESSIONS_URL";
 
 /// What `floti session` accepts.
-pub const SESSION_USAGE: &str = "usage: floti session title <text>\n       floti session send [--wait] <session number> [--] <text>\n       floti session send --cancel <message> <session number>\n       floti session notify [--asked] [--] <text>\n       floti session share [--public] <port>|--artifact <id>\n       floti session unshare <port>|--artifact <id>\n       floti session read [--output] [--before <place>] [--search <text>] <session number>|past <past>\n       floti session history [--search <text>] [--folder <text>] [--since <day>] [--until <day>] [--limit <n>] [<title>]\n       floti session resume <past>\n       floti session rename <session number>|past <past> <name>\n       floti session stop [--turn|--background] <session>\n       floti session level [<session>] [every|needsMe|off|default]\n       floti session projects [--rescan]\n       floti session profiles [save <name> [--<choice> <value>]... | delete <name>]\n       floti session workspace <folder> [--template <name>]";
+pub const SESSION_USAGE: &str = "usage: floti session title <text>\n       floti session send [--wait] <session number> [--] <text>\n       floti session send --cancel <message> <session number>\n       floti session notify [--asked] [--] <text>\n       floti session share [--public] <port>|--artifact <id>\n       floti session unshare <port>|--artifact <id>\n       floti session read [--output] [--before <place>] [--search <text>] <session number>|past <past>\n       floti session history [--search <text>] [--folder <text>] [--since <day>] [--until <day>] [--limit <n>] [<title>]\n       floti session resume <past>\n       floti session rename <session>|past <past> <name>\n       floti session stop [--turn|--background] <session>\n       floti session level [<session>] [every|needsMe|off|default]\n       floti session projects [--rescan]\n       floti session profiles [save <name> [--<choice> <value>]... | delete <name>]\n       floti session workspace <folder> [--template <name>]";
 
 /// What `floti agent` accepts.
 pub const USAGE: &str = "usage: floti agent start --task <text> [--agent <name>] [--backend <id>] [--folder <path>] [--profile <name>] [--name <name>] [--worktree <name>] [--model <model>] [--effort <level>] [--outlive] [--can-start] [--wait] [--json]\n       floti agent start --resume <name> --task <text> [--model <model>] [--effort <level>] [--wait] [--json]\n       floti agent start --standalone --task <text> [the same choices but --outlive, --can-start and --wait] [--json]\n       floti agent send [--interrupt] [--wait] [--json] <name> [--] <text>\n       floti agent send --interrupt [--json] <name>\n       floti agent send --cancel <message> [--json] <name>\n       floti agent rename [--json] <name> <new name>\n       floti agent read [--lines <n>] [--json] <name>\n       floti agent run [--name <name>] [--wait] [--json] -- <command...>\n       floti agent wait [--all] [--background] [--json] [<name>...]\n       floti agent stop [--keep] [--json] <name>";
@@ -658,18 +658,15 @@ pub fn parse_session(args: &[String]) -> Result<SessionCommand, String> {
             Ok(SessionCommand::Resume { past })
         }
         "rename" => {
-            // A handle's ten digits stand for a past session, as the listing
-            // writes it or alone; anything else for a running one.
+            // `past` before a handle says it is a past session's, as History's
+            // listing writes it; a number or a handle alone is looked for among
+            // the running ones first.
             let (past, rest) = match rest.split_first() {
                 Some((first, rest)) if first == "past" => (true, rest),
                 _ => (false, rest),
             };
             let (which, name) = rest.split_first().ok_or(PAST_SHAPE)?;
-            let key = if past || which.len() == 10 {
-                "past"
-            } else {
-                "session"
-            };
+            let key = if past { "past" } else { "session" };
             let name = words_of(name);
             if name.trim().is_empty() {
                 return Err("Give the new name after the session.".to_owned());
@@ -1573,6 +1570,10 @@ pub(crate) mod tests {
             (
                 &["rename", "12", "Billing"][..],
                 SessionCommand::Rename(json!({ "session": "12", "name": "Billing" })),
+            ),
+            (
+                &["rename", "0123456789", "Billing"],
+                SessionCommand::Rename(json!({ "session": "0123456789", "name": "Billing" })),
             ),
             (
                 &["stop", "12"],

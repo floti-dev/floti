@@ -309,12 +309,12 @@ export function createWorkspaceAdapter({
       'setup:status': async () => agents(await host()),
       // The picker is the window's own; the host checks what it chose and
       // keeps it, and every window attached hears it on `settings:changed`.
-      'setup:locateBackend': async ({ backend }) => {
-        if (remote !== undefined) throw new Error(pickerElsewhere(remote.name()))
+      'setup:locateBackend': async ({ backend, path: given }) => {
+        if (remote !== undefined && given === undefined) throw new Error(pickerElsewhere(remote.name()))
         // Said before the picker opens: a choice nobody could check would be lost.
         const connection = await act()
         const name = connection.welcome.backends.find((each) => each.id === backend)?.name ?? backend
-        const { path } = await own.invoke('path:chooseFile', { title: `Locate the ${name} program` })
+        const path = given ?? (await own.invoke('path:chooseFile', { title: `Locate the ${name} program` })).path
         if (path === null) {
           const found = (await agents(connection)).find((agent) => agent.id === backend)
           if (found === undefined) throw new Error(`This host has no program ${name}.`)

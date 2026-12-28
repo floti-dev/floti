@@ -1,5 +1,5 @@
-//! The folders the host knows: nothing under any other folder is listed,
-//! walked or written. One file is opened wherever it is
+//! The folders the host knows: nothing in any other folder is written or kept
+//! as part of a project. A file is opened, and a folder listed, wherever it is
 //! ([`Readable`](super::reading::Readable)).
 //!
 //! A folder is known while one of these holds it, read afresh on every call
@@ -153,20 +153,14 @@ impl KnownRoots {
         )
     }
 
-    /// The deepest workspace or project discovery found that holds `path`,
-    /// or the sentence saying there is none.
-    pub fn project_holding(&self, path: &Path) -> std::result::Result<KnownRoot, String> {
+    /// The deepest workspace or project discovery found that holds `path`, or
+    /// `None` when none does.
+    pub fn project_holding(&self, path: &Path) -> std::result::Result<Option<KnownRoot>, String> {
         self.deepest(
             path,
             |kind| matches!(kind, RootKind::Workspace | RootKind::Project),
             is_inside_root,
-        )?
-        .ok_or_else(|| {
-            format!(
-                "{} is not in a project or workspace Floti found.",
-                path.display()
-            )
-        })
+        )
     }
 
     /// The known folder of a kind `wanted` takes that `holds` `path`, with the
@@ -486,6 +480,7 @@ mod tests {
         let page = world
             .roots
             .project_holding(&session.join("notes.md"))
+            .unwrap()
             .unwrap();
         assert_eq!(key(&page.path), key(&normalize(&project)));
         // `..` folds away before the check, so it cannot climb out unseen.
@@ -500,12 +495,6 @@ mod tests {
             world.roots.holding(&elsewhere.join("x.txt")),
             Err(outside_refusal(&elsewhere.join("x.txt")))
         );
-        assert!(
-            world
-                .roots
-                .project_holding(&elsewhere)
-                .unwrap_err()
-                .contains("not in a project or workspace")
-        );
+        assert_eq!(world.roots.project_holding(&elsewhere), Ok(None));
     }
 }

@@ -47,7 +47,6 @@ use super::features::{
 };
 use super::hosted::{AgentDid, Hosted, session_id};
 use crate::agent::hook::Rules;
-use crate::agent::launch_folder::read_status;
 use crate::agent::live::{ARTIFACT_PUBLISH, published};
 use crate::agent::rules::{Action, Cause, Decision, LaunchRules, RULES_FILE};
 use crate::agent::transcript::parse_instant;
@@ -686,7 +685,7 @@ pub(super) fn session_may_write(hosted: &Hosted, id: u64, path: &Path) -> bool {
     };
     let session = hosted.sessions().get(id);
     let folder = session.as_ref().and_then(|session| session.launch_folder());
-    let now = folder.and_then(read_status).and_then(|status| status.mode);
+    let now = hosted.mode_now(id);
     let launched = || hosted.record(id).ok()?.permission_mode;
     writes(Rules::read(folder), now, launched, path)
 }

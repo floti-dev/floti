@@ -4,13 +4,9 @@
 //!
 //! **Read-only.** Nothing here writes a file.
 //!
-//! **Listed only where it is known.** A folder has to be one the host knows
-//! ([`KnownRoots`]) before anything under it is listed, and any other is
-//! refused with a sentence naming it. One file is read wherever it is
-//! ([`Readable`]), and a folder the host does not know is watched for the files
-//! in it and not below.
-//!
-//! [`KnownRoots`]: crate::workspace::roots::KnownRoots
+//! **Anywhere on the computer.** A file is read and a folder listed wherever it
+//! is, but for what holds a sign-in or a key ([`Readable`]). A folder the host
+//! does not know is watched for the files in it and not below.
 
 pub mod changes;
 pub mod dir;
@@ -22,7 +18,7 @@ pub mod view;
 pub mod watch;
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -35,7 +31,7 @@ use crate::agent_config::{AgentConfigFolders, normalize};
 use crate::session::ClientId;
 use crate::workspace::content::guard::ContentGuard;
 use crate::workspace::reading::{Place, Readable, is_device};
-use crate::workspace::roots::{KnownRoot, key};
+use crate::workspace::roots::key;
 
 /// Why a file in no known folder has no Edit.
 const NOT_SAVED_THERE: &str = "Floti saves files only in the folders it knows.";
@@ -79,20 +75,23 @@ impl FilesService {
         }
     }
 
-    fn known(&self, root: &str) -> Result<KnownRoot, String> {
-        self.reading.roots().known(root)
+    /// The folder `root` as the host knows it, or, for one it does not know,
+    /// as it is given.
+    fn folder(&self, root: &str) -> Result<PathBuf, String> {
+        match self.reading.roots().known(root) {
+            Ok(known) => Ok(known.path),
+            Err(_) => self.reading.allowed(Path::new(root)),
+        }
     }
 
     /// One folder of the tree under `root`.
     pub fn dir(&self, root: &str, rel_path: &str) -> Result<ContentDirListing, String> {
-        let root = self.known(root)?;
-        Ok(dir::read_content_dir(&root.path, rel_path))
+        Ok(dir::read_content_dir(&self.folder(root)?, rel_path))
     }
 
     /// Every changed path under `root`.
     pub fn status(&self, root: &str) -> Result<FilesStatus, String> {
-        let root = self.known(root)?;
-        Ok(status::read_files_status(&root.path))
+        Ok(status::read_files_status(&self.folder(root)?))
     }
 
     /// `path`, read for the view as part of `root` where it is inside it:
@@ -129,14 +128,14 @@ impl FilesService {
     /// Every file in `root`, reused for [`LIST_TTL`] unless a watch says it
     /// moved.
     pub fn list(&self, root: &str) -> Result<FileListing, String> {
-        let root = self.known(root)?;
-        let key = key(&root.path);
+        let root = self.folder(root)?;
+        let key = key(&root);
         if let Some((listing, at)) = lock(&self.lists).get(&key)
             && at.elapsed() < LIST_TTL
         {
             return Ok(listing.clone());
         }
-        let listing = listing::list_project_files(&root.path);
+        let listing = listing::list_project_files(&root);
         lock(&self.lists).insert(key, (listing.clone(), Instant::now()));
         Ok(listing)
     }
@@ -148,7 +147,7 @@ impl FilesService {
         let wanted = roots
             .iter()
             .filter_map(|root| {
-                if let Ok(known) = self.known(root) {
+                if let Ok(known) = self.reading.roots().known(root) {
                     return Some((known.path, true));
                 }
                 let root = Path::new(root);

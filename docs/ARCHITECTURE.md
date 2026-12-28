@@ -2015,8 +2015,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   session's working directory): what its path is told from and git compares
   it with. One in none of them is read as part of the folder it stands in: it
   shows its full path, has no git marks and no Edit, and that folder is
-  watched for the files in it and not below. A folder is listed
-  and searched only where the host knows it. Changed lines are the working tree against `HEAD`, said
+  watched for the files in it and not below. A folder the host does not know is
+  listed too, and searched by the names of its files only. Changed lines are the working tree against `HEAD`, said
   as that and never attributed to a session: git does not know who made a
   change. Only what is on screen is watched, and the window tells each host
   the whole set (`files:watch`).

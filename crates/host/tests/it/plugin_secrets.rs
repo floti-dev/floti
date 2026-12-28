@@ -154,7 +154,7 @@ impl HostWorld {
 
     async fn add_plugin(&mut self, folder: &Path) -> Vec<PluginInfo> {
         self.client()
-            .request::<PluginsAdd>(&PluginAddRequest { path: text(folder) })
+            .request::<PluginsAdd>(&PluginAddRequest::on(text(folder)))
             .await
             .unwrap()
             .plugins
@@ -807,6 +807,16 @@ async fn a_value_is_revealed_only_to_a_plugin_and_origin_the_user_allowed_with_e
         ),
         "SecretValue(..)"
     );
+
+    // What is taken out of a plugin's log for an agent: what it may use, and
+    // what it declares.
+    let values = |plugin: &str, declared_keys: &[&str]| -> Vec<String> {
+        let values = world.secrets.values_of(plugin, &declared(declared_keys));
+        values.iter().map(|value| value.expose().into()).collect()
+    };
+    assert_eq!(values("sample", &[]), ["s3cret"]);
+    assert_eq!(values("other", &["token"]), ["s3cret"]);
+    assert!(values("other", &["unset"]).is_empty());
 
     let refused = |result: Result<_, PluginCallError>| {
         let error = result.unwrap_err();

@@ -154,9 +154,9 @@ impl DesktopRelay {
     }
 
     /// Carries `arguments` to the window [`Self::call`] would choose, and with
-    /// none, or one that leaves before it answers, to the next that opens. It
-    /// ends once a window has answered, or with the relay, which it does not
-    /// keep while it waits.
+    /// none, or one that leaves or fails before it has shown it, to the next
+    /// that opens. It ends once a window says it was shown, or with the relay,
+    /// which it does not keep while it waits.
     pub async fn tell(relay: Arc<Self>, caller: &DesktopCaller, tool: &str, arguments: Payload) {
         let mut opened = relay.opened.subscribe();
         let kept = Arc::downgrade(&relay);
@@ -168,7 +168,7 @@ impl DesktopRelay {
             };
             let outcome = relay.call(caller, tool, arguments.clone()).await;
             drop(relay);
-            if outcome != AgentDesktopOutcome::no_window() || opened.changed().await.is_err() {
+            if was_shown(&outcome) || opened.changed().await.is_err() {
                 return;
             }
         }
@@ -227,8 +227,9 @@ impl DesktopRelay {
     fn listening(&self, client: ClientId, listening: bool) {
         let mut state = self.state();
         if listening {
-            state.windows.insert(client);
-            self.opened.send_replace(());
+            if state.windows.insert(client) {
+                self.opened.send_replace(());
+            }
             return;
         }
         state.windows.remove(&client);
@@ -248,6 +249,18 @@ impl DesktopRelay {
     fn state(&self) -> MutexGuard<'_, Relay> {
         lock(&self.state)
     }
+}
+
+/// Whether a window did what it was asked: it answered with a tool's result
+/// that is no error.
+fn was_shown(outcome: &AgentDesktopOutcome) -> bool {
+    let AgentDesktopOutcome::Done { value } = outcome else {
+        return false;
+    };
+    let failed = serde_json::to_value(value)
+        .ok()
+        .and_then(|result| result.get("isError").and_then(serde_json::Value::as_bool));
+    failed != Some(true)
 }
 
 /// Forgets a call when its caller stops waiting, answered or not.
@@ -283,7 +296,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use floti_protocol::EventChannel as _;
-    use floti_protocol::channel::from_payload;
+    use floti_protocol::channel::{from_payload, to_payload};
 
     use super::*;
 
@@ -513,6 +526,22 @@ mod tests {
         world.relay.listening(FIRST, true);
         let _unanswered = sent(&mut first, FIRST).await;
         world.relay.client_left(FIRST);
+        // One that could not show it leaves it for the next.
+        let mut failing = world.events.listen(THIRD);
+        for outcome in [
+            AgentDesktopOutcome::Failed {
+                message: "still starting".into(),
+            },
+            AgentDesktopOutcome::Done {
+                value: to_payload(&serde_json::json!({ "content": [], "isError": true })).unwrap(),
+            },
+        ] {
+            world.relay.listening(THIRD, true);
+            let call_id = sent(&mut failing, THIRD).await.call_id;
+            let answer = AgentDesktopToolAnswer { call_id, outcome };
+            world.relay.answered(THIRD, answer).unwrap();
+            world.relay.client_left(THIRD);
+        }
         world.relay.listening(SECOND, true);
         let call = sent(&mut second, SECOND).await;
         assert_eq!(call.arguments, Payload::Text("told".into()));

@@ -7010,18 +7010,18 @@ async fn desktop_open_goes_to_the_window_showing_the_callers_tab_with_its_path_r
         "Opened notes.md beside your session, at line 3."
     );
 
-    // A folder outside every one Floti knows: refused naming the rule, and no
-    // window is asked. The next call is the next either window hears.
-    let elsewhere = world.outside("not tracked");
+    // A folder that is not there: refused, and no window is asked. The next
+    // call is the next either window hears.
+    let gone = folder.join("gone");
     let refused = called(
         &url,
         &token,
         "desktop_open",
-        json!({ "view": "folder", "path": text(&elsewhere) }),
+        json!({ "view": "folder", "path": text(&gone) }),
     )
     .await;
     assert!(
-        refused.refused().contains("not in a folder Floti knows"),
+        refused.refused().contains("There is no folder at"),
         "{refused:?}"
     );
     let calling = tokio::spawn({
@@ -7068,14 +7068,11 @@ async fn desktop_open_goes_to_the_window_showing_the_callers_tab_with_its_path_r
     let ran = world
         .shell(
             &alpha,
-            &format!("floti desktop open folder \"{}\"", text(&elsewhere)),
+            &format!("floti desktop open folder \"{}\"", text(&gone)),
         )
         .await;
     assert_eq!(ran.code, Some(1), "{ran:?}");
-    assert!(
-        ran.stderr.contains("not in a folder Floti knows"),
-        "{ran:?}"
-    );
+    assert!(ran.stderr.contains("There is no folder at"), "{ran:?}");
     assert!(!ran.stderr.contains(&token), "{ran:?}");
 
     // Shown nowhere now: the window in front last takes the call.
@@ -7267,6 +7264,17 @@ async fn an_agent_renames_quiets_and_stops_a_session_it_did_not_start_and_the_us
     }
     world.ended("the worker to end", &[id]).await;
     assert_eq!(world.reread(&worker).interrupts, 1);
+    // Its parent hears who stopped it.
+    let stopper = format!("other (session {})", other.id());
+    eventually("the parent to hear who stopped its child", async || {
+        let heard = parent.call("agents_wait", json!({})).await.done();
+        heard["news"]
+            .as_array()?
+            .iter()
+            .any(|news| news["event"] == "ended" && news.to_string().contains(&stopper))
+            .then_some(())
+    })
+    .await;
 
     let mut window = world.window().await;
     let told = told_to(&mut window, 4).await;
@@ -7319,6 +7327,7 @@ async fn an_agent_adds_a_plugin_from_its_folder_and_removes_it_and_the_user_is_t
     let told = told_to(&mut window, 2).await;
     assert_eq!(told["pluginAdded"]["name"], "Mine");
     assert_eq!(told["pluginRemoved"]["plugin"]["id"], "mine");
+    assert_eq!(told["pluginRemoved"]["tools"], true);
     host.stop(HostStopReason::Stop).await;
 }
 

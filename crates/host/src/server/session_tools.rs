@@ -1370,7 +1370,7 @@ impl SessionsWorld for HostWorld {
             .conversation_of(session)
             .ok()
             .and_then(|source| source.conversation);
-        self.changes.end(session)?;
+        self.changes.end(me, session)?;
         hosted.tell_user(
             me,
             AgentDid::Ended {

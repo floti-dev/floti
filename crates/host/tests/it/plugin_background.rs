@@ -271,7 +271,7 @@ impl HostWorld {
     async fn add(&mut self, folder: &Path) -> Vec<PluginInfo> {
         let added = self
             .client()
-            .request::<PluginsAdd>(&PluginAddRequest { path: text(folder) })
+            .request::<PluginsAdd>(&PluginAddRequest::on(text(folder)))
             .await
             .unwrap();
         assert_eq!(added.error, None);

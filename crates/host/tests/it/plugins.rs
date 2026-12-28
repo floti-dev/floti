@@ -214,7 +214,7 @@ impl HostWorld {
 
     async fn add_text(&mut self, path: &str) -> PluginAddResult {
         self.client()
-            .request::<PluginsAdd>(&PluginAddRequest { path: path.into() })
+            .request::<PluginsAdd>(&PluginAddRequest::on(path))
             .await
             .unwrap()
     }
@@ -1428,6 +1428,25 @@ async fn a_read_starts_the_background_of_a_plugin_that_loaded_and_of_nothing_els
     world.registry.set_enabled(&text(&good), false).unwrap();
     assert_eq!(*world.background.stopped.lock().unwrap(), ["good"]);
     world.registry.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plugin_added_switched_off_never_runs_and_its_tools_stay_off_once_it_is_on() {
+    let world = RegistryWorld::new();
+    let folder = world.dirs.plugin_folder(
+        "good",
+        &manifest("good", "Good", r#""background": "bg.mjs""#),
+        &[("bg.mjs", "export {}")],
+    );
+    let path = text(&folder);
+    let added = world.registry.add_as(&path, false, false).unwrap();
+    assert!(!added.plugins[0].enabled);
+    assert!(world.background.started.lock().unwrap().is_empty());
+    assert!(!world.registry.has_tools_on(&path).unwrap());
+    let on = world.registry.set_enabled(&path, true).unwrap();
+    assert!(on[0].enabled);
+    assert_eq!(world.background.started.lock().unwrap().len(), 1);
+    assert!(!world.registry.has_tools_on(&path).unwrap());
 }
 
 #[tokio::test(flavor = "multi_thread")]

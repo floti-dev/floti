@@ -81,6 +81,15 @@ pub trait SecretsAccess: Send + Sync {
         use_: SecretUse<'_>,
     ) -> Result<SecretValue, PluginCallError>;
 
+    /// The values stored for `plugin`: of each secret it may use, and of each
+    /// one it declares. They are for taking them out of what is told of the
+    /// plugin, never for telling. Nobody is asked for a key: with none read
+    /// yet, no value can have reached the plugin.
+    fn values_of(&self, plugin: &str, declared: &[String]) -> Vec<SecretValue> {
+        let _ = (plugin, declared);
+        Vec::new()
+    }
+
     /// Whether a use is refused now because this OS's store is waiting on
     /// the user for the key, such as a keychain prompt: what failed for want
     /// of the key can try again once it arrives.

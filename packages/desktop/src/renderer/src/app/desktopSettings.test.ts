@@ -50,6 +50,7 @@ function windowWith(initial: Partial<AppSettings> = {}, onBuildBox: Partial<AppS
   const saves: Array<[string, Partial<AppSettings>]> = []
   const switched: Array<[string, string, PluginSwitch, boolean]> = []
   const valued: unknown[][] = []
+  const located: string[][] = []
   const toasts: Array<{ title: string; detail: string | null; undo: (() => Promise<string | null>) | null }> = []
   const allowed: unknown[][] = []
   const settingsOn = (host: string): AppSettings => ({ ...device, ...kept[host] })
@@ -66,6 +67,12 @@ function windowWith(initial: Partial<AppSettings> = {}, onBuildBox: Partial<AppS
         if (hostKept(key)) kept[host] = { ...kept[host], [key]: value }
         else device = { ...device, [key]: value }
       }
+      return Promise.resolve()
+    },
+    locateProgram: (host, backend, path) => {
+      if (path.includes('notes')) return Promise.reject(new Error(`${path} is not a program.`))
+      located.push([host, backend, path])
+      kept[host] = { ...kept[host], backendPaths: { ...settingsOn(host).backendPaths, [backend]: path } }
       return Promise.resolve()
     },
     setPlugin: (host, path, which, on) => {
@@ -94,7 +101,7 @@ function windowWith(initial: Partial<AppSettings> = {}, onBuildBox: Partial<AppS
     sessionName: (host, session) => (host === LOCAL_HOST_KEY && session === 7 ? 'lead' : `${host}:${String(session)}`),
     raise: (title, detail, undo) => toasts.push({ title, detail, undo })
   }
-  return { window, saves, switched, valued, allowed, toasts, settingsOn, plugins }
+  return { window, saves, switched, valued, located, allowed, toasts, settingsOn, plugins }
 }
 
 const call = (tool: string, args: unknown, host = LOCAL_HOST_KEY) => ({ host, session: 7, tool, arguments: args })
@@ -366,6 +373,28 @@ describe('desktop_set in the window', () => {
     expect(texts(result)[0]).toBe(
       'Floti’s window could not read the settings on Build box (build-box): the link is down. Nothing was changed.'
     )
+  })
+
+  it('has the host check a program before it is kept, and Undo puts back the one before', async () => {
+    const w = windowWith({ backendPaths: { codex: '/bin/codex' } })
+    const chosen = { codex: '/bin/codex', pi: '/bin/pi' }
+    const done = await setSettings(set({ backendPaths: chosen }), w.window)
+    expect(done.isError).toBeUndefined()
+    // Only the one that changed is checked, and nothing goes round the check.
+    expect(w.located).toEqual([[LOCAL_HOST_KEY, 'pi', '/bin/pi']])
+    expect(w.saves).toEqual([])
+    expect(await w.toasts[0]!.undo!()).toBeNull()
+    expect(w.located).toHaveLength(1)
+    expect(w.saves).toEqual([[LOCAL_HOST_KEY, { backendPaths: { pi: null, codex: '/bin/codex' } }]])
+  })
+
+  it('keeps none of the programs when the host refuses one, and says why', async () => {
+    const w = windowWith({ backendPaths: {} })
+    const refused = await setSettings(set({ backendPaths: { pi: '/bin/pi', codex: '/notes.txt' } }), w.window)
+    expect(refused.isError).toBe(true)
+    expect(texts(refused)[0]).toContain('/notes.txt is not a program.')
+    expect(w.saves).toEqual([[LOCAL_HOST_KEY, { backendPaths: { pi: null } }]])
+    expect(w.toasts).toEqual([])
   })
 
   it('changes nothing and raises no toast when every value is already as asked', async () => {

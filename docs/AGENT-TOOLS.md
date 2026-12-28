@@ -105,21 +105,21 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
 - `desktop_open` (`crates/host/src/server/desktop_tools.rs`) opens one of
   Floti's views for the user: `file` (a path and an optional line: the file
   beside the caller, scrolled to the line), `folder` (Files, beside the caller, on
-  the known folder holding it, that folder opened, its changed files marked),
-  `project` (the page of the workspace or project holding it, beside the
-  caller), `history` (a notice whose Show opens the History palette with a search
+  the known folder holding it or else on the folder itself, that folder opened,
+  its changed files marked), `project` (the page of the workspace or project
+  holding it, beside the caller, or Files on its repository where Floti has not
+  found that project), `history` (a notice whose Show opens the History palette with a search
   typed in, or with `past`, a handle from `sessions_history`, that session's
   conversation to read; it takes the user there, so it is only offered) or
   `settings` (Settings on a section, beside the caller). The
   family's instructions say in a sentence what each view is for.
 - Paths are the host's to judge. A relative path is resolved against the
-  caller's folder and folded. A file may be anywhere on the computer, but
-  for one that holds a credential or a key (`workspace/reading.rs`). A folder or a
-  project must sit under a folder the host knows (`KnownRoots::holding` in
-  `workspace/roots.rs`, judged before and after links). Anything else is
-  refused with the sentence saying why, and no window is asked: nothing opens.
+  caller's folder and folded. A file or a folder may be anywhere on the
+  computer, but for what holds a credential or a key (`workspace/reading.rs`).
+  Such a one, and one that is not there, is refused with the sentence saying
+  why, and no window is asked: nothing opens.
   The window is told the known folder holding the path, or else the file's
-  own, and the path (`DesktopOpen`).
+  own or the folder itself, and the path (`DesktopOpen`).
 - The host has no window, so each call goes over `agentDesktop:call` to one
   attached client that declared `desktop` and listens there, naming the
   caller's session, and that client's answer is the tool's
@@ -394,7 +394,8 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
 - `sessions_resume` (`floti session resume`) does what Resume in History does,
   and a past session that runs already is only named. `sessions_rename`
   (`floti session rename`) is History's Rename for a past session and the
-  sidebar's for a running one. Both take an agent's child too.
+  sidebar's for a running one: a handle alone is looked for among the running
+  ones first. Both take an agent's child too.
   `projects_list` (`floti session projects [--rescan]`) lists the projects
   and workspaces, once new ones have been looked for with `rescan`. Each is
   allowed at launch, a rule of its own.

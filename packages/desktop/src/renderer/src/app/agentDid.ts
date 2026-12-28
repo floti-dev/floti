@@ -21,7 +21,7 @@ type AgentDid =
   | { did: 'backgroundEnded'; name: string }
   | { did: 'notifySet'; session: number; name: string; level: NotifyLevel | null; before: NotifyLevel | null }
   | { did: 'pluginAdded'; path: string; name: string }
-  | { did: 'pluginRemoved'; plugin: P.PluginInfo }
+  | { did: 'pluginRemoved'; plugin: P.PluginInfo; tools: boolean }
   | { did: 'profileSaved'; profile: Profile; before: Profile | null }
   | { did: 'profileDeleted'; profile: Profile }
   | { did: 'workspaceMade'; path: string }
@@ -46,7 +46,7 @@ export interface AgentDidWindow {
   /** Removes a plugin's folder from Floti, leaving its secrets. */
   removePlugin: (host: string, path: string) => Promise<string | null>
   /** Adds a removed plugin again, with the settings and switches it had. */
-  restorePlugin: (host: string, plugin: P.PluginInfo) => Promise<string | null>
+  restorePlugin: (host: string, plugin: P.PluginInfo, tools: boolean) => Promise<string | null>
   /** The profiles of a host, as it has them now. It rejects when the host cannot say. */
   profiles: (host: string) => Promise<readonly Profile[]>
   /** Saves over a profile as the profile editor does: null once it is, else why not. */
@@ -150,7 +150,8 @@ function read(given: unknown): AgentDid | null {
     if (did === 'backgroundEnded') return { did, name }
     if (did === 'pluginAdded' && typeof path === 'string') return { did, path, name }
   }
-  if (did === 'pluginRemoved' && isRecord(told.plugin)) return { did, plugin: told.plugin as unknown as P.PluginInfo }
+  if (did === 'pluginRemoved' && isRecord(told.plugin))
+    return { did, plugin: told.plugin as unknown as P.PluginInfo, tools: told.tools !== false }
   if (told.did === 'profileSaved' && isRecord(told.profile))
     return {
       did: 'profileSaved',
@@ -165,11 +166,16 @@ function read(given: unknown): AgentDid | null {
   return null
 }
 
-/** Adds `plugin` again on the host behind `bridge`, with the settings and switches it had: null once it is, else why not. */
-export async function restorePlugin(bridge: DesktopBridge, plugin: P.PluginInfo): Promise<string | null> {
-  const { path, id, enabled, agent, settings, settingValues } = plugin
+/**
+ * Adds `plugin` again on the host behind `bridge`, with the settings it had and
+ * its tools on or off as `tools` says: null once it is, else why not. It comes
+ * back switched off, and is switched on last where it was on, so nothing of it
+ * runs before it stands as it did.
+ */
+export async function restorePlugin(bridge: DesktopBridge, plugin: P.PluginInfo, tools: boolean): Promise<string | null> {
+  const { path, id, enabled, settings, settingValues } = plugin
   try {
-    const added = await bridge.invoke('plugins:add', { path })
+    const added = await bridge.invoke('plugins:add', { path, enabled: false, toolsEnabled: tools })
     if (added.error !== null) return added.error
     if (id !== null) {
       for (const spec of settings) {
@@ -178,8 +184,7 @@ export async function restorePlugin(bridge: DesktopBridge, plugin: P.PluginInfo)
         if (value !== null && value !== byDefault) await bridge.invoke('plugins:setSetting', { plugin: id, key: spec.key, value })
       }
     }
-    if (agent !== null) await bridge.invoke('plugins:setTools', { path, enabled: agent.enabled })
-    if (!enabled) await bridge.invoke('plugins:setEnabled', { path, enabled })
+    if (enabled) await bridge.invoke('plugins:setEnabled', { path, enabled })
     return null
   } catch (error) {
     return readable(error)
@@ -242,7 +247,7 @@ export function showAgentDid(call: DesktopCall, window: AgentDidWindow): Promise
       window.raise(`${who} added a plugin`, did.name, () => window.removePlugin(call.host, did.path))
       break
     case 'pluginRemoved':
-      window.raise(`${who} removed a plugin`, did.plugin.name, () => window.restorePlugin(call.host, did.plugin))
+      window.raise(`${who} removed a plugin`, did.plugin.name, () => window.restorePlugin(call.host, did.plugin, did.tools))
       break
     case 'profileSaved':
       window.raise(`${who} ${did.before === null ? 'made' : 'changed'} a profile`, did.profile.name, () =>

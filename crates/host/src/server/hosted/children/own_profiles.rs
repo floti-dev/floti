@@ -4,8 +4,11 @@
 //! started with it runs in its mode, so an agent saves only one whose mode it
 //! could start a session in itself, by the same function ([`capped_mode`]). A
 //! mode a profile leaves out is judged as what it leaves out: its sessions run
-//! in what the user's settings give, which may be more. Everything else a
-//! profile holds is saved as the user's own Save would.
+//! in what the user's settings give, which may be more. One that starts an
+//! agent runs in the mode that agent's file names when the profile names none,
+//! so a writer launched in no mode saves such a profile in the mode it is in
+//! itself. Everything else a profile holds is saved as the user's own Save
+//! would.
 
 use std::path::{Path, PathBuf};
 
@@ -48,9 +51,17 @@ pub(crate) struct ProfileWish {
 pub(crate) struct Writer {
     /// The mode it was launched in, or `None` for the user's own settings.
     pub mode: Option<PermissionMode>,
+    /// The mode it is in now, where its agent said.
+    pub now: Option<PermissionMode>,
 }
 
 impl Writer {
+    /// The mode a session as wide as it is starts in: manual where nothing
+    /// says what it is in.
+    fn own_mode(self) -> PermissionMode {
+        capped_mode(self.now, self.mode, |_| true).unwrap_or(PermissionMode::Manual)
+    }
+
     /// Whether a session it starts could run in `mode`, or in what the user's
     /// settings give for none.
     fn may_give(self, mode: Option<PermissionMode>) -> bool {
@@ -144,6 +155,15 @@ pub(crate) fn judged(
             ),
         });
     }
+    // What a stored profile starts as is the user's until the wish changes it.
+    let starts_anew = stored.is_none()
+        || wish.agent.is_some()
+        || wish.folder.is_some()
+        || wish.overlays.is_some()
+        || wish.backend.is_some();
+    if starts_anew && draft.agent.is_some() && draft.permission_mode.is_none() {
+        draft.permission_mode = Some(writer.own_mode());
+    }
     Ok(draft)
 }
 
@@ -174,6 +194,7 @@ impl Hosted {
         let facts = self.may_start_for_user(me)?;
         Ok(Writer {
             mode: facts.permission_mode,
+            now: self.mode_now(me),
         })
     }
 
@@ -194,7 +215,7 @@ mod tests {
         [Plan, DontAsk, Manual, AcceptEdits, Auto, BypassPermissions];
 
     fn writer(mode: Option<PermissionMode>) -> Writer {
-        Writer { mode }
+        Writer { mode, now: None }
     }
 
     fn wish(name: &str) -> ProfileWish {
@@ -281,6 +302,43 @@ mod tests {
             ..wish("Release")
         };
         assert!(asked(&bypass, Some(&open), writer(None)).is_err());
+    }
+
+    #[test]
+    fn a_profile_that_starts_an_agent_names_the_mode_its_writer_is_in() {
+        let given = |save: serde_json::Value| serde_json::from_value::<ProfileWish>(save).unwrap();
+        let new = given(serde_json::json!({
+            "name": "New", "folder": "/work", "agent": "deployer",
+        }));
+        let taken = given(serde_json::json!({ "name": "Release", "agent": "deployer" }));
+        let kept = stored(None, None);
+        for (now, mode) in [
+            (Some(Plan), Plan),
+            (Some(AcceptEdits), AcceptEdits),
+            // Bypass is given by none that was not launched in it.
+            (Some(BypassPermissions), Manual),
+            (None, Manual),
+        ] {
+            let writer = Writer { mode: None, now };
+            for (wish, stored) in [(&new, None), (&taken, Some(&kept))] {
+                let draft = asked(wish, stored, writer).unwrap();
+                assert_eq!(draft.permission_mode, Some(mode), "{now:?}");
+            }
+            // Its own mode asked for by name is what it gets.
+            let named = ProfileWish {
+                mode: Some(Auto),
+                ..new.clone()
+            };
+            let draft = asked(&named, None, writer).unwrap();
+            assert_eq!(draft.permission_mode, Some(Auto));
+            // What the user's own profile starts as stays, and one that
+            // starts no agent runs in the user's settings.
+            let prompt = given(serde_json::json!({ "name": "Release", "prompt": "Go" }));
+            let draft = asked(&prompt, Some(&kept), writer).unwrap();
+            assert_eq!(draft.permission_mode, None);
+            let plain = given(serde_json::json!({ "name": "New", "folder": "/work" }));
+            assert_eq!(asked(&plain, None, writer).unwrap().permission_mode, None);
+        }
     }
 
     #[test]

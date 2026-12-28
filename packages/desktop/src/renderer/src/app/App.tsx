@@ -3676,6 +3676,13 @@ export function App(): JSX.Element {
         if (Object.keys(kept).length > 0)
           await bridgeFor(host).invoke("settings:write", kept);
       },
+      locateProgram: async (host, backend, path) => {
+        const { error } = await bridgeFor(host).invoke("setup:locateBackend", {
+          backend,
+          path,
+        });
+        if (error !== null) throw new Error(error);
+      },
       setPlugin: async (host, path, which, on) => {
         await bridgeFor(host).invoke(
           which === "on" ? "plugins:setEnabled" : "plugins:setTools",
@@ -3771,8 +3778,8 @@ export function App(): JSX.Element {
             bridgeFor(host)
               .invoke("plugins:remove", { path, deleteSecrets: [] })
               .then(() => null, readable),
-          restorePlugin: (host, plugin) =>
-            restorePlugin(bridgeFor(host), plugin),
+          restorePlugin: (host, plugin, tools) =>
+            restorePlugin(bridgeFor(host), plugin, tools),
           profiles: (host) => bridgeFor(host).invoke("profile:list"),
           saveProfile: (host, id, draft) =>
             bridgeFor(host)

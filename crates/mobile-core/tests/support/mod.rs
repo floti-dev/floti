@@ -152,9 +152,7 @@ impl World {
         let added = self
             .client()
             .await
-            .request::<PluginsAdd>(&PluginAddRequest {
-                path: folder.to_string_lossy().into_owned(),
-            })
+            .request::<PluginsAdd>(&PluginAddRequest::on(folder.to_string_lossy().into_owned()))
             .await
             .expect("add a plugin");
         assert!(added.error.is_none(), "{:?}", added.error);

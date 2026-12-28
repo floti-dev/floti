@@ -879,6 +879,10 @@ async fn a_past_session_is_resumed_and_renamed_by_its_handle_for_the_tokens_sess
         !failed && text.contains("Renamed session 12 to Find"),
         "{text}"
     );
+    // A handle alone names a past session where none that runs has it.
+    let alone = json!({ "session": ended, "name": "Exports" });
+    let (failed, text) = ask(&tools, Some(9), SESSIONS_RENAME, alone).await;
+    assert!(!failed && text.contains("Renamed to Exports"), "{text}");
     let child = json!({ "past": HANDLES.of_past("conversation-child") });
     let (failed, text) = ask(&tools, Some(9), SESSIONS_RESUME, child).await;
     assert!(!failed && text.contains("session number 40"), "{text}");
@@ -888,6 +892,7 @@ async fn a_past_session_is_resumed_and_renamed_by_its_handle_for_the_tokens_sess
         (9, "resume conversation-live".to_owned()),
         (9, "rename conversation-ended Billing".to_owned()),
         (9, "rename 12 Find".to_owned()),
+        (9, "rename conversation-ended Exports".to_owned()),
         (9, "resume conversation-child".to_owned()),
     ];
     assert_eq!(done(), made);
@@ -947,6 +952,12 @@ async fn any_session_is_renamed_stopped_and_given_a_notification_level_for_the_t
             json!({ "session": 7, "name": "Billing" }),
             "Renamed session 7 to Billing.",
             Some("rename 7 Billing"),
+        ),
+        (
+            SESSIONS_RENAME,
+            json!({ "session": alpha, "name": "Exports" }),
+            "Renamed session 7 to Exports.",
+            Some("rename 7 Exports"),
         ),
         (
             SESSION_STOP,

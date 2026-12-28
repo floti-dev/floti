@@ -62,6 +62,12 @@ export interface DesktopSettingsWindow {
   pluginsOn(host: string): Promise<readonly PluginInfo[]>
   /** Saves `patch` as the Settings page does: the host's own keys on `host`, the rest on this device. */
   save(host: string, patch: Partial<AppSettings>): Promise<void>
+  /**
+   * Checks and keeps the program `path` for `backend` on `host`, as Locate in
+   * Settings does. It rejects, saying why, for one the host will not run, and
+   * nothing is kept.
+   */
+  locateProgram(host: string, backend: string, path: string): Promise<void>
   /** Turns a plugin (`on`) or its tools (`tools`) on or off on `host`, as Settings does. */
   setPlugin(host: string, path: string, which: PluginSwitch, on: boolean): Promise<void>
   /** Sets a value on a plugin's page in Settings, or with null goes back to its default. */
@@ -441,21 +447,48 @@ interface Written {
   untried: Change[]
 }
 
+type SettingChange = Extract<Change, { kind: 'setting' }>
+
+const namesPrograms = (change: SettingChange): boolean => change.entry.values.kind === 'programs'
+
+/** Has the host check and keep each program `change` names anew, then lets go of those it leaves out. All of it, or none. */
+async function writePrograms(window: DesktopSettingsWindow, host: string, change: SettingChange, settings: AppSettings): Promise<void> {
+  const from = change.from as Readonly<Record<string, string>>
+  const to = change.to as Readonly<Record<string, string>>
+  const located: Record<string, string> = {}
+  try {
+    for (const [backend, path] of Object.entries(to)) {
+      if (from[backend] === path) continue
+      await window.locateProgram(host, backend, path)
+      located[backend] = path
+    }
+  } catch (error) {
+    const now = { ...settings, backendPaths: { ...from, ...located } }
+    if (Object.keys(located).length > 0) await window.save(host, change.entry.patch(now, host, from))
+    throw error
+  }
+  if (Object.keys(from).some((backend) => !(backend in to))) await window.save(host, change.entry.patch(settings, host, to))
+}
+
 /**
  * Writes `changes` on `host` as Settings writes them, in steps that land
  * whole or not at all: this device's settings in one save, the host's own in
- * another, then each of the rest. It stops at the first step that fails.
+ * another, then each of the rest. It stops at the first step that fails. The
+ * programs an agent names are checked by the host first; an Undo (`isUndo`)
+ * puts back what was there.
  */
 async function write(
   window: DesktopSettingsWindow,
   host: string,
   changes: readonly Change[],
-  settings: AppSettings
+  settings: AppSettings,
+  isUndo = false
 ): Promise<Written> {
-  const settingChanges = changes.filter((change): change is Extract<Change, { kind: 'setting' }> => change.kind === 'setting')
+  const settingChanges = changes.filter((change): change is SettingChange => change.kind === 'setting')
   const steps: Change[][] = [
     settingChanges.filter((change) => !hostKept(change.entry.key)),
-    settingChanges.filter((change) => hostKept(change.entry.key)),
+    settingChanges.filter((change) => hostKept(change.entry.key) && (isUndo || !namesPrograms(change))),
+    ...settingChanges.filter((change) => !isUndo && namesPrograms(change)).map((change) => [change]),
     ...changes.filter((change) => change.kind !== 'setting').map((change) => [change])
   ].filter((step) => step.length > 0)
   const done: Change[] = []
@@ -469,6 +502,8 @@ async function write(
         await window.setPluginSetting(host, first.each.plugin.id, first.each.spec.key, first.to)
       } else if (first?.kind === 'starts') {
         await window.allowMore(host, first.session)
+      } else if (!isUndo && first?.kind === 'setting' && namesPrograms(first)) {
+        await writePrograms(window, host, first, current)
       } else {
         let patch: Partial<AppSettings> = {}
         for (const change of step) {
@@ -551,7 +586,7 @@ export async function setSettings(call: DesktopCall, window: DesktopSettingsWind
     } catch (error) {
       return readable(error)
     }
-    const back = await write(window, host.id, reversed(done), now)
+    const back = await write(window, host.id, reversed(done), now, true)
     return back.failed === null ? null : back.failed.problem
   }
   const undoes = reversed(done).length > 0

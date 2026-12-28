@@ -73,6 +73,25 @@ describe('the desktop tools, answered on the window’s own connection to each h
     expect(after).toMatchObject({ callId: 4, outcome: { status: 'failed' } })
   })
 
+  it('answers what an agent did only once a window that is still starting has registered what shows it', async () => {
+    const tools = createDesktopTools(() => undefined)
+    const connection = new FakeConnection(['terminal', 'desktop'])
+    const link = reconnectingReach(connection)
+    tools.listen('local', link)
+    await link.connection()
+
+    connection.push('agentDesktop:call', call(1, 'agent_did'))
+    connection.push('agentDesktop:call', call(2))
+    // The later call is answered, and the one to show is not.
+    expect(await answers(connection, 1)).toEqual([{ callId: 2, outcome: { status: 'failed', message: WINDOW_STARTING } }])
+
+    const agentDid = vi.fn(() => Promise.resolve(opened))
+    tools.answerWith({ agent_did: agentDid })
+    const [, shown] = await answers(connection, 2)
+    expect(shown).toEqual({ callId: 1, outcome: { status: 'done', value: opened } })
+    expect(agentDid).toHaveBeenCalledTimes(1)
+  })
+
   it('listens only on a host that took desktop, and again on each connect', async () => {
     const tools = createDesktopTools(() => undefined)
     const older = new FakeConnection(['terminal'])

@@ -26,10 +26,10 @@
 //! as it is.
 //!
 //! **Paths are the host's to judge.** Before anything is relayed, a relative
-//! path is resolved against the caller's folder and folded. A file may be
-//! anywhere but where a credential is ([`Readable`]); a folder or a project must
-//! be under a folder the host knows (`KnownRoots::holding`). A path that fails
-//! is refused with the sentence saying why, and the window is never asked:
+//! path is resolved against the caller's folder and folded. A file or a folder
+//! may be anywhere but where a credential is ([`Readable`]), and a folder in no
+//! project Floti found opens in Files, as it has no page. A path that fails is
+//! refused with the sentence saying why, and the window is never asked:
 //! nothing opens. The window is told the folder the path is read as part of
 //! and the path, as a [`DesktopOpen`].
 //!
@@ -59,12 +59,12 @@ use crate::agent_tools::{
 };
 use crate::host_log::{LOG_FILE, TAIL_MOST, hide_secrets, tail};
 use crate::platform::folders::Folders;
-use crate::plugins::log::for_agents;
 use crate::plugins::{Registry, WeakRegistry};
 use crate::session::SessionId;
 use crate::status::{self, HostStatus, StatusFolders, StatusParts, ToolFamiliesStatus};
+use crate::workspace::files::git::repo_root_of;
 use crate::workspace::reading::{Place, Readable};
-use crate::workspace::roots::{KnownRoot, KnownRoots};
+use crate::workspace::roots::KnownRoots;
 use crate::workspace::settings::SettingsService;
 use crate::workspace::setup::setup_status;
 
@@ -170,17 +170,13 @@ pub(crate) trait DesktopWorld: Send + Sync + 'static {
     /// cannot look (the host is stopping). Blocking: it reads the store.
     fn session(&self, id: u64) -> Result<Option<SessionFacts>, String>;
 
-    /// The file at `path` as Floti reads it, or the sentence saying why it
-    /// does not. Blocking: it reads the store.
+    /// The file or folder at `path` as Floti reads it, or the sentence saying
+    /// why it does not. Blocking: it reads the store.
     fn place(&self, path: &Path) -> Result<Place, String>;
 
-    /// The deepest known folder holding `path`, or the sentence naming the
-    /// rule. Blocking: it reads the store.
-    fn holding(&self, path: &Path) -> Result<KnownRoot, String>;
-
-    /// The deepest workspace or project holding `path`, or the sentence
-    /// saying there is none. Blocking: it reads the store.
-    fn project_holding(&self, path: &Path) -> Result<KnownRoot, String>;
+    /// The deepest workspace or project Floti found that holds `path`, or
+    /// `None`. Blocking: it reads the store.
+    fn project_holding(&self, path: &Path) -> Result<Option<PathBuf>, String>;
 
     /// The host's own part of `desktop_status`, or the sentence saying why
     /// it cannot be had. Blocking: it asks each agent CLI its version.
@@ -939,7 +935,7 @@ fn resolve_open(
         }
         "folder" => {
             let path = path_in(arguments, cwd, "folder")?;
-            let root = world.holding(&path)?;
+            let place = world.place(&path)?;
             match std::fs::metadata(&path) {
                 Ok(meta) if meta.is_dir() => {}
                 Ok(_) => {
@@ -950,19 +946,37 @@ fn resolve_open(
                 }
                 Err(_) => return Err(format!("There is no folder at {}.", path.display())),
             }
+            // One in no known folder is the whole of what Files shows.
+            let root = if place.is_known { &place.root } else { &path };
             Ok(DesktopOpen::Folder {
-                root: root.path.display().to_string(),
+                root: root.display().to_string(),
                 path: path.display().to_string(),
             })
         }
         "project" => {
             let path = path_in(arguments, cwd, "project")?;
-            let project = world.project_holding(&path)?;
-            if std::fs::metadata(&path).is_err() {
+            let place = world.place(&path)?;
+            let Ok(meta) = std::fs::metadata(&path) else {
                 return Err(format!("There is no file or folder at {}.", path.display()));
+            };
+            if let Some(project) = world.project_holding(&path)? {
+                return Ok(DesktopOpen::Project {
+                    path: project.display().to_string(),
+                });
             }
-            Ok(DesktopOpen::Project {
-                path: project.path.display().to_string(),
+            // One Floti has not found has no page: its files are shown.
+            let folder = match path.parent() {
+                Some(parent) if !meta.is_dir() => parent.to_path_buf(),
+                _ => path,
+            };
+            let root = if place.is_known {
+                place.root
+            } else {
+                repo_root_of(&folder).unwrap_or_else(|| folder.clone())
+            };
+            Ok(DesktopOpen::Folder {
+                root: root.display().to_string(),
+                path: folder.display().to_string(),
             })
         }
         "history" => {
@@ -1073,7 +1087,7 @@ fn resolve_steps(
                 .filter(|folder| !folder.is_empty())
                 .map(|folder| path_from(folder, cwd))
                 .ok_or_else(|| refused("terminal is the folder it starts in."))?;
-            world.holding(&path).map_err(|why| refused(&why))?;
+            world.place(&path).map_err(|why| refused(&why))?;
             if !path.is_dir() {
                 return Err(refused(&format!(
                     "There is no folder at {}.",
@@ -1262,18 +1276,9 @@ impl DesktopWorld for HostDesktopWorld {
             .find(path)
     }
 
-    fn holding(&self, path: &Path) -> Result<KnownRoot, String> {
-        self.roots
-            .upgrade()
-            .ok_or_else(|| STOPPING.to_owned())?
-            .holding(path)
-    }
-
-    fn project_holding(&self, path: &Path) -> Result<KnownRoot, String> {
-        self.roots
-            .upgrade()
-            .ok_or_else(|| STOPPING.to_owned())?
-            .project_holding(path)
+    fn project_holding(&self, path: &Path) -> Result<Option<PathBuf>, String> {
+        let roots = self.roots.upgrade().ok_or_else(|| STOPPING.to_owned())?;
+        Ok(roots.project_holding(path)?.map(|project| project.path))
     }
 
     fn status(&self) -> Result<HostStatus, String> {
@@ -1321,7 +1326,7 @@ impl DesktopWorld for HostDesktopWorld {
 
     fn plugin_log(&self, named: &str) -> Result<(String, Vec<String>), String> {
         let (registry, plugin) = self.plugin(named)?;
-        Ok((plugin.name, for_agents(registry.log(&plugin.path)?)))
+        Ok((plugin.name, registry.log_for_agents(&plugin.path)?))
     }
 
     fn read_plugin(&self, named: &str) -> Result<(String, Option<String>), String> {
@@ -1364,10 +1369,11 @@ impl DesktopWorld for HostDesktopWorld {
     fn remove_plugin(&self, me: u64, named: &str) -> Result<String, String> {
         let (hosted, id, _) = self.caller(me)?;
         let (registry, plugin) = self.plugin(named)?;
+        let tools = registry.has_tools_on(&plugin.path)?;
         registry.remove(&plugin.path, &[])?;
         let name = plugin.name.clone();
         let plugin = Box::new(plugin);
-        hosted.tell_user(id, AgentDid::PluginRemoved { plugin });
+        hosted.tell_user(id, AgentDid::PluginRemoved { plugin, tools });
         Ok(name)
     }
 }
@@ -1380,7 +1386,7 @@ mod tests {
 
     use super::*;
     use crate::testkit::TestDirs;
-    use crate::workspace::roots::{RootKind, outside_refusal};
+    use crate::workspace::roots::RootKind;
 
     /// Sessions by id, and the folders known, each with its kind.
     struct World {
@@ -1391,17 +1397,13 @@ mod tests {
     }
 
     impl World {
-        fn root(&self, path: &Path, wanted: impl Fn(RootKind) -> bool) -> Option<KnownRoot> {
+        fn root(&self, path: &Path, wanted: impl Fn(RootKind) -> bool) -> Option<PathBuf> {
             let path = normalize(path);
             self.known
                 .iter()
                 .filter(|(root, kind)| wanted(*kind) && path.starts_with(root))
                 .max_by_key(|(root, _)| root.components().count())
-                .map(|(root, kind)| KnownRoot {
-                    path: root.clone(),
-                    kind: *kind,
-                    name: None,
-                })
+                .map(|(root, _)| root.clone())
         }
     }
 
@@ -1420,19 +1422,13 @@ mod tests {
             let known = self.root(path, |_| true);
             Ok(Place {
                 is_known: known.is_some(),
-                root: known.map_or_else(|| path.parent().unwrap().to_owned(), |root| root.path),
+                root: known.unwrap_or_else(|| path.parent().unwrap().to_owned()),
                 path: path.to_owned(),
             })
         }
 
-        fn holding(&self, path: &Path) -> Result<KnownRoot, String> {
-            self.root(path, |_| true)
-                .ok_or_else(|| outside_refusal(path))
-        }
-
-        fn project_holding(&self, path: &Path) -> Result<KnownRoot, String> {
-            self.root(path, |kind| kind == RootKind::Project)
-                .ok_or_else(|| "no project page".to_owned())
+        fn project_holding(&self, path: &Path) -> Result<Option<PathBuf>, String> {
+            Ok(self.root(path, |kind| kind == RootKind::Project))
         }
 
         fn status(&self) -> Result<HostStatus, String> {
@@ -1890,7 +1886,8 @@ mod tests {
             steps("src dir").unwrap()["steps"][0]["terminal"],
             json!(fixture.project.join("src dir").display().to_string())
         );
-        assert!(steps(&fixture.outside.display().to_string()).is_err());
+        let outside = fixture.outside.display().to_string();
+        assert_eq!(steps(&outside).unwrap()["steps"][0]["terminal"], outside);
         assert!(steps("src dir/main.rs").is_err());
     }
 
@@ -2053,7 +2050,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_outside_every_known_folder_opens_from_its_own_and_a_folder_there_is_refused() {
+    fn a_file_a_folder_and_a_project_open_wherever_they_are_but_for_a_sign_in() {
         let fixture = fixture();
         let note = fixture.outside.join("note.txt");
         for path in [
@@ -2079,12 +2076,23 @@ mod tests {
             open(&fixture, json!({ "view": "file", "path": sign_in })),
             Err("a sign-in".to_owned())
         );
-        let refused = open(
-            &fixture,
-            json!({ "view": "folder", "path": fixture.outside }),
-        )
-        .unwrap_err();
-        assert!(refused.contains("not in a folder Floti knows"), "{refused}");
+        let below = fixture.outside.join("below");
+        std::fs::create_dir_all(&below).unwrap();
+        let shown = |root: &Path, path: &Path| {
+            Ok(DesktopOpen::Folder {
+                root: root.display().to_string(),
+                path: path.display().to_string(),
+            })
+        };
+        let asked = |view: &str, path: &Path| open(&fixture, json!({ "view": view, "path": path }));
+        assert_eq!(asked("folder", &below), shown(&below, &below));
+        // A project Floti has not found shows its files, from its repository.
+        std::fs::create_dir_all(fixture.outside.join(".git")).unwrap();
+        assert_eq!(asked("project", &below), shown(&fixture.outside, &below));
+        assert_eq!(
+            asked("project", &note),
+            shown(&fixture.outside, &fixture.outside)
+        );
     }
 
     #[test]

@@ -31,6 +31,7 @@ use super::{
     depth_refusal, judge_start, rows, settings, starts_made, strictness,
 };
 use crate::agent::availability::Looking;
+use crate::agent::launch_folder::read_status;
 use crate::agent::live::peer_message;
 use crate::agent::{AgentBackend, ToolRule};
 use crate::server::features::{DesktopCaller, DesktopRelay};
@@ -115,8 +116,12 @@ pub(crate) enum AgentDid {
     },
     /// It added the plugin called `name`, in `path`.
     PluginAdded { path: String, name: String },
-    /// It removed `plugin`, as it stood.
-    PluginRemoved { plugin: Box<PluginInfo> },
+    /// It removed `plugin`, as it stood, with its tools switched on or off
+    /// (`tools`), which one that did not load does not say itself.
+    PluginRemoved {
+        plugin: Box<PluginInfo>,
+        tools: bool,
+    },
     /// It made `profile`, or changed it from what it was, `before`.
     ProfileSaved {
         profile: Box<Profile>,
@@ -364,6 +369,14 @@ impl Hosted {
             return Err("Your session has ended, so it starts nothing more.".to_owned());
         }
         rows::parent_facts(&self.ledger.store(), me).map_err(|err| err.to_string())
+    }
+
+    /// The mode session `id` is in now, as its agent last said through the
+    /// hook, or `None` where it has said none. Blocking: it reads the
+    /// session's launch folder.
+    pub(crate) fn mode_now(&self, id: SessionId) -> Option<PermissionMode> {
+        let session = self.sessions.get(id)?;
+        read_status(session.launch_folder()?)?.mode
     }
 
     /// Refuses a start for the user by session `me` that a limit holds, as a

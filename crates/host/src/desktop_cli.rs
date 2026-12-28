@@ -908,14 +908,11 @@ mod tests {
 
         let refused = host(vec![
             rpc_result(json!({})),
-            tool_answer(
-                true,
-                &["/x is not in a folder Floti knows, so Floti will not open it."],
-            ),
+            tool_answer(true, &["There is no file at /x/main.rs."]),
         ]);
         let outcome = execute(&command, &refused.url, "secret-token");
         assert_eq!(outcome.code, 1);
-        assert!(outcome.err.unwrap().contains("not in a folder Floti knows"));
+        assert!(outcome.err.unwrap().contains("There is no file at"));
 
         // A launch without the desktop tools has no route for them.
         let off = host(vec![(404, String::new())]);

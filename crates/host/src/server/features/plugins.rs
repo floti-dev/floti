@@ -256,7 +256,13 @@ impl Feature for Plugins {
             })
             .handle_ordered::<PluginsAdd, _>(changes, move |request| {
                 let registry = registry.clone();
-                move || registry.add(&request.path)
+                move || {
+                    registry.add_as(
+                        &request.path,
+                        request.enabled.unwrap_or(true),
+                        request.tools_enabled.unwrap_or(true),
+                    )
+                }
             })
             .handle_ordered::<PluginsRemove, _>(changes, move |request| {
                 let registry = registry.clone();

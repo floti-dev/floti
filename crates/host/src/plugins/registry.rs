@@ -57,7 +57,7 @@ use super::call::{
 };
 use super::info::{self, Live};
 use super::loader::{self, LoadFailure, LoadResult, LoadedPlugin};
-use super::log::PluginLogs;
+use super::log::{self, PluginLogs};
 use super::manifest::{MANIFEST_FILE, Manifest};
 use super::net::service::{PluginServices, ServicePlugin};
 use super::pages;
@@ -464,6 +464,12 @@ impl Registry {
     /// with a sentence and not registered; one already registered is
     /// answered as it is.
     pub fn add(&self, path: &str) -> Result<PluginAddResult, String> {
+        self.add_as(path, true, true)
+    }
+
+    /// [`add`](Self::add), with the plugin and its tools switched on or off
+    /// before anything of it runs.
+    pub fn add_as(&self, path: &str, on: bool, tools_on: bool) -> Result<PluginAddResult, String> {
         let refuse = |error: String| PluginAddResult {
             path: path.to_owned(),
             error: Some(error),
@@ -498,7 +504,8 @@ impl Registry {
             if state.entries.iter().any(|entry| entry.is_at(path)) {
                 return Ok((Vec::new(), false));
             }
-            let folder = store::add_folder(lock(&inner.store).connection(), path).map_err(text)?;
+            let folder = store::add_folder(lock(&inner.store).connection(), path, on, tools_on)
+                .map_err(text)?;
             state.entries.push(Entry::new(folder));
             let at = state.entries.len() - 1;
             Ok((inner.read(state, at), true))
@@ -594,6 +601,34 @@ impl Registry {
             .log_key()
             .map(|id| self.inner.logs.of(id))
             .unwrap_or_default())
+    }
+
+    /// [`log`](Self::log) as an agent reads it, line by line: with the values
+    /// of the secrets stored for the plugin left out, and the rest whole.
+    pub fn log_for_agents(&self, path: &str) -> Result<Vec<String>, String> {
+        let lines = self.log(path)?;
+        let (id, declared) = {
+            let state = lock(&self.inner.state);
+            let entry = &state.entries[entry_at(&state, path)?];
+            let declared = match &entry.load {
+                Load::Loaded(plugin) => plugin.manifest.secrets.clone(),
+                Load::Failed(_) => Vec::new(),
+            };
+            (entry.log_key().map(str::to_owned), declared)
+        };
+        // Asked with the state let go: unsealing may take a while.
+        let secrets = id
+            .map(|id| self.inner.secrets.values_of(&id, &declared))
+            .unwrap_or_default();
+        Ok(log::for_agents(lines, &secrets))
+    }
+
+    /// Whether the plugin in `path` has its tools switched on, whether or not
+    /// it loads.
+    pub fn has_tools_on(&self, path: &str) -> Result<bool, String> {
+        let state = lock(&self.inner.state);
+        let at = entry_at(&state, path)?;
+        Ok(state.entries[at].folder.tools_enabled)
     }
 
     /// Memory and CPU of what each plugin that is on runs on the host: its

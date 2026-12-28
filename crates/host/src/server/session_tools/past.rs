@@ -21,7 +21,7 @@ use jiff::tz::TimeZone;
 use serde_json::Value;
 
 use super::changing::{answer, numbered};
-use super::reading::session_given;
+use super::reading::{Which, session_given};
 use super::{HANDLES, NO_LIVE_SESSION, STILL_STARTING, SessionsWorld, problem, text};
 use crate::agent::transcript::parse_instant;
 use crate::agent_config::time::iso;
@@ -126,26 +126,49 @@ pub(super) async fn rename(
     let Some(name) = name.filter(|name| !name.is_empty()).map(str::to_owned) else {
         return problem("Give the new name in name.");
     };
-    let renamed = tokio::task::spawn_blocking(move || {
-        let number = match asked {
-            Err(which) => numbered(world.as_ref(), &which)?,
-            Ok(past) => {
-                let conversation = conversation_of(world.as_ref(), &past)?;
-                match world.runs_as(&conversation)? {
-                    Some(number) => number,
-                    None => {
-                        return world
-                            .rename_past(me, &conversation, &name)
-                            .map(|name| format!("Renamed to {name}, in History."));
-                    }
-                }
-            }
+    let done = tokio::task::spawn_blocking(move || {
+        let world = world.as_ref();
+        let which = match asked {
+            Ok(past) => return rename_past(world, me, &conversation_of(world, &past)?, &name),
+            Err(which) => which,
         };
-        world
-            .rename_running(me, number, &name)
-            .map(|name| format!("Renamed session {number} to {name}."))
+        match (numbered(world, &which), &which) {
+            (Ok(number), _) => rename_running(world, me, number, &name),
+            // A handle alone may be a past session's.
+            (Err(why), Which::Listed(handle)) => match conversation_of(world, handle) {
+                Ok(conversation) => rename_past(world, me, &conversation, &name),
+                Err(_) => Err(why),
+            },
+            (Err(why), _) => Err(why),
+        }
     });
-    answer(renamed.await)
+    answer(done.await)
+}
+
+fn rename_running(
+    world: &dyn SessionsWorld,
+    me: u64,
+    number: u64,
+    name: &str,
+) -> Result<String, String> {
+    world
+        .rename_running(me, number, name)
+        .map(|name| format!("Renamed session {number} to {name}."))
+}
+
+/// Renames `conversation` where it runs, or else in History.
+fn rename_past(
+    world: &dyn SessionsWorld,
+    me: u64,
+    conversation: &str,
+    name: &str,
+) -> Result<String, String> {
+    match world.runs_as(conversation)? {
+        Some(number) => rename_running(world, me, number, name),
+        None => world
+            .rename_past(me, conversation, name)
+            .map(|name| format!("Renamed to {name}, in History.")),
+    }
 }
 
 /// `projects_list`: the projects and workspaces the host knows, once it has

@@ -248,7 +248,8 @@ pub enum EndedBy {
     /// `floti agent stop`).
     Parent,
     /// A person stopped it, from any device: its End or Stop, or a quit
-    /// that ends what the device started.
+    /// that ends what the device started; or another session's agent did for
+    /// them (`session_stop`).
     Person,
     /// Floti ended it: the session that started it ended, or the host was
     /// stopped.

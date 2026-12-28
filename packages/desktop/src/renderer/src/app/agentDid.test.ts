@@ -153,36 +153,42 @@ describe('what an agent did for the user', () => {
     const window = shown()
     const plugin = { path: '/p', name: 'Trackr' }
     await showAgentDid(told({ did: 'pluginAdded', ...plugin }), window)
-    await showAgentDid(told({ did: 'pluginRemoved', plugin }), window)
+    await showAgentDid(told({ did: 'pluginRemoved', plugin, tools: false }), window)
     expect(window.raise.mock.calls.map(([title, detail]) => [title, detail])).toEqual([
       ['buildbox 7 added a plugin', 'Trackr'],
       ['buildbox 7 removed a plugin', 'Trackr']
     ])
     for (const [, , act] of window.raise.mock.calls) expect(await act!()).toBeNull()
     expect(window.removePlugin).toHaveBeenCalledWith(HOST, '/p')
-    expect(window.restorePlugin).toHaveBeenCalledWith(HOST, plugin)
+    expect(window.restorePlugin).toHaveBeenCalledWith(HOST, plugin, false)
   })
 
-  it('adds a removed plugin again with the settings and switches it had', async () => {
+  it.each([true, false])('adds a removed plugin again switched off, with its settings and tools, and on last where it was on: %s', async (enabled) => {
     bridge.reset()
     bridge.answer('plugins:add', () => ({ path: '/p', error: null, plugins: [] }))
-    for (const channel of ['plugins:setSetting', 'plugins:setTools', 'plugins:setEnabled'] as const)
-      bridge.answer(channel, () => [])
+    const done: string[] = []
+    for (const channel of ['plugins:setSetting', 'plugins:setEnabled'] as const)
+      bridge.answer(channel, () => {
+        done.push(channel)
+        return []
+      })
     const plugin = {
       path: '/p',
       id: 'trackr',
-      enabled: false,
-      agent: { enabled: false },
+      enabled,
+      // One that did not load has no tools of its own to say.
+      agent: null,
       settings: [
         { type: 'number', key: 'days', default: 7 },
         { type: 'toggle', key: 'wide', default: true }
       ],
       settingValues: { days: 14, wide: true }
     } as unknown as P.PluginInfo
-    expect(await restorePlugin(bridge, plugin)).toBeNull()
+    expect(await restorePlugin(bridge, plugin, false)).toBeNull()
+    expect(bridge.invoked('plugins:add')).toEqual([{ path: '/p', enabled: false, toolsEnabled: false }])
     expect(bridge.invoked('plugins:setSetting')).toEqual([{ plugin: 'trackr', key: 'days', value: 14 }])
-    expect(bridge.invoked('plugins:setTools')).toEqual([{ path: '/p', enabled: false }])
-    expect(bridge.invoked('plugins:setEnabled')).toEqual([{ path: '/p', enabled: false }])
+    expect(done).toEqual(enabled ? ['plugins:setSetting', 'plugins:setEnabled'] : ['plugins:setSetting'])
+    expect(bridge.invoked('plugins:setEnabled')).toEqual(enabled ? [{ path: '/p', enabled: true }] : [])
   })
 
   it('says what was deleted and Undo brings it back, and leads to a workspace that was made', async () => {

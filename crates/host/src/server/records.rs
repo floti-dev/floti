@@ -6,6 +6,7 @@
 //! All of it is today's `sessions` table, whose `backend` column names the
 //! agent backend each session ran on ([`recorded_backend`]).
 
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::io;
@@ -660,6 +661,9 @@ pub(crate) fn running_in_conversation(store: &Store, conversation: &str) -> Resu
         .map_err(sql("read the sessions running a conversation"))
 }
 
+/// What the word stored for a session that stopped another starts with.
+const SESSION_WORD: &str = "session:";
+
 /// Who ended a session that did not exit on its own, as its row keeps it
 /// (`stopped_by`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -668,40 +672,48 @@ pub(crate) enum StoppedBy {
     Parent,
     /// A person, from any device: End or Stop, or a quit that ends it.
     Person,
+    /// Another session's agent, with `session_stop`.
+    Session(SessionId),
     /// Floti: its parent ended, or the host was stopped.
     Floti,
 }
 
 impl StoppedBy {
-    /// The word stored.
-    pub fn word(self) -> &'static str {
+    /// The word stored; a session's holds its number.
+    pub fn word(self) -> Cow<'static, str> {
         match self {
-            Self::Parent => "parent",
-            Self::Person => "person",
-            Self::Floti => "floti",
+            Self::Parent => "parent".into(),
+            Self::Person => "person".into(),
+            Self::Floti => "floti".into(),
+            Self::Session(id) => format!("{SESSION_WORD}{}", id.0).into(),
         }
     }
 
     pub fn from_word(word: &str) -> Option<Self> {
+        if let Some(number) = word.strip_prefix(SESSION_WORD) {
+            return number.parse().ok().map(|id| Self::Session(SessionId(id)));
+        }
         [Self::Parent, Self::Person, Self::Floti]
             .into_iter()
             .find(|by| by.word() == word)
     }
 
     /// As a sentence says it.
-    pub fn said(self) -> &'static str {
+    pub fn said(self) -> Cow<'static, str> {
         match self {
-            Self::Parent => "its parent",
-            Self::Person => "a person",
-            Self::Floti => "Floti",
+            Self::Parent => "its parent".into(),
+            Self::Person => "a person".into(),
+            Self::Floti => "Floti".into(),
+            Self::Session(id) => format!("session {}", id.0).into(),
         }
     }
 
-    /// As a session's record says it.
+    /// As a session's record says it. Another session's agent stops for a
+    /// person, and reads as one there.
     fn ended_by(self) -> EndedBy {
         match self {
             Self::Parent => EndedBy::Parent,
-            Self::Person => EndedBy::Person,
+            Self::Person | Self::Session(_) => EndedBy::Person,
             Self::Floti => EndedBy::Floti,
         }
     }

@@ -83,7 +83,7 @@ use crate::server::events::Events;
 use crate::server::hosted::{Closing, Hosted, label_of, session_id};
 use crate::server::records::ExitNotice;
 use crate::session::{
-    ActivityTracker, Attaching, ClientId, Session, TermSize, TerminalExit, check_shell,
+    ActivityTracker, Attaching, ClientId, Session, SessionId, TermSize, TerminalExit, check_shell,
 };
 
 /// How often the backends' records are read for activity, as today's app
@@ -424,7 +424,7 @@ impl Changing {
     }
 
     fn end(&self, id: u64) {
-        end(&self.hosted, &self.focus, id);
+        end(&self.hosted, &self.focus, id, None);
     }
 }
 
@@ -819,15 +819,16 @@ impl SessionChanges {
         changed
     }
 
-    /// Ends session `id` as the user's End session does, once they agreed.
+    /// Ends session `id` as the user's End session does, once they agreed, for
+    /// the agent of session `me`.
     ///
     /// # Errors
     ///
     /// It is not running on this host.
-    pub fn end(&self, id: u64) -> Result<(), String> {
+    pub fn end(&self, me: SessionId, id: u64) -> Result<(), String> {
         self.change(|hosted| {
             hosted.running(id)?;
-            end(hosted, &self.focus, id);
+            end(hosted, &self.focus, id, Some(me));
             Ok(())
         })
     }
@@ -851,11 +852,12 @@ impl SessionChanges {
     }
 }
 
-/// Ends session `id` of `hosted`, which someone asked for.
-fn end(hosted: &Hosted, focus: &Mutex<Focus>, id: u64) {
+/// Ends session `id` of `hosted`, which a person asked for, or the agent of
+/// session `agent`.
+fn end(hosted: &Hosted, focus: &Mutex<Focus>, id: u64, agent: Option<SessionId>) {
     // Before the session is ended, so its exit is judged as closed.
     lock(focus).closing(id);
-    hosted.end(&CloseSessionRequest { id, force: true });
+    hosted.end(&CloseSessionRequest { id, force: true }, agent);
 }
 
 /// The activity pass, for what inside the host asks for the listing as of
