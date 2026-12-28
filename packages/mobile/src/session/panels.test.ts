@@ -77,7 +77,7 @@ it('one the phone has never seen has a page and what it made', () => {
 
 it('says what a page is and whose', () => {
   const panels = of([session(1, null, { ownTitle: 'Clip editor' }), session(2, 1), session(3, 1, command)], 1, [artifact('a', 2)])
-  expect(panels.map(placeOf)).toEqual([null, 'Clip editor · Child session', 'Clip editor · Command', 'agent-2 · Artifact'])
+  expect(panels.map(placeOf)).toEqual([null, ['Clip editor', 'Child session'], ['Clip editor', 'Command'], ['agent-2', 'Artifact']])
   expect(panels.map(nameOf)).toEqual(['Clip editor', 'agent-2', 'pnpm dev', 'page a'])
 })
 
@@ -169,7 +169,7 @@ it('what was opened beside a session stands between its commands and its artifac
     'artifact x'
   ])
   expect(panels.slice(3).map(nameOf)).toEqual(['a.ts', 'Terminal', 'agent-6', 'was-7', 'localhost:5173', 'page x'])
-  expect(placeOf(panels[3] as Panel)).toBe('agent-2 · File')
+  expect(placeOf(panels[3] as Panel)).toEqual(['agent-2', 'File'])
   // Going to these two leaves the pages those of session 1.
   expect(keys(panels.filter((panel) => panel.kind === 'session' && isBorrowed(panel)))).toEqual(['session 6', 'session 7'])
 })

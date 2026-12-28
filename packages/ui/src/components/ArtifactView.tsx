@@ -11,6 +11,7 @@ import { AskForChanges } from './AskForChanges'
 import { Button } from './Button'
 import { DeleteArtifactDialog } from './DeleteArtifactDialog'
 import { EmptyState } from './EmptyState'
+import { Facts } from './Facts'
 import { IconButton } from './IconButton'
 import { agentCliName, ArtifactIcon, BackendIcon, CaretIcon, CheckIcon, CloseIcon, HistoryIcon, MoreIcon, TrashIcon } from './icons'
 import { rowFill } from './ListRow'
@@ -120,11 +121,12 @@ export function ArtifactView(props: ArtifactViewProps): JSX.Element {
           shown !== undefined && (
             <span className="hidden min-w-0 items-center gap-2 text-secondary text-fg-muted @[380px]:flex">
               <BackendIcon backend={shown.backend} width={14} height={14} className="shrink-0" />
-              {shown.sessionTitle !== null && <span className="-mr-1 min-w-0 truncate text-body text-fg">{shown.sessionTitle}</span>}
-              <span title={formatMoment(Date.parse(shown.madeAt))} className="hidden shrink-0 @[560px]:inline">
-                {shown.sessionTitle !== null && '· '}
-                {agentCliName(shown.backend)} · {formatAgo(Date.parse(shown.madeAt))}
-              </span>
+              {shown.sessionTitle !== null && <span className="min-w-0 truncate text-body text-fg">{shown.sessionTitle}</span>}
+              <Facts
+                facts={[agentCliName(shown.backend), formatAgo(Date.parse(shown.madeAt))]}
+                title={formatMoment(Date.parse(shown.madeAt))}
+                className="hidden shrink-0 @[560px]:flex"
+              />
             </span>
           )
         )}
@@ -218,9 +220,7 @@ export function ArtifactView(props: ArtifactViewProps): JSX.Element {
                       </span>
                       <span className="flex items-center gap-1.5 text-secondary text-fg-muted">
                         <BackendIcon backend={each.backend} width={13} height={13} className="shrink-0" />
-                        <span className="min-w-0 truncate">
-                          {[agentCliName(each.backend), each.sessionTitle].filter((part) => part !== null).join(' · ')}
-                        </span>
+                        <Facts facts={[agentCliName(each.backend), each.sessionTitle]} />
                       </span>
                     </button>
                   </li>

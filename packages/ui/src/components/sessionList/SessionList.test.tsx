@@ -53,7 +53,7 @@ function draw(sessions: SidebarSession[]): SessionListProps {
 
 it('says a session in words: its name, state, project, computer and program', async () => {
   const { onOpen } = draw([session(1, { host: 'box', computer: 'build-box', shown: 'focused' })])
-  const row = screen.getByRole('button', { name: 'Session 1, idle, cove-web · build-box, Codex' })
+  const row = screen.getByRole('button', { name: 'Session 1, idle, cove-web, build-box, Codex' })
   expect(row.getAttribute('aria-current')).toBe('true')
   await userEvent.click(row)
   expect(onOpen).toHaveBeenCalledWith('box', 'session:1')

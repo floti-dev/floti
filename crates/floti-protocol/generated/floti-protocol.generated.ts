@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 37 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 38 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -1649,6 +1649,18 @@ target: string, label: string, heading: string | null,
  */
 resolved: string | null, };
 
+/**
+ * How much of its context a conversation takes, as its agent counts it. Added
+ * in 4.38.
+ */
+export type ContextUse = { tokens: number, 
+/**
+ * The tokens the agent counts them against: the model's window, or the
+ * size the agent compacts at. Left out where that is not known: a share
+ * is never guessed.
+ */
+window?: number, };
+
 export type ConversationBeforeRequest = { hostSessionId: number, 
 /**
  * The id of the earliest block the client has.
@@ -1705,7 +1717,12 @@ artifact?: PublishedArtifact, });
 /**
  * What changed in a session's conversation.
  */
-export type ConversationEvent = { "event": "append", blocks: Array<ConversationBlock>, } | { "event": "update", block: ConversationBlock, } | { "event": "reset", snapshot: ConversationSnapshot, };
+export type ConversationEvent = { "event": "append", blocks: Array<ConversationBlock>, 
+/**
+ * The model and context as they are now, whole, where they changed.
+ * Added in 4.38.
+ */
+using?: ModelUse, } | { "event": "update", block: ConversationBlock, } | { "event": "reset", snapshot: ConversationSnapshot, };
 
 /**
  * Earlier blocks of a conversation.
@@ -1755,7 +1772,12 @@ hasEarlier: boolean,
  * What the blocks before the first of these came to. Left out when there
  * are none, and by a host before protocol 4.33, which does not say.
  */
-before?: EarlierWork, };
+before?: EarlierWork, 
+/**
+ * The model it is on and how full its context is. Left out while nothing
+ * is known of either, and by a host before protocol 4.38.
+ */
+using?: ModelUse, };
 
 /**
  * Whether a session's conversation could be read.
@@ -3144,6 +3166,16 @@ export type MessageWait = "personTyped" | "prompt" | "notStarted" | "working";
  * a whole number as an integer.
  */
 export type Millis = number;
+
+/**
+ * The model a conversation is on and what it holds of its context, as the
+ * agent last recorded them. What is not known is left out. Added in 4.38.
+ */
+export type ModelUse = { 
+/**
+ * The model by the id the agent records.
+ */
+model?: string, context?: ContextUse, };
 
 /**
  * A launch a launcher is about to make, as far as what it composes in.

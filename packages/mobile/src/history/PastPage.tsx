@@ -45,7 +45,7 @@ export function Past({ runtime, host, state, past, onResumed }: PastProps) {
   const pictures = useMemo(() => (sessionId === null ? null : { host: runtime, sessionId }), [runtime, sessionId])
   return (
     <FolderContext value={folder}>
-      <PageHeader title={name} detail={[online ? program : 'Not connected', folderName(folder), host.name].join(' · ')} />
+      <PageHeader title={name} facts={[online ? program : 'Not connected', folderName(folder), host.name]} />
       {!online && <Away host={host} state={state} asOf={phase === 'loading' ? null : awaySince} onRetry={() => runtime.retry()} />}
       <Links host={runtime} sessionId={sessionId}>
         {phase === 'ready' ? (

@@ -2,6 +2,7 @@ import { useEffect, useState, type JSX } from 'react'
 import { lasting, troubleOf, type Outgoing } from '@floti/core/chat'
 import { cn } from '../../lib/cn'
 import { Button } from '../Button'
+import { Facts } from '../Facts'
 import { CheckIcon } from '../icons'
 import { StateMark } from '../StateMark'
 import { useChatWorld } from './context'
@@ -75,7 +76,7 @@ export function StatusLine({ status }: { status: ChatStatus }): JSX.Element {
   return (
     <p role="status" className="flex items-center gap-2 pt-[18px] text-secondary text-danger">
       <StateMark state="error" />
-      <span className="min-w-0 break-words">{['Stopped on an error', status.says].filter(Boolean).join(' · ')}</span>
+      <span className="min-w-0 break-words">{['Stopped on an error', status.says].filter(Boolean).join(': ')}</span>
     </p>
   )
 }
@@ -89,7 +90,7 @@ function Working({ since }: { since: number | null }): JSX.Element {
   return (
     <p className="flex items-center gap-2 pt-[18px] text-secondary text-fg-muted tabular-nums">
       <StateMark state="busy" className="animate-spin motion-reduce:animate-none" />
-      {since === null ? 'Working' : `Working · ${lasting(now - since)}`}
+      <Facts facts={['Working', since === null ? null : lasting(now - since)]} className="gap-x-2" />
     </p>
   )
 }

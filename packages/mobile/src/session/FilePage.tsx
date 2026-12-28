@@ -43,7 +43,7 @@ export function FilePage({ runtime, host, state, panel, panels, goTo, showing }:
   return (
     <>
       <Pinned style={styles.head}>
-        <PageHeader title={nameOf(panel)} detail={placeOf(panel)} />
+        <PageHeader title={nameOf(panel)} facts={placeOf(panel)} />
       </Pinned>
       <FileView runtime={runtime} host={host} state={state} path={panel.path} showing={showing} />
       <StripFoot strip={{ host: runtime, panels, on: panel.key, tasks: [], goTo }} showing={showing} />
@@ -69,7 +69,7 @@ export function FileScreen({ route }: PageProps<'File'>) {
   }
   return (
     <>
-      <PageHeader title={folderName(path)} detail={`${host.name} · File`} />
+      <PageHeader title={folderName(path)} facts={[host.name, 'File']} />
       <FileView runtime={runtime} host={host} state={state} path={path} at={{ line, heading, atEnd }} showing={showing} />
       <View style={{ height: bottom }} />
     </>

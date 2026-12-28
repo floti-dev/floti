@@ -40,8 +40,8 @@ describe('the terminals in the sessions tree', () => {
 
   it('are those with a panel here and those with none, naming another device that opened one', () => {
     const rows = terminalRows(on([terminal(), terminal({ id: 4, openedBy: phone, running: ['node'] }), terminal({ id: 5 })], [3, 5]), [panel], view)
-    expect(rows.map((row) => [row.id, row.name, row.note, row.shown])).toEqual([
-      ['terminal:1', 'alpha', '', 'focused'],
+    expect(rows.map((row) => [row.id, row.name, row.openedBy, row.shown])).toEqual([
+      ['terminal:1', 'alpha', undefined, 'focused'],
       ['pterm:4', 'node', 'Pixel', null]
     ])
     expect(terminalOfRow('pterm:4')).toBe(4)

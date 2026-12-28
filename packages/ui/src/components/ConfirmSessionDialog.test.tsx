@@ -161,11 +161,11 @@ describe('ConfirmSessionDialog', () => {
 
 describe('ConfirmSessionDialog closing a parent', () => {
   const ends = [
-    { id: 2, name: 'reviewer', mark: { glyph: 'dot' as const, state: 'waiting' as const }, meta: 'reviewer · main' },
-    { id: 3, name: 'worker', mark: { glyph: 'dot' as const, state: 'busy' as const }, meta: 'worker · agent/worker' },
-    { id: 4, name: 'tests', mark: { glyph: 'command' as const, state: 'running' as const }, meta: 'command · pnpm test' }
+    { id: 2, name: 'reviewer', mark: { glyph: 'dot' as const, state: 'waiting' as const }, facts: ['reviewer', 'main'] },
+    { id: 3, name: 'worker', mark: { glyph: 'dot' as const, state: 'busy' as const }, facts: ['worker', 'agent/worker'] },
+    { id: 4, name: 'tests', mark: { glyph: 'command' as const, state: 'running' as const }, facts: ['command', 'pnpm test'] }
   ]
-  const outlives = [{ id: 5, name: 'watcher', mark: { glyph: 'dot' as const, state: 'idle' as const }, meta: 'worker · main' }]
+  const outlives = [{ id: 5, name: 'watcher', mark: { glyph: 'dot' as const, state: 'idle' as const }, facts: ['worker', 'main'] }]
 
   it('S18: names each child that ends with its dot or glyph and what it is, then says the one that outlives it keeps running in a sentence, counts what it ends on its button and has Cancel in focus', () => {
     renderDialog({
@@ -178,9 +178,9 @@ describe('ConfirmSessionDialog closing a parent', () => {
     const dialog = screen.getByRole('alertdialog')
     const ending = dialog.querySelector('[data-confirm-children="ends"]')!
     expect([...ending.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
-      'reviewerreviewer · main',
-      'workerworker · agent/worker',
-      'testscommand · pnpm test'
+      'reviewerreviewer main',
+      'workerworker agent/worker',
+      'testscommand pnpm test'
     ])
     // The dot of a child that needs you is warn; a command wears the terminal glyph.
     expect(ending.querySelector('[data-confirm-child="2"] [data-child-dot="waiting"] [data-state-mark="waiting"]')).not.toBeNull()
@@ -199,22 +199,22 @@ describe('ConfirmSessionDialog closing a parent', () => {
     expect(dialog.querySelectorAll('li')).toHaveLength(3)
   })
 
-  it('S27: a command child is listed with its terminal glyph and, at the right in mono, command · its command line, cut with an ellipsis and whole in its title', () => {
-    const meta = 'command · pnpm test --filter @floti/ui -- --reporter verbose --coverage --run packages/ui/src/components'
+  it('S27: a command child is listed with its terminal glyph and, at the right in mono, its command line, cut with an ellipsis and whole in its title', () => {
+    const line = 'pnpm test --filter @floti/ui -- --reporter verbose --coverage --run packages/ui/src/components'
     renderDialog({
       sessionNames: ['api-refactor', 'tests'],
       confirmLabel: 'End 2 sessions',
-      ends: [{ id: 4, name: 'tests', mark: { glyph: 'command', state: 'running' }, meta }]
+      ends: [{ id: 4, name: 'tests', mark: { glyph: 'command', state: 'running' }, facts: ['command', line] }]
     })
     const row = document.querySelector('[data-confirm-child="4"]')!
     expect(row.querySelector('[data-child-command="running"]')?.className).toContain('text-success')
-    const cell = row.querySelector<HTMLElement>('[data-confirm-child-meta]')!
-    expect(cell.textContent).toBe(meta)
-    expect(cell.title).toBe(meta)
+    const cell = row.querySelector<HTMLElement>('[title^="command, "]')!
+    expect(cell.textContent).toBe(`command ${line}`)
+    expect(cell.title).toBe(`command, ${line}`)
     // Mono, at the right, and free to shrink so the ellipsis can take the overflow.
     expect(cell.className).toContain('font-mono')
     expect(cell.className).toContain('ml-auto')
-    expect(cell.className).toContain('truncate')
+    expect(cell.querySelector('[data-fact]:last-child .truncate')?.textContent).toBe(line)
     expect(cell.className).toContain('min-w-0')
     expect(cell.className).not.toContain('shrink-0')
     expect(screen.getByRole('button', { name: 'End 2 sessions' })).toBeTruthy()
@@ -252,8 +252,8 @@ describe('ConfirmSessionDialog: the design’s layout', () => {
     renderDialog({
       sessionNames: ['api-refactor', 'tests'],
       confirmLabel: 'End 2 sessions',
-      ends: [{ id: 4, name: 'tests', mark: { glyph: 'command', state: 'running' }, meta: 'command · pnpm test' }],
-      outlives: [{ id: 5, name: 'watcher', mark: { glyph: 'dot', state: 'idle' }, meta: 'worker · main' }]
+      ends: [{ id: 4, name: 'tests', mark: { glyph: 'command', state: 'running' }, facts: ['command', 'pnpm test'] }],
+      outlives: [{ id: 5, name: 'watcher', mark: { glyph: 'dot', state: 'idle' }, facts: ['worker', 'main'] }]
     })
     const dialog = screen.getByRole('alertdialog')
     const column = dialog.firstElementChild as HTMLElement

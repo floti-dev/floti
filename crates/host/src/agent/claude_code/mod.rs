@@ -28,6 +28,7 @@ mod overlay;
 mod prompts;
 mod sign_in;
 mod status;
+mod window;
 
 #[cfg(test)]
 mod tests;
@@ -39,9 +40,10 @@ use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use floti_protocol::channels::common::PermissionMode;
-use floti_protocol::channels::sessions::{EffortLevel, SessionActivity};
+use floti_protocol::channels::sessions::{ContextUse, EffortLevel, ModelUse, SessionActivity};
 use floti_protocol::channels::workspace::ConfigFile;
 use floti_protocol::{BackendId, Knowable, WorkspacePart, WorkspaceSupport};
+use serde_json::Value;
 
 use super::kept_version::KeptVersion;
 use super::rules::{Kind, Rule};
@@ -56,7 +58,9 @@ use super::{
     TestedVersions, ToolRule, ToolSupport, Transcript, Version, VersionCheck,
 };
 use crate::agent::commands::AgentCommands;
-use crate::agent::live::{LiveConversations, RecordReader};
+use crate::agent::launch_folder::read_context;
+use crate::agent::live::{LaunchedWith, LiveConversations, RecordReader};
+use crate::agent_config::settings_files;
 use crate::platform::command_shell::ShellFamily;
 use crate::platform::folders::UserEnv;
 use crate::platform::launcher::{self, FileIdentity, Program, ProgramLauncher};
@@ -1027,6 +1031,21 @@ impl Permissions for ClaudeCodeBackend {
     }
 }
 
+/// The settings files a session in `cwd` reads, the one that decides first.
+/// One that is not JSON is passed over, as Claude Code does; `None` where one
+/// is there and cannot be read, whose settings are not known.
+fn settings_values(cwd: &Path, config_dir: &Path) -> Option<Vec<Value>> {
+    let mut values = Vec::new();
+    for (_, file) in settings_files(cwd, config_dir) {
+        match std::fs::read(&file) {
+            Ok(text) => values.extend(serde_json::from_slice(&text)),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return None,
+        }
+    }
+    Some(values)
+}
+
 impl LiveConversations for ClaudeCodeBackend {
     fn root(&self) -> PathBuf {
         history::projects_dir(&self.settings.config_dir)
@@ -1038,6 +1057,34 @@ impl LiveConversations for ClaudeCodeBackend {
 
     fn reader(&self, _conversation_id: &str) -> Box<dyn RecordReader> {
         Box::<live::Reader>::default()
+    }
+
+    fn counted(&self, using: ModelUse, version: Option<&str>, launched: &LaunchedWith) -> ModelUse {
+        let ModelUse {
+            model: Some(model),
+            context: Some(context),
+        } = &using
+        else {
+            return using;
+        };
+        let told = launched.folder.as_deref().and_then(read_context);
+        let window = settings_values(&launched.cwd, &self.settings.config_dir).and_then(|files| {
+            let from = window::Sources {
+                told: told.as_ref(),
+                env: &|name| std::env::var(name).ok(),
+                argv: &launched.argv,
+                settings: &files,
+            };
+            window::counted_against(model, context.window, version, &from)
+        });
+        ModelUse {
+            context: Some(ContextUse {
+                // One that holds more is not of that size.
+                window: window.filter(|window| context.tokens <= *window),
+                ..*context
+            }),
+            ..using
+        }
     }
 }
 

@@ -2,6 +2,7 @@ import { Fragment, useRef, useState, type JSX, type KeyboardEvent, type ReactNod
 import type { PaneEdge } from '@floti/core/types'
 import { cn } from '../../lib/cn'
 import { Button } from '../Button'
+import { Facts } from '../Facts'
 import { IconButton } from '../IconButton'
 import { BackIcon, CaretIcon, CloseIcon, ExternalIcon, ForwardIcon, GripIcon, MaximizeIcon, MoreIcon, PinIcon, SplitIcon, UnmaximizeIcon } from '../icons'
 import { Menu, type MenuEntry } from '../Menu'
@@ -125,7 +126,7 @@ function Header(props: HeaderProps): JSX.Element {
   const { subject, focused = false, alone = false, actions = [], onKeep, onBeside, onZoom, zoomed = false, onFloat, onReturn } = props
   const { modes, trail, tabs, menu: own, onRename, onClose, onMove, onDraggingTab, onFloatTab, drag, ghost } = props
   const inWindow = onReturn !== undefined
-  const { name, icon, state, owner, facts, isPublic = false } = subject
+  const { name, icon, state, owner, facts, details, isPublic = false } = subject
   const [menu, setMenu] = useState<{ of: OpenMenu; at: DOMRect } | null>(null)
   const [isRenaming, setIsRenaming] = useState(false)
   const ownRef = useRef<HTMLButtonElement>(null)
@@ -139,7 +140,11 @@ function Header(props: HeaderProps): JSX.Element {
   }
 
   const spoken = state === undefined ? null : spokenState(state)
-  const line = saidOnce(name, [spoken, owner, ...facts].filter((part) => part !== null)).join(' · ')
+  const known = (parts: readonly (string | null)[]): string[] => saidOnce(name, parts.filter((part) => part !== null))
+  // A session's header is its name and state. The rest is under the pointer.
+  const line = known(details === undefined ? [spoken, owner, ...facts] : [spoken, ...facts])
+  const about = details === undefined ? [] : known([owner, ...details])
+  const title = about.length === 0 ? name : `${name}\n${about.join(', ')}`
   const does = {
     keep: { label: 'Keep', run: onKeep, icon: <PinIcon width={14} height={14} /> },
     beside: { label: 'Open beside', run: onBeside, icon: <SplitIcon width={14} height={14} /> },
@@ -253,7 +258,7 @@ function Header(props: HeaderProps): JSX.Element {
           <span className={cn('mr-2.5 ml-1.5 hidden shrink-0 @[190px]:block', focused && 'text-fg')}>
             <PanelIconView icon={icon} />
           </span>
-          <div className="min-w-0 @max-[190px]:pl-1.5">
+          <div title={details === undefined ? undefined : title} className={cn('min-w-0 @max-[190px]:pl-1.5', details !== undefined && 'flex items-center gap-2.5')}>
             {isRenaming && onRename !== undefined ? (
               <RenameField
                 what="session"
@@ -264,12 +269,12 @@ function Header(props: HeaderProps): JSX.Element {
                 }}
               />
             ) : (
-              <h2 title={name} onDoubleClick={onRename && (() => setIsRenaming(true))} className="truncate text-heading text-fg">
+              <h2 title={title} onDoubleClick={onRename && (() => setIsRenaming(true))} className="truncate text-heading text-fg">
                 {name}
               </h2>
             )}
-            {(line !== '' || state !== undefined || isPublic) && (
-              <p title={isPublic ? `Public · ${line}` : line} className="flex min-w-0 items-center gap-1.5 overflow-hidden text-secondary">
+            {(line.length > 0 || state !== undefined || isPublic) && (
+              <p className="flex min-w-0 items-center gap-1.5 overflow-hidden text-secondary">
                 {state !== undefined && <StateMark state={state} size={11} />}
                 {state !== undefined && spoken === null && <span className="sr-only">{stateWord(state)}</span>}
                 {isPublic && (
@@ -277,7 +282,7 @@ function Header(props: HeaderProps): JSX.Element {
                     Public
                   </span>
                 )}
-                <span className="truncate">{line}</span>
+                <Facts facts={line} title={details === undefined ? undefined : title} />
               </p>
             )}
           </div>

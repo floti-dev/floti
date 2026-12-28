@@ -37,6 +37,7 @@ function open(more: Partial<Parameters<typeof useSessionChat>[0]> = {}) {
     host: 'local',
     session: session(),
     agent: { backend: 'claude-code', name: 'Claude Code' },
+    project: 'cove',
     activity: activity(),
     since: 1,
     artifacts: null,
@@ -67,6 +68,17 @@ it('follows the conversation and the queue, and sends what is written', async ()
   await turn()
   expect(connection.payloads('session:enqueue')).toEqual([expect.objectContaining({ hostSessionId: 7, text: 'Then the export' })])
   expect(result.current.outbox).toMatchObject({ draft: '', sends: 1, items: [{ text: 'Then the export' }] })
+})
+
+it('says the model, the project, the branch and the context, as each changes', async () => {
+  const { result } = open({ session: session({ branch: 'main' }) })
+  await turn()
+  expect(result.current.facts).toEqual({ model: null, project: 'cove', branch: 'main', context: null })
+  const using = { model: 'claude-opus-5-6', context: { tokens: 620_000, window: 1_000_000 } }
+  act(() => connection.snapshot('session:conversation', { state: 'ready', conversationId: 'c', hasEarlier: false, blocks: [], using }))
+  expect(result.current.facts).toEqual({ model: 'Opus 5.6', project: 'cove', branch: 'main', context: { says: 'Context 62%', tone: 'quiet' } })
+  act(() => connection.push('session:conversation', { event: 'append', blocks: [], using: { model: 'other', context: { tokens: 84_000 } } }))
+  expect(result.current.facts).toMatchObject({ model: 'other', context: { says: 'Context 84k' } })
 })
 
 it('keeps the draft and the place read to while the terminal is on show', async () => {

@@ -4,6 +4,7 @@ import type {
   ConversationPage,
   ConversationSnapshot,
   EarlierWork,
+  ModelUse,
   PromptAnswer,
   SessionPrompt
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
@@ -12,6 +13,7 @@ import { parse, unitsOf } from './markdown'
 import { Reveal, type Revealing } from './reveal'
 import { type Answered, answerKey, isInRun, type Row, rowsOf } from './rows'
 import { Cell } from './store'
+import { sameUse } from './using'
 import { type ConversationWork, hasChanged, NO_WORK, sameWork, workOf } from './work'
 
 /** How many more blocks are drawn at a time. */
@@ -50,6 +52,7 @@ export class Conversation implements ChannelListener<'session:conversation'> {
   readonly #ports: ConversationPorts
   readonly #view = new Cell<ConversationView>({ phase: 'loading', rows: [], earlier: 'none' })
   readonly #work = new Cell<ConversationWork>(NO_WORK)
+  readonly #using = new Cell<ModelUse | null>(null)
   readonly #reveal: Reveal
   #motion = true
   #phase: ConversationView['phase'] = 'loading'
@@ -90,6 +93,11 @@ export class Conversation implements ChannelListener<'session:conversation'> {
     return this.#work
   }
 
+  /** The model that answers and how full its context is, or null where nothing says. */
+  get using(): Store<ModelUse | null> {
+    return this.#using
+  }
+
   /** The agent's own id for it, or null while there is none or it is not known. It changes only with the view. */
   get id(): string | null {
     return this.#conversationId
@@ -124,7 +132,9 @@ export class Conversation implements ChannelListener<'session:conversation'> {
   event(event: ConversationEvent): void {
     switch (event.event) {
       case 'append':
-        this.#append(event.blocks)
+        if (event.using !== undefined) this.#use(event.using)
+        // One that brings no block says only what changed beside them.
+        if (event.blocks.length > 0) this.#append(event.blocks)
         return
       case 'update':
         this.#update(event.block)
@@ -202,7 +212,7 @@ export class Conversation implements ChannelListener<'session:conversation'> {
   }
 
   /** The whole state, shown at once, with what was read from before it kept. */
-  #take({ state, conversationId, blocks, hasEarlier, before }: ConversationSnapshot): void {
+  #take({ state, conversationId, blocks, hasEarlier, before, using }: ConversationSnapshot): void {
     const first = blocks[0]
     const joins =
       first && conversationId === this.#conversationId ? this.#blocks.findIndex(({ id }) => id === first.id) : -1
@@ -224,11 +234,16 @@ export class Conversation implements ChannelListener<'session:conversation'> {
     this.#failed = false
     this.#entering.clear()
     this.#before = before ?? null
+    this.#use(using ?? null)
     this.#countedFrom = first?.id ?? null
     this.#wasWhole = !hasEarlier
     this.#late.clear()
     this.#count()
     this.#reveal.finish()
+  }
+
+  #use(using: ModelUse | null): void {
+    if (!sameUse(this.#using.get(), using)) this.#using.set(using)
   }
 
   /** The host counted what is before its snapshot, whatever pages of it are here. */

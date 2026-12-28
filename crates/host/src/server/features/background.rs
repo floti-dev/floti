@@ -156,6 +156,7 @@ mod tests {
             backend: Some(backend()),
             conversation: Some("one".into()),
             runs_since,
+            launched: Default::default(),
         }
     }
 

@@ -5,6 +5,7 @@ import { Button } from '../Button'
 import { EmptyState } from '../EmptyState'
 import { BehindIcon, ConsoleIcon, ResumeIcon } from '../icons'
 import { ChatContext, HoldContext, useChatWorld, type ChatWorld } from './context'
+import { FactsLine } from './FactsLine'
 import { Going, StatusLine } from './Foot'
 import { MessageBox } from './MessageBox'
 import { Asks, Request } from './Request'
@@ -101,7 +102,7 @@ export function Chat(props: ChatProps): JSX.Element {
               )}
             </div>
           )}
-          <div className={cn('shrink-0 px-4 pb-4', side !== undefined && !beside && hasSide && 'bg-canvas pt-2')}>
+          <div className={cn('shrink-0 px-4 pb-3', side !== undefined && !beside && hasSide && 'bg-canvas pt-2')}>
             <div className={cn(beside ? COLUMN : BOX, 'flex flex-col gap-2')}>
               {side !== undefined && !beside && (
                 <>
@@ -130,6 +131,7 @@ export function Chat(props: ChatProps): JSX.Element {
               ) : (
                 <Ended {...ended} main={main && !asking} />
               )}
+              <FactsLine facts={props.facts} />
             </div>
           </div>
         </div>

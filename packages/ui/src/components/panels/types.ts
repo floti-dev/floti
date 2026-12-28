@@ -28,6 +28,8 @@ export interface PanelSubject {
   owner: string | null
   /** What is said after the owner: its program and project, or what it is ("Child session", "Artifact"). */
   facts: readonly string[]
+  /** A session's own: what runs in it and where. Its header has its name and state alone, and says these and its owner under the pointer. */
+  details?: readonly string[] | undefined
   /** An artifact anybody who has its link can open. */
   isPublic?: boolean | undefined
 }

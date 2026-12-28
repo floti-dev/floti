@@ -41,12 +41,14 @@ use std::time::{Duration, Instant, SystemTime};
 
 use floti_protocol::channels::sessions::{
     BlockBody, CONVERSATION_BLOCKS, ConversationBlock, ConversationPage, ConversationSnapshot,
-    DiffHunk, EarlierWork, EditChange, FileEdit, ToolState,
+    DiffHunk, EarlierWork, EditChange, FileEdit, ModelUse, ToolState,
 };
 
 use crate::agent::AgentBackend;
 use crate::agent::codex::lines::{self, Encoding};
-use crate::agent::live::{Background, BlockChange, LineAt, LiveConversations, RecordReader};
+use crate::agent::live::{
+    Background, BlockChange, LaunchedWith, LineAt, LiveConversations, RecordReader,
+};
 use crate::agent::pictures::PictureAt;
 use crate::{Error, Result};
 
@@ -387,6 +389,25 @@ impl Tail {
     /// `None` where it does not say.
     pub fn background(&self) -> Option<Vec<Background>> {
         self.place.as_ref()?.reader.background()
+    }
+
+    /// The model the record says the conversation is on and how full its
+    /// context is, as far as it was read.
+    pub fn using(&self) -> ModelUse {
+        self.place
+            .as_ref()
+            .map(|place| place.reader.using())
+            .unwrap_or_default()
+    }
+
+    /// [`using`](Self::using) with the size the agent counts the context
+    /// against in the session `launched`.
+    pub fn counted(&self, launched: &LaunchedWith) -> ModelUse {
+        let using = self.using();
+        match (&self.place, self.backend.live_conversations()) {
+            (Some(place), Some(source)) => source.counted(using, place.reader.version(), launched),
+            _ => using,
+        }
     }
 
     /// Where picture `index` of block `block` is, and the record it is in or

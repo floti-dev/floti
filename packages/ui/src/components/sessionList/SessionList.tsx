@@ -3,6 +3,7 @@ import { cn } from '../../lib/cn'
 import { SESSION_STATE_LABEL, commandTone } from '../../lib/sessionstate'
 import { AgentTag } from '../AgentTag'
 import { Button } from '../Button'
+import { Facts } from '../Facts'
 import { IconButton } from '../IconButton'
 import { agentCliName, BackendIcon, ChildIcon, CloseIcon, CommandChildIcon, HistoryIcon, TerminalIcon } from '../icons'
 import { LimitNotice } from '../LimitNotice'
@@ -195,9 +196,9 @@ function Row({ session, onOpen, onOpenBeside, drag }: RowProps): JSX.Element {
   const { host, id, name, apart, project, computer, kind, backend, state, note, hint, role, parent, outside, away, shown, isPublic = false, beside = [] } = session
   const card = useBesideCard({ name, beside, onPick: (panel) => onOpenBeside(host, id, panel) })
   const needsYou = state === 'waiting' || session.asks.length > 0
-  const place = [parent === undefined ? null : `from ${parent}`, project, computer].filter(Boolean).join(' · ')
+  const place = [parent === undefined ? null : `from ${parent}`, project, computer, session.openedBy].filter((part) => part !== null && part !== undefined && part !== '')
   const spoken = needsYou ? 'needs you' : note !== '' ? note : kind === 'panel' ? null : state === null ? 'state unknown' : SESSION_STATE_LABEL[state]
-  const label = [name, apart, spoken, role === undefined ? null : `started as ${role}`, isPublic ? 'has a public artifact' : null, beside.length > 0 ? `${String(beside.length)} open beside it` : null, place, backend === null ? null : agentCliName(backend)]
+  const label = [name, apart, spoken, role === undefined ? null : `started as ${role}`, isPublic ? 'has a public artifact' : null, beside.length > 0 ? `${String(beside.length)} open beside it` : null, ...place, backend === null ? null : agentCliName(backend)]
   return (
     <>
       <button
@@ -222,9 +223,9 @@ function Row({ session, onOpen, onOpenBeside, drag }: RowProps): JSX.Element {
               <span className={cn('min-w-0 truncate', outside ? 'text-fg-muted' : 'text-fg')}>{name}</span>
               {role !== undefined && <AgentTag name={role} className="max-w-[72px] min-w-0 shrink" />}
             </span>
-            {place !== '' && (
+            {place.length > 0 && (
               <span className="flex h-line min-w-0 flex-1 basis-10 items-center">
-                <span className="truncate text-meta text-fg-subtle">{place}</span>
+                <Facts facts={place} title={hint} className="gap-x-2 text-meta text-fg-subtle" />
               </span>
             )}
           </span>

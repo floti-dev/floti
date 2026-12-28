@@ -1,6 +1,7 @@
 import { memo } from 'react'
 import { Keyboard, Platform, Pressable, Vibration, View } from 'react-native'
 import { TAP } from '../components/SessionRow'
+import { Facts } from '../components/Facts'
 import { Icon } from '../components/Icon'
 import { glyphTone } from '../components/Marks'
 import { Text } from '../components/Text'
@@ -54,9 +55,7 @@ export const TerminalRow = memo(function TerminalRow({ row: { host, terminal, li
         <Text size="strong" numberOfLines={1}>
           {name}
         </Text>
-        <Text size="small" tone="fgMuted" numberOfLines={1}>
-          {namesHost ? `${folder} · ${host.name}` : folder}
-        </Text>
+        <Facts size="small" facts={[folder, namesHost ? host.name : null]} />
         {detail !== null && (
           <Text size="small" tone={reported?.state === 'error' ? 'danger' : 'fg'} numberOfLines={2}>
             {detail}

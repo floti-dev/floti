@@ -31,6 +31,7 @@
 //! typing of the recipient's messages, so a text is either never typed or
 //! was typed whole. The pictures of one taken back are removed.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use floti_protocol::Bytes;
@@ -43,6 +44,7 @@ use tokio::sync::watch;
 use super::pictures::{self, Sent};
 use super::queue::{self, FromClient, Hold, Outcome, Queued};
 use super::send::NO_STOP_KEY;
+use crate::agent::live::LaunchedWith;
 use crate::agent::transcript::parse_instant;
 use crate::agent::{AgentBackend, AgentInput, hex};
 use crate::server::hosted::{Hosted, session_id};
@@ -72,6 +74,8 @@ pub(crate) struct ConversationSource {
     /// When its program started, in epoch milliseconds, while it runs. A
     /// session outlives its host, and this with it.
     pub runs_since: Option<u64>,
+    /// What it was started with.
+    pub launched: LaunchedWith,
 }
 
 impl Hosted {
@@ -101,6 +105,14 @@ impl Hosted {
             runs_since: (record.status == SessionStatus::Running)
                 .then(|| parse_instant(&record.started_at))
                 .flatten(),
+            launched: LaunchedWith {
+                cwd: record.cwd.into(),
+                argv: record.argv,
+                folder: self
+                    .sessions
+                    .get(id)
+                    .and_then(|session| session.launch_folder().map(Path::to_path_buf)),
+            },
         })
     }
 

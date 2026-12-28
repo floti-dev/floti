@@ -331,7 +331,7 @@ export function SideLine({ sections, holds, acts }: SideLineProps): JSX.Element 
   return (
     <div data-chat-line className="flex min-w-0 flex-col">
       {open !== null && (
-        <section id={body} aria-label={titleOf(open, holds)} className="max-h-[40cqh] overflow-y-auto pb-1.5">
+        <section id={body} aria-label={titleOf(open, holds)} className="-mx-1.5 max-h-[40cqh] overflow-y-auto px-1.5 pb-1.5">
           <SideList kind={open} holds={holds} acts={acts} />
         </section>
       )}

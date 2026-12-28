@@ -24,7 +24,7 @@ export function LinkPage({ runtime, panel, panels, goTo, showing }: LinkPageProp
   return (
     <>
       <Pinned style={styles.head}>
-        <PageHeader title={nameOf(panel)} detail={placeOf(panel)} />
+        <PageHeader title={nameOf(panel)} facts={placeOf(panel)} />
       </Pinned>
       <View style={styles.body}>
         <Empty

@@ -43,8 +43,8 @@ const titles = (): (string | null)[] =>
 it('shows the newest first, in another order when one is picked, and opens the one clicked', async () => {
   const { user, onOpen } = setup()
   expect(titles()).toEqual(['b', 'a', 'c'])
-  expect(screen.getByText('Codex · CI cache', { selector: '[data-artifact="a"] *' })).toBeTruthy()
-  expect(screen.getByText('Codex · build-box')).toBeTruthy()
+  expect(screen.getAllByTitle('Codex, CI cache')).not.toHaveLength(0)
+  expect(screen.getByTitle('Codex, build-box')).toBeTruthy()
   await user.click(screen.getByRole('button', { name: 'Newest first' }))
   await user.click(screen.getByRole('option', { name: 'Oldest first' }))
   expect(titles()).toEqual(['c', 'a', 'b'])

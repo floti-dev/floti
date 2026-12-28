@@ -45,9 +45,7 @@ export function ArtifactVersionsSheet({ navigation, route }: PageProps<'Artifact
           options={versions.map(({ number, backend, sessionTitle, madeAt }) => ({
             value: number,
             name: `Version ${number}`,
-            detail: [names?.find(({ id }) => id === backend)?.name ?? backend, sessionTitle, agoOf(Date.parse(madeAt) + ahead, now)]
-              .filter(Boolean)
-              .join(' · '),
+            facts: [names?.find(({ id }) => id === backend)?.name ?? backend, sessionTitle, agoOf(Date.parse(madeAt) + ahead, now)],
             backend
           }))}
           chosen={shown}

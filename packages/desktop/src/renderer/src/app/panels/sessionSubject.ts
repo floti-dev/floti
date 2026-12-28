@@ -41,7 +41,7 @@ function stateOf(record: SessionRecord, state: SessionState): PanelState {
   return isCommandChild(record) ? commandState(record, state) : state
 }
 
-/** A session as its panel's header says it: whose it is, or what runs in it and where. */
+/** A session as its panel's header says it: its name and state, and under the pointer whose it is, or what runs in it and where. */
 export function sessionSubject(record: SessionRecord, now: SessionNow, { name, project, host }: SessionPlace): PanelSubject {
   const isCommand = isCommandChild(record)
   const owner = isChild(record) ? (record.parentName ?? null) : null
@@ -55,7 +55,8 @@ export function sessionSubject(record: SessionRecord, now: SessionNow, { name, p
     // At rest its header says nothing of it, as the list does.
     state,
     owner,
-    facts: [...(now.message === null ? [] : [now.message]), ...what, host].filter((fact): fact is string => fact !== null && fact !== undefined && fact !== '')
+    facts: now.message === null ? [] : [now.message],
+    details: [...what, host].filter((fact): fact is string => fact !== null && fact !== undefined && fact !== '')
   }
 }
 
@@ -95,5 +96,6 @@ export const lostSubject = ({ name }: Pick<RestorableSession, 'name'>, project: 
   icon: { kind: 'session', backend: null },
   state: 'lost',
   owner: null,
-  facts: [project]
+  facts: [],
+  details: [project]
 })

@@ -1,4 +1,5 @@
 import type { JSX, ReactNode } from 'react'
+import { Facts } from '../Facts'
 import { IconButton } from '../IconButton'
 import { CloseIcon } from '../icons'
 import { saidOnce } from './panelState'
@@ -15,7 +16,6 @@ export interface PageHeaderProps {
 
 /** The header of a page over the panels: what it is, and the way back to them. */
 export function PageHeader({ name, icon, facts, onClose }: PageHeaderProps): JSX.Element {
-  const line = saidOnce(name, facts).join(' · ')
   return (
     <header
       data-page-header
@@ -26,11 +26,7 @@ export function PageHeader({ name, icon, facts, onClose }: PageHeaderProps): JSX
         <h1 title={name} className="truncate text-heading text-fg">
           {name}
         </h1>
-        {line !== '' && (
-          <p title={line} className="truncate text-secondary">
-            {line}
-          </p>
-        )}
+        <Facts facts={saidOnce(name, facts)} className="text-secondary" />
       </div>
       <IconButton label={`Close ${name}`} title="Close" size="sm" onClick={onClose}>
         <CloseIcon width={14} height={14} />

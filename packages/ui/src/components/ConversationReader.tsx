@@ -10,6 +10,7 @@ import { formatMoment } from '../lib/time'
 import { AgentTag } from './AgentTag'
 import { buttonClass } from './Button'
 import { ICON_BUTTON } from '../lib/page'
+import { Facts } from './Facts'
 import { agentCliName, FolderIcon, PencilIcon, ResumeIcon, SearchIcon } from './icons'
 
 /**
@@ -102,7 +103,7 @@ export function readAsTurns(messages: readonly ArchiveMessage[]): Turn[] {
   return turns
 }
 
-/** `Read ×3 · Bash`: consecutive repeats counted rather than listed. */
+/** `Read ×3, Bash`: consecutive repeats counted rather than listed. */
 export function summariseTools(names: readonly string[]): string {
   const runs: { name: string; n: number }[] = []
   for (const name of names) {
@@ -110,7 +111,7 @@ export function summariseTools(names: readonly string[]): string {
     if (last?.name === name) last.n++
     else runs.push({ name, n: 1 })
   }
-  return runs.map((run) => (run.n === 1 ? run.name : `${run.name} ×${String(run.n)}`)).join(' · ')
+  return runs.map((run) => (run.n === 1 ? run.name : `${run.name} ×${String(run.n)}`)).join(', ')
 }
 
 function matchesQuery(text: string, words: readonly string[]): boolean {
@@ -158,10 +159,7 @@ export function ConversationReader(props: ConversationReaderProps): JSX.Element 
   }
 
   const facts = (
-    <span className="min-w-0 truncate font-mono text-[11.5px] text-fg-subtle">
-      <span className="text-fg-muted">{props.project}</span>
-      {props.facts.map((fact) => ` · ${fact}`).join('')}
-    </span>
+    <Facts facts={[props.project, ...props.facts]} className="font-mono text-[11.5px] text-fg-subtle [&>:first-child]:text-fg-muted" />
   )
 
   return (
@@ -474,9 +472,7 @@ function Turn({
         current && words.length === 0 && 'bg-chosen'
       )}
     >
-      <div className="mb-0.5 text-meta text-fg-subtle" title={formatMoment(at)}>
-        {mine ? 'You' : (speaker ?? 'Agent')} · {clock(at)}
-      </div>
+      <Facts facts={[mine ? 'You' : (speaker ?? 'Agent'), clock(at)]} title={formatMoment(at)} className="mb-0.5 gap-x-2 text-meta text-fg-subtle" />
       <div className="text-body leading-[1.55] break-words whitespace-pre-wrap text-fg select-text">
         {words.length === 0
           ? text

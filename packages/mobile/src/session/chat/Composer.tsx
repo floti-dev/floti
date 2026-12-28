@@ -4,11 +4,13 @@ import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller
 import Animated, { Easing, FadeInDown, FadeOutDown, useAnimatedStyle } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type {
+  ModelUse,
   PromptAnswer,
   SessionPrompt
 } from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { waitsOnLine } from '../../../../core/src/attention/waits'
 import { Button } from '../../components/Button'
+import { Facts } from '../../components/Facts'
 import { OnSheet } from '../../components/ground'
 import { Icon } from '../../components/Icon'
 import { IconButton } from '../../components/IconButton'
@@ -28,6 +30,7 @@ import { type Command, commandIn, commandTyped, matching, readCommands } from '.
 import type { Outbox } from '../../../../core/src/chat/outbox'
 import { PromptCard } from './PromptCard'
 import { offersStop, Stop } from '../../../../core/src/chat/stop'
+import { contextFacts, modelName } from '../../../../core/src/chat/using'
 
 interface ComposerProps {
   host: HostRuntime
@@ -40,6 +43,8 @@ interface ComposerProps {
   outbox: Outbox
   /** Whether a message to the session can have pictures. */
   takesPictures: boolean
+  /** The model that answers in it and how full its context is, or null where nothing says. */
+  using: ModelUse | null
   /** Whether what the session is doing is known as it is now, and it can be written to. */
   live: boolean
   /** Whether the user is looking at it, with no page over it. */
@@ -54,7 +59,7 @@ interface ComposerProps {
 }
 
 /** Where the user writes to the session, over the keyboard, with what the agent asks above it. */
-export function Composer({ host, sessionId, session, name, agent, outbox, takesPictures, live, showing, strip, onTerminal, onAnswered, onClose }: ComposerProps) {
+export function Composer({ host, sessionId, session, name, agent, outbox, takesPictures, using, live, showing, strip, onTerminal, onAnswered, onClose }: ComposerProps) {
   const styles = useStyles()
   const navigation = useAppNavigation()
   const to = name === null ? 'Message' : `Message ${name}`
@@ -190,10 +195,29 @@ export function Composer({ host, sessionId, session, name, agent, outbox, takesP
             {/* While the agent asks, the answer is the one main action. */}
             <Send ready={canSend} main={card === null} onPress={send} />
           </View>
+          {!onClose && <Using using={using} />}
         </Dimmed>
         <OverKeyboard />
       </View>
     </OnSheet>
+  )
+}
+
+/** Which model answers, and how full its context is. */
+function Using({ using }: { using: ModelUse | null }) {
+  const styles = useStyles()
+  const context = contextFacts(using)
+  const model = using?.model
+  if (model === undefined && context === null) return null
+  return (
+    <View style={styles.using}>
+      <Facts facts={[model && modelName(model)]} />
+      {context !== null && (
+        <Text size="meta" tone={context.tone === 'quiet' ? 'fgMuted' : context.tone} style={styles.context}>
+          {context.says}
+        </Text>
+      )}
+    </View>
   )
 }
 
@@ -376,6 +400,8 @@ const useStyles = makeStyles(({ colors, fills }) => ({
   mainPressed: { backgroundColor: fills.mainPressed },
   plain: { backgroundColor: fills.plain },
   plainPressed: { backgroundColor: fills.pressed },
+  using: { flexDirection: 'row', gap: space.md, paddingHorizontal: space.xs },
+  context: { marginLeft: 'auto', fontVariant: ['tabular-nums'] },
   asks: { flexDirection: 'row', alignItems: 'center', gap: control.leadGap, paddingLeft: space.xs },
   lead: { width: control.lead, alignItems: 'center' },
   asksText: { flex: 1, minWidth: 0 },

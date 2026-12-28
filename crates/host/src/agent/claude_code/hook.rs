@@ -28,15 +28,19 @@
 //!
 //! Every event also carries `permission_mode`, the mode Claude Code runs in
 //! (`default` for Manual), by which the hook fails closed when the launch's
-//! rules cannot be read.
+//! rules cannot be read. From 2.1.345 on, most also carry `model` and
+//! `context_window.context_window_size`, that model's window, but not the size
+//! it compacts at ([`super::window`]).
 
 use floti_protocol::channels::common::PermissionMode;
 use floti_protocol::channels::sessions::{EditChange, FileEdit, PromptAction};
 use serde_json::Value;
 
+use super::window::told_by;
 use crate::agent::edits;
 use crate::agent::hook::request::{PromptPoint, PromptRequest, call_of};
 use crate::agent::hook::{Answer, Event, EventFormat, NotUnderstood, Point, Reply, ToolCall};
+use crate::agent::launch_folder::ContextTold;
 use crate::agent::live::{one_line, tool_subject};
 use crate::agent::rules::{Action, Shell, WebAction};
 use crate::session::BlockedKind;
@@ -174,6 +178,10 @@ impl EventFormat for ClaudeCodeFormat {
             "PostToolUse" | "PostToolUseFailure" => Some(PromptPoint::Finished { call }),
             _ => None,
         }
+    }
+
+    fn context(&self, input: &[u8], env: &dyn Fn(&str) -> Option<String>) -> Option<ContextTold> {
+        told_by(&serde_json::from_slice(input).ok()?, env)
     }
 
     fn mode_named(&self, input: &[u8]) -> Option<PermissionMode> {

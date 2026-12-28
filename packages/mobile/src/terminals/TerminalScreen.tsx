@@ -77,21 +77,13 @@ export function PlainTerminal({ runtime, host, state, asked: { terminalId: id, s
   const [screen, setScreen] = useState<Held | null>(null)
   const live = standing === 'open' || standing === 'opening'
   const reported = now && standing === 'open' ? reportedIn(now) : null
-  const place = [terminal && folderName(terminal.folder), host.name].filter(Boolean).join(' · ')
+  const place = [...(terminal ? [folderName(terminal.folder)] : []), host.name]
   return (
     <>
       <Pinned style={styles.head}>
       <PageHeader
         title={terminal ? terminalName(terminal) : 'Terminal'}
-        detail={
-          reported ? (
-            <ReportedPlace state={reported.state} says={reported.says}>
-              {place}
-            </ReportedPlace>
-          ) : (
-            place
-          )
-        }
+        {...(reported ? { detail: <ReportedPlace state={reported.state} says={reported.says} facts={place} /> } : { facts: place })}
       >
         {terminal && standing !== 'closed' && <MenuButton hostId={host.id} terminalId={id} startedAtMs={terminal.startedAtMs} />}
       </PageHeader>

@@ -294,9 +294,9 @@ export const kindOf = (panel: Panel): string =>
   panel.kind !== 'session' ? KINDS[panel.kind] : isCommand(panel) ? 'Command' : panel.parent === null ? 'Session' : 'Child session'
 
 /** What a page under a session is, for its header: whose, and what kind. */
-export function placeOf(panel: Panel): string | null {
-  if (panel.kind !== 'session') return [panel.maker && calledOf(panel.maker), kindOf(panel)].filter(Boolean).join(' · ')
-  return panel.parent === null ? null : `${calledOf(panel.parent)} · ${kindOf(panel)}`
+export function placeOf(panel: Panel): readonly string[] | null {
+  if (panel.kind !== 'session') return [...(panel.maker ? [calledOf(panel.maker)] : []), kindOf(panel)]
+  return panel.parent === null ? null : [calledOf(panel.parent), kindOf(panel)]
 }
 
 /** A line of the unfolded strip: a page, or the finished children of a session folded into one. */

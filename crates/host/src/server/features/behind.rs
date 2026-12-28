@@ -310,6 +310,7 @@ mod tests {
             backend: Some(Arc::new(codex.backend())),
             conversation: Some(id.to_owned()),
             runs_since: Some(1),
+            launched: Default::default(),
         };
         let mut record = Record::new(1);
         assert!(!record.runs(source(), Some(10), 11), "nothing was said yet");

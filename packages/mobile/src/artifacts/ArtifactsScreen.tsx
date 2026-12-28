@@ -2,6 +2,7 @@ import { memo, useCallback, useState } from 'react'
 import { Keyboard, Pressable, SectionList, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Empty } from '../components/Empty'
+import { Facts } from '../components/Facts'
 import { tabFoot } from '../components/foot'
 import { BackendMark, Icon } from '../components/Icon'
 import { HostRing } from '../components/Marks'
@@ -137,13 +138,12 @@ const ArtifactRow = memo(function ArtifactRow({ of, artifact, now, onOpen }: Art
   const { host } = of
   const { id, title, kind, version, backend, sessionTitle, updatedAt, picture } = artifact
   const program = useBackendName(host, backend) ?? backend
-  const by = [program, sessionTitle].filter(Boolean).join(' · ')
   const open = isPublic(useStore(of.shares), id)
   const age = agoOf(Date.parse(updatedAt) + host.ahead(), now)
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[title, open && 'Public', by, age].filter(Boolean).join(', ')}
+      accessibilityLabel={[title, open && 'Public', program, sessionTitle, age].filter(Boolean).join(', ')}
       onPress={() => onOpen(of, artifact)}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
@@ -154,9 +154,7 @@ const ArtifactRow = memo(function ArtifactRow({ of, artifact, now, onOpen }: Art
         </Text>
         <View style={styles.by}>
           <BackendMark backend={backend} size={14} />
-          <Text size="small" tone="fgMuted" numberOfLines={1} style={styles.byText}>
-            {by}
-          </Text>
+          <Facts size="small" facts={[program, sessionTitle]} />
         </View>
         <View style={styles.by}>
           {open && (
@@ -186,6 +184,5 @@ const useStyles = makeStyles(({ fills }) => ({
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: space.xl, paddingVertical: 9 },
   pressed: { backgroundColor: fills.plain },
   text: { flex: 1, minWidth: 0, gap: space.xs },
-  by: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  byText: { flex: 1, minWidth: 0 }
+  by: { flexDirection: 'row', alignItems: 'center', gap: 6 }
 }))

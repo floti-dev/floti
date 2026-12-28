@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { Keyboard, StyleSheet, View } from 'react-native'
 import Animated, { FadeIn } from 'react-native-reanimated'
 import { STATE_TONES, STATE_WORDS, StateDot } from '../components/Marks'
+import { Facts } from '../components/Facts'
 import { ReportedPlace } from '../components/ReportedPlace'
 import { PageHeader } from '../components/PageHeader'
-import { Text } from '../components/Text'
 import { useCrashed, useHostSession, useStore } from '../hosts'
 import { isLive } from '../hosts/home'
 import { PicturesContext } from '../pictures/context'
@@ -89,6 +89,7 @@ export function SessionPage({ runtime, host, state, panel, group, panels, goTo, 
   const navigation = useAppNavigation()
   const conversation = useConversation(runtime, sessionId, kept.conversation, !reduced)
   const { phase, rows } = useStore(conversation.view)
+  const using = useStore(conversation.using)
   const outbox = useOutbox(runtime, sessionId, conversation)
   const { items, sends } = useStore(outbox.view)
   const awaySince = useAwaySince(state)
@@ -132,8 +133,8 @@ export function SessionPage({ runtime, host, state, panel, group, panels, goTo, 
   const name = session === null ? (was?.name ?? null) : nameOf({ ...panel, session })
   const under = placeOf(panel)
   const place = online
-    ? (under ?? [group, isCommand ? 'Command' : backend, host.name].filter(Boolean).join(' · '))
-    : ['Not connected', under ?? host.name].join(' · ')
+    ? (under ?? [group, isCommand ? 'Command' : backend, host.name].filter((fact) => fact !== null))
+    : ['Not connected', ...(under ?? [host.name])]
   const composer = (onClose?: () => void) => (
     <Composer
       host={runtime}
@@ -143,6 +144,7 @@ export function SessionPage({ runtime, host, state, panel, group, panels, goTo, 
       agent={backend ?? ''}
       outbox={outbox}
       takesPictures={takesPictures}
+      using={using}
       live={live && now !== null}
       showing={showing && view === (onClose ? 'terminal' : 'chat')}
       strip={strip}
@@ -177,7 +179,7 @@ export function SessionPage({ runtime, host, state, panel, group, panels, goTo, 
   return (
     <FolderContext value={session?.folder ?? null}>
       <Pinned style={styles.head}>
-        <PageHeader title={name ?? 'Session'} detail={<Place session={live ? (now ?? crashed) : null}>{place}</Place>}>
+        <PageHeader title={name ?? 'Session'} detail={<Place session={live ? (now ?? crashed) : null} facts={place} />}>
           {!isCommand && <ViewSwitch view={view} onChange={look} />}
           <SessionMenuButton hostId={host.id} session={now} />
         </PageHeader>
@@ -257,25 +259,19 @@ export function SessionPage({ runtime, host, state, panel, group, panels, goTo, 
 }
 
 /** Where a session is, after a mark for what it is doing: null for one that is not known as it is now. */
-function Place({ session, children }: { session: HostSession | null; children: string }) {
+function Place({ session, facts }: { session: HostSession | null; facts: readonly string[] }) {
   const styles = useStyles()
   if (session && session.command !== null && STATE_TONES[session.state] !== null) {
-    return (
-      <ReportedPlace state={session.state} says={doingOf(session)}>
-        {children}
-      </ReportedPlace>
-    )
+    return <ReportedPlace state={session.state} says={doingOf(session)} facts={facts} />
   }
   return (
     <View
       accessible
-      accessibilityLabel={[session && STATE_WORDS[session.state], children].filter(Boolean).join(', ')}
+      accessibilityLabel={[session && STATE_WORDS[session.state], ...facts].filter(Boolean).join(', ')}
       style={styles.place}
     >
       {session && <StateDot session={session} {...(session.command !== null && { tone: 'success' })} />}
-      <Text size="meta" tone="fgMuted" numberOfLines={1} style={styles.placeText}>
-        {children}
-      </Text>
+      <Facts facts={facts} />
     </View>
   )
 }
@@ -309,6 +305,5 @@ const useStyles = makeStyles(({ colors }) => ({
   shown: { opacity: 1 },
   hidden: { opacity: 0 },
   onItsWay: { paddingHorizontal: space.lg, paddingBottom: space.lg },
-  place: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  placeText: { flexShrink: 1 }
+  place: { flexDirection: 'row', alignItems: 'center', gap: 6 }
 }))

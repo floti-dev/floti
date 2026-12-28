@@ -1,25 +1,22 @@
 import { View } from 'react-native'
 import type { SessionState } from '../runtime/types'
 import { makeStyles } from '../theme'
+import { Facts } from './Facts'
 import { Icon } from './Icon'
 import { glyphTone } from './Marks'
-import { Text } from './Text'
 
 /** Where a command or a terminal is, after the state its program reports. */
-export function ReportedPlace({ state, says, children }: { state: SessionState; says: string; children: string }) {
+export function ReportedPlace({ state, says, facts }: { state: SessionState; says: string; facts: readonly string[] }) {
   const styles = useStyles()
-  const text = `${says.charAt(0).toUpperCase()}${says.slice(1)} · ${children}`
+  const all = [`${says.charAt(0).toUpperCase()}${says.slice(1)}`, ...facts]
   return (
-    <View accessible accessibilityLabel={text} style={styles.place}>
+    <View accessible accessibilityLabel={all.join(', ')} style={styles.place}>
       <Icon name="terminal" size={14} tone={glyphTone(state)} />
-      <Text size="meta" tone="fgMuted" numberOfLines={1} style={styles.text}>
-        {text}
-      </Text>
+      <Facts facts={all} />
     </View>
   )
 }
 
 const useStyles = makeStyles(() => ({
-  place: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  text: { flexShrink: 1 }
+  place: { flexDirection: 'row', alignItems: 'center', gap: 6 }
 }))

@@ -22,11 +22,16 @@
 //! `SYSTEM_MESSAGE` says that id finished, or `manage_task` was asked to kill
 //! it. **A subagent's** call has a result that gives its conversation's id,
 //! and it ended with the message it sends when it has completed.
+//!
+//! **The model and the context** are on each `PLANNER_RESPONSE`; how large the
+//! window is, no step says. `input_tokens` holds what was read from the cache,
+//! as Gemini counts it, unless a step read more from there than it holds.
 
 use std::collections::VecDeque;
 
 use floti_protocol::channels::sessions::{
-    BackgroundTaskKind, BlockBody, ConversationBlock, EditChange, FileEdit, TodoItem,
+    BackgroundTaskKind, BlockBody, ContextUse, ConversationBlock, EditChange, FileEdit, ModelUse,
+    TodoItem,
 };
 use serde_json::Value;
 
@@ -59,6 +64,9 @@ pub(super) struct Reader {
     /// The last answer's calls that have no result yet, in order.
     running: VecDeque<Call>,
     background: BackgroundLog,
+    using: ModelUse,
+    /// The steps count what was read from the cache apart.
+    cached_apart: bool,
 }
 
 /// A call with no result yet.
@@ -82,6 +90,29 @@ impl Reader {
             id: id.to_lowercase(),
             running: VecDeque::new(),
             background: BackgroundLog::default(),
+            using: ModelUse::default(),
+            cached_apart: false,
+        }
+    }
+
+    /// Takes the model of the answer `step` and what its request read.
+    fn answered_by(&mut self, step: &Value) {
+        if let Some(model) = step.get("model").and_then(Value::as_str) {
+            self.using.model = Some(model.to_owned());
+        }
+        let count = |key: &str| step.get(key).and_then(Value::as_u64);
+        if let Some(input) = count("input_tokens") {
+            let cached = count("cache_read_tokens").unwrap_or(0);
+            self.cached_apart |= cached > input;
+            let tokens = if self.cached_apart {
+                input.saturating_add(cached)
+            } else {
+                input
+            };
+            self.using.context = Some(ContextUse {
+                tokens,
+                window: None,
+            });
         }
     }
 
@@ -117,6 +148,7 @@ impl RecordReader for Reader {
             }
             Some("PLANNER_RESPONSE") => {
                 self.give_up(changes);
+                self.answered_by(&step);
                 if let Some(text) = field("thinking").map(str::trim).filter(|t| !t.is_empty()) {
                     let text = text.to_owned();
                     changes.push(BlockChange::New(block(
@@ -229,6 +261,10 @@ impl RecordReader for Reader {
 
     fn background(&self) -> Option<Vec<Background>> {
         Some(self.background.running())
+    }
+
+    fn using(&self) -> ModelUse {
+        self.using.clone()
     }
 }
 
@@ -364,6 +400,37 @@ mod tests {
             reader.line(at, step.to_string().as_bytes(), &mut changes);
         }
         changes
+    }
+
+    #[test]
+    fn the_model_and_context_are_the_last_answers_with_no_window() {
+        let mut reader = Reader::new("C");
+        let mut after = |extra: Value| {
+            let step = step("PLANNER_RESPONSE", extra).to_string();
+            reader.line(LineAt::default(), step.as_bytes(), &mut Vec::new());
+            let ModelUse { model, context } = reader.using();
+            (model.unwrap_or_default(), context)
+        };
+        let holds = |tokens: u64| {
+            Some(ContextUse {
+                tokens,
+                window: None,
+            })
+        };
+        assert_eq!(
+            after(json!({ "model": "gemini-a" })),
+            ("gemini-a".to_owned(), None)
+        );
+        assert_eq!(
+            after(
+                json!({ "model": "gemini-b", "input_tokens": 84_000, "cache_read_tokens": 80_000 })
+            ),
+            ("gemini-b".to_owned(), holds(84_000))
+        );
+        assert_eq!(
+            after(json!({ "input_tokens": 2_000, "cache_read_tokens": 84_000 })),
+            ("gemini-b".to_owned(), holds(86_000))
+        );
     }
 
     fn new(id: &str, body: BlockBody) -> BlockChange {

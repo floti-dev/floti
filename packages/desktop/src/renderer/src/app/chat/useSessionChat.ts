@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { hostTakesPictures, offersStop, readCommands, stateOf, type Command, type Published, type Store } from '@floti/core/chat'
+import { contextFacts, hostTakesPictures, modelName, offersStop, readCommands, stateOf, type Command, type Published, type Store } from '@floti/core/chat'
 import { LOCAL_HOST_KEY, sessionLabel, stoppedText, waitsOnLine, type SessionActivityState, type SessionRecord } from '@floti/core/types'
 import { useOwnWindow, type ChatActions, type ChatProps } from '@floti/ui'
 import { desktop, hostChats } from '../bridge'
@@ -16,6 +16,8 @@ export interface SessionChatOf {
   session: SessionRecord
   /** The agent, as the host names it. */
   agent: ChatProps['agent']
+  /** The project it runs in, by its name. */
+  project: string
   activity: SessionActivityState | null
   /** Since when it has done what it does, epoch ms. */
   since: number | null
@@ -37,7 +39,7 @@ export interface SessionChatOf {
 const useStore = <T>(store: Store<T>): T => useSyncExternalStore(store.subscribe, store.get)
 
 /** What `Chat` draws one session's conversation from. */
-export function useSessionChat({ host, session, agent, activity, since, artifacts, childSessions, main, onResume, onTerminal, onOpenArtifact, onOpenChild, onOpenFile, side, boxRef }: SessionChatOf): ChatProps {
+export function useSessionChat({ host, session, agent, project, activity, since, artifacts, childSessions, main, onResume, onTerminal, onOpenArtifact, onOpenChild, onOpenFile, side, boxRef }: SessionChatOf): ChatProps {
   const { id, cwd: folder, backend } = session
   const running = session.status === 'running'
   const chat = sessionChats.of(host, id)
@@ -46,6 +48,7 @@ export function useSessionChat({ host, session, agent, activity, since, artifact
   const live = online && running
   const outbox = useStore(chat.outbox.view)
   const standing = useStore(chat.stop.standing)
+  const using = useStore(chat.conversation.using)
   const lastAnswered = useStore(chat.answering.last)
   const commands = useCommands(chat, folder, backend, live && outbox.draft.startsWith('/'))
   const does = running ? (activity?.activity ?? null) : null
@@ -113,6 +116,7 @@ export function useSessionChat({ host, session, agent, activity, since, artifact
     outbox,
     commands,
     takesPictures: takes && backend !== PLAIN,
+    facts: { model: using?.model === undefined ? null : modelName(using.model), project, branch: session.branch ?? null, context: contextFacts(using) },
     status:
       does === 'busy' ? { state: 'working', since } : does === 'error' ? { state: 'error', says: activity?.message ?? null } : null,
     stop: offersStop({ state: does === 'busy' ? 'working' : (does ?? '') }, live, standing) ? standing : null,

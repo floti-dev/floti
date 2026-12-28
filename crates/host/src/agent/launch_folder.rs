@@ -8,8 +8,8 @@
 //! before the agent starts; the hook, which finds the folder through
 //! `FLOTI_LAUNCH_DIR`, writes the session's status and conversation id into
 //! it (`status.json`, [`HookStatus`]), and each permission request it leaves
-//! to the agent's prompt ([`super::hook::request`]), where the host reads
-//! them. The host also keeps what the session's program last reported about
+//! to the agent's prompt ([`super::hook::request`]), and what the agent told it
+//! of its context (`context.json`, [`ContextTold`]), where the host reads them. The host also keeps what the session's program last reported about
 //! itself there (`report.json`, [`write_report`]), for the next host. Every one is written whole or not at all: to a temporary file beside them, then
 //! renamed over them ([`write_whole`]), so a reader never sees half of one.
 //!
@@ -19,6 +19,7 @@
 //! cannot be read means keep. Removal unlinks the overlays' links and never
 //! walks into one.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use floti_protocol::Knowable;
@@ -48,6 +49,10 @@ pub const STATUS_FILE: &str = "status.json";
 /// The file in a launch folder holding what the session's program last
 /// reported about itself, as the host read it.
 pub const REPORT_FILE: &str = "report.json";
+
+/// The file in a launch folder holding what the agent told `floti hook` of its
+/// context ([`ContextTold`]).
+pub const CONTEXT_FILE: &str = "context.json";
 
 /// The status file's version. A file of another version is not read.
 const STATUS_VERSION: u32 = 1;
@@ -283,6 +288,40 @@ pub fn read_status(folder: &Path) -> Option<HookStatus> {
     HookStatus::from_json(&text)
 }
 
+/// What an agent told `floti hook` of its context, as far as it said.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ContextTold {
+    /// A model, by its id, and the size of its window in tokens.
+    pub window: Option<(String, u64)>,
+    /// The variables of the agent's own environment that bear on it, those
+    /// that are set.
+    pub env: BTreeMap<String, String>,
+}
+
+/// Keeps `told` in the launch folder `folder`, whole or not at all, and only
+/// where it says something new. A window told before stays until another is.
+pub fn write_context(folder: &Path, mut told: ContextTold) -> std::io::Result<()> {
+    let kept = read_context(folder);
+    if told.window.is_none() {
+        told.window = kept.as_ref().and_then(|kept| kept.window.clone());
+    }
+    if kept.as_ref() == Some(&told) {
+        return Ok(());
+    }
+    write_whole(
+        &folder.join(CONTEXT_FILE),
+        &serde_json::to_vec(&told).expect("what was told serializes"),
+    )
+}
+
+/// What the agent last told the hook of its context, or `None` where it has
+/// told nothing this floti can read.
+pub fn read_context(folder: &Path) -> Option<ContextTold> {
+    let text = std::fs::read(folder.join(CONTEXT_FILE)).ok()?;
+    serde_json::from_slice(&text).ok()
+}
+
 /// Keeps `report`, what the session's program last reported about itself, in
 /// the launch folder `folder`, whole or not at all; `None` keeps nothing.
 pub fn write_report(folder: &Path, report: Option<&ReportedStatus>) -> std::io::Result<()> {
@@ -515,6 +554,26 @@ mod tests {
         assert_eq!(status(r#"{"version":1,"state":"asleep","atMs":5}"#), None);
         assert_eq!(status(r#"{"version":1,"state":"idle""#), None);
         assert_eq!(status(""), None);
+    }
+
+    #[test]
+    fn what_was_told_of_a_window_stays_until_another_is() {
+        let dirs = TestDirs::new();
+        let folder = LaunchFolder::create(&dirs.data).unwrap();
+        assert_eq!(read_context(folder.path()), None, "none written yet");
+        let told = |window: Option<u64>, size: &str| ContextTold {
+            window: window.map(|window| ("a-model".to_owned(), window)),
+            env: BTreeMap::from([("SIZE".to_owned(), size.to_owned())]),
+        };
+        for (say, kept) in [
+            (told(None, "1"), told(None, "1")),
+            (told(Some(5), "1"), told(Some(5), "1")),
+            (told(None, "2"), told(Some(5), "2")),
+            (told(Some(6), "2"), told(Some(6), "2")),
+        ] {
+            write_context(folder.path(), say).unwrap();
+            assert_eq!(read_context(folder.path()), Some(kept));
+        }
     }
 
     #[test]
