@@ -42,12 +42,14 @@ function open(more: Partial<Parameters<typeof useSessionChat>[0]> = {}) {
     since: 1,
     artifacts: null,
     childSessions: new Map(),
+    linkedPages: null,
     main: true,
     onResume: null,
     onTerminal,
     onOpenArtifact: vi.fn(),
     onOpenChild: vi.fn(),
     onOpenFile: vi.fn(),
+    onOpenLinked: vi.fn(),
     ...more
   }
   return { onTerminal, given, ...renderHook((props: typeof given) => useSessionChat(props), { initialProps: given }) }

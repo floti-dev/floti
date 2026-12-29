@@ -181,7 +181,7 @@ export interface ArrangementsState {
   /** Opens a panel in the arrangement on show. */
   open: (ref: PanelRef, how: Omit<OpenHere, 'loose' | 'from'>) => void
   /** Opens a panel for the first of these sessions, which the others started, wherever that one is (`openFor`). */
-  openFor: (ref: PanelRef, line: readonly SessionRef[]) => void
+  openFor: (ref: PanelRef, line: readonly SessionRef[], strip?: boolean) => void
   /** Whether what opens for these sessions is seen at once (`isOnShowFor`). */
   isOnShowFor: (line: readonly SessionRef[]) => boolean
   /** Puts sessions in the place of the ones they took up, by row id on one host. */
@@ -473,10 +473,10 @@ export function useArrangements(deps: ArrangementsDeps): ArrangementsState {
     [change, looseLeft, out, window, kin]
   )
   const openForSession = useCallback(
-    (ref: PanelRef, line: readonly SessionRef[]) => {
+    (ref: PanelRef, line: readonly SessionRef[], strip?: boolean) => {
       const root = line.at(-1)
       const arrangement = root === undefined ? undefined : left(root)
-      change((current) => openFor(current, ref, line, arrangement, known))
+      change((current) => openFor(current, ref, line, arrangement, known, strip))
     },
     [change, left, known]
   )

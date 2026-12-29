@@ -1,5 +1,5 @@
 import { memo, type JSX, type MouseEvent } from 'react'
-import { clip, CODE, splitFiles, type Block, type Span } from '@floti/core/chat'
+import { clip, CODE, splitFiles, withPages, type Block, type PageSpan, type Span } from '@floti/core/chat'
 import { cn } from '../../lib/cn'
 import { useCopyFeedback } from '../../lib/copyFeedback'
 import { Button } from '../Button'
@@ -93,19 +93,20 @@ export function Words({ text }: { text: string }): JSX.Element {
 }
 
 function Spans({ spans }: { spans: readonly Span[] }): JSX.Element[] {
-  return spans.map((span, index) => <SpanView key={index} span={span} />)
+  const { linkedPages } = useChatWorld()
+  return withPages(spans, linkedPages).map((span, index) => <SpanView key={index} span={span} />)
 }
 
-function SpanView({ span: { text, bold, italic, struck, code, href, file, opacity } }: { span: Span }): JSX.Element {
+function SpanView({ span: { text, bold, italic, struck, code, href, file, page, opacity } }: { span: PageSpan }): JSX.Element {
   const { actions } = useChatWorld()
   const look = cn(
     bold && 'font-medium',
     italic && 'italic',
     struck && 'line-through',
     code && 'rounded-mark bg-fill px-1 py-px font-mono text-[0.88em]',
-    (href !== undefined || file) && 'text-accent-text underline underline-offset-2'
+    (href !== undefined || file || page !== undefined) && 'text-accent-text underline underline-offset-2'
   )
-  if (href === undefined && !file) {
+  if (href === undefined && !file && page === undefined) {
     return (
       <span className={look || undefined} style={opacity === undefined ? undefined : { opacity }}>
         {text}
@@ -118,6 +119,7 @@ function SpanView({ span: { text, bold, italic, struck, code, href, file, opacit
     if (event.button > 1) return
     if (href !== undefined) actions.onOpenLink(href)
     else if (file) actions.onOpenFile(file.path, file.line)
+    else if (page !== undefined) actions.onOpenLinked(page)
   }
   return (
     <a href={href ?? '#'} title={href ?? file?.path} draggable={false} onClick={open} onAuxClick={open} className={look} style={opacity === undefined ? undefined : { opacity }}>

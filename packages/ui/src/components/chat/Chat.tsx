@@ -33,14 +33,14 @@ const AROUND = 30
  * is told: it knows nothing of hosts, panels or how an agent is reached.
  */
 export function Chat(props: ChatProps): JSX.Element {
-  const { agent, folder, place, conversation, revealing, enters, outbox, status, request, asks, ended, live, main, pictures, artifacts, childSessions, takesPictures, side, actions } = props
+  const { agent, folder, place, conversation, revealing, enters, outbox, status, request, asks, ended, live, main, pictures, artifacts, childSessions, linkedPages, takesPictures, side, actions } = props
   const { phase, rows } = conversation
   const { backend, name } = agent
   const box = useRef<HTMLTextAreaElement>(null)
   const toBox = useCallback(() => box.current?.focus({ preventScroll: true }), [])
   const world = useMemo<ChatWorld>(
-    () => ({ agent: { backend, name }, folder, artifacts, childSessions, enters, place, revealing, pictures, actions, toBox }),
-    [backend, name, folder, artifacts, childSessions, enters, place, revealing, pictures, actions, toBox]
+    () => ({ agent: { backend, name }, folder, artifacts, childSessions, linkedPages, enters, place, revealing, pictures, actions, toBox }),
+    [backend, name, folder, artifacts, childSessions, linkedPages, enters, place, revealing, pictures, actions, toBox]
   )
   const going = pending(outbox.items, rows)
   useImperativeHandle<HTMLTextAreaElement | null, HTMLTextAreaElement | null>(props.boxRef, () => box.current)

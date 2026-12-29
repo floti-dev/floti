@@ -1,4 +1,4 @@
-import type { ChangedFiles, KeptPanel, PanelSession } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { ChangedFiles, KeptPanel, PanelSession, PluginInfo, PluginLink } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { KeptArtifact } from '../artifacts/artifacts'
 import { ancestorsOf, familyOf } from '../hosts/family'
 import { panelsIn } from '../hosts/groups'
@@ -372,9 +372,25 @@ export function stripSays(panels: readonly Panel[], on: string, tasks: readonly 
   }
 }
 
-/** Whether there is anything for the strip to say of a page, whose session `changed` those files. */
-export const hasStrip = (panels: readonly Panel[], tasks: readonly Task[], changed?: ChangedFiles | null): boolean =>
-  panels.length > 1 || tasks.length > 0 || hasChanged(changed)
+/** A plugin's page that a session is about, which works on a phone. */
+export interface LinkedPage {
+  readonly link: PluginLink
+  /** Its plugin's icon, or null. */
+  readonly icon: string | null
+}
+
+/** Those of `links` whose page its plugin marks as working on a phone. */
+export function pagesOnPhone(links: readonly PluginLink[], plugins: readonly PluginInfo[]): readonly LinkedPage[] {
+  const byId = new Map(plugins.map((plugin) => [plugin.id, plugin]))
+  return links.flatMap((link) => {
+    const plugin = byId.get(link.plugin)
+    return plugin?.enabled && plugin.tabs[link.tab]?.mobile === true ? [{ link, icon: plugin.icon }] : []
+  })
+}
+
+/** Whether there is anything for the strip to say of a page, whose session `changed` those files and is about the pages `linked`. */
+export const hasStrip = (panels: readonly Panel[], tasks: readonly Task[], changed?: ChangedFiles | null, linked: readonly LinkedPage[] = []): boolean =>
+  panels.length > 1 || tasks.length > 0 || linked.length > 0 || hasChanged(changed)
 
 /** Whether files were changed, or a session could not be read that may have changed some. */
 export const hasChanged = (changed?: ChangedFiles | null): changed is ChangedFiles =>

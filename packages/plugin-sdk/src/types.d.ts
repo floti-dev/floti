@@ -448,6 +448,40 @@ export interface ToolCall {
    * interrupted the session, it ended, or the plugin was turned off or reloaded.
    */
   signal: AbortSignal
+  /**
+   * Leaves a link to one of the pages in `tabs` in the session that calls, as
+   * what its work is about: beside its chat, first in the list. Linking the
+   * same tab with the same parameters again says anew what it is and moves it
+   * first. A session keeps the 50 links left last.
+   *
+   * A Floti from before it has none: check `typeof call.link === 'function'`.
+   */
+  link(page: PluginLink): Promise<void>
+}
+
+/** A page of the plugin, as a session's list names it. */
+export interface PluginLink {
+  /** A key of `tabs`. */
+  tab: string
+  /** As `floti.tabs.open` takes them. */
+  params?: PluginParams
+  /** The page's name in the list. Cut at 120 characters. */
+  title: string
+  /** A few muted words after the title, such as its state. Cut at 60 characters. */
+  note?: string
+  /**
+   * What the page is called in a conversation, such as `API-12`. Wherever it
+   * stands as a word in the session's chat, it is a link to the page. Cut at
+   * 60 characters.
+   */
+  text?: string
+}
+
+/** What `floti.links.update` changes. What is left out stays. */
+export interface PluginLinkChange {
+  title?: string
+  /** Null takes it away. */
+  note?: string | null
 }
 
 /**
@@ -519,6 +553,18 @@ export interface PluginBridge {
      * one without shares the session's with Floti's files.
      */
     open(tab: string, params?: PluginParams, options?: { title?: string; preview?: boolean }): Promise<void>
+  }
+
+  /**
+   * The links the plugin's tools left in sessions (`ToolCall.link`), named by
+   * their tab and parameters. One that is in no session is no error, and
+   * nothing says which sessions have it.
+   */
+  links: {
+    /** Changes the title or the note of a link in every session that has it. It keeps its place in their lists. */
+    update(tab: string, params: PluginParams | undefined, change: PluginLinkChange): Promise<void>
+    /** Takes a link away from every session that has it. */
+    remove(tab: string, params?: PluginParams): Promise<void>
   }
 
   /** The page's own surface. */
@@ -624,6 +670,7 @@ export interface FlotiBackground {
     /** Rejects with `code` `unavailable`: a background script has no window to open a page in. */
     open(tab: string, params?: PluginParams, options?: { title?: string; preview?: boolean }): Promise<never>
   }
+  links: PluginBridge['links']
   /** Does nothing: a background has no surface. */
   surface: {
     setTitle(title: string | null): void

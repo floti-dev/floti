@@ -459,7 +459,7 @@ export function PluginPage({
         <SessionTools agent={plugin.agent} onSetTools={onSetTools} />
       )}
 
-      <Group name="plugin-log" title="Log" hint="The last 500 lines.">
+      <Group name="plugin-log" title="Log" hint="The last 1,000 lines.">
         <PluginLog log={log} />
       </Group>
 

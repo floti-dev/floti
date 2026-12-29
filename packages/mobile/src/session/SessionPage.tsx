@@ -28,6 +28,7 @@ import { clock } from './clock'
 import { EndedSheet } from './EndedSheet'
 import { endedAs, useEnding } from './ending'
 import type { GoTo } from './goTo'
+import { LinkedWordsContext, useLinkedPages, useLinkedWords, useOpenLinked } from './linkedPages'
 import { Pinned } from './Pager'
 import { hasStrip, nameOf, type Panel, pageAfter, placeOf, type SessionPanel } from './panels'
 import { NoConversation, useBackendName } from './parts'
@@ -130,7 +131,11 @@ export function SessionPage({ runtime, host, state, panel, group, panels, goTo, 
   }
   const tasks = useTasks(runtime, sessionId)
   const changed = useChangedFiles(runtime, sessionId)
-  const strip: Strip | null = hasStrip(panels, tasks, changed) ? { host: runtime, panels, on: panel.key, tasks, changed: { sessionId, files: changed }, goTo } : null
+  const linked = useLinkedPages(runtime, sessionId)
+  const words = useLinkedWords(linked, useOpenLinked(runtime))
+  const strip: Strip | null = hasStrip(panels, tasks, changed, linked)
+    ? { host: runtime, panels, on: panel.key, tasks, changed: { sessionId, files: changed }, linked: { sessionId, pages: linked }, goTo }
+    : null
   const { was } = panel
   const name = session === null ? (was?.name ?? null) : nameOf({ ...panel, session })
   const under = placeOf(panel)
@@ -204,17 +209,19 @@ export function SessionPage({ runtime, host, state, panel, group, panels, goTo, 
           >
             {phase === 'ready' || (phase === 'none' && onItsWay) ? (
               <PicturesContext value={pictures}>
-                <Chat
-                  conversation={conversation}
-                  place={kept.chat}
-                  sends={sends}
-                  foot={
-                    <>
-                      {onItsWay}
-                      {live && now && <StatusLine session={now} />}
-                    </>
-                  }
-                />
+                <LinkedWordsContext value={words}>
+                  <Chat
+                    conversation={conversation}
+                    place={kept.chat}
+                    sends={sends}
+                    foot={
+                      <>
+                        {onItsWay}
+                        {live && now && <StatusLine session={now} />}
+                      </>
+                    }
+                  />
+                </LinkedWordsContext>
               </PicturesContext>
             ) : (
               <>

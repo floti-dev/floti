@@ -50,7 +50,7 @@ use floti_protocol::{PROTOCOL_VERSION, Payload};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::features::{DesktopCaller, DesktopRelay, HistoryHandle, PiSetupHandle};
+use super::features::{DesktopCaller, DesktopRelay, HistoryHandle, LinkBook, PiSetupHandle};
 use super::hosted::{AgentDid, Hosted, session_id};
 use super::session_tools::past_named;
 use crate::agent_config::normalize;
@@ -195,6 +195,11 @@ pub(crate) trait DesktopWorld: Send + Sync + 'static {
     /// The conversation of the past session with handle `past`, or the
     /// sentence saying there is none. Blocking: it reads the history.
     fn conversation(&self, past: &str) -> Result<String, String>;
+
+    /// What opens for the plugin page that session `me` or one below it has a
+    /// link to, called `named` by its words or title, or the sentence saying
+    /// there is none. Blocking: it reads the store.
+    fn plugin_page(&self, me: u64, named: &str) -> Result<DesktopOpen, String>;
 
     /// The name of the plugin `named`, by its id, name or folder, and its log,
     /// oldest first.
@@ -887,7 +892,7 @@ fn resolve_call(
     arguments: &JsonObject,
 ) -> Result<(DesktopCaller, DesktopOpen), String> {
     let mine = world.session(session)?.ok_or(NO_RECORD)?;
-    let open = resolve_open(world, Path::new(&mine.cwd), arguments)?;
+    let open = resolve_open(world, session, Path::new(&mine.cwd), arguments)?;
     Ok((caller_of(world, session, mine), open))
 }
 
@@ -912,10 +917,11 @@ fn caller_of(world: &dyn DesktopWorld, session: u64, mine: SessionFacts) -> Desk
     DesktopCaller { lineage, starter }
 }
 
-/// The view `arguments` ask `desktop_open` for, every path resolved against
-/// `cwd` and checked, or the sentence saying why nothing opens.
+/// The view the agent of session `me` asks `desktop_open` for with
+/// `arguments`, every path resolved against `cwd` and checked, or the sentence saying why nothing opens.
 fn resolve_open(
     world: &dyn DesktopWorld,
+    me: u64,
     cwd: &Path,
     arguments: &JsonObject,
 ) -> Result<DesktopOpen, String> {
@@ -923,16 +929,17 @@ fn resolve_open(
         .get("view")
         .and_then(Value::as_str)
         .ok_or_else(|| {
-            "Say which view to open: file, folder, project, history or settings.".to_owned()
+            "Say which view to open: file, folder, project, history, plugin or settings.".to_owned()
         })?;
     let takes: &[&str] = match view {
         "file" => &["view", "path", "line", "changes"],
         "folder" | "project" => &["view", "path"],
         "history" => &["view", "search", "past"],
+        "plugin" => &["view", "link"],
         "settings" => &["view", "section"],
         other => {
             return Err(format!(
-                "`{other}` is not a view desktop_open opens: file, folder, project, history or settings."
+                "`{other}` is not a view desktop_open opens: file, folder, project, history, plugin or settings."
             ));
         }
     };
@@ -1042,6 +1049,13 @@ fn resolve_open(
                 conversation,
             })
         }
+        "plugin" => match arguments.get("link").and_then(Value::as_str) {
+            Some(link) if !link.trim().is_empty() => world.plugin_page(me, link.trim()),
+            _ => Err(
+                "Say which plugin page: link is its words, such as an item's id, or its title."
+                    .to_owned(),
+            ),
+        },
         _ => {
             let section = match arguments.get("section") {
                 None => None,
@@ -1253,6 +1267,7 @@ pub(crate) struct HostDesktopWorld {
     pub plugins: WeakRegistry,
     pub past: HistoryHandle,
     pub pi: PiSetupHandle,
+    pub links: Weak<LinkBook>,
     pub folders: Folders,
     /// The families on and the listener's address, while the host runs.
     pub tool_families: Box<dyn Fn() -> Option<ToolFamiliesStatus> + Send + Sync>,
@@ -1364,6 +1379,13 @@ impl DesktopWorld for HostDesktopWorld {
 
     fn conversation(&self, past: &str) -> Result<String, String> {
         past_named(self.past.past_conversations(true)?, past)
+    }
+
+    fn plugin_page(&self, me: u64, named: &str) -> Result<DesktopOpen, String> {
+        self.links
+            .upgrade()
+            .ok_or_else(|| STOPPING.to_owned())?
+            .opening(me, named)
     }
 
     fn plugin_log(&self, named: &str) -> Result<(String, Vec<String>), String> {
@@ -1497,6 +1519,10 @@ mod tests {
             past_named(vec!["conversation-1".to_owned()], past)
         }
 
+        fn plugin_page(&self, me: u64, named: &str) -> Result<DesktopOpen, String> {
+            Err(format!("session {me} has no {named}"))
+        }
+
         fn plugin_log(&self, named: &str) -> Result<(String, Vec<String>), String> {
             Ok((named.to_owned(), vec![format!("sent Bearer {TOKEN}")]))
         }
@@ -1609,7 +1635,7 @@ mod tests {
     }
 
     fn open(fixture: &Fixture, arguments: Value) -> Result<DesktopOpen, String> {
-        resolve_open(&fixture.world, &fixture.project, &object(arguments))
+        resolve_open(&fixture.world, 4, &fixture.project, &object(arguments))
     }
 
     #[test]
@@ -2244,6 +2270,14 @@ mod tests {
                 "does not go with view history",
             ),
             (json!({ "view": "history", "search": 3 }), "text to search"),
+            (
+                json!({ "view": "plugin", "link": " " }),
+                "which plugin page",
+            ),
+            (
+                json!({ "view": "plugin", "link": " L-1 " }),
+                "session 4 has no L-1",
+            ),
             (
                 json!({ "view": "settings", "section": "secret stuff" }),
                 "not a Settings section",

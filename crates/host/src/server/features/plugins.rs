@@ -51,6 +51,7 @@ use floti_protocol::channels::sessions::{
 use tokio::sync::broadcast;
 
 use super::blocking::{BlockingRoutes, Ordered};
+use super::links::{self, LinkBook};
 use super::{ActivityHandle, Caller, Feature, FeatureContext};
 use crate::plugins::log::PluginLogs;
 use crate::plugins::net::Net;
@@ -61,7 +62,7 @@ use crate::server::events::Publication;
 use crate::server::plugin_tools::HostPluginTools;
 use crate::session::ClientId;
 pub(crate) use sessions::PluginSessions;
-use sessions::now_ms;
+pub(crate) use sessions::now_ms;
 
 pub(crate) struct Plugins {
     registry: Registry,
@@ -76,18 +77,20 @@ impl Plugins {
     /// Builds the registry and starts every plugin that is on. `activity`
     /// is read again when a plugin starts a session; `sessions` is what
     /// plugins are told of the host's sessions; `hosted` (the plugins'
-    /// tools, answered by the host's engine through this registry) is told
-    /// the list each time it moves. Call it from inside a Tokio
-    /// runtime: it starts the tasks that carry sessions and background
+    /// tools, answered by the host's engine through this registry) and `links`
+    /// (what plugins leave in sessions) are told the list each time it moves.
+    /// Call it from inside a Tokio runtime: it starts the tasks that carry sessions and background
     /// posts to plugins.
     pub fn new(
         context: &FeatureContext,
         activity: ActivityHandle,
         sessions: Arc<PluginSessions>,
         hosted: Arc<HostPluginTools>,
+        links: &Arc<LinkBook>,
     ) -> crate::Result<Self> {
         let events = Arc::clone(&context.events);
         let hosting = Arc::clone(&hosted);
+        let linking = Arc::clone(links);
         let delivering = Arc::clone(&context.events);
         context.events.serve_events::<PluginsDeliver>();
         let secrets = secrets::Secrets::new(context)?;
@@ -116,6 +119,7 @@ impl Plugins {
             logs,
             publish: Box::new(move |list| {
                 hosting.installed(list);
+                linking.installed(list);
                 // A list nobody could be sent is not a reason to fail the
                 // change that made it: the next one carries it.
                 let _ = events.set_state::<PluginsChanged, _>(list);
@@ -139,10 +143,12 @@ impl Plugins {
             Arc::new(Net::new(secrets.store(), services)),
         );
         pages.register_methods(registry.methods(), secrets.store(), Arc::clone(&sessions));
+        links::register_methods(registry.methods(), links, Arc::clone(&sessions));
         registry.watch_folders();
         registry.start()?;
         let list = registry.list();
         hosted.installed(&list);
+        links.installed(&list);
         context.events.serve_state::<PluginsChanged, _>(&list)?;
         tokio::spawn(tell_sessions(
             context.events.observe(),

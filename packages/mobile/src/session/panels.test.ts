@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest'
-import type { KeptPanel } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { KeptPanel, PluginInfo, PluginLink } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { KeptArtifact } from '../artifacts/artifacts'
 import type { HostSession } from '../runtime/types'
 import type { Task } from './agents'
-import { groupPanels, type Has, hasStrip, isBorrowed, nameOf, pageAfter, type Panel, panelsOf, placeOf, sessionKey, stripRows, stripSays } from './panels'
+import { groupPanels, type Has, hasStrip, isBorrowed, nameOf, pageAfter, type Panel, pagesOnPhone, panelsOf, placeOf, sessionKey, stripRows, stripSays } from './panels'
 
 const session = (id: number, parentId: number | null = null, more: Partial<HostSession> = {}): HostSession => ({
   id,
@@ -206,4 +206,14 @@ it('has a strip for a session by itself once it changed a file', () => {
   expect(hasStrip(panels, [], { ...changed, unread: 1 })).toBe(true)
   const file = { path: '/work/a.ts', name: 'a.ts', added: 1, removed: 0, deleted: false, at: 1 }
   expect(hasStrip(panels, [], { ...changed, files: [file] })).toBe(true)
+})
+
+it('has a line for each plugin page that works on a phone, and a strip for one', () => {
+  const link = (plugin: string, tab: string): PluginLink => ({ id: `${plugin}/${tab}`, plugin, tab, params: {}, title: tab, at: 1 })
+  const plugin = (id: string, enabled: boolean) =>
+    ({ id, enabled, icon: 'icon', tabs: { item: { title: 'Item', mobile: true }, wide: { title: 'Wide', mobile: false } } }) as unknown as PluginInfo
+  const links = [link('sample', 'item'), link('sample', 'wide'), link('sample', 'gone'), link('off', 'item'), link('unknown', 'item')]
+  const linked = pagesOnPhone(links, [plugin('sample', true), plugin('off', false)])
+  expect(linked).toEqual([{ link: links[0], icon: 'icon' }])
+  expect(hasStrip(of([session(1)], 1), [], null, linked)).toBe(true)
 })

@@ -5,14 +5,15 @@ import { commandTone } from '../../../lib/sessionstate'
 import { Button } from '../../Button'
 import { AgentIcon, CaretIcon, CommandChildIcon, DocIcon, ExternalIcon, ServerIcon } from '../../icons'
 import { rowFill } from '../../ListRow'
+import { Menu, type MenuAnchor } from '../../Menu'
 import { CapsuleRow, FinishedRow, QuietRow } from '../../panels/CapsuleRow'
 import { StateMark } from '../../StateMark'
 import { useChatWorld, useOpened } from '../context'
 import { TodoList } from '../TodoList'
 import { childRows, isRunning, itemState, itemWords, type SideActs, type SideHolds, type SideKind, type SideRun } from './sections'
 
-/** How many changed files are listed at once. */
-const FILES = 12
+/** How many changed files, or plugins' pages, are listed at once. */
+const LISTED = 12
 
 export interface SideProps {
   holds: SideHolds
@@ -67,9 +68,9 @@ export function SessionSide({ sections, holds, acts, main, request }: SessionSid
 
 const TITLES: Record<Exclude<SideKind, 'pages'>, string> = { todos: 'To-do', files: 'Changed files', runs: 'Running', children: 'Child sessions' }
 
-function titleOf(kind: SideKind, { artifacts, pages }: SideHolds): string {
+function titleOf(kind: SideKind, { artifacts, pages, linked }: SideHolds): string {
   if (kind !== 'pages') return TITLES[kind]
-  if (pages.length === 0) return 'Artifacts'
+  if (pages.length + linked.length === 0) return 'Artifacts'
   if (artifacts.length === 0) return 'Pages'
   return 'Artifacts and pages'
 }
@@ -82,7 +83,7 @@ function countOf(kind: SideKind, holds: SideHolds): string | null {
     case 'files':
       return holds.allFiles ? String(holds.files.length) : null
     case 'pages':
-      return String(holds.artifacts.length + holds.pages.length)
+      return String(holds.artifacts.length + holds.pages.length + holds.linked.length)
     case 'runs':
       return String(holds.runs.filter(isRunning).length || '') || null
     case 'children':
@@ -145,28 +146,7 @@ export function SideList({ kind, holds, acts }: SideProps & { kind: SideKind }):
     case 'files':
       return <FileRows files={holds.files} unread={holds.unread} acts={acts} />
     case 'pages':
-      return (
-        <ul className={CAPSULES}>
-          {holds.artifacts.map(({ id, title, version, isPublic, open }) => (
-            <li key={`artifact:${id}`}>
-              <QuietRow
-                name={title}
-                icon={{ kind: 'artifact' }}
-                what={`Version ${String(version)}`}
-                said={['artifact', `version ${String(version)}`, isPublic ? 'public' : '']}
-                isPublic={isPublic}
-                open={open}
-                onOpen={() => acts.onOpenArtifact(id)}
-              />
-            </li>
-          ))}
-          {holds.pages.map(({ page, name, site, picture, open }) => (
-            <li key={`page:${String(page)}`}>
-              <QuietRow name={name} icon={{ kind: 'page', picture }} what={site} said={['web page', site]} open={open} onOpen={() => acts.onOpenPage(page)} />
-            </li>
-          ))}
-        </ul>
-      )
+      return <PageRows holds={holds} acts={acts} />
     case 'runs':
       return (
         <ul className={LIST}>
@@ -178,6 +158,70 @@ export function SideList({ kind, holds, acts }: SideProps & { kind: SideKind }):
     case 'children':
       return <ChildRows holds={holds} acts={acts} />
   }
+}
+
+/** The artifacts, then the plugins' pages the session is about, then the web pages it drives. */
+function PageRows({ holds, acts }: SideProps): JSX.Element {
+  const [all, setAll] = useOpened('side linked')
+  const [menu, setMenu] = useState<{ link: string; title: string; at: MenuAnchor } | null>(null)
+  const { linked } = holds
+  const more = linked.length - LISTED
+  return (
+    <ul className={CAPSULES}>
+      {holds.artifacts.map(({ id, title, version, isPublic, open }) => (
+        <li key={`artifact:${id}`}>
+          <QuietRow
+            name={title}
+            icon={{ kind: 'artifact' }}
+            what={`Version ${String(version)}`}
+            said={['artifact', `version ${String(version)}`, isPublic ? 'public' : '']}
+            isPublic={isPublic}
+            open={open}
+            onOpen={() => acts.onOpenArtifact(id)}
+          />
+        </li>
+      ))}
+      {(all ? linked : linked.slice(0, LISTED)).map(({ id, title, note, child, picture, open }) => (
+        <li key={`linked:${id}`}>
+          <QuietRow
+            name={title}
+            icon={{ kind: 'plugin', picture }}
+            what={note ?? ''}
+            said={[note ?? '', child ?? '']}
+            tip={title}
+            from={child ?? undefined}
+            open={open}
+            onOpen={() => acts.onOpenLinked(id)}
+            onMenu={(event) => {
+              event.preventDefault()
+              setMenu({ link: id, title, at: { x: event.clientX, y: event.clientY } })
+            }}
+          />
+        </li>
+      ))}
+      {!all && more > 0 && (
+        <li className="px-1.5">
+          <Button kind="quiet" size="xs" className="my-1" onClick={({ currentTarget }) => setAll(true, currentTarget)}>
+            Show {more} more
+          </Button>
+        </li>
+      )}
+      {holds.pages.map(({ page, name, site, picture, open }) => (
+        <li key={`page:${String(page)}`}>
+          <QuietRow name={name} icon={{ kind: 'page', picture }} what={site} said={['web page', site]} open={open} onOpen={() => acts.onOpenPage(page)} />
+        </li>
+      ))}
+      {menu !== null && (
+        <Menu
+          label={menu.title}
+          at={menu.at}
+          entries={[{ kind: 'item', id: 'take', label: 'Remove from this list' }]}
+          onSelect={() => acts.onTakeLinked(menu.link)}
+          onDismiss={() => setMenu(null)}
+        />
+      )}
+    </ul>
+  )
 }
 
 const ROW = 'flex min-h-line w-full min-w-0 items-center gap-2.5 rounded-raised px-1.5 text-left text-control transition-colors'
@@ -195,11 +239,11 @@ function Lines({ added, removed }: { added: number; removed: number }): JSX.Elem
 function FileRows({ files, unread, acts }: Pick<SideHolds, 'files' | 'unread'> & { acts: SideActs }): JSX.Element {
   const { actions } = useChatWorld()
   const [all, setAll] = useOpened('side files')
-  const more = files.length - FILES
+  const more = files.length - LISTED
   return (
     <>
       <ul className={LIST}>
-        {(all ? files : files.slice(0, FILES)).map(({ key, path, added, removed, deleted, child, hasEdits, open }) => {
+        {(all ? files : files.slice(0, LISTED)).map(({ key, path, added, removed, deleted, child, hasEdits, open }) => {
           const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1
           const inside = (
             <>

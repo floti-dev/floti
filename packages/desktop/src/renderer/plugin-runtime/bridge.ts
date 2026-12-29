@@ -7,6 +7,7 @@ import type {
   FlotiErrorCode,
   FlotiEvents,
   FlotiTheme,
+  PluginLinkChange,
   PluginParams,
   PluginSession,
   SecretState,
@@ -285,6 +286,11 @@ export function installBridge(win: Window, bootText: string | null): FlotiBridge
 
     badge: {
       set: (count: number | null) => call<void>('badge.set', [count])
+    },
+
+    links: {
+      update: (tab: string, params?: PluginParams, change?: PluginLinkChange) => call<void>('links.update', [tab, params ?? {}, change ?? {}]),
+      remove: (tab: string, params?: PluginParams) => call<void>('links.remove', [tab, params ?? {}])
     },
 
     settings: {

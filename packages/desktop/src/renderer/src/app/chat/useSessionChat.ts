@@ -23,6 +23,7 @@ export interface SessionChatOf {
   since: number | null
   artifacts: ChatProps['artifacts']
   childSessions: ChatProps['childSessions']
+  linkedPages: ChatProps['linkedPages']
   /** Whether the window's one main button may be in this chat. */
   main: boolean
   /** Goes on with a session that has ended, or null where that cannot be. */
@@ -32,6 +33,7 @@ export interface SessionChatOf {
   /** The same function each time, as every row is drawn with it. */
   onOpenChild: ChatActions['onOpenChild']
   onOpenFile: ChatActions['onOpenFile']
+  onOpenLinked: ChatActions['onOpenLinked']
   side?: ChatProps['side']
   boxRef?: ChatProps['boxRef']
 }
@@ -39,7 +41,7 @@ export interface SessionChatOf {
 const useStore = <T>(store: Store<T>): T => useSyncExternalStore(store.subscribe, store.get)
 
 /** What `Chat` draws one session's conversation from. */
-export function useSessionChat({ host, session, agent, project, activity, since, artifacts, childSessions, main, onResume, onTerminal, onOpenArtifact, onOpenChild, onOpenFile, side, boxRef }: SessionChatOf): ChatProps {
+export function useSessionChat({ host, session, agent, project, activity, since, artifacts, childSessions, linkedPages, main, onResume, onTerminal, onOpenArtifact, onOpenChild, onOpenFile, onOpenLinked, side, boxRef }: SessionChatOf): ChatProps {
   const { id, cwd: folder, backend } = session
   const running = session.status === 'running'
   const chat = sessionChats.of(host, id)
@@ -102,9 +104,10 @@ export function useSessionChat({ host, session, agent, project, activity, since,
       onOpenArtifact,
       onOpenChild,
       onOpenFile,
+      onOpenLinked,
       onCopy: async (text) => (await desktop.invoke('clipboard:write', text)).outcome !== 'refused'
     }),
-    [chat, host, commands, onTerminal, onOpenArtifact, onOpenChild, onOpenFile]
+    [chat, host, commands, onTerminal, onOpenArtifact, onOpenChild, onOpenFile, onOpenLinked]
   )
 
   return {
@@ -130,6 +133,7 @@ export function useSessionChat({ host, session, agent, project, activity, since,
     pictures: chat.pictures,
     artifacts,
     childSessions,
+    linkedPages,
     side,
     boxRef,
     actions

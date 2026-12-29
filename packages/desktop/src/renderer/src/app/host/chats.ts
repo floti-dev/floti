@@ -61,6 +61,7 @@ export function createChatsAdapter(link: HostReach): ChatsAdapter {
       'conversation:before': async (ask) => (await link.connection()).request('conversation:before', ask),
       'session:fileEdits': async (ask) => (await link.connection()).request('session:fileEdits', ask),
       'conversation:picture': async (ask) => (await link.connection()).request('conversation:picture', ask),
+      'session:takeLink': async (ask) => (await act()).request('session:takeLink', ask),
       'session:commands': async (ask) => (await link.connection()).request('session:commands', ask),
       'session:enqueue': async (ask) => (await act()).request('session:enqueue', ask),
       'session:picture': async (ask) => (await act()).request('session:picture', ask),

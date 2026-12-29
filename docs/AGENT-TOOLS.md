@@ -114,7 +114,9 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   the known folder holding it or else on the folder itself, that folder opened,
   its changed files marked), `project` (the page of the workspace or project
   holding it, beside the caller, or Files on its repository where Floti has not
-  found that project), `history` (a notice whose Show opens the History palette with a search
+  found that project), `plugin` (a plugin's page that the caller's session has
+  a link to, by the link's words or its title, beside the caller; one it has no link
+  to is refused, with the latest it has), `history` (a notice whose Show opens the History palette with a search
   typed in, or with `past`, a handle from `sessions_history`, that session's
   conversation to read; it takes the user there, so it is only offered) or
   `settings` (Settings on a section, beside the caller). The

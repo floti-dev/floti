@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createContext, runInContext } from 'node:vm'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import type { ToolCall, ToolHandler } from '../src/types'
 import { SDK_DIR } from './fixtures'
 
 /**
@@ -154,9 +155,10 @@ describe('the template pages', () => {
 })
 
 describe('the template background module', () => {
-  it('S3: runs beside the floti a background gets, sets its status, and counts opened tabs on the badge', () => {
+  it('S3: runs beside the floti a background gets, sets its status, counts opened tabs on the badge, and links a page it made', async () => {
     const calls: string[] = []
     const broadcast = channels()
+    const handlers = new Map<string, ToolHandler>()
     // What the host gives a background module, and nothing else: no window or document.
     const floti = Object.freeze({
       apiVersion: 2,
@@ -173,7 +175,8 @@ describe('the template background module', () => {
           calls.push(`badge ${String(count)}`)
           return Promise.resolve()
         }
-      }
+      },
+      tools: { handle: (name: string, handler: ToolHandler) => handlers.set(name, handler) }
     })
     const context = createContext({ floti, BroadcastChannel: broadcast.BroadcastChannel })
     const source = readFileSync(join(SDK_DIR, 'template', 'background', 'main.js'), 'utf8')
@@ -186,6 +189,12 @@ describe('the template background module', () => {
     broadcast.deliver('tabs', { something: 'else' })
     broadcast.deliver('tabs', { opened: true })
     expect(calls).toEqual(['status My plugin', 'badge 1', 'badge 2'])
+
+    const makePage = handlers.get('make_page')!
+    const link = vi.fn()
+    expect(await makePage({ n: 3 }, { link } as unknown as ToolCall)).toBe('Made Page 3.')
+    expect(link.mock.calls).toEqual([[{ tab: 'page', params: { n: 3 }, title: 'Page 3', text: 'Page 3' }]])
+    expect(await makePage({ n: 3 }, {} as ToolCall)).toBe('Made Page 3.')
   })
 })
 

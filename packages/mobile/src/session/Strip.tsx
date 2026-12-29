@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { BackHandler, Keyboard, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
+import { BackHandler, Keyboard, Platform, Pressable, ScrollView, useWindowDimensions, Vibration, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { BackgroundTask, ChangedFiles } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { waitsOnLine } from '../../../core/src/attention/waits'
@@ -8,17 +8,20 @@ import { Facts } from '../components/Facts'
 import { BackendMark, Icon } from '../components/Icon'
 import { glyphTone, STATE_WORDS, StateDot } from '../components/Marks'
 import { RowAnswers } from '../components/RowAnswers'
+import { TAP } from '../components/SessionRow'
 import { Text } from '../components/Text'
 import { useNow, useStore } from '../hosts'
 import { commandInRow } from '../hosts/asking'
 import { ago, isLive } from '../hosts/home'
 import { useAppNavigation } from '../navigation/types'
+import { PluginIcon } from '../plugins/PluginIcon'
 import type { HostRuntime, HostSession } from '../runtime/types'
 import { control, makeStyles, radius, space } from '../theme'
 import { doingOf, type Task, taskDoes, tasksOf } from './agents'
 import { useOpenFile } from './chat/folder'
+import { useOpenLinked } from './linkedPages'
 import { Pinned } from './Pager'
-import { hasChanged, hasStrip, kindOf, nameOf, type Panel, type SessionPanel, type StripRow, stripRows, stripSays } from './panels'
+import { hasChanged, hasStrip, kindOf, type LinkedPage, nameOf, type Panel, type SessionPanel, type StripRow, stripRows, stripSays } from './panels'
 import { headingOf, wantsLine } from './prompt'
 
 /** How often the times are told again, in ms. */
@@ -30,6 +33,9 @@ const WORKING = { state: 'working' } as const
 /** The most of the screen's height that the unfolded lines take. */
 const MOST = 0.55
 
+/** How many plugins' pages have a line at once. */
+const LISTED = 5
+
 /** What the strip on a page is of. */
 export interface Strip {
   readonly host: HostRuntime
@@ -40,6 +46,8 @@ export interface Strip {
   readonly tasks: readonly Task[]
   /** What the session of that page and those below it changed, where it is a session's: `files` is null where that is not known. */
   readonly changed?: { readonly sessionId: number; readonly files: ChangedFiles | null }
+  /** The plugin pages the session of that page and those below it are about. */
+  readonly linked?: { readonly sessionId: number; readonly pages: readonly LinkedPage[] }
   readonly goTo: (key: string) => void
 }
 
@@ -97,8 +105,9 @@ interface StripViewProps {
  * page has a line, which goes to it, and what one asks can be answered there.
  */
 export function StripView({ strip, open, onOpen }: StripViewProps) {
-  const { host, panels, on, tasks, changed, goTo } = strip
+  const { host, panels, on, tasks, changed, linked, goTo } = strip
   const navigation = useAppNavigation()
+  const openLinked = useOpenLinked(host)
   const styles = useStyles()
   const { height } = useWindowDimensions()
   const now = useNow(TICK)
@@ -129,6 +138,7 @@ export function StripView({ strip, open, onOpen }: StripViewProps) {
   const runs = works === null && matters === null && says.commands > 0 ? `${says.commands} ${says.commands === 1 ? 'command' : 'commands'}` : null
   const files = changed?.files ?? null
   const edited = hasChanged(files) ? filesSaid(files) : null
+  const about = linked === undefined || linked.pages.length === 0 ? null : linked.pages.length === 1 ? '1 page' : `${linked.pages.length} pages`
   const place = says.of > 1 ? `${says.at} of ${says.of}${open ? ' panels' : ''}` : null
   const rows = open ? stripRows(panels, on, live) : []
   const top = panels.find(({ key }) => key === on)?.top ?? null
@@ -144,6 +154,7 @@ export function StripView({ strip, open, onOpen }: StripViewProps) {
           says.of > 1 && `Panel ${says.at} of ${says.of}`,
           works !== null && `Working: ${says.working.join(', ')}`,
           runs,
+          place === null && works === null && runs === null && about,
           place === null && works === null && runs === null && edited,
           matters && `${matters.text}, ${STATE_WORDS[matters.state]}`
         ]
@@ -180,6 +191,14 @@ export function StripView({ strip, open, onOpen }: StripViewProps) {
                   </Text>
                 </View>
               )}
+              {about !== null && place === null && works === null && runs === null && matters === null && (
+                <View style={styles.word}>
+                  <Icon name="plug" size={14} tone="fgMuted" />
+                  <Text size="small" tone="fgMuted" numberOfLines={1} style={styles.shrinks}>
+                    {about}
+                  </Text>
+                </View>
+              )}
               {edited !== null && place === null && works === null && runs === null && matters === null && (
                 <View style={styles.word}>
                   <Icon name="file" size={14} tone="fgMuted" />
@@ -206,6 +225,16 @@ export function StripView({ strip, open, onOpen }: StripViewProps) {
           {rows.map((row, index) => {
             const under = index === lastOfTop && (
               <>
+                {linked && (
+                  <LinkedLines
+                    pages={linked.pages}
+                    onOpen={(page) => {
+                      onOpen(false)
+                      openLinked(page)
+                    }}
+                    onMenu={({ link }) => navigation.navigate('LinkMenu', { hostId: host.id, sessionId: linked.sessionId, link: link.id, title: link.title })}
+                  />
+                )}
                 {tasks.map((task) => (
                   <TaskLine key={task.id} task={task} live={live} now={now} onLeave={() => onOpen(false)} />
                 ))}
@@ -431,6 +460,73 @@ function TaskLine({ task, live, now, onLeave }: { task: Task; live: boolean; now
   )
 }
 
+interface LinkedLinesProps {
+  pages: readonly LinkedPage[]
+  onOpen: (page: LinkedPage) => void
+  onMenu: (page: LinkedPage) => void
+}
+
+/** The plugin pages the session of this page and those below it are about. After the first ones, one line shows the rest. */
+function LinkedLines({ pages, onOpen, onMenu }: LinkedLinesProps) {
+  const styles = useStyles()
+  const [all, setAll] = useState(false)
+  const more = pages.length - LISTED
+  const line = [styles.line, { paddingLeft: space.xl + INDENT }]
+  return (
+    <>
+      {(all ? pages : pages.slice(0, LISTED)).map((page) => {
+        const { id, title, note, child } = page.link
+        return (
+          <Pressable
+            key={id}
+            accessibilityRole="button"
+            accessibilityLabel={[title, note, child].filter(Boolean).join(', ')}
+            accessibilityActions={[{ name: 'longpress', label: 'Open the page’s menu' }]}
+            onAccessibilityAction={() => onMenu(page)}
+            onPress={() => onOpen(page)}
+            onLongPress={() => {
+              if (Platform.OS === 'android') Vibration.vibrate(TAP)
+              onMenu(page)
+            }}
+            style={line}
+          >
+            {({ pressed }) => (
+              <>
+                <View style={[styles.chosen, pressed && styles.pressed]} />
+                <View style={styles.lead}>
+                  <PluginIcon icon={page.icon} />
+                </View>
+                <Text size="word" numberOfLines={1} style={styles.name}>
+                  {title}
+                </Text>
+                <View style={styles.doing}>
+                  <Facts size="small" facts={[note ?? null, child ?? null]} />
+                </View>
+                <Icon name="chevron" size={16} tone="fgMuted" />
+              </>
+            )}
+          </Pressable>
+        )
+      })}
+      {!all && more > 0 && (
+        <Pressable accessibilityRole="button" onPress={() => setAll(true)} style={line}>
+          {({ pressed }) => (
+            <>
+              <View style={[styles.chosen, pressed && styles.pressed]} />
+              <View style={styles.lead}>
+                <Icon name="chevron" size={16} tone="fgMuted" />
+              </View>
+              <Text size="secondary" tone="fgMuted">
+                {`Show ${more} more`}
+              </Text>
+            </>
+          )}
+        </Pressable>
+      )}
+    </>
+  )
+}
+
 /** The files the session of this page and those below it changed. */
 function ChangedLine({ files, onPress }: { files: ChangedFiles; onPress: () => void }) {
   const styles = useStyles()
@@ -499,7 +595,7 @@ function Finished({ panels, live, now, onGo }: FinishedProps) {
 export function StripFoot({ strip, showing }: { strip: Strip; showing: boolean }) {
   const styles = useStyles()
   const { bottom } = useSafeAreaInsets()
-  if (!hasStrip(strip.panels, strip.tasks, strip.changed?.files)) return null
+  if (!hasStrip(strip.panels, strip.tasks, strip.changed?.files, strip.linked?.pages)) return null
   return (
     <Pinned>
       <OnSheet value={true}>

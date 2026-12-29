@@ -33,6 +33,7 @@ import { SessionsScreen } from '../screens/SessionsScreen'
 import { SettingsScreen } from '../screens/SettingsScreen'
 import { TerminalKeysSheet } from '../screens/TerminalKeysSheet'
 import { WelcomeScreen } from '../screens/WelcomeScreen'
+import { LinkMenuSheet } from '../session/LinkMenuSheet'
 import { ChangedFilesScreen } from '../session/ChangedFiles'
 import { FileScreen } from '../session/FilePage'
 import { SessionScreen } from '../session/SessionScreen'
@@ -123,6 +124,7 @@ export function Navigation() {
         <Stack.Screen name="NewGroup" component={NewGroupSheet} options={sheet} />
         <Stack.Screen name="GroupMenu" component={GroupMenuSheet} options={sheet} />
         <Stack.Screen name="SessionMenu" component={SessionMenuSheet} options={sheet} />
+        <Stack.Screen name="LinkMenu" component={LinkMenuSheet} options={sheet} />
         <Stack.Screen name="TerminalMenu" component={TerminalMenuSheet} options={sheet} />
         <Stack.Screen name="TerminalKeys" component={TerminalKeysSheet} options={sheet} />
         <Stack.Screen name="AddPictures" component={AddPicturesSheet} options={sheet} />

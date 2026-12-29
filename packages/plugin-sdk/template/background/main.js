@@ -15,4 +15,14 @@ tabs.addEventListener('message', (event) => {
   void floti.badge.set(opened)
 })
 
+// A session's agent called the tool `agent` declares. What it answers is what
+// the session reads, and the link is what the user sees beside its chat. A
+// Floti from before links has no `call.link`.
+floti.tools.handle('make_page', async ({ n }, call) => {
+  if (typeof n !== 'number') throw new Error('make_page needs a number.')
+  const title = `Page ${n}`
+  if (typeof call.link === 'function') await call.link({ tab: 'page', params: { n }, title, text: title })
+  return `Made ${title}.`
+})
+
 void floti.status.set({ text: 'My plugin', tooltip: 'Open its panel' })

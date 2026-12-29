@@ -18,5 +18,17 @@
     "page": { "title": "Page", "entry": "pages/tab.html", "mobile": true }
   },
   "background": "background/main.js",
+  "agent": {
+    "tools": {
+      "make_page": {
+        "description": "Makes a page of My plugin and leaves a link to it beside this session.",
+        "inputSchema": {
+          "type": "object",
+          "properties": { "n": { "type": "number", "description": "The page's number." } },
+          "required": ["n"]
+        }
+      }
+    }
+  },
   "commands": [{ "id": "open", "title": "Open a page", "tab": "page" }]
 }

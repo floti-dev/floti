@@ -88,6 +88,15 @@ describe('desktop_open in the window', () => {
     expect(JSON.parse(texts(opened)[1]!)).toEqual({ opened: 'artifact', id: 'ab12', version: 3 })
   })
 
+  it('opens a plugin\u2019s page beside the session it is linked in', async () => {
+    const { window, done } = windowWith()
+    const page = { plugin: 'ledger', tab: 'entry', params: { id: 1 }, title: 'L-1 Rent' }
+    const opened = await openForAgent(call({ view: 'plugin', ...page }, 'build-box'), window)
+    expect(done).toEqual([['openBeside', { kind: 'plugin', ...page, host: 'build-box' }, 'build-box', 7]])
+    expect(texts(opened)[0]).toBe('Opened L-1 Rent beside your session.')
+    expect(await openForAgent(call({ view: 'plugin', ...page, params: { id: [] } }), window)).toMatchObject({ isError: true })
+  })
+
   it('opens Settings on a section, or where it was left', async () => {
     const { window, done } = windowWith()
     const agents = await openForAgent(call({ view: 'settings', section: 'agents' }), window)

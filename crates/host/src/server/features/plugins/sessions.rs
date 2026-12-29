@@ -143,6 +143,15 @@ impl PluginSessions {
         })
     }
 
+    /// The row of the session plugins know by `id`.
+    pub fn row_of(&self, id: &str) -> Option<u64> {
+        let known = lock(&self.known);
+        known
+            .iter()
+            .find(|(_, session)| session.id == id)
+            .map(|(row, _)| *row)
+    }
+
     /// Every session the host ran, oldest first.
     pub fn list(&self) -> Vec<PluginSession> {
         lock(&self.known).values().map(Known::shown).collect()

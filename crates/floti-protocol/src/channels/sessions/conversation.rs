@@ -7,7 +7,9 @@
 //! follows several sessions at once, each with its own snapshot and numbers.
 //! [`SessionTasks`] is what the agent has running in the background, and
 //! [`SessionChangedFiles`] the files it and its children changed.
-//! Everything here comes from the agent's own records, never its screen.
+//! All of that comes from the agent's own records, never its screen.
+//! [`SessionLinks`] is the plugins' pages they are about, as those plugins
+//! left them.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -15,6 +17,7 @@ use ts_rs::TS;
 
 use crate::bytes::Bytes;
 use crate::channel::Catalogue;
+use crate::channels::plugins::PluginParams;
 
 pub(super) fn declare(catalogue: &mut Catalogue) {
     catalogue
@@ -28,7 +31,9 @@ pub(super) fn declare(catalogue: &mut Catalogue) {
         .keyed_event::<SessionMessages>()
         .keyed_event::<SessionTasks>()
         .keyed_event::<SessionChangedFiles>()
-        .request::<SessionFileEdits>();
+        .request::<SessionFileEdits>()
+        .keyed_event::<SessionLinks>()
+        .request::<SessionTakeLink>();
 }
 
 /// The most blocks a conversation's snapshot or one page of earlier blocks
@@ -141,6 +146,21 @@ request_channel! {
     /// because a record could not be read, or when they no longer hold the
     /// edit `before` names. Added in 4.43.
     SessionFileEdits = "session:fileEdits", FileEditsRequest => FileEditsPage
+}
+
+event_channel! {
+    /// The pages of plugins that one session and every session below it are
+    /// about, as the plugins left them: the whole list first, then what became
+    /// of it. Those of a plugin that is off or gone are not in it. The host
+    /// looks only while a client is subscribed. Added in 4.44.
+    SessionLinks = "session:links", keyed HostSessionKey,
+        state PluginLinksEvent, snapshot PluginLinks
+}
+
+request_channel! {
+    /// Takes a link away from the list of one session, and from no other's:
+    /// it is back once the plugin links that page again. Added in 4.44.
+    SessionTakeLink = "session:takeLink", TakeLinkRequest => ()
 }
 
 /// Names the session a keyed subscription follows.
@@ -633,6 +653,65 @@ pub struct ChangedFile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub child: Option<String>,
+}
+
+/// The plugin pages a session and the sessions below it are about. Added in
+/// 4.44.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginLinks {
+    /// Each page once, the latest linked first.
+    pub links: Vec<PluginLink>,
+}
+
+/// What became of a [`PluginLinks`]. Added in 4.44.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginLinksEvent {
+    /// The links that are new or say something else now, whole.
+    pub links: Vec<PluginLink>,
+    /// The `id` of each link that is not listed any more.
+    pub gone: Vec<String>,
+}
+
+/// A page of a plugin, with what the plugin says of it. Its texts are shown as
+/// they are, never as markup. Added in 4.44.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginLink {
+    /// The same for the same page: one of a kind in the list.
+    pub id: String,
+    pub plugin: String,
+    /// One of the tabs the plugin's manifest declares, as it reads now.
+    pub tab: String,
+    pub params: PluginParams,
+    pub title: String,
+    /// A word or two on how it stands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub note: Option<String>,
+    /// What links to the page wherever it stands as a word in the chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub text: Option<String>,
+    /// When it was linked last, in epoch milliseconds. No two are the same.
+    #[ts(type = "number")]
+    pub at: u64,
+    /// The name of the session below that it was linked in last. Left out
+    /// where that was the session itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub child: Option<String>,
+}
+
+/// Names a link in one session's list. Added in 4.44.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TakeLinkRequest {
+    #[ts(type = "number")]
+    pub host_session_id: u64,
+    /// The link's `id`.
+    pub id: String,
 }
 
 /// Asks for one file's edits. Added in 4.43.

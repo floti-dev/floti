@@ -2,8 +2,8 @@
 //!
 //! `floti desktop open <view> ...` opens one of Floti's views beside the
 //! session, as its `desktop_open` tool does: `file <path> [--line <n>]`,
-//! `folder <path>`, `project <path>`, `history [<search>...] [--past <handle>]` and
-//! `settings [<section>]`. `floti desktop settings` lists Floti's settings, as
+//! `folder <path>`, `project <path>`, `history [<search>...] [--past <handle>]`,
+//! `plugin <link>...` and `settings [<section>]`. `floti desktop settings` lists Floti's settings, as
 //! `desktop_settings` does, and `floti desktop set <name> <value> ...` changes
 //! one or several, as `desktop_set` does: a value is read as JSON where it is
 //! JSON (`false`, `3`, `["C:\\work"]`, `null`) and as text otherwise
@@ -47,7 +47,7 @@ use crate::agent_cli::{Family, Outcome, TOKEN_VAR, address_and_token, call, prin
 pub const DESKTOP_URL_VAR: &str = "FLOTI_AGENT_DESKTOP_URL";
 
 /// What `floti desktop` accepts.
-pub const USAGE: &str = "usage: floti desktop open file <path> [--line <n>] [--changes] [--json]\n       floti desktop open folder <path> [--json]\n       floti desktop open project <path> [--json]\n       floti desktop open history [<search>...] [--past <handle>] [--json]\n       floti desktop open settings [<section>] [--json]\n       floti desktop settings [--json]\n       floti desktop set <name> <value> [<name> <value>...] [--host <id>] [--json]\n       floti desktop status [--json]\n       floti desktop log [<word>] [--lines <n>] [--plugin <id>] [--json]\n       floti desktop panels [--session <n> | --group <id>] [--json]\n       floti desktop arrange <steps as JSON, or - for standard input> [--json]\n       floti desktop retry --plugin <id>|--host <id> [--json]\n       floti desktop plugin add <folder>|remove <plugin> [--json]\n       floti desktop pi [install|remove <package>] [update packages|models] [removeServer <id>] [findModels|saveServer|set <JSON, or - for standard input>] [--json]";
+pub const USAGE: &str = "usage: floti desktop open file <path> [--line <n>] [--changes] [--json]\n       floti desktop open folder <path> [--json]\n       floti desktop open project <path> [--json]\n       floti desktop open history [<search>...] [--past <handle>] [--json]\n       floti desktop open plugin <link>... [--json]\n       floti desktop open settings [<section>] [--json]\n       floti desktop settings [--json]\n       floti desktop set <name> <value> [<name> <value>...] [--host <id>] [--json]\n       floti desktop status [--json]\n       floti desktop log [<word>] [--lines <n>] [--plugin <id>] [--json]\n       floti desktop panels [--session <n> | --group <id>] [--json]\n       floti desktop arrange <steps as JSON, or - for standard input> [--json]\n       floti desktop retry --plugin <id>|--host <id> [--json]\n       floti desktop plugin add <folder>|remove <plugin> [--json]\n       floti desktop pi [install|remove <package>] [update packages|models] [removeServer <id>] [findModels|saveServer|set <JSON, or - for standard input>] [--json]";
 
 const DESKTOP: Family = Family {
     url_var: DESKTOP_URL_VAR,
@@ -443,7 +443,8 @@ fn setting_value(typed: &str) -> Value {
 fn parse_open(args: &[String], here: &Path) -> Result<Command, String> {
     let Some((view, rest)) = args.split_first() else {
         return Err(
-            "Say which view to open: file, folder, project, history or settings.".to_owned(),
+            "Say which view to open: file, folder, project, history, plugin or settings."
+                .to_owned(),
         );
     };
     let mut json = false;
@@ -511,6 +512,12 @@ fn parse_open(args: &[String], here: &Path) -> Result<Command, String> {
             }
             arguments.insert("search".to_owned(), json!(words.join(" ")));
         }
+        "plugin" => {
+            if words.is_empty() {
+                return Err("Name the plugin page by its words or its title.".to_owned());
+            }
+            arguments.insert("link".to_owned(), json!(words.join(" ")));
+        }
         "settings" => match words.as_slice() {
             [] => {}
             [section] => {
@@ -520,7 +527,7 @@ fn parse_open(args: &[String], here: &Path) -> Result<Command, String> {
         },
         other => {
             return Err(format!(
-                "`{other}` is not a view floti desktop opens: file, folder, project, history or settings."
+                "`{other}` is not a view floti desktop opens: file, folder, project, history, plugin or settings."
             ));
         }
     }
@@ -844,6 +851,11 @@ mod tests {
                 json!({ "plugin": "p", "word": "error" }),
             ),
             (
+                &["open", "plugin", "The", "rent"],
+                OPEN_TOOL,
+                json!({ "view": "plugin", "link": "The rent" }),
+            ),
+            (
                 &["open", "history", "--past", "0123456789"],
                 OPEN_TOOL,
                 json!({ "view": "history", "past": "0123456789", "search": "" }),
@@ -941,6 +953,7 @@ mod tests {
             (&[][..], "Say what to do"),
             (&["close"][..], "not a floti desktop command"),
             (&["open"][..], "Say which view"),
+            (&["open", "plugin"], "Name the plugin page"),
             (&["open", "window"][..], "not a view"),
             (&["open", "file"][..], "Name the one file"),
             (&["open", "file", "a", "b"][..], "Name the one file"),

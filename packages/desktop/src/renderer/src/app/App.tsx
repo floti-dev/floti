@@ -1648,6 +1648,15 @@ export function App(): JSX.Element {
     });
   }, [commitHeld]);
 
+  /** Whether a plugin's page goes in the one panel its plugin has for its pages: this PC's plugins' only. */
+  const hasOwnPanel = useCallback(
+    (ref: PanelRef, host: string): boolean =>
+      ref.kind === "plugin" &&
+      host === LOCAL_HOST_KEY &&
+      plugins.get(ref.plugin)?.pageStrip === true,
+    [plugins],
+  );
+
   /**
    * Opens one of a plugin's tabs, or brings it forward: in the plugin's own
    * panel when it declares `pageStrip`, and where the session reads when it
@@ -1662,6 +1671,7 @@ export function App(): JSX.Element {
       title: string | null,
       asPreview: boolean,
       host: string = LOCAL_HOST_KEY,
+      maker?: SessionRef,
     ) => {
       const ref: PanelRef =
         host === LOCAL_HOST_KEY
@@ -1670,14 +1680,32 @@ export function App(): JSX.Element {
       openPanelHere(ref, {
         host,
         keep: !asPreview,
-        // One panel for its pages is this PC's plugins' only.
-        strip:
-          host === LOCAL_HOST_KEY && plugins.get(plugin)?.pageStrip === true,
+        ...(maker === undefined ? {} : { maker }),
+        strip: hasOwnPanel(ref, host),
       });
       if (title !== null)
         commitHeld((current) => retitled(current, paneId(ref), title));
     },
-    [plugins, commitHeld, openPanelHere],
+    [hasOwnPanel, commitHeld, openPanelHere],
+  );
+
+  const openLinkedPage = useCallback<SessionPanelProps["onOpenLink"]>(
+    (host, session, { plugin, tab, params, title }) =>
+      openPluginTab(
+        plugin,
+        tab,
+        params as PluginParams,
+        title,
+        false,
+        host,
+        sessionRef(session, host),
+      ),
+    [openPluginTab],
+  );
+  const pluginIconOf = useCallback(
+    (host: string, plugin: string): string | null =>
+      pluginsOn(host).get(plugin)?.icon ?? null,
+    [pluginsOn],
   );
 
   useHeldFrames(held);
@@ -4031,7 +4059,7 @@ export function App(): JSX.Element {
     const opener: DesktopOpenWindow = {
       openBeside: (ref, host, session) => {
         if (ref.kind === "file") showItself(host, ref.path);
-        openFor(ref, sessionLine(host, session));
+        openFor(ref, sessionLine(host, session), hasOwnPanel(ref, host));
       },
       show: showAgentView,
       isOnShow: (host, session) => isOnShowFor(sessionLine(host, session)),
@@ -4068,6 +4096,7 @@ export function App(): JSX.Element {
     showHostOn,
     openSettings,
     openFor,
+    hasOwnPanel,
     isOnShowFor,
     sessionLine,
     showAgentView,
@@ -6316,6 +6345,7 @@ change(closePage)
               )
             : NO_PAGES,
           publicArtifacts: publicArtifacts(shares.get(host)),
+          iconOf: pluginIconOf,
           shown: shownPanels(arrangement, host),
           resources: isLocal
             ? machineSessions.resources
@@ -6343,6 +6373,7 @@ change(closePage)
         onOpenArtifact={openPublished}
         onOpenFile={openChatFile}
         onOpenEdits={openEdits}
+        onOpenLink={openLinkedPage}
         onTrouble={setMenuError}
       />
     );

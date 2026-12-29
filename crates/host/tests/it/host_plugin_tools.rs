@@ -27,7 +27,10 @@ use floti_protocol::channels::plugins::{
     PluginSwitchRequest, PluginsAdd, PluginsChanged, PluginsList, PluginsRemove, PluginsSetEnabled,
     PluginsSetTools,
 };
-use floti_protocol::channels::sessions::{SessionStart, StartSessionRequest};
+use floti_protocol::channels::sessions::{
+    HostSessionKey, PluginLinks, PluginLinksEvent, SessionLinks, SessionStart, SessionTakeLink,
+    StartSessionRequest, TakeLinkRequest,
+};
 use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
 use floti_protocol::{Knowable, Message};
 use serde_json::{Value, json};
@@ -39,6 +42,7 @@ const TERMINAL: &[&str] = &["terminal"];
 /// The subscriptions a client hears plugin tool calls and the plugin list on.
 const PLUGIN_CALLS: u64 = 50;
 const PLUGINS_CHANGED: u64 = 60;
+const LINKS: u64 = 70;
 
 /// The shared owner watch every fake uses, put beside the service script.
 const COMMON: &str = include_str!("../../../../test/fake-agents/common.mjs");
@@ -844,5 +848,139 @@ async fn s6_an_agent_plugin_offer_and_answer_are_taken_change_nothing_and_the_cl
     }
 
     drop(desktop);
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// `leave` links the page it is given, `change` and `forget` do as they say,
+/// each answering the code it was refused with, if it was.
+const LINKS_TOOLS: &str = r#"
+const code = async (work) => { try { await work; return "done"; } catch (error) { return error.code; } };
+floti.tools.handle("leave", (args, call) => code(call.link(args)));
+floti.tools.handle("change", ({ tab, params, ...change }) => code(floti.links.update(tab, params, change)));
+floti.tools.handle("forget", ({ tab, params }) => code(floti.links.remove(tab, params)));
+"#;
+
+fn links_manifest() -> Value {
+    let tool = json!({ "description": "Links.", "inputSchema": { "type": "object" } });
+    json!({
+        "apiVersion": 2,
+        "id": "ledger",
+        "name": "Ledger",
+        "background": "bg.js",
+        "tabs": { "entry": { "title": "Entry", "entry": "entry.html" } },
+        "agent": { "tools": { "leave": tool, "change": tool, "forget": tool } }
+    })
+}
+
+async fn links_of(client: &mut TestClient, session: u64) -> PluginLinks {
+    let key = HostSessionKey {
+        host_session_id: session,
+    };
+    match client.subscribe_keyed::<SessionLinks>(LINKS, &key).await {
+        Message::Snapshot(started) => from_payload(&started.state).expect("the links"),
+        other => panic!("a snapshot, not {other:?}"),
+    }
+}
+
+async fn next_links(client: &mut TestClient) -> PluginLinksEvent {
+    client
+        .event_on(LINKS, "what became of the links", |_| true)
+        .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tool_call_leaves_a_link_in_its_session_that_its_plugin_changes_and_a_restart_keeps() {
+    let world = World::new();
+    let folder = world.dirs.plugin_folder(
+        "plugin ledger",
+        &links_manifest().to_string(),
+        &[("bg.js", LINKS_TOOLS), ("entry.html", "<p>Entry</p>")],
+    );
+    let host = world.host();
+    let mut client = world.client().await;
+    add(&mut client, &folder).await;
+    let session = world.session(&mut client, "calling").await;
+    let other = world.session(&mut client, "beside").await;
+    let id = session.record.id;
+    assert!(links_of(&mut client, id).await.links.is_empty());
+
+    let rent = json!({
+        "tab": "entry", "params": { "id": 7 }, "title": "L-7 Rent", "note": "Open", "text": "L-7",
+    });
+    assert_eq!(
+        session.call_ledger("leave", rent).await,
+        (false, "done".into())
+    );
+    let left = next_links(&mut client).await;
+    let [link] = &left.links[..] else {
+        panic!("one link, not {left:?}");
+    };
+    assert_eq!(
+        (
+            link.title.as_str(),
+            link.note.as_deref(),
+            link.text.as_deref()
+        ),
+        ("L-7 Rent", Some("Open"), Some("L-7"))
+    );
+    assert_eq!(
+        (link.plugin.as_str(), link.tab.as_str()),
+        ("ledger", "entry")
+    );
+
+    for (tool, arguments, refused) in [
+        (
+            "leave",
+            json!({ "tab": "month", "title": "May" }),
+            "not-declared",
+        ),
+        ("leave", json!({ "tab": "entry" }), "invalid"),
+        (
+            "leave",
+            json!({ "tab": "entry", "title": "x", "params": { "a": [] } }),
+            "invalid",
+        ),
+        (
+            "change",
+            json!({ "tab": "month", "title": "May" }),
+            "not-declared",
+        ),
+        ("forget", json!({ "tab": "month" }), "not-declared"),
+    ] {
+        let answered = session.call_ledger(tool, arguments).await;
+        assert_eq!(answered, (false, refused.to_owned()));
+    }
+
+    // From another session's call: the link is the plugin's wherever it is.
+    let paid = json!({ "tab": "entry", "params": { "id": 7 }, "note": "Paid" });
+    other.call_ledger("change", paid).await;
+    let changed = next_links(&mut client).await;
+    assert_eq!(changed.links[0].note.as_deref(), Some("Paid"));
+
+    switch::<PluginsSetEnabled>(&mut client, &folder, false).await;
+    assert_eq!(
+        next_links(&mut client).await.gone,
+        std::slice::from_ref(&link.id)
+    );
+    switch::<PluginsSetEnabled>(&mut client, &folder, true).await;
+    assert_eq!(next_links(&mut client).await.links, changed.links);
+
+    drop(client);
+    host.stop(HostStopReason::Stop).await;
+    let host = world.host();
+    let mut client = world.client().await;
+    assert_eq!(links_of(&mut client, id).await.links, changed.links);
+    client
+        .request::<SessionTakeLink>(&TakeLinkRequest {
+            host_session_id: id,
+            id: link.id.clone(),
+        })
+        .await
+        .expect("it is taken away");
+    assert_eq!(
+        next_links(&mut client).await.gone,
+        std::slice::from_ref(&link.id)
+    );
+    drop(client);
     host.stop(HostStopReason::Stop).await;
 }

@@ -23,7 +23,8 @@ sample-plugin/
 │   │                         and asks to start a session about the item (`floti.sessions.start`);
 │   │                         opens an address as a web page (`floti.open`)
 │   ├── background/main.ts    the background module: polls the server, sets the badge and the
-│   │                         status bar item, and answers the sessions' list_items and create_item
+│   │                         status bar item, and answers the sessions' list_items and create_item,
+│   │                         which leaves a link to the item in the session (`call.link`)
 │   └── lib/api.ts            the server's API, through floti.fetch with {{sample-token}},
 │                             shared by the pages and the background module
 ├── programs/echo.mjs         the program `floti.exec('echo')` runs

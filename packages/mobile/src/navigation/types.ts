@@ -63,6 +63,8 @@ export type RootParams = {
     atEnd?: boolean | undefined
     changes?: { sessionId: number; path: string } | undefined
   }
+  /** What can be done with a plugin's page that a session is about, in a sheet over the session. */
+  LinkMenu: { hostId: HostId; sessionId: number; link: string; title: string }
   /** The files a session and those below it changed. */
   ChangedFiles: { hostId: HostId; sessionId: number }
   /** One artifact: its newest version, or `version`. */

@@ -1,4 +1,4 @@
-import { LOCAL_HOST_KEY, type PanelRef } from '@floti/core/types'
+import { LOCAL_HOST_KEY, pluginParamsProblem, type PanelRef, type PluginParams } from '@floti/core/types'
 import { SETTINGS_SECTIONS, type SettingsSectionId } from '@floti/ui'
 import type * as P from '../../../shared/host/protocol'
 import type { AgentView } from './useAgentViews'
@@ -12,7 +12,7 @@ import type { DesktopCall, DesktopToolResult } from './host/desktopTools'
  * The host has already resolved and checked every path: it sends a
  * `DesktopOpen` naming the folder a path is read as part of and the path. So the
  * window only places what it is told. A file, a folder's tree, an artifact, a
- * project and Settings open beside the caller in its reused spot, where the
+ * project, a plugin's page and Settings open beside the caller in its reused spot, where the
  * next one the agent opens takes their place until the user keeps them. History
  * is a palette that takes the keyboard, so the user opens it, from a notice.
  *
@@ -80,6 +80,8 @@ function targetOf(value: unknown): P.DesktopOpen | null {
         : null
     case 'artifact':
       return string('id') && typeof target.version === 'number' ? (target as P.DesktopOpen) : null
+    case 'plugin':
+      return string('plugin') && string('tab') && string('title') && pluginParamsProblem(target.params) === null ? (target as P.DesktopOpen) : null
     default:
       return null
   }
@@ -156,6 +158,11 @@ export function openForAgent(call: DesktopCall, window: DesktopOpenWindow): Prom
           id: target.id,
           version: target.version
         })
+      }
+      case 'plugin': {
+        const { plugin, tab, params, title } = target
+        openBeside({ kind: 'plugin', plugin, tab, params: params as PluginParams, title, ...onHost(call.host) })
+        return text(`Opened ${title} beside your session.`, { opened: 'plugin', plugin, tab, params })
       }
     }
   })

@@ -2,7 +2,8 @@
 
 A Floti plugin at apiVersion 2: a rail icon that opens a sidebar panel, a page
 the panel opens beside the session, and a background module that counts those
-pages on the rail icon. Plain HTML and JavaScript, so there is nothing to build.
+pages on the rail icon and gives sessions a tool, `make_page`, which leaves a
+link to a page beside the session that calls it. Plain HTML and JavaScript, so there is nothing to build.
 
 ```
 floti-plugin.json    the manifest

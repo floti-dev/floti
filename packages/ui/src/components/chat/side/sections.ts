@@ -16,6 +16,18 @@ export interface SidePage extends PageCapsule {
   readonly open: boolean
 }
 
+/** A plugin's page the session or one below it is about. */
+export interface SideLinked {
+  readonly id: string
+  readonly title: string
+  readonly note: string | null
+  /** The child session it was linked in last, or null. */
+  readonly child: string | null
+  /** Its plugin's icon, or null. */
+  readonly picture: string | null
+  readonly open: boolean
+}
+
 /** A command, or a server where nothing says which command serves it. */
 export interface SideRun {
   readonly key: string
@@ -63,6 +75,8 @@ export interface SideHolds {
   readonly unread: number
   readonly artifacts: readonly SideArtifact[]
   readonly pages: readonly SidePage[]
+  /** The latest linked first. */
+  readonly linked: readonly SideLinked[]
   readonly runs: readonly SideRun[]
   readonly children: readonly Capsule[]
   /** The child sessions and commands that wait on the user, the first one first. */
@@ -77,6 +91,9 @@ export interface SideActs {
   onOpenArtifact: (artifact: string) => void
   onOpenPage: (page: number) => void
   onOpenPort: (session: number, port: number) => void
+  onOpenLinked: (link: string) => void
+  /** Takes the link to a plugin's page away from this session's list. */
+  onTakeLinked: (link: string) => void
 }
 
 export type SideKind = 'todos' | 'files' | 'pages' | 'runs' | 'children'
@@ -85,7 +102,7 @@ export type SideKind = 'todos' | 'files' | 'pages' | 'runs' | 'children'
 const HAS: readonly (readonly [SideKind, (holds: SideHolds) => boolean])[] = [
   ['todos', ({ todos }) => todos.length > 0],
   ['files', ({ files, unread }) => files.length + unread > 0],
-  ['pages', ({ artifacts, pages }) => artifacts.length + pages.length > 0],
+  ['pages', ({ artifacts, pages, linked }) => artifacts.length + pages.length + linked.length > 0],
   ['runs', ({ runs }) => runs.length > 0],
   ['children', ({ children }) => children.length > 0]
 ]
@@ -104,7 +121,7 @@ export function childRows(children: readonly Capsule[]): Pick<CapsuleGroups, 'ro
 
 /** What an item of the one line says of its section. */
 export function itemWords(kind: SideKind, holds: SideHolds): string {
-  const { todos, files, allFiles, artifacts, pages, runs, children } = holds
+  const { todos, files, allFiles, artifacts, pages, linked, runs, children } = holds
   switch (kind) {
     case 'todos':
       return `${String(todos.filter(({ state }) => state === 'done').length)} of ${String(todos.length)} done`
@@ -113,7 +130,7 @@ export function itemWords(kind: SideKind, holds: SideHolds): string {
     case 'pages':
       return [
         artifacts.length > 0 && counted(artifacts.length, 'artifact'),
-        pages.length > 0 && counted(pages.length, 'page')
+        pages.length + linked.length > 0 && counted(pages.length + linked.length, 'page')
       ]
         .filter(Boolean)
         .join(', ')

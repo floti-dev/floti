@@ -88,6 +88,13 @@ folder: run through npx, that folder is a cache.
   plugin sends no notifications and
   never sends a running session anything: a session calls it, not the other
   way round.
+- A tool call may leave a link to one of the plugin's tabs in the session that
+  made it (`call.link`; `server/features/links.rs`). The host knows the session
+  from the call, so a plugin names none, and a page has no way to leave one.
+  `floti.links.update` and `floti.links.remove` reach the plugin's own links
+  alone, in every session that has one, and answer the same where none has. A
+  tab the manifest lacks is refused, and one it no longer has is in no list. The
+  title, note and words of a link are drawn as text. Nothing of a link is logged.
 - A tool its manifest marks `readOnly` is listed with `readOnlyHint` and
   passed as `--allowedTools mcp__floti-plugin-<id>__<tool>` to the sessions
   Floti starts, fixed at launch; Settings marks it. Every other tool asks, and

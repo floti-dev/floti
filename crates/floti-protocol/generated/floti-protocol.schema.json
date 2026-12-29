@@ -4577,6 +4577,35 @@
             "version"
           ],
           "type": "object"
+        },
+        {
+          "description": "A plugin's page beside the caller, which a link of the caller's session\nleads to. A window that does not know it answers that it cannot read\nit, and nothing opens. Added in 4.44.",
+          "properties": {
+            "params": {
+              "$ref": "#/$defs/PluginParams"
+            },
+            "plugin": {
+              "type": "string"
+            },
+            "tab": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "view": {
+              "const": "plugin",
+              "type": "string"
+            }
+          },
+          "required": [
+            "view",
+            "plugin",
+            "tab",
+            "params",
+            "title"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -10221,6 +10250,104 @@
       ],
       "type": "object"
     },
+    "PluginLink": {
+      "description": "A page of a plugin, with what the plugin says of it. Its texts are shown as\nthey are, never as markup. Added in 4.44.",
+      "properties": {
+        "at": {
+          "description": "When it was linked last, in epoch milliseconds. No two are the same.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "child": {
+          "description": "The name of the session below that it was linked in last. Left out\nwhere that was the session itself.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "The same for the same page: one of a kind in the list.",
+          "type": "string"
+        },
+        "note": {
+          "description": "A word or two on how it stands.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "params": {
+          "$ref": "#/$defs/PluginParams"
+        },
+        "plugin": {
+          "type": "string"
+        },
+        "tab": {
+          "description": "One of the tabs the plugin's manifest declares, as it reads now.",
+          "type": "string"
+        },
+        "text": {
+          "description": "What links to the page wherever it stands as a word in the chat.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "plugin",
+        "tab",
+        "params",
+        "title",
+        "at"
+      ],
+      "type": "object"
+    },
+    "PluginLinks": {
+      "description": "The plugin pages a session and the sessions below it are about. Added in\n4.44.",
+      "properties": {
+        "links": {
+          "description": "Each page once, the latest linked first.",
+          "items": {
+            "$ref": "#/$defs/PluginLink"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "links"
+      ],
+      "type": "object"
+    },
+    "PluginLinksEvent": {
+      "description": "What became of a [`PluginLinks`]. Added in 4.44.",
+      "properties": {
+        "gone": {
+          "description": "The `id` of each link that is not listed any more.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "links": {
+          "description": "The links that are new or say something else now, whole.",
+          "items": {
+            "$ref": "#/$defs/PluginLink"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "links",
+        "gone"
+      ],
+      "type": "object"
+    },
     "PluginLogLine": {
       "properties": {
         "at": {
@@ -14845,6 +14972,25 @@
       ],
       "type": "object"
     },
+    "TakeLinkRequest": {
+      "description": "Names a link in one session's list. Added in 4.44.",
+      "properties": {
+        "hostSessionId": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "description": "The link's `id`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "hostSessionId",
+        "id"
+      ],
+      "type": "object"
+    },
     "TemplateChoice": {
       "description": "One row of the template picker.",
       "properties": {
@@ -18415,6 +18561,20 @@
     },
     {
       "capability": null,
+      "event": {
+        "$ref": "#/$defs/PluginLinksEvent"
+      },
+      "key": {
+        "$ref": "#/$defs/HostSessionKey"
+      },
+      "kind": "event",
+      "name": "session:links",
+      "snapshot": {
+        "$ref": "#/$defs/PluginLinks"
+      }
+    },
+    {
+      "capability": null,
       "kind": "request",
       "name": "session:list",
       "request": {
@@ -18604,6 +18764,17 @@
       "name": "session:stopBackground",
       "request": {
         "$ref": "#/$defs/BackgroundSessionRequest"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "session:takeLink",
+      "request": {
+        "$ref": "#/$defs/TakeLinkRequest"
       },
       "response": {
         "type": "null"
@@ -19001,5 +19172,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.43"
+  "x-protocolVersion": "4.44"
 }

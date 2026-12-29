@@ -350,7 +350,7 @@ What it can reach:
 
 - `floti`: `fetch` (to `network` and the plugin's service), `exec`,
   `status.set`, `badge.set`, `settings.get`, `secrets.state`,
-  `tools.handle`, and `on` for `settings`, `secrets`, `command` and
+  `links.update`, `links.remove`, `tools.handle`, and `on` for `settings`, `secrets`, `command` and
   `sessions`. `context.surface` is `background` and `visible` is false.
 - `BroadcastChannel`, which reaches its pages wherever they are drawn, and
   which they reach it by.
@@ -466,6 +466,8 @@ too, less what needs a window: see [Background](#background).
 | `exec(name, args?, options?)` | Runs a program from `exec`. See [Programs](#programs). |
 | `open(url)` | Opens an `https` address as a web page in Floti, from a click. See [Opening a link](#opening-a-link). |
 | `tabs.open(tab, params?, options?)` | Opens one of the pages in `tabs`. `options`: `title`, and `preview` to open it as the preview the next one replaces. |
+| `links.update(tab, params, change)` | Changes the `title` or `note` of a link the plugin's tools left in sessions. See [Leaving a link in the session](#leaving-a-link-in-the-session). |
+| `links.remove(tab, params?)` | Takes such a link away from every session. |
 | `surface.setTitle(title)` | Names a page of `tabs`; null puts back the manifest's. No effect in a sidebar panel. |
 | `surface.keep()` | Keeps a page opened as a preview. No effect on one that stays, or in a sidebar panel. |
 | `status.set(item)` | The status bar item, or null. |
@@ -773,10 +775,12 @@ floti.tools.handle('create_item', async (args, { session, signal }) => {
   call one session makes, and meaningless outside Floti), `session.name` (as
   its panel shows it) and `session.cwd` (its working directory). The session's
   conversation is never shared with a plugin.
+- `link` leaves a link to one of the plugin's pages in the session that calls.
+  See [Leaving a link in the session](#leaving-a-link-in-the-session).
 - `signal` aborts when nobody is waiting any more: the user interrupted the
   session, it ended, or the plugin was turned off or reloaded. Hand it to
   `floti.fetch` so the request stops too.
-- A call that arrives before its handler is registered waits up to 5 seconds
+- A call that arrives before its handler is registered waits up to 15 seconds
   for it. A call answers within 10 minutes or fails.
 - Claude Code asks the user before a session runs a tool, as it does for any
   MCP tool, unless the user has allowed it. Mark a tool `"readOnly": true` when
@@ -789,6 +793,45 @@ The tools are on while the plugin is, for sessions started after that. The
 user can turn them off on the plugin's page in Settings, which takes them from
 sessions already running too. Each call is noted in the plugin's log with the
 session that made it.
+
+### Leaving a link in the session
+
+A tool can leave a link to one of the plugin's pages in the session that calls
+it, so what the session works on is one press away from its chat:
+
+```js
+floti.tools.handle('get', async ({ id }, call) => {
+  const item = await getItem(id)
+  if (typeof call.link === 'function') {
+    await call.link({ tab: 'item', params: { id }, title: item.title, note: item.state, text: id })
+  }
+  return item
+})
+
+// Later, wherever the item changed: in the background or on a page.
+await floti.links.update('item', { id }, { note: 'Done' })
+await floti.links.remove('item', { id })
+```
+
+- The link stands beside the session's chat, where its artifacts are, with the
+  plugin's icon, the `title` and the `note` in muted text, and in the list of
+  every session above it. Pressing it opens the page as `floti.tabs.open` does,
+  or brings forward the one open with the same parameters. On a phone it is
+  there when the page is marked `mobile`.
+- `text` is what the page is called in a conversation, such as `API-12`.
+  Wherever it stands as a word in the session's chat, but for code, it is a
+  link to the page. Choose words that mean nothing else.
+- Linking the same tab with the same `params` again gives it what is said now
+  and moves it first. `update` changes what is said, wherever the link is, and
+  leaves it in its place: a `note` of null takes the note away.
+- `tab` must be in the manifest's `tabs` (`not-declared` otherwise), and
+  `params` are as `floti.tabs.open` takes them. A `title` longer than 120
+  characters is cut, and a `note` or `text` longer than 60.
+- A session keeps the 50 links left in it last. They are there after a restart
+  and when it is resumed, and out of view while the plugin is off. The user can
+  take one away from a list; it is back when it is linked again.
+- A plugin reaches only its own links, and is told nothing of who has one.
+- Link what the session is working on, not everything a tool lists.
 
 ## Starting a session
 
@@ -1106,7 +1149,7 @@ as Option+E for an accent, is the page's too.
 - **The background module crashes** (it threw as it started, or ran out of
   memory): Settings says so, and **Reload** starts it again. Its pages keep
   working.
-- The plugin's page in Settings has its **log** - the last 500 lines its
+- The plugin's page in Settings has its **log** - the last 1,000 lines its
   programs and service printed, and what Floti noted about it - and the memory
   and CPU its processes are using.
 
