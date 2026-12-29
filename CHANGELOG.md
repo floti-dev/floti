@@ -14,6 +14,97 @@ A version with no section here does not release: the workflow fails rather than
 publishing an empty body, because the step a person can skip is the step that
 gets skipped.
 
+## 3.6.0
+
+**Panels and groups in place of tabs**
+
+- Sessions, files, web pages, terminals, artifacts and plugin pages open in
+  panels you put side by side. Drag a panel by its header to move it, drag a
+  divider to resize, or drop a file or page on another panel's header to keep
+  both in one. Each session remembers its own layout.
+- Groups keep sessions you work on together. Drag a session onto another, or
+  from the sidebar into a group. Groups are kept on the computer that runs the
+  sessions, so they are there on your other devices too.
+- Minimize a panel to a strip along the bottom, zoom it to fill the window, or
+  float it in a window of its own on another screen.
+- Press Ctrl+Space (Ctrl+Shift+Space on macOS), then another key, to move
+  between panels, split, minimize and more. Wait, and the keys are listed.
+  Ctrl+Shift+Down and Ctrl+Shift+Up go through your groups and sessions. You
+  can change these keys in Settings.
+- Your open tabs are brought over to panels the first time you start this
+  version.
+
+**Sessions as a chat**
+
+- Every session has a Chat view beside its Terminal, for Claude Code, Codex,
+  Antigravity and Pi. Send messages and pictures, use slash commands and answer
+  most permission prompts from it. Choose which view new sessions open in under
+  Settings > Sessions.
+- Beside a wide chat you see what needs you, the to-do list, changed files,
+  artifacts, running commands and child sessions. Changed files opens the diff
+  of each edit, those of child sessions included.
+- Send a waiting message to the agent at once with Send now. One you cancel
+  comes back into the message box.
+- Your own messages stand on your accent color, or a color you choose.
+
+**Pi**
+
+- Floti runs Pi (tested with 1.11 and 1.12) beside Claude Code, Codex and
+  Antigravity, with chat, History, resume, profiles and Floti's tools. Set up
+  its providers and local models on its page in Settings.
+
+**Artifacts and sharing**
+
+- Sessions can make artifacts: reports, charts, mockups and other pages that
+  Floti keeps with every version. They open beside the session and are all in
+  Artifacts. Ask for changes sends your note back to the session.
+- With Share web pages on and Tailscale installed, a session's local web pages
+  open on your other devices. You or an agent can also make a public link to a
+  page or an artifact. What is public is marked until you stop it. Sharing is
+  off until you turn it on in Settings > Hosts.
+
+**Sessions**
+
+- A session says Waiting while something it started is still running, instead
+  of Idle.
+- A session that crashes stays where it was, says so, and can be resumed. After
+  a restart, child sessions come back under the session that started them.
+- Terminals no longer garble their text after a restart or with many open. Plain
+  terminals are listed in the sidebar and come back after a restart.
+- Choosing a model has search, favorites and groups by provider.
+- Antigravity sessions keep the permissions you saved in Antigravity.
+
+**What agents can do**
+
+- Ask an agent to arrange panels and groups, find and resume sessions, change
+  settings, or manage profiles and plugins. Floti shows what it changed, with
+  Undo for its changes to your layout and settings.
+- Agents can read any session's conversation, running or past.
+
+**Look**
+
+- Floti is neutral black by default, with quieter buttons and rounded panels.
+  Themes and accents work as before, and a theme you chose stays.
+- The whole ship is in the app. The icon is still the dragon.
+- Right-click text to fix its spelling, cut, copy and paste.
+- Any file on the computer opens, inside a project or not, except files that
+  hold sign-ins. Links between notes open, and resting on one shows a preview.
+
+**Plugins**
+
+- A plugin's tools can leave links in the session that uses them. They are
+  listed beside the chat, and names such as an item's ID open the page.
+
+**Updates**
+
+- `floti update` closes an open Floti desktop and opens it again when it is
+  done. `floti update --preview` installs a preview.
+
+**Phone app**
+
+- This release needs version 0.2.0 of the phone app. Update the computer
+  first, then the phone.
+
 ## 3.5.0
 
 **Ready for the phone app**
