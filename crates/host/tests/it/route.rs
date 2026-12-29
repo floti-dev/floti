@@ -90,6 +90,20 @@ impl Sshd {
     fn taken(&mut self) -> usize {
         std::iter::from_fn(|| self.taken.try_recv().ok()).count()
     }
+
+    /// [`Self::taken`], once it has taken `count`: a dial can be answered
+    /// before its connection here is counted.
+    async fn takes(&mut self, count: usize) -> usize {
+        let all = async {
+            for _ in 0..count {
+                self.taken.recv().await.expect("it is serving");
+            }
+        };
+        tokio::time::timeout(PATIENCE, all)
+            .await
+            .expect("the connections are taken");
+        count + self.taken()
+    }
 }
 
 async fn login(stream: TcpStream, command: Command) {
@@ -263,7 +277,7 @@ async fn callers_who_say_nothing_do_not_keep_a_phone_out() {
     tokio::time::timeout(PATIENCE, strangers.connections[0].closed())
         .await
         .expect("the first stranger is let go");
-    assert_eq!(world.sshd.taken(), 1);
+    assert_eq!(world.sshd.takes(1).await, 1);
     drop(reached);
     world.host.stop(HostStopReason::Stop).await;
 }
@@ -324,7 +338,7 @@ async fn a_new_address_and_turning_it_off_end_what_was_carried_and_a_restart_kee
     assert_eq!(again, Ok(()));
 
     // The three that had the address of their time, and nobody else.
-    assert_eq!(world.sshd.taken(), 3);
+    assert_eq!(world.sshd.takes(3).await, 3);
 
     // A computer whose SSH server is off says so rather than nothing.
     world.sshd.serving.abort();
