@@ -618,7 +618,9 @@ on `main` cuts a preview from `main` as it is:
 - **Notes.** The first-parent merge subjects since the last `v*` tag, stable
   or preview (`git describe --tags --abbrev=0 --match 'v*'`), with the Full
   changelog link; no CHANGELOG section is needed. A run with nothing merged
-  since that tag fails.
+  since that tag fails, but for one: `-f platforms=all` on the tag's own commit,
+  whose notes say it is the same as that tag, for every platform. A Windows
+  preview of a tagged commit that would publish is refused by the gate, before anything is built.
 - **No `check`.** The push that put the commit on `main` ran it.
 - **Platforms.** `-f platforms=windows`, the default: `Floti-<version>-setup.exe`,
   `Floti-<version>-portable.exe`, their list, the protocol types, the two

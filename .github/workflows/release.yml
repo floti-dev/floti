@@ -19,6 +19,10 @@ name: Release
 # flotis the app carries) unless `-f platforms=all` asks for every platform, and
 # `-f dry_run=true` does all of it but publish and tag, from any branch.
 #
+# A commit that already has a v* tag can be previewed again with
+# `-f platforms=all` alone; its notes say it is the same as that tag, for every
+# platform. For Windows alone the gate refuses it.
+#
 # Every push to main also runs `check`: it is main's CI (and `host.yml` tests
 # the host on `crates/**` pushes). A newer push to main cancels `check` in an
 # older run that publishes nothing; a run that publishes - an untagged version
@@ -182,6 +186,15 @@ jobs:
               exit 1
             fi
             platforms=$PLATFORMS_INPUT
+            # A commit that has a tag has nothing new for Windows. An
+            # annotated tag names its commit on the `^{}` line.
+            if [[ $DRY_RUN != true && $platforms == windows ]]; then
+              tagged=$(awk -v head="$(git rev-parse HEAD)" '$1 == head { sub("^refs/tags/", "", $2); sub(/\^\{\}$/, "", $2); print $2; exit }' <<<"$tags")
+              if [[ -n $tagged ]]; then
+                echo "::error::this commit is already $tagged, so there is nothing to preview for Windows; add -f platforms=all to build it for every platform"
+                exit 1
+              fi
+            fi
             if ! version=$(node packages/desktop/scripts/release.mjs preview-version "$committed" <<<"$tags" 2>"$RUNNER_TEMP/gate.err"); then
               echo "::error file=packages/desktop/package.json::$(cat "$RUNNER_TEMP/gate.err")"
               exit 1
@@ -644,7 +657,8 @@ jobs:
       # v* tag, preview or stable, by their subjects: a preview is cut without
       # a commit, so it has no CHANGELOG section, and the people who take one
       # read what merged. The top is release-body.md's, as the next step
-      # writes it for a release.
+      # writes it for a release. A preview for every platform of the last
+      # tag's own commit says that instead.
       - name: Compose a dispatched preview's notes
         if: env.DISPATCHED == 'true'
         shell: bash
@@ -658,19 +672,23 @@ jobs:
 
           previous=$(git describe --tags --abbrev=0 --match 'v*' HEAD 2>/dev/null || true)
           merges=$(git log --first-parent --merges --format='- %s' ${previous:+"$previous..HEAD"})
-          if [[ -z $merges ]]; then
+          if [[ -n $merges ]]; then
+            {
+              echo
+              echo "$merges"
+              if [[ -n $previous ]]; then
+                echo
+                echo "**Full changelog:** https://github.com/$GITHUB_REPOSITORY/compare/$previous...$TAG"
+              fi
+            } >>"$notes"
+            echo "$(wc -l <<<"$merges") merge(s) since ${previous:-the beginning}."
+          elif [[ $PLATFORMS == all && -n $previous && $(git rev-parse "$previous^{commit}") == $(git rev-parse HEAD) ]]; then
+            printf '\nThe same as %s, for every platform.\n' "$previous" >>"$notes"
+            echo "The same commit as $previous."
+          else
             echo "::error::nothing has merged to $GITHUB_REF_NAME since ${previous:-the beginning}, so there is nothing to preview"
             exit 1
           fi
-          {
-            echo
-            echo "$merges"
-            if [[ -n $previous ]]; then
-              echo
-              echo "**Full changelog:** https://github.com/$GITHUB_REPOSITORY/compare/$previous...$TAG"
-            fi
-          } >>"$notes"
-          echo "$(wc -l <<<"$merges") merge(s) since ${previous:-the beginning}."
 
       - name: Compose the release notes
         if: env.DISPATCHED != 'true'
