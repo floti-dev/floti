@@ -145,7 +145,12 @@ fn a_folder_reached_through_a_link_is_trusted_as_given_and_as_it_resolves() {
         trusted,
         [through.to_string_lossy().into_owned(), resolved.clone()]
     );
-    let written = settings(&through, PermissionMode::Manual, &RuleSet::default());
+    let written = settings(
+        &through,
+        PermissionMode::Manual,
+        &RuleSet::default(),
+        &SavedPermissions::default(),
+    );
     assert_eq!(written["trustedWorkspaces"], json!(trusted));
 
     // A folder already spelled as it resolves is trusted once.
@@ -165,7 +170,8 @@ fn settings_trust_the_folder_hold_the_measured_rules_and_keep_screens_off() {
     ))
     .unwrap();
     let cwd = Path::new("/work/my app");
-    let manual = settings(cwd, PermissionMode::Manual, &rules);
+    let none = SavedPermissions::default();
+    let manual = settings(cwd, PermissionMode::Manual, &rules, &none);
     assert_eq!(manual["trustedWorkspaces"], json!(["/work/my app"]));
     assert_eq!(manual["agentMode"], "");
     assert_eq!(
@@ -188,11 +194,58 @@ fn settings_trust_the_folder_hold_the_measured_rules_and_keep_screens_off() {
         PermissionMode::AcceptEdits,
         PermissionMode::Auto,
     ] {
-        assert!(settings(cwd, mode, &rules).get("agentMode").is_none());
+        assert!(
+            settings(cwd, mode, &rules, &none)
+                .get("agentMode")
+                .is_none()
+        );
     }
     for mode in [PermissionMode::DontAsk, PermissionMode::BypassPermissions] {
-        assert_eq!(settings(cwd, mode, &rules)["agentMode"], "");
+        assert_eq!(settings(cwd, mode, &rules, &none)["agentMode"], "");
     }
+}
+
+#[test]
+fn the_users_saved_rules_come_first_as_spelled_none_twice_and_a_launchs_deny_stands() {
+    let rules = RuleSet::parse(
+        "allow: tool(floti-sessions/sessions_list), tool(floti-sessions/profiles)\n\
+             deny: tool(tracker/remove), command(rm -rf build)",
+    )
+    .unwrap();
+    let texts = |list: &[&str]| list.iter().map(|text| (*text).to_owned()).collect();
+    let saved = SavedPermissions {
+        allow: texts(&[
+            "command(git  status)",
+            "mcp(tracker/remove)",
+            "mcp(floti-sessions/sessions_list)",
+            "a future kind [x",
+            "command(git  status)",
+        ]),
+        deny: texts(&["command(rm -rf build)", "mcp(floti-sessions/profiles)"]),
+    };
+    let written = settings(
+        Path::new("/work/my app"),
+        PermissionMode::Auto,
+        &rules,
+        &saved,
+    );
+    assert_eq!(
+        written["permissions"],
+        json!({
+            "allow": [
+                "command(git  status)",
+                "mcp(tracker/remove)",
+                "mcp(floti-sessions/sessions_list)",
+                "a future kind [x",
+                "mcp(floti-sessions/profiles)",
+            ],
+            "deny": [
+                "command(rm -rf build)",
+                "mcp(floti-sessions/profiles)",
+                "mcp(tracker/remove)",
+            ],
+        })
+    );
 }
 
 #[test]
@@ -265,6 +318,7 @@ fn a_launch_writes_tools_owner_only_rules_linked_skills_and_settings() {
             cwd: &cwd,
             mode: PermissionMode::Manual,
             rules: &rules,
+            saved: &SavedPermissions::default(),
             servers: &[server("floti-sessions")],
             instructions: Some("# Agent: briefed\n\nAnswer in one line.\n"),
             layer: &layer,
@@ -272,6 +326,7 @@ fn a_launch_writes_tools_owner_only_rules_linked_skills_and_settings() {
     )
     .unwrap();
     assert_eq!(written.settings, folder.join(SETTINGS_FILE));
+    assert!(PrivateNative.owner_only(&written.settings).unwrap());
     let settings: Value =
         serde_json::from_str(&std::fs::read_to_string(&written.settings).unwrap()).unwrap();
     assert_eq!(

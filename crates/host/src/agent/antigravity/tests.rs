@@ -373,6 +373,114 @@ fn a_resume_reopens_the_conversation_by_its_id_in_its_folder_with_the_mode_given
     assert_eq!(fresh.spec.conversation_id, None);
 }
 
+/// Every file in `folder`, links not followed, as one text.
+fn all_text(folder: &Path) -> String {
+    let mut text = String::new();
+    for item in std::fs::read_dir(folder).unwrap().flatten() {
+        let kind = item.file_type().unwrap();
+        if kind.is_dir() {
+            text += &all_text(&item.path());
+        } else if kind.is_file() {
+            text += &String::from_utf8_lossy(&std::fs::read(item.path()).unwrap());
+        }
+    }
+    text
+}
+
+#[test]
+fn a_launch_and_a_resume_carry_the_users_saved_permissions_and_nothing_else_of_their_settings() {
+    let dirs = TestDirs::new();
+    let backend = backend(&dirs);
+    let cwd = dirs.folder("my app");
+    let users = dirs.folder("agy state").join("settings.json");
+    let composition = || Composition {
+        disallowed_tools: vec!["tool(tracker/remove)".into()],
+        ..Composition::default()
+    };
+    // What each way in warns of, with its launch folder.
+    let both = || {
+        let folder = || LaunchFolder::create(&dirs.folder("floti data")).unwrap();
+        let (new, resumed) = (folder(), folder());
+        let launch = backend
+            .launch(
+                &LaunchRequest {
+                    folder: cwd.clone(),
+                    name: "a session".into(),
+                    prompt: None,
+                    composition: composition(),
+                },
+                &new,
+            )
+            .unwrap();
+        let resume = backend
+            .resume(
+                &ResumeRequest {
+                    conversation_id: "0b1d2e3f-0000-4000-8000-0000000000c1".into(),
+                    folder: cwd.clone(),
+                    prompt: None,
+                    composition: composition(),
+                },
+                &resumed,
+            )
+            .unwrap();
+        [(launch.warnings, new), (resume.warnings, resumed)]
+    };
+    let permissions = |folder: &LaunchFolder| -> Value {
+        let text = std::fs::read_to_string(folder.path().join(launch::SETTINGS_FILE)).unwrap();
+        serde_json::from_str::<Value>(&text).unwrap()["permissions"].take()
+    };
+    let flotis_deny = |folder: &LaunchFolder| {
+        [
+            "mcp(tracker/remove)".to_owned(),
+            format!("write_file({})", folder.path().to_string_lossy()),
+        ]
+    };
+
+    let text = r#"{
+        "permissions": {
+            "allow": ["mcp(tracker/remove)", "command(git status)"],
+            "deny": ["read_file(/private notes)"],
+            "ask": ["mcp(made-up-7c41/other)"]
+        },
+        "sandboxProxy": { "token": "made-up-7c41" },
+        "trustedWorkspaces": ["/made-up-7c41"],
+        "aFutureKey": "made-up-7c41"
+    }"#;
+    std::fs::write(&users, text).unwrap();
+    for (warnings, folder) in both() {
+        assert_eq!(warnings, Vec::<String>::new());
+        let written = permissions(&folder);
+        assert_eq!(
+            written["allow"],
+            serde_json::json!(["mcp(tracker/remove)", "command(git status)"])
+        );
+        let [tool, own] = flotis_deny(&folder);
+        assert_eq!(
+            written["deny"],
+            serde_json::json!(["read_file(/private notes)", tool, own])
+        );
+        // A list the launch does not write stays the user's in agy.
+        assert_eq!(written.as_object().unwrap().len(), 2);
+        assert!(!all_text(folder.path()).contains("made-up-7c41"));
+    }
+    assert_eq!(std::fs::read_to_string(&users).unwrap(), text);
+
+    let broken = r#"{ "permissions": { "deny": ["made-up-7c41"] "#;
+    std::fs::write(&users, broken).unwrap();
+    for (warnings, folder) in both() {
+        let [warning] = warnings.as_slice() else {
+            panic!("one warning: {warnings:?}");
+        };
+        assert!(warning.contains("deny rules included"), "{warning}");
+        assert!(!warning.contains("made-up-7c41"), "{warning}");
+        assert_eq!(
+            permissions(&folder),
+            serde_json::json!({ "allow": [], "deny": flotis_deny(&folder) })
+        );
+    }
+    assert_eq!(std::fs::read_to_string(&users).unwrap(), broken);
+}
+
 #[test]
 fn its_descriptor_lists_resume_and_history_with_agys_own_command() {
     let dirs = TestDirs::new();

@@ -17,7 +17,8 @@
 //!   names.
 //! - Every deny rule of the launch is also in the settings file, which agy
 //!   enforces ahead of any hook answer, so a hook that fails never loosens
-//!   one.
+//!   one. The rules the user has saved in agy's own settings are there too,
+//!   since the file's lists replace theirs.
 //! - Floti's tool families are MCP servers in `.agents/mcp_config.json`, the
 //!   session's token written in their header, owner-only.
 //! - agy walks from its working folder up to the repository's root for
@@ -402,12 +403,20 @@ impl AntigravityBackend {
             .with_shipped(shipped.as_ref());
         let instructions = launch_instructions(self, &layer, composition);
         let rules = self.rules_of(cwd, folder, composition)?;
+        let saved = config::saved_permissions(&self.settings.state_dir).unwrap_or_else(|| {
+            warnings.push(format!(
+                "{} could not be read, so the permissions you saved in agy, deny rules included, are not in force in this session.",
+                self.settings.state_dir.join(config::SETTINGS_FILE).display()
+            ));
+            config::SavedPermissions::default()
+        });
         let written = launch::write(
             folder.path(),
             &launch::Contents {
                 cwd,
                 mode: rules.mode,
                 rules: &rules.rules,
+                saved: &saved,
                 servers: &composition.agent_tools,
                 instructions: instructions.as_deref(),
                 layer: &layer,

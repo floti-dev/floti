@@ -19,17 +19,23 @@
 //!   walk to, and to each Floti ships.
 //! - `settings.json`, given with `--settings` and never saved by agy: the
 //!   session's folder trusted, Default as `agentMode ""` where Floti's mode
-//!   is not one of agy's `--mode` values, each rule of the launch agy has a
-//!   measured spelling for ([`agy_rule`]), which agy holds ahead of any hook
-//!   answer, and Agent View, the survey and tips kept off.
+//!   is not one of agy's `--mode` values, the rules under `permissions`, and
+//!   Agent View, the survey and tips kept off. A list under `permissions`
+//!   here replaces the user's list of the same name, so `allow` and `deny`
+//!   each hold what the user has saved in agy's own settings, as agy spelled
+//!   it, then each rule of the launch agy has a measured spelling for
+//!   ([`agy_rule`]). agy holds a deny ahead of any allow or hook answer. The
+//!   file is owner-only, since the user's rules name their folders and
+//!   commands.
 
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use floti_protocol::channels::common::PermissionMode;
 use serde_json::{Value, json};
 
-use super::config::{AGENTS_FOLDERS, MCP_FILE};
+use super::config::{AGENTS_FOLDERS, MCP_FILE, SavedPermissions};
 use crate::agent::AgentToolServer;
 use crate::agent::rules::{Effect, Kind, Rule, RuleSet};
 use crate::agent::workspace::{PortableLayer, WorkspaceProject};
@@ -214,23 +220,34 @@ pub fn trusted_folders(cwd: &Path) -> Vec<String> {
     std::iter::once(given).chain(resolved).collect()
 }
 
-/// The settings file for a session in `cwd` in `mode`, under `rules`: each
-/// rule agy has a measured spelling for ([`agy_rule`]).
-pub fn settings(cwd: &Path, mode: PermissionMode, rules: &RuleSet) -> Value {
-    let spelled = |effect: Effect| -> Vec<String> {
-        let mut spelled: Vec<String> = rules
-            .rules(effect)
+/// The settings file for a session in `cwd` in `mode`: the rules the user has
+/// `saved` in agy, then each of `rules` agy has a measured spelling for
+/// ([`agy_rule`]), none twice in one list.
+pub fn settings(
+    cwd: &Path,
+    mode: PermissionMode,
+    rules: &RuleSet,
+    saved: &SavedPermissions,
+) -> Value {
+    let list = |effect: Effect, saved: &[String]| -> Vec<String> {
+        let mut seen = HashSet::new();
+        saved
             .iter()
-            .filter_map(|rule| agy_rule(effect, rule))
-            .collect();
-        spelled.dedup();
-        spelled
+            .cloned()
+            .chain(
+                rules
+                    .rules(effect)
+                    .iter()
+                    .filter_map(|rule| agy_rule(effect, rule)),
+            )
+            .filter(|entry| seen.insert(entry.clone()))
+            .collect()
     };
     let mut settings = json!({
         "trustedWorkspaces": trusted_folders(cwd),
         "permissions": {
-            "deny": spelled(Effect::Deny),
-            "allow": spelled(Effect::Allow),
+            "deny": list(Effect::Deny, &saved.deny),
+            "allow": list(Effect::Allow, &saved.allow),
         },
         "agentViewOnStart": false,
         "showFeedbackSurvey": false,
@@ -284,6 +301,8 @@ pub struct Contents<'a> {
     pub cwd: &'a Path,
     pub mode: PermissionMode,
     pub rules: &'a RuleSet,
+    /// The rules the user has saved in agy's own settings.
+    pub saved: &'a SavedPermissions,
     pub servers: &'a [AgentToolServer],
     pub instructions: Option<&'a str>,
     pub layer: &'a PortableLayer,
@@ -316,9 +335,9 @@ pub fn write(folder: &Path, contents: &Contents<'_>) -> Result<Written> {
     let settings = folder.join(SETTINGS_FILE);
     let text = format!(
         "{:#}",
-        self::settings(contents.cwd, contents.mode, contents.rules)
+        self::settings(contents.cwd, contents.mode, contents.rules, contents.saved)
     );
-    std::fs::write(&settings, text).map_err(|source| Error::path("write", &settings, source))?;
+    PrivateNative.write(&settings, text.as_bytes())?;
     Ok(Written { settings, skills })
 }
 

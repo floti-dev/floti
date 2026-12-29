@@ -1779,9 +1779,14 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   agy accepts a `*`, `**` or a command meant as a prefix and matches
   nothing with it, and ignores a kind it does not know, so none of those is
   written: such a rule, a site, a search and one of agy's own tools are the
-  hook's alone. The settings also trust the session's start folder exactly
-  (agy's trust is for that folder only, not inherited from a parent), as
-  given and, where it differs, as it resolves (links followed, without
+  hook's alone. A list under `permissions` in a `--settings` file replaces
+  the user's list of the same name, so the launch's `allow` and `deny` each
+  start with the entries saved in the user's own `settings.json`, as agy
+  spelled them (`config::saved_permissions`), and a list Floti does not write
+  stays the user's. A file that is there and does not read is a launch
+  warning, as the user's deny rules are then not in force. The settings also
+  trust the session's start folder exactly (agy's trust is for that folder
+  only, not inherited from a parent), as given and, where it differs, as it resolves (links followed, without
   Windows' `\\?\` prefix), so agy shows no trust prompt for a project
   reached through a link (`trusted_folders`). agy
   reads `AGENTS.md`, `GEMINI.md` and `.agents/` itself from its folder up to
@@ -1987,7 +1992,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   Antigravity's parses `settings.json` and each `mcp_config.json` into types
   with a field only for what is shown: the settings on its allow-list
   (`agentMode`, `agentViewOnStart`, `sharedServer`, `showFeedbackSurvey`,
-  `showTips`; never `sandboxProxy`, `trustedWorkspaces` or `permissions`),
+  `showTips`; never `sandboxProxy`, `trustedWorkspaces` or `permissions`,
+  the last of which only a launch reads),
   and each server's name with its `command` or `url`, never its `headers`,
   `env` or `args`. Its view is the skills and the `AGENTS.md` and
   `GEMINI.md` of every folder agy walks from the working folder to the
