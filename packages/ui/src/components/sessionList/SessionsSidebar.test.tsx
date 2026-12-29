@@ -75,7 +75,7 @@ describe('SessionsSidebar', () => {
     // One place over all of the group.
     const target = document.querySelector('[data-group="g1"] > [data-drop-target]')!
     fireEvent.dragOver(target, { dataTransfer })
-    expect(screen.getByText('Add to group')).toBeTruthy()
+    expect(screen.getByText('Add to Release')).toBeTruthy()
     fireEvent.drop(target, { dataTransfer })
     expect(props.onDropIn).toHaveBeenCalledWith('local', 'g1')
     expect(props.onTakeOut).not.toHaveBeenCalled()

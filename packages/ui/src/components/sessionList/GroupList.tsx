@@ -129,7 +129,7 @@ export function GroupList({ groups, onOpen, onAdd, menus, openMenu, acts, takes,
                   ))}
                 </ul>
               )}
-              {takes(host, id) && <DropTarget active does="move" empty says="Add to group" onDrop={() => onDropIn(host, id)} />}
+              {takes(host, id) && <DropTarget active does="move" empty says={`Add to ${name}`} onDrop={() => onDropIn(host, id)} />}
             </li>
           )
         })}
