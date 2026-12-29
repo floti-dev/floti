@@ -1,4 +1,4 @@
-import { canvasOf, terminalLook, THEME_TOKENS, type AppSettings, type ThemeState } from '@floti/core/types'
+import { canvasOf, programMarks, terminalLook, THEME_TOKENS, type AppSettings, type ThemeState } from '@floti/core/types'
 import { PANES_MOVED_EVENT } from '@floti/ui'
 import type { BrowserLayerLook } from '../../../shared/ipc'
 
@@ -22,6 +22,8 @@ export function applyTheme(state: ThemeState): void {
   }
   root.style.setProperty('--floti-canvas', canvasOf(state.applied.tokens))
   root.style.setProperty('--floti-shadow', state.applied.shadow)
+  // What `BackendIcon` fills a program's mark with.
+  for (const [backend, color] of programMarks(state.applied.tokens)) root.style.setProperty(`--floti-mark-${backend}`, color)
   // The page round a terminal's grid is the grid's own ground, so there is no seam.
   const look = terminalLook(state.applied.tokens, state.applied.kind)
   for (const [name, value] of [

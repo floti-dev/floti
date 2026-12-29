@@ -581,10 +581,12 @@ screen. What agents read is written for them and is not held to this.
 - **Program marks**: a session names the program it runs on by that program's brand
   mark (`BackendIcon`), and its panel's header says the name beside it: in that
   header, on its capsule, on its row in the sidebar, its Details and History, and
-  on every launcher's choice of program. The marks are one colour, filled with `currentColor` like
-  every icon, so a theme's text token colours them and their shapes alone tell
-  them apart; no brand colour is drawn. A program with no mark gets the generic
-  agent icon.
+  on every launcher's choice of program. Claude Code's and Antigravity's are in their own colours, moved
+  toward `fg` on a theme where they would not hold 3:1 (`programMarks`), and
+  Codex's and Pi's, which are black or white, in `fg`. Text around a mark never
+  colours it, but a row that is dimmed whole dims it too, and on a main button it
+  takes the label's colour. A program with no mark gets the generic agent icon,
+  in the colour of the text around it.
 - **Diff rows**: two line-number gutters, a sign column, then the line. The left
   gutter is where a line was and the right is where it is, so an added line has
   no left number and a removed one has no right. The row carries the tone as an

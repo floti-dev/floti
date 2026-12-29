@@ -3,8 +3,8 @@ import {
   BUILTIN_THEMES,
   deriveAccent,
   deriveMessage,
-  fitMark,
   fitWords,
+  programMarks,
   type MessageColor,
   type ThemeDefinition,
   type ThemeKind,
@@ -76,12 +76,6 @@ export interface Theme {
 /** What the phone is drawn in until the user chooses, whether it is in its own light or dark. */
 export const PHONE_THEME = 'floti-black'
 
-/** The programs' own colours, before a theme moves them to where they can be seen on it. */
-const MARKS = [
-  ['claude-code', '#d97757'],
-  ['antigravity', '#7ea6e8']
-] as const
-
 /** What floats is darkest around on the dark, where little else tells it from the page. */
 const SHADOWS: Record<ThemeKind, string> = { dark: 'rgba(0, 0, 0, 0.55)', light: 'rgba(16, 20, 30, 0.18)' }
 
@@ -139,7 +133,7 @@ function drawn({ id, name, kind, tokens }: Pick<ThemeDefinition, 'id' | 'name' |
       sunken: colors.surfaceSunken
     },
     shadow: { offsetX: 0, offsetY: 10, blurRadius: 28, color: SHADOWS[kind] },
-    marks: new Map(MARKS.map(([backend, color]) => [backend, fitMark(roles, color)]))
+    marks: programMarks(roles)
   }
 }
 

@@ -856,16 +856,20 @@ export interface BackendIconProps extends IconProps {
    * mark names it. Without it the mark is hidden from assistive technology.
    */
   labelled?: boolean | undefined
+  /** Draws the mark in the text's colour, for a main button, whose fill is the colour some marks have. */
+  asText?: boolean | undefined
 }
 
 /**
  * The brand mark of the agent CLI a session runs on: Claude's for Claude
- * Code, OpenAI's for Codex, Antigravity's and Pi's own for theirs. One
- * colour, filled with `currentColor`, so the caller's text token colours it
- * and the shapes alone tell them apart. A backend with no mark (one added later, the plain backend running a command
- * line, or none named) draws the generic agent icon.
+ * Code, OpenAI's for Codex, Antigravity's and Pi's own for theirs. Each is
+ * filled with its program's own colour as the theme on screen draws it
+ * (`programMarks` in core, painted as `--floti-mark-<id>`), or with the text's
+ * full colour where the brand's is black or white. A backend with no mark (one
+ * added later, the plain backend running a command line, or none named) draws
+ * the generic agent icon, in the colour of the text around it.
  */
-export function BackendIcon({ backend, labelled = false, ...props }: BackendIconProps): JSX.Element {
+export function BackendIcon({ backend, labelled = false, asText = false, ...props }: BackendIconProps): JSX.Element {
   const id = backend?.toLowerCase()
   const mark = id === undefined ? undefined : BACKEND_MARKS.get(id)
   const named = labelled && backend != null
@@ -879,7 +883,7 @@ export function BackendIcon({ backend, labelled = false, ...props }: BackendIcon
       viewBox={mark.viewBox}
       width="14"
       height="14"
-      fill="currentColor"
+      fill={asText ? 'currentColor' : `var(--floti-mark-${id}, var(--floti-fg))`}
       aria-hidden="true"
       focusable="false"
       data-backend-mark={id}
