@@ -1814,8 +1814,8 @@ control is written; a component gets them through `makeStyles`.
   hairline stands between two pages.
 - **The strip** is one line of 46 on the top edge of the sheet at a page's foot,
   over the keys in a terminal and over the message box in a chat. It is there while
-  there is more than one page, or the session's own agent runs something in the
-  background. Folded it says which page of how many is on show, who works, and who
+  there is more than one page, the session's own agent runs something in the
+  background, or files were changed. Folded it says which page of how many is on show, who works, and who
   needs the user or has an error. A tap unfolds it over the keys, up to 55% of the
   screen, into a line of 44 for each page: mark, name, state or kind, since when,
   a child's line one step in. The one on show stands on the plain fill with
@@ -1823,7 +1823,8 @@ control is written; a component gets them through `makeStyles`.
   session's row could show whole is answered there with Allow once and Deny, and
   anything else in its session. Two or more child sessions that are idle and not on
   show fold into one line. What the agent runs itself comes last, with the terminal
-  glyph or the agent's mark, and opens nothing. While the host is away it is at half
+  glyph or the agent's mark, and opens nothing, and then the number of changed
+  files, which opens their list. While the host is away it is at half
   strength and says no state. The terminal slides up under the unfolded lines, and no
   program is resized for them. Back folds it. On an ended session's page it is
   over how the session ended.
@@ -1838,6 +1839,12 @@ control is written; a component gets them through `makeStyles`.
   a call's line or a diff, is underlined and opens it: among the session's pages
   where it is one, and otherwise by itself, with no strip. A shared web page's has its
   link and Open. The foot of both is the strip alone.
+- **Changed files** is a page of its own, from the strip's line: a row for each
+  file as in the desktop's side (§5e), its name in mono over its folder and the
+  child session that changed it, with the lines added and removed at the end. One
+  opens on its changes, with Changes and File in the header while the file is there.
+  Sessions that could not be read are counted as in the side, in place of
+  "No changed files" too.
 - **Groups** come first in the list, while there is one or one can be made, with
   their count and a plus. A group's row has the group glyph, its name with
   what in it has ended under that, Needs you at the right when a session of it does, and a
@@ -2032,9 +2039,16 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
      answers. Where there is no side it stands in full over the message box, so a
      request is always whole and is never in a chat twice.
   2. **To-do**: the agent's list, with the current step marked.
-  3. **Changed files**: what the session's own edits changed, with the lines
-     added and removed. The count is of the whole conversation; from a host that
-     does not say what came before the part that is here, there is none.
+  3. **Changed files**: what the session and every session below it changed,
+     running or ended, the latest first, with the lines added and removed. A file
+     is there once, by its path from the project on, or from `~` on elsewhere,
+     also where it was changed in a worktree. The child session that changed it
+     last is named after it in `text-meta` and `fg-muted`. Pressing one opens it on
+     its changes (below), a deleted one too. The count is there once every
+     session's files are known. Sessions whose records could not be read are
+     counted in one line under the files, or in place of them ("2 sessions
+     couldn’t be read"). A host before protocol 4.43 lists what the
+     session's own edits changed, and opens the file itself.
   4. **Artifacts and pages**, a line each.
   5. **Running**: commands and dev servers, for how long, and a server's address,
      which opens it. Pressing a command opens its terminal, or the file its
@@ -2045,6 +2059,13 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
   A line in `border` stands between the sections, and one folds at its heading.
   What has a panel on show says Open, and
   pressing it goes there. The terminal keeps its capsules (§5).
+- **A file's changes** (`FileChanges`) are its panel's body when it is opened from
+  Changed files: each edit as the chat draws a diff, the latest first, under the
+  name of the session that made it and the time, a line in `border` between two.
+  **Changes** stands in the header's switch before the ways to show the file: Preview,
+  Source and Edit for a document, File for any other. There is no switch while
+  the file is not there. A file opened from anywhere else, by `desktop_arrange` too, has no Changes. What a
+  record no longer holds is said in one line at the end.
 - **One column** in the middle of the chat, set in `text-chat`. Beside a side it
   is no wider than 1016: words run no wider than 700, and code, tables, diffs and
   the message box take all of it. Without a side, words, lists and what the user

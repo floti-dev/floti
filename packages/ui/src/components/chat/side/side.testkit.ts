@@ -1,6 +1,6 @@
 import { vi } from 'vitest'
 import type { Capsule } from '../../panels/types'
-import type { SideActs, SideHolds } from './sections'
+import type { SideActs, SideFile, SideHolds } from './sections'
 
 export const child = (id: number, more: Partial<Capsule> = {}): Capsule => ({
   id,
@@ -15,10 +15,23 @@ export const child = (id: number, more: Partial<Capsule> = {}): Capsule => ({
   ...more
 })
 
+export const file = (path: string, more: Partial<SideFile> = {}): SideFile => ({
+  key: `/work/${path}`,
+  path,
+  added: 1,
+  removed: 0,
+  deleted: false,
+  child: null,
+  hasEdits: true,
+  open: false,
+  ...more
+})
+
 export const holds = (more: Partial<SideHolds> = {}): SideHolds => ({
   todos: [],
   files: [],
   allFiles: true,
+  unread: 0,
   artifacts: [],
   pages: [],
   runs: [],
@@ -29,6 +42,7 @@ export const holds = (more: Partial<SideHolds> = {}): SideHolds => ({
 
 export const acts = () =>
   ({
+    onOpenEdits: vi.fn(),
     onAnswer: vi.fn(),
     onOpenArtifact: vi.fn(),
     onOpenPage: vi.fn(),

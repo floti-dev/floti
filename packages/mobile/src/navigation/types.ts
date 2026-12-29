@@ -51,8 +51,20 @@ export type RootParams = {
   Pictures: { hostId: HostId; sessionId: number; pictures: readonly PictureOf[]; index: number }
   /** Where the pictures of a message come from, in a sheet over its session. */
   AddPictures: { hostId: HostId; sessionId: number }
-  /** One file or folder of a host by itself, by its whole path, from the line or the heading a link names on, or from its end. */
-  File: { hostId: HostId; path: string; line?: number | undefined; heading?: string | undefined; atEnd?: boolean | undefined }
+  /**
+   * One file or folder of a host by itself, by its whole path, from the line or the heading a link names on, or from its
+   * end. `changes` opens it on what a session and those below it changed in it, by its path in that session's list.
+   */
+  File: {
+    hostId: HostId
+    path: string
+    line?: number | undefined
+    heading?: string | undefined
+    atEnd?: boolean | undefined
+    changes?: { sessionId: number; path: string } | undefined
+  }
+  /** The files a session and those below it changed. */
+  ChangedFiles: { hostId: HostId; sessionId: number }
   /** One artifact: its newest version, or `version`. */
   Artifact: { hostId: HostId; artifact: string; version?: number | undefined }
   /** Which version of an artifact its page shows, in a sheet over it. `page` is where it is one of a session's pages. */

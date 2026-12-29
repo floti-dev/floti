@@ -26,14 +26,15 @@ export function useChatWorld(): ChatWorld {
 
 /** Something the user opened, which stays so while it is scrolled away. */
 export function useOpened(id: string): [open: boolean, set: (open: boolean, pressed: Element) => void] {
-  const { place } = useChatWorld()
+  // A diff is drawn in a file's panel too, which keeps no place.
+  const place = use(ChatContext)?.place
   const holds = use(HoldContext)
-  const [open, setOpen] = useState(() => place.isOpen(id))
+  const [open, setOpen] = useState(() => place?.isOpen(id) ?? false)
   return [
     open,
     (next, pressed) => {
       holds(pressed)
-      place.setOpen(id, next)
+      place?.setOpen(id, next)
       setOpen(next)
     }
   ]

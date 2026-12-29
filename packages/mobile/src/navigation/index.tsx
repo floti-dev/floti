@@ -33,6 +33,7 @@ import { SessionsScreen } from '../screens/SessionsScreen'
 import { SettingsScreen } from '../screens/SettingsScreen'
 import { TerminalKeysSheet } from '../screens/TerminalKeysSheet'
 import { WelcomeScreen } from '../screens/WelcomeScreen'
+import { ChangedFilesScreen } from '../session/ChangedFiles'
 import { FileScreen } from '../session/FilePage'
 import { SessionScreen } from '../session/SessionScreen'
 import { TerminalMenuSheet } from '../terminals/TerminalMenuSheet'
@@ -100,6 +101,7 @@ export function Navigation() {
         <Stack.Screen name="History" component={HistoryScreen} />
         <Stack.Screen name="Terminal" component={TerminalScreen} />
         <Stack.Screen name="File" component={FileScreen} />
+        <Stack.Screen name="ChangedFiles" component={ChangedFilesScreen} />
         <Stack.Screen name="Artifact" component={ArtifactScreen} />
         <Stack.Screen name="ArtifactVersions" component={ArtifactVersionsSheet} options={sheet} />
         <Stack.Screen name="ArtifactShare" component={ArtifactShareSheet} options={sheet} />

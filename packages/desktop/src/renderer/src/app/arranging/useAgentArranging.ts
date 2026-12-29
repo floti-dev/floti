@@ -39,6 +39,8 @@ export interface ArrangingDeps {
   raiseToast: AgentToastState['raise']
   setOpening: (isOpening: boolean) => void
   setClosed: (change: (refs: readonly PanelRef[]) => readonly PanelRef[]) => void
+  /** A file was opened as a file, not on what was changed in it. */
+  showFile: (host: string, path: string) => void
 }
 
 /** How long what a host was asked for may take to come back in its lists. */
@@ -134,6 +136,7 @@ function createAgentArranging(): AgentArranging {
       return record === undefined ? `Session ${String(id)}` : sessionLabel(record)
     },
     raise: (title, detail, undo, gone) => deps().raiseToast(title, detail, undo, gone),
+    openedFile: (host, path) => deps().showFile(host, path),
     keepClosed: (refs) => deps().setClosed((closed) => [...closed, ...refs]),
     letGo: (refs) => {
       if (refs.length === 0) return

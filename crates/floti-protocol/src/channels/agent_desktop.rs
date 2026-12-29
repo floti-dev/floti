@@ -111,7 +111,9 @@ impl AgentDesktopOutcome {
 pub enum DesktopOpen {
     /// A file beside the caller, scrolled to `line` when one is
     /// given. `root` is the known folder holding it,
-    /// or else its own.
+    /// or else its own. With `changes`, on what the caller and the sessions
+    /// below it changed in it (protocol 4.43): it may be there no more, and a
+    /// window that does not know that opens the file.
     #[serde(rename_all = "camelCase")]
     File {
         root: String,
@@ -119,6 +121,9 @@ pub enum DesktopOpen {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         line: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[ts(as = "Option<bool>", optional)]
+        changes: bool,
     },
     /// The Files view on `root`, the known folder holding `path`, with the
     /// folder `path` revealed.

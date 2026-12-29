@@ -2732,6 +2732,123 @@
       },
       "type": "object"
     },
+    "ChangedFile": {
+      "description": "A file that sessions changed, all their edits together. Added in 4.43.",
+      "properties": {
+        "added": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "at": {
+          "description": "When it was changed last, in epoch milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "child": {
+          "description": "The name of the session below that changed it last. Left out when no\nsession below changed it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "deleted": {
+          "type": "boolean"
+        },
+        "file": {
+          "description": "Where to open it when that is not `path`: in the worktree it was\nchanged in last, while that is there.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "The path to show: from the project's folder on where it is in it, and\nfrom `~` on where it is in the home folder.",
+          "type": "string"
+        },
+        "path": {
+          "description": "Its whole path, one in an agent's worktree as the project's own file:\none of a kind in the list.",
+          "type": "string"
+        },
+        "removed": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "name",
+        "added",
+        "removed",
+        "deleted",
+        "at"
+      ],
+      "type": "object"
+    },
+    "ChangedFiles": {
+      "description": "The files a session and the sessions below it changed. Added in 4.43.",
+      "properties": {
+        "files": {
+          "description": "Each file once, the latest changed first.",
+          "items": {
+            "$ref": "#/$defs/ChangedFile"
+          },
+          "type": "array"
+        },
+        "unread": {
+          "description": "How many of the sessions have a record that could not be read, so that\nwhat they changed may not be among `files`. Each is tried again.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "whole": {
+          "description": "Whether every session's record has been looked at: more may come while\nit is false.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "files",
+        "whole",
+        "unread"
+      ],
+      "type": "object"
+    },
+    "ChangedFilesEvent": {
+      "description": "What became of a [`ChangedFiles`]. Added in 4.43.",
+      "properties": {
+        "files": {
+          "description": "The files that are new or say something else now, whole, the latest\nchanged first.",
+          "items": {
+            "$ref": "#/$defs/ChangedFile"
+          },
+          "type": "array"
+        },
+        "gone": {
+          "description": "The `path` of each file that is not listed any more.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "unread": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "whole": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "files",
+        "gone",
+        "whole",
+        "unread"
+      ],
+      "type": "object"
+    },
     "CheckedShell": {
       "description": "A typed path checked: the shell as the pickers show it, or a sentence\nsaying why it cannot be one. Exactly one of the two is set.",
       "properties": {
@@ -4327,8 +4444,11 @@
       "description": "What `desktop_open` asks the window to show, with every path already\nresolved, made absolute and checked by the host.",
       "oneOf": [
         {
-          "description": "A file beside the caller, scrolled to `line` when one is\ngiven. `root` is the known folder holding it,\nor else its own.",
+          "description": "A file beside the caller, scrolled to `line` when one is\ngiven. `root` is the known folder holding it,\nor else its own. With `changes`, on what the caller and the sessions\nbelow it changed in it (protocol 4.43): it may be there no more, and a\nwindow that does not know that opens the file.",
           "properties": {
+            "changes": {
+              "type": "boolean"
+            },
             "line": {
               "format": "uint32",
               "minimum": 0,
@@ -5378,6 +5498,68 @@
         "removed",
         "hunks",
         "truncated"
+      ],
+      "type": "object"
+    },
+    "FileEditsPage": {
+      "description": "Some of the edits of one file, the latest first. Added in 4.43.",
+      "properties": {
+        "earlier": {
+          "description": "The id to ask for what is `before` this page with. Left out when these\nare the earliest.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "edits": {
+          "items": {
+            "$ref": "#/$defs/RecordedEdit"
+          },
+          "type": "array"
+        },
+        "lost": {
+          "description": "How many edits of this page are not in the agents' records any more,\nand so not in `edits`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "edits",
+        "lost"
+      ],
+      "type": "object"
+    },
+    "FileEditsRequest": {
+      "description": "Asks for one file's edits. Added in 4.43.",
+      "properties": {
+        "before": {
+          "description": "The last page's `earlier`. Left out for the latest edits.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hostSessionId": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "limit": {
+          "description": "The most edits to answer: 50 at most, whatever is asked.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "description": "The file's whole path, as `session:changes` lists it or in a worktree.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "hostSessionId",
+        "path",
+        "limit"
       ],
       "type": "object"
     },
@@ -11811,6 +11993,36 @@
       ],
       "type": "object"
     },
+    "RecordedEdit": {
+      "description": "One edit of a file as it was recorded. Added in 4.43.",
+      "properties": {
+        "at": {
+          "description": "When it was recorded, in epoch milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "edit": {
+          "$ref": "#/$defs/FileEdit",
+          "description": "The edit, its paths whole and in the project."
+        },
+        "id": {
+          "description": "Stays the edit's own.",
+          "type": "string"
+        },
+        "session": {
+          "description": "What the session that made it is called.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "at",
+        "session",
+        "edit"
+      ],
+      "type": "object"
+    },
     "Refused": {
       "description": "The host's answer to a `hello` it cannot accept. Frozen across majors.",
       "properties": {
@@ -18008,6 +18220,20 @@
     },
     {
       "capability": null,
+      "event": {
+        "$ref": "#/$defs/ChangedFilesEvent"
+      },
+      "key": {
+        "$ref": "#/$defs/HostSessionKey"
+      },
+      "kind": "event",
+      "name": "session:changes",
+      "snapshot": {
+        "$ref": "#/$defs/ChangedFiles"
+      }
+    },
+    {
+      "capability": null,
       "kind": "request",
       "name": "session:close",
       "request": {
@@ -18120,6 +18346,17 @@
       "kind": "event",
       "name": "session:exit",
       "snapshot": null
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "session:fileEdits",
+      "request": {
+        "$ref": "#/$defs/FileEditsRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/FileEditsPage"
+      }
     },
     {
       "capability": null,
@@ -18764,5 +19001,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.42"
+  "x-protocolVersion": "4.43"
 }

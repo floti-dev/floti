@@ -86,6 +86,7 @@ pub(crate) use peer::{PeerSent, PeerState, SendPeer, WaitCut};
 pub(crate) use queue::Hold;
 pub(crate) use queue::TakeBack;
 pub(crate) use read::{ChildRead, ReadChild};
+pub(crate) use rows::NAME_SHOWN;
 pub(crate) use send::{ChildSent, SendChild, deliver_at_each_moment};
 pub(crate) use startup::after_each_launch;
 pub(crate) use wait::{Holding, WaitEnd, WaitFor, WaitRequest, Waited};

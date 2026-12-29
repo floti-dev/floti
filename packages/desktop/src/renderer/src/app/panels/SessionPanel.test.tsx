@@ -50,6 +50,7 @@ const props = (more: Partial<SessionPanelProps> = {}): SessionPanelProps => ({
   onView: vi.fn(),
   onOpenArtifact: vi.fn(),
   onOpenFile: vi.fn(),
+  onOpenEdits: vi.fn(),
   onTrouble: vi.fn(),
   ...more
 })
@@ -116,6 +117,39 @@ it('goes to a child session from the line that says it was started, by the call 
   rerender(<SessionPanel {...props({ onOpenChild })} />)
   await userEvent.click(await screen.findByRole('button', { name: 'Started child session worker-2' }))
   expect(onOpenChild).toHaveBeenCalledWith(2)
+})
+
+it('lists what the session and those below it changed, and opens one on its changes', async () => {
+  const onOpenEdits = vi.fn()
+  render(<SessionPanel {...props({ onOpenEdits })} />)
+  const file = { path: 'C:\\work\\src\\a.ts', name: 'src/a.ts', added: 2, removed: 1, deleted: false, at: 1, child: 'worker-2' }
+  act(() => connection.snapshot('session:changes', { files: [file], whole: false, unread: 0 }))
+  await userEvent.click(screen.getByRole('button', { name: 'Changed files' }))
+  act(() => connection.push('session:changes', { files: [{ ...file, added: 5, at: 2 }], gone: [], whole: true, unread: 1 }))
+  expect(screen.getByText('1 session couldn’t be read')).toBeDefined()
+  act(() => connection.push('session:changes', { files: [], gone: [], whole: true, unread: 0 }))
+  expect(screen.getByRole('button', { name: '1 file' })).toBeDefined()
+  await userEvent.click(screen.getByRole('button', { name: 'src/a.ts, worker-2, 5 added, 1 removed' }))
+  expect(onOpenEdits).toHaveBeenCalledWith('local', lead, { ...file, added: 5, at: 2 })
+})
+
+it('lists the files the conversation tells of, by a host from before the others were', async () => {
+  const onOpenFile = vi.fn()
+  render(<SessionPanel {...props({ onOpenFile })} />)
+  const edit = { path: 'C:/work/src/a.ts', change: 'changed' as const, added: 1, removed: 0, hunks: [], truncated: false }
+  await act(async () => {
+    await Promise.resolve()
+    connection.subscriptions.get('session:changes')?.error?.(new Error('Unknown channel.'))
+    connection.snapshot('session:conversation', {
+      state: 'ready',
+      conversationId: 'c',
+      hasEarlier: false,
+      blocks: [{ kind: 'tool', id: 't', at: 1, name: 'Edit', summary: 'a.ts', state: 'done', output: null, edits: [edit] }]
+    })
+  })
+  await userEvent.click(await screen.findByRole('button', { name: '1 file' }))
+  await userEvent.click(screen.getByRole('button', { name: /^src[/\\]a\.ts, 1 added/ }))
+  expect(onOpenFile).toHaveBeenCalledWith('local', { id: 1, cwd: 'C:/work' }, 'src/a.ts', null)
 })
 
 it('resumes an ended session from its chat, and says why it could not', async () => {

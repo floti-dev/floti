@@ -10,6 +10,7 @@ import { Icon } from '../components/Icon'
 import { Loading } from '../components/Loading'
 import { PageHeader } from '../components/PageHeader'
 import { Said, type Saying } from '../components/Said'
+import { Segments } from '../components/Segments'
 import { Text } from '../components/Text'
 import { useHost, useHostDetails, useHostState } from '../hosts'
 import { folderName } from '../hosts/home'
@@ -17,6 +18,7 @@ import type { PageProps } from '../navigation/types'
 import { type Host, type HostRuntime, type HostState, RequestFailed } from '../runtime/types'
 import { control, makeStyles, space } from '../theme'
 import { Away } from './Away'
+import { FileChanges } from './ChangedFiles'
 import { FilesHostContext, useOpenPath } from './chat/folder'
 import { MarkdownView, NoteLinksContext } from './chat/MarkdownView'
 import { folderHolding, isAmong, isMarkdown, parentOf, pathIn, type Place } from './files'
@@ -53,7 +55,7 @@ export function FilePage({ runtime, host, state, panel, panels, goTo, showing }:
 
 /** One that a chat names, by itself. */
 export function FileScreen({ route }: PageProps<'File'>) {
-  const { hostId, path, line, heading, atEnd } = route.params
+  const { hostId, path, line, heading, atEnd, changes } = route.params
   const { bottom } = useSafeAreaInsets()
   const runtime = useHost(hostId)
   const host = useHostDetails(runtime)
@@ -67,6 +69,14 @@ export function FileScreen({ route }: PageProps<'File'>) {
       </>
     )
   }
+  if (changes) {
+    return (
+      <>
+        <EditedFile runtime={runtime} host={host} state={state} path={path} changes={changes} showing={showing} />
+        <View style={{ height: bottom }} />
+      </>
+    )
+  }
   return (
     <>
       <PageHeader title={folderName(path)} facts={[host.name, 'File']} />
@@ -76,16 +86,51 @@ export function FileScreen({ route }: PageProps<'File'>) {
   )
 }
 
-function FileView({
-  runtime,
-  host,
-  state,
-  path,
-  at = {},
-  showing
-}: Pick<FilePageProps, 'runtime' | 'host' | 'state' | 'showing'> & { path: string; at?: Place }) {
+type FileOf = Pick<FilePageProps, 'runtime' | 'host' | 'state' | 'showing'> & { path: string }
+
+const SHOWS = [
+  { id: 'changes', name: 'Changes' },
+  { id: 'file', name: 'File' }
+] as const
+
+/** A file on what a session and those below it changed in it, and the file itself behind a switch, while there is one. */
+function EditedFile({ runtime, host, state, path, changes, showing }: FileOf & { changes: { sessionId: number; path: string } }) {
   const styles = useStyles()
-  const [shown, again] = useFile(runtime, path, state.state === 'online', showing)
+  const online = state.state === 'online'
+  const reading = useFile(runtime, path, online, showing)
+  const [shows, setShows] = useState<string>('changes')
+  const isThere = reading[0].kind === 'text' || reading[0].kind === 'folder'
+  return (
+    <>
+      <PageHeader title={folderName(path)} facts={[host.name, 'File']}>
+        {(isThere || shows === 'file') && <Segments label="Show as" options={SHOWS} chosen={shows} onChoose={setShows} />}
+      </PageHeader>
+      {shows === 'file' ? (
+        <FileBody {...{ runtime, host, state, path, reading }} />
+      ) : (
+        <>
+          {!online && <Away host={host} state={state} asOf={null} onRetry={() => runtime.retry()} />}
+          <View style={styles.body}>
+            <FileChanges host={runtime} sessionId={changes.sessionId} path={changes.path} shown={path} />
+          </View>
+        </>
+      )}
+    </>
+  )
+}
+
+function FileView({ showing, at, ...of }: FileOf & { at?: Place }) {
+  const reading = useFile(of.runtime, of.path, of.state.state === 'online', showing)
+  return <FileBody {...of} reading={reading} {...(at && { at })} />
+}
+
+interface FileBodyProps extends Omit<FileOf, 'showing'> {
+  reading: ReturnType<typeof useFile>
+  at?: Place
+}
+
+function FileBody({ runtime, host, state, path, reading: [shown, again], at = {} }: FileBodyProps) {
+  const styles = useStyles()
   return (
     <>
       {state.state !== 'online' && <Away host={host} state={state} asOf={null} onRetry={() => runtime.retry()} />}

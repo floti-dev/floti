@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type JSX } from 'react'
-import type { Published } from '@floti/core/chat'
+import type { ChangedFile, Published } from '@floti/core/chat'
 import {
   CLAUDE_CODE_BACKEND,
   PLAIN_BACKEND,
@@ -36,6 +36,8 @@ export interface SessionPanelProps extends Pick<SessionCapsulesProps, 'family' |
   onOpenArtifact: (host: string, session: number, artifact: Published) => void
   /** Opens a file the chat names, from the session's folder on or whole. */
   onOpenFile: (host: string, session: Pick<SessionRecord, 'id' | 'cwd'>, path: string, line: number | null) => void
+  /** Shows what the session and those below it changed in a file. */
+  onOpenEdits: (host: string, session: SessionRecord, file: ChangedFile) => void
   /** Says why something asked for in the chat was not done. */
   onTrouble: (why: string) => void
 }
@@ -80,6 +82,7 @@ function ChatView({
   onView,
   onOpenArtifact,
   onOpenFile,
+  onOpenEdits,
   onTrouble
 }: SessionPanelProps): JSX.Element {
   const { id, cwd, status } = session
@@ -118,7 +121,7 @@ function ChatView({
     onOpenArtifact: useCallback((artifact: Published) => onOpenArtifact(host, id, artifact), [onOpenArtifact, host, id]),
     onOpenChild: useCallback((child: number) => openChild.current(child), []),
     onOpenFile: useCallback((path: string, line: number | null) => onOpenFile(host, { id, cwd }, path, line), [onOpenFile, host, id, cwd]),
-    side: useSessionSide({ host, session, artifacts, family, nowOf, isOpen, now, onOpenArtifact, onOpenPage, ...side }),
+    side: useSessionSide({ host, session, artifacts, family, nowOf, isOpen, now, onOpenArtifact, onOpenEdits, onOpenPage, ...side }),
     boxRef: box
   })
 

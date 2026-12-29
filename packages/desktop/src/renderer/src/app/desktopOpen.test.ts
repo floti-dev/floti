@@ -36,6 +36,18 @@ describe('desktop_open in the window', () => {
     expect(JSON.parse(json!)).toEqual({ opened: 'file', path: FILE, line: 42 })
   })
 
+  it('opens a file on what the caller changed in it', async () => {
+    const { window, done } = windowWith()
+    const result = await openForAgent(call({ view: 'file', root: ROOT, path: FILE, changes: true }), window)
+    expect(done).toEqual([
+      ['openBeside', { kind: 'file', root: ROOT, path: FILE }, LOCAL_HOST_KEY, 7],
+      ['show', { view: 'changes', host: LOCAL_HOST_KEY, path: FILE, session: 7 }, LOCAL_HOST_KEY, 7]
+    ])
+    const [sentence, json] = texts(result)
+    expect(sentence).toBe('Opened what your session and those below it changed in main.rs beside your session.')
+    expect(JSON.parse(json!)).toEqual({ opened: 'file', path: FILE, changes: true })
+  })
+
   it('opens a remote host’s file on that host', async () => {
     const { window, done } = windowWith()
     const result = await openForAgent(call({ view: 'file', root: '/srv/app', path: '/srv/app/a.ts' }, 'build-box'), window)

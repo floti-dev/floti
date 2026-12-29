@@ -29,6 +29,18 @@ pub(crate) const FLOTI_FOLDER: &str = ".floti";
 /// The folder in it that holds the worktrees.
 const WORKTREES_FOLDER: &str = "worktrees";
 
+/// `path` where the repository has it, and the worktree of Floti's it is in,
+/// for one at or under a worktree. By its spelling alone, so it holds once the
+/// worktree is gone.
+pub(crate) fn in_repository(path: &Path) -> Option<(PathBuf, PathBuf)> {
+    let parts: Vec<_> = path.components().collect();
+    let named = |at: usize, name: &str| parts[at].as_os_str() == name;
+    let at = (0..parts.len().saturating_sub(2))
+        .find(|&at| named(at, FLOTI_FOLDER) && named(at + 1, WORKTREES_FOLDER))?;
+    let file = parts[..at].iter().chain(&parts[at + 3..]).collect();
+    Some((file, parts[..at + 3].iter().collect()))
+}
+
 /// The branch of every agent worktree starts with this.
 const BRANCH_PREFIX: &str = "agent/";
 

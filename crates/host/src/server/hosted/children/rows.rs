@@ -581,7 +581,7 @@ pub(super) fn ended_of(store: &Store, id: SessionId) -> Result<Option<Ended>> {
 /// What a session is called on screen, as the desktop's `sessionLabel` says:
 /// the name the user gave it, else its agent's title for one that is no
 /// agent's child, else the name it was started with.
-const NAME_SHOWN: &str = "coalesce(nullif(trim(label), ''), \
+pub(crate) const NAME_SHOWN: &str = "coalesce(nullif(trim(label), ''), \
      CASE WHEN parent_session_id IS NULL THEN nullif(trim(title), '') END, name)";
 
 /// What session `id` is called on screen ([`NAME_SHOWN`]). Whatever goes into

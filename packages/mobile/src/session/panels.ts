@@ -1,4 +1,4 @@
-import type { KeptPanel, PanelSession } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { ChangedFiles, KeptPanel, PanelSession } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { KeptArtifact } from '../artifacts/artifacts'
 import { ancestorsOf, familyOf } from '../hosts/family'
 import { panelsIn } from '../hosts/groups'
@@ -372,5 +372,10 @@ export function stripSays(panels: readonly Panel[], on: string, tasks: readonly 
   }
 }
 
-/** Whether there is anything for the strip to say of a page. */
-export const hasStrip = (panels: readonly Panel[], tasks: readonly Task[]): boolean => panels.length > 1 || tasks.length > 0
+/** Whether there is anything for the strip to say of a page, whose session `changed` those files. */
+export const hasStrip = (panels: readonly Panel[], tasks: readonly Task[], changed?: ChangedFiles | null): boolean =>
+  panels.length > 1 || tasks.length > 0 || hasChanged(changed)
+
+/** Whether files were changed, or a session could not be read that may have changed some. */
+export const hasChanged = (changed?: ChangedFiles | null): changed is ChangedFiles =>
+  changed != null && changed.files.length + changed.unread > 0

@@ -44,6 +44,8 @@ export interface ArrangeWindow extends PanelNames {
   /** What the window calls a session. */
   sessionName: (host: string, session: number) => string
   raise: (title: string, detail: string | null, undo: () => Promise<string | null>, gone: () => void) => void
+  /** A file was opened to be read: its panel shows the file. */
+  openedFile: (host: string, path: string) => void
   /** Holds on to what panels that close had, as a web page, until `letGo`. */
   keepClosed: (refs: readonly PanelRef[]) => void
   /** Lets go of it, but for what a panel has again. */
@@ -222,6 +224,7 @@ async function carriedOut(call: DesktopCall, steps: readonly Step[], first: Plan
     window.letGo(kept)
     throw isBack ? error : new HalfDone(readable(error))
   }
+  for (const { do: what, file } of steps) if (what === 'open' && file !== undefined) window.openedFile(host, file)
   return finished(call, done, window)
 }
 

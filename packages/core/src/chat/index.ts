@@ -6,6 +6,7 @@
  */
 export * from './answering'
 export * from './box'
+export * from './changed'
 export * from './clip'
 export * from './columns'
 export * from './commands'
@@ -29,4 +30,4 @@ export * from './store'
 export * from './summary'
 export * from './using'
 export * from './work'
-export type { FileEdit, SessionPrompt, TodoItem } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+export type { ChangedFile, ChangedFiles, FileEdit, FileEditsPage, RecordedEdit, SessionPrompt, TodoItem } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'

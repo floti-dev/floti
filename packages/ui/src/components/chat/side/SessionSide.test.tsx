@@ -6,7 +6,7 @@ import { Chat } from '../Chat'
 import { chatProps } from '../chat.testkit'
 import type { ChatProps } from '../types'
 import type { SideHolds } from './sections'
-import { acts, child, holds } from './side.testkit'
+import { acts, child, file, holds } from './side.testkit'
 
 const PROMPT = { id: 'p1', action: 'run', tool: 'Bash', text: 'pnpm test', answers: ['allowOnce', 'deny'] } as unknown as SessionPrompt
 const ASK = { text: 'cargo test', isCommand: true, answers: ['allowOnce', 'deny'], answered: false, problem: null } as const
@@ -14,8 +14,8 @@ const asking = child(3, { state: 'waiting', request: ASK })
 const full = holds({
   todos: [{ text: 'Trim', state: 'now' }],
   files: [
-    { path: 'src/a.ts', added: 3, removed: 1, deleted: false, open: true },
-    { path: 'src/b.ts', added: 0, removed: 7, deleted: true, open: false }
+    file('src/a.ts', { added: 3, removed: 1, open: true }),
+    file('src/b.ts', { added: 0, removed: 7, deleted: true, child: 'builder' })
   ],
   artifacts: [{ id: 'costs', title: 'Costs', version: 2, isPublic: true, open: false }],
   runs: [{ key: 'r', name: 'pnpm dev', isLine: true, kind: 'command', state: 'running', says: null, age: '4m', port: { session: 2, port: 5173 }, child: 2, output: null, open: false }],
@@ -49,8 +49,9 @@ it('opens what is pressed, and says what is open already', async () => {
   wide(1500)
   const { acts: did, props } = show(full)
   await userEvent.click(screen.getByRole('button', { name: 'src/a.ts, open, 3 added, 1 removed' }))
-  expect(props.actions.onOpenFile).toHaveBeenCalledWith('src/a.ts', null)
-  expect(screen.queryByRole('button', { name: /b\.ts/ })).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'src/b.ts, builder, deleted, 0 added, 7 removed' }))
+  expect(did.onOpenEdits.mock.calls).toEqual([['/work/src/a.ts'], ['/work/src/b.ts']])
+  expect(props.actions.onOpenFile).not.toHaveBeenCalled()
   await userEvent.click(screen.getByRole('button', { name: 'Costs, artifact, version 2, public' }))
   expect(did.onOpenArtifact).toHaveBeenCalledWith('costs')
   await userEvent.click(screen.getByRole('button', { name: 'pnpm dev, running, 4m' }))
@@ -119,4 +120,24 @@ it.each([1500, 720])('shows every request once at %i, with one main button', asy
   expect(isMain(answer)).toBe(true)
   await userEvent.click(answer)
   expect(did.onAnswer).toHaveBeenCalledWith(3, 'allowOnce')
+})
+
+it('opens the file itself where its host tells no edits, and no file that is gone', async () => {
+  wide(1500)
+  const files = [file('src/a.ts', { hasEdits: false }), file('src/b.ts', { hasEdits: false, deleted: true })]
+  const { acts: did, props } = show(holds({ files }))
+  await userEvent.click(screen.getByRole('button', { name: 'src/a.ts, 1 added, 0 removed' }))
+  expect(props.actions.onOpenFile).toHaveBeenCalledWith('src/a.ts', null)
+  expect(did.onOpenEdits).not.toHaveBeenCalled()
+  expect(screen.queryByRole('button', { name: /b\.ts/ })).toBeNull()
+})
+
+it('says how many sessions could not be read, under the files there are and in place of none', () => {
+  wide(1500)
+  const { rerender, props, acts, hidden, onOffered } = show(holds({ files: [file('src/a.ts')], allFiles: false, unread: 2 }))
+  const section = () => within(screen.getByRole('region', { name: 'Changed files' }))
+  expect(section().getByRole('button', { name: /a\.ts/ })).toBeDefined()
+  expect(section().getByText('2 sessions couldn’t be read')).toBeDefined()
+  rerender(<Chat {...props} side={{ holds: holds({ allFiles: false, unread: 1 }), acts, hidden, onOffered }} />)
+  expect(section().getByText('1 session couldn’t be read')).toBeDefined()
 })

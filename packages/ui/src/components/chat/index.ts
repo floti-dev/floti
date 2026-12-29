@@ -1,4 +1,5 @@
 export { Chat } from './Chat'
+export { FileChanges, type FileChangesProps } from './FileChanges'
 export { ChatPlace } from './place'
-export type { SideActs, SideArtifact, SideHolds, SidePage, SideRun } from './side/sections'
+export type { SideActs, SideArtifact, SideFile, SideHolds, SidePage, SideRun } from './side/sections'
 export type { ChatActions, ChatPictures, ChatProps, ChatStatus, DrawnPicture } from './types'

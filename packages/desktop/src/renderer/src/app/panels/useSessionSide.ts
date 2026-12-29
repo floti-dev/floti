@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { filesOf, wholePath } from '@floti/core/chat'
+import { filesOf, wholePath, type ChangedFile, type ConversationWork } from '@floti/core/chat'
 import type { KeptArtifact, SessionRecord, SessionResources } from '@floti/core/types'
-import type { ChatProps, PageCapsule } from '@floti/ui'
+import type { ChatProps, PageCapsule, SideFile } from '@floti/ui'
 import { hostChats } from '../bridge'
 import { sessionChats } from '../chat/useSessionChat'
 import { isMadeBy, spelled } from '../sessionOwners'
@@ -9,6 +9,7 @@ import { useSecondsClock } from '../sessionView'
 import type { ShownPanels } from './shownPanels'
 import { runsOf, type Tasks } from './sideRuns'
 import { useCapsules, type CapsulesFrom } from './useCapsules'
+import { useChangedFiles, type Changed } from './useChangedFiles'
 
 export interface SessionSideOf extends CapsulesFrom {
   session: SessionRecord
@@ -27,6 +28,8 @@ export interface SessionSideOf extends CapsulesFrom {
   /** Its chat has a side to hide or show, or no longer. */
   onOffered: (host: string, session: number, offered: boolean) => void
   onOpenArtifact: (host: string, session: number, artifact: { id: string; version: number }) => void
+  /** Shows what the session and those below it changed in a file. */
+  onOpenEdits: (host: string, session: SessionRecord, file: ChangedFile) => void
   onOpenPage: (page: number) => void
   onOpenPort: (host: string, session: number, port: number) => void
 }
@@ -38,7 +41,8 @@ export function useSessionSide(props: SessionSideOf): NonNullable<ChatProps['sid
   const { capsules, onAnswer } = useCapsules(props)
   const { conversation } = sessionChats.of(host, id)
   const work = useSyncExternalStore(conversation.work.subscribe, conversation.work.get)
-  const files = useMemo(() => filesOf(work.edits, cwd), [work.edits, cwd])
+  const changed = useChangedFiles(host, id)
+  const { files, allFiles, unread } = useMemo(() => sideFiles(changed, work, cwd, shown.files), [changed, work, cwd, shown.files])
 
   const isRunning = session.status === 'running'
   const tasks = useTasks(host, id, isRunning)
@@ -55,8 +59,9 @@ export function useSessionSide(props: SessionSideOf): NonNullable<ChatProps['sid
   return {
     holds: {
       todos: work.todos,
-      files: files.map((file) => ({ ...file, open: shown.files.has(spelled(wholePath(file.path, cwd))) })),
-      allFiles: work.whole,
+      files,
+      allFiles,
+      unread,
       artifacts: made.map((artifact) => ({
         id: artifact.id,
         title: artifact.title,
@@ -71,6 +76,10 @@ export function useSessionSide(props: SessionSideOf): NonNullable<ChatProps['sid
     },
     acts: {
       onAnswer,
+      onOpenEdits: (key) => {
+        const file = changed.of === 'list' ? changed.files.find(({ path }) => path === key) : undefined
+        if (file !== undefined) props.onOpenEdits(host, session, file)
+      },
       onOpenArtifact: (artifact) => {
         const version = made.find((each) => each.id === artifact)?.version
         if (version !== undefined) props.onOpenArtifact(host, id, { id: artifact, version })
@@ -80,6 +89,43 @@ export function useSessionSide(props: SessionSideOf): NonNullable<ChatProps['sid
     },
     hidden: props.hidden,
     onOffered: useCallback((offered: boolean) => onOffered(host, id, offered), [onOffered, host, id])
+  }
+}
+
+/** The files as the side lists them: the host's own list, or from an older host those the conversation tells of. */
+export function sideFiles(
+  changed: Changed,
+  work: ConversationWork,
+  cwd: string,
+  shown: ReadonlySet<string>
+): { files: readonly SideFile[]; allFiles: boolean; unread: number } {
+  switch (changed.of) {
+    case 'none':
+      return { files: [], allFiles: false, unread: 0 }
+    case 'list':
+      return {
+        files: changed.files.map(({ path, name, file, added, removed, deleted, child }) => ({
+          key: path,
+          path: name,
+          added,
+          removed,
+          deleted,
+          child: child ?? null,
+          hasEdits: true,
+          open: shown.has(spelled(file ?? path))
+        })),
+        allFiles: changed.whole && changed.unread === 0,
+        unread: changed.unread
+      }
+    case 'unserved':
+      return {
+        files: filesOf(work.edits, cwd).map((file) => {
+          const key = wholePath(file.path, cwd)
+          return { ...file, key, child: null, hasEdits: false, open: shown.has(spelled(key)) }
+        }),
+        allFiles: work.whole,
+        unread: 0
+      }
   }
 }
 

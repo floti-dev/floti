@@ -314,10 +314,12 @@ import {
   documentKind,
   type DocumentMode,
 } from "./DocumentPane";
+import { changesModes, FileChangesPane } from "./files/FileChangesPane";
 import { FilesPane } from "./files/FilesPane";
 import { folderRoot } from "./files/folderRoot";
 import { openFolder } from "./files/openFolders";
 import { fileKey, isWhole, joinRoot } from "./files/paths";
+import { useFileChanges } from "./files/useFileChanges";
 import { useFiles, type FilesRoot } from "./files/useFiles";
 import { openForAgent, type DesktopOpenWindow } from "./desktopOpen";
 import {
@@ -743,6 +745,9 @@ export function App(): JSX.Element {
   const [docModes, setDocModes] = useState<ReadonlyMap<string, DocumentMode>>(
     new Map(),
   );
+  /** The files opened on what a session changed in them. */
+  const fileChanges = useFileChanges();
+  const { forget: showItself, open: showChanges } = fileChanges;
   /** Notes with a draft that is not on disk - its panel's dot. */
   const [docDirty, setDocDirty] = useState<ReadonlySet<string>>(new Set());
   /** Agent pages whose file the host cannot load (Not loaded): the page's warn glyph. */
@@ -3622,10 +3627,11 @@ export function App(): JSX.Element {
         else next.set(key, { ...at });
         return next;
       });
+      showItself(host, path);
       openPanelHere(ref, { host, keep });
       noteOpened({ root, path, host });
     },
-    [openPanelHere, noteOpened],
+    [openPanelHere, noteOpened, showItself],
   );
 
   /** Opens what a link in the note `from` leads to: a file beside it, at the place the link says, or a folder in Files. */
@@ -3677,14 +3683,25 @@ export function App(): JSX.Element {
         else next.delete(key);
         return next;
       });
+      showItself(host, path);
       openPanelHere(ref, { host, keep: true });
       noteOpened({ root, path, host });
     });
   };
 
-  /** Opens a file a session's chat names beside that session, at the changed line where one is known. */
-  const openChatFile = useCallback<SessionPanelProps["onOpenFile"]>(
-    (host, { id, cwd }, named, line) => {
+  /**
+   * Opens a file of a session beside it: one its chat names, at the changed
+   * line where one is known, or on what was changed in `edited`, a path of its
+   * list of changed files.
+   */
+  const openSessionFile = useCallback(
+    (
+      host: string,
+      { id, cwd }: Pick<SessionRecord, "id" | "cwd">,
+      named: string,
+      line: number | null,
+      edited: string | null,
+    ) => {
       void chatFile(named, cwd, () =>
         bridgeFor(host).invoke("content:scopes"),
       ).then(({ root, path }) => {
@@ -3694,6 +3711,8 @@ export function App(): JSX.Element {
           else next.set(fileKey(path, host), { line, term: null, focus: false });
           return next;
         });
+        if (edited === null) showItself(host, path);
+        else showChanges(host, path, { session: id, path: edited });
         openPanelHere(
           {
             kind: "file",
@@ -3705,7 +3724,17 @@ export function App(): JSX.Element {
         );
       });
     },
-    [openPanelHere],
+    [openPanelHere, showChanges, showItself],
+  );
+  const openChatFile = useCallback<SessionPanelProps["onOpenFile"]>(
+    (host, session, named, line) =>
+      openSessionFile(host, session, named, line, null),
+    [openSessionFile],
+  );
+  const openEdits = useCallback<SessionPanelProps["onOpenEdits"]>(
+    (host, session, { path, file }) =>
+      openSessionFile(host, session, file ?? path, null, path),
+    [openSessionFile],
   );
 
   /**
@@ -3971,6 +4000,12 @@ export function App(): JSX.Element {
             }),
           );
           return;
+        case "changes":
+          showChanges(view.host, view.path, {
+            session: view.session,
+            path: view.path,
+          });
+          return;
         case "newest":
           pickVersion(paneId(view.ref), null);
           return;
@@ -3994,8 +4029,10 @@ export function App(): JSX.Element {
    */
   useEffect(() => {
     const opener: DesktopOpenWindow = {
-      openBeside: (ref, host, session) =>
-        openFor(ref, sessionLine(host, session)),
+      openBeside: (ref, host, session) => {
+        if (ref.kind === "file") showItself(host, ref.path);
+        openFor(ref, sessionLine(host, session));
+      },
       show: showAgentView,
       isOnShow: (host, session) => isOnShowFor(sessionLine(host, session)),
     };
@@ -4034,6 +4071,7 @@ export function App(): JSX.Element {
     isOnShowFor,
     sessionLine,
     showAgentView,
+    showItself,
   ]);
 
   const openInEditor = useCallback((path: string, line: number | null) => {
@@ -4953,6 +4991,7 @@ export function App(): JSX.Element {
     raiseToast: raiseAgentToast,
     setOpening,
     setClosed: setClosedByAgent,
+    showFile: showItself,
   });
   const resumeInGroup = useGroupResume({
     resume: historyResume,
@@ -5239,14 +5278,25 @@ export function App(): JSX.Element {
   const modesOf = (ref: FileRef): PanelModes | undefined => {
     const key = fileKey(ref.path, hostOf(ref));
     const kind = documentKind(ref.path);
-    return kind === null
-      ? undefined
-      : documentModes({
-          kind,
-          mode: docModes.get(key) ?? "preview",
-          readOnly: files.open.get(key)?.view?.readOnly,
-          onChange: (mode) => setDocMode(ref, mode),
-        });
+    const view = files.open.get(key)?.view ?? null;
+    const own =
+      kind === null
+        ? undefined
+        : documentModes({
+            kind,
+            mode: docModes.get(key) ?? "preview",
+            readOnly: view?.readOnly,
+            onChange: (mode) => setDocMode(ref, mode),
+          });
+    const changes = fileChanges.of(ref);
+    return changes === undefined
+      ? own
+      : changesModes(
+          changes.shown,
+          view !== null && view.exists && view.error === null,
+          own,
+          (shown) => fileChanges.show(ref, shown),
+        );
   };
 
   // ---------------------------------------------------------------------------
@@ -6120,6 +6170,16 @@ change(closePage)
   const renderFile = (ref: FileRef): JSX.Element => {
     const on = hostOf(ref);
     const key = fileKey(ref.path, on);
+    const changes = fileChanges.of(ref);
+    if (changes?.shown === true)
+      return (
+        <FileChangesPane
+          key={`${on} ${String(changes.session)} ${changes.path}`}
+          host={on}
+          session={changes.session}
+          path={changes.path}
+        />
+      );
     const state = files.open.get(key);
     const opened = fileReveals.get(key) ?? null;
     const goTo = opened !== null && "heading" in opened ? opened : null;
@@ -6282,6 +6342,7 @@ change(closePage)
         onView={showSessionView}
         onOpenArtifact={openPublished}
         onOpenFile={openChatFile}
+        onOpenEdits={openEdits}
         onTrouble={setMenuError}
       />
     );

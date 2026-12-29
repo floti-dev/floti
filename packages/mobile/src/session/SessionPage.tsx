@@ -34,6 +34,7 @@ import { NoConversation, useBackendName } from './parts'
 import { screenSince, useAwaySince, useLatest } from './since'
 import { SessionMenuButton } from './SessionMenuButton'
 import { type Strip, useTasks } from './Strip'
+import { useChangedFiles } from './useChangedFiles'
 import type { Held } from './terminal/size'
 import { Terminal } from './terminal/Terminal'
 import { type SessionView, ViewSwitch } from './ViewSwitch'
@@ -128,7 +129,8 @@ export function SessionPage({ runtime, host, state, panel, group, panels, goTo, 
     setChosen(at)
   }
   const tasks = useTasks(runtime, sessionId)
-  const strip: Strip | null = hasStrip(panels, tasks) ? { host: runtime, panels, on: panel.key, tasks, goTo } : null
+  const changed = useChangedFiles(runtime, sessionId)
+  const strip: Strip | null = hasStrip(panels, tasks, changed) ? { host: runtime, panels, on: panel.key, tasks, changed: { sessionId, files: changed }, goTo } : null
   const { was } = panel
   const name = session === null ? (was?.name ?? null) : nameOf({ ...panel, session })
   const under = placeOf(panel)

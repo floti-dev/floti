@@ -66,6 +66,7 @@ mod background;
 mod behind;
 mod blocking;
 mod carry;
+mod changed_files;
 mod commands;
 mod config;
 mod content;

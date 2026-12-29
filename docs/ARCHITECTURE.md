@@ -934,7 +934,22 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   earlier ones. The snapshot also says what the blocks before it came to
   (`before`): the files changed, without their lines, and the to-do list. The
   host counts them as they leave its latest blocks, so a client has the whole
-  conversation's changes without reading it back. A tool call carries the files it changed as diffs
+  conversation's changes without reading it back. What the session and every
+  session below it changed is told on `session:changes` (protocol 4.43), also
+  keyed by session (`server/features/changed_files.rs`): each file once, by its
+  path in the project where it was changed in a worktree, with the lines added
+  and removed and the child that changed it last, and no lines. It is worked out
+  from the agents' records alone, so neither the file, the worktree nor a commit
+  matters. One record is read at a time, off the connection, the latest child's
+  first, and the list grows until it is whole. A record that cannot be read is
+  counted in the list (`unread`) and tried again after 10 seconds, then twice as
+  long each time up to 5 minutes; nothing waits on it. What came of a record is kept in
+  `session_changes` under the record's length and time, so one that has not
+  changed is not read again, after a restart either; a record that is followed
+  already is counted by that reading. `session:fileEdits` answers one file's
+  edits with their lines, the latest first, a page at a time, read from the
+  records when asked; for a file the list has not reached, it reads on beside the
+  list, and it never says a file was not changed while a record is unread. A tool call carries the files it changed as diffs
   (`agent/edits.rs`, at most 32 KB of lines a call) and the agent's whole
   to-do list after a call that writes it, where the agent records them. A phone
   is started with the last 30 blocks and asks for more until its screen is full
