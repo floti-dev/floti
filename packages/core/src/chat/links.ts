@@ -50,11 +50,16 @@ export function withPages(spans: readonly Span[], finder: PageFinder | null): re
   return spans.flatMap((span) => (span.code || span.href !== undefined || span.file || span.link ? [span] : split(span, finder)))
 }
 
+const CODE = /(`+)[^`]+\1/g
+
 function split(span: Span, { found, links }: PageFinder): readonly PageSpan[] {
   const { text } = span
+  // A person's own message is one plain span, its code still between its marks.
+  const code = text.includes('`') ? [...text.matchAll(CODE)] : []
   const parts: PageSpan[] = []
   let from = 0
   for (const { 0: name, index } of text.matchAll(found)) {
+    if (code.some((each) => index > each.index && index < each.index + each[0].length)) continue
     if (COMES_FROM.test(text.slice(Math.max(0, index - 3), index))) continue
     if (index > from) parts.push({ ...span, text: text.slice(from, index) })
     from = index + name.length

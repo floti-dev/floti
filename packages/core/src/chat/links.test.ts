@@ -50,3 +50,9 @@ it('leaves code and links alone, and keeps how the words are set', () => {
   ])
   expect(withPages(spans, null)).toBe(spans)
 })
+
+it('leaves code alone in a message drawn as it was typed, and finds the words round it', () => {
+  expect(found('`L-1` is not L-1', 'L-1')).toEqual([['L-1', 'to L-1']])
+  for (const text of ['`run L-1 now`', '``L-1``', '```\non L-1\n```']) expect(found(text, 'L-1'), text).toEqual([])
+  expect(found('a ` alone, then L-1', 'L-1')).toEqual([['L-1', 'to L-1']])
+})
