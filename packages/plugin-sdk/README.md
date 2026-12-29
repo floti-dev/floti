@@ -780,7 +780,7 @@ floti.tools.handle('create_item', async (args, { session, signal }) => {
 - `signal` aborts when nobody is waiting any more: the user interrupted the
   session, it ended, or the plugin was turned off or reloaded. Hand it to
   `floti.fetch` so the request stops too.
-- A call that arrives before its handler is registered waits up to 5 seconds
+- A call that arrives before its handler is registered waits up to 15 seconds
   for it. A call answers within 10 minutes or fails.
 - Claude Code asks the user before a session runs a tool, as it does for any
   MCP tool, unless the user has allowed it. Mark a tool `"readOnly": true` when
@@ -1149,7 +1149,7 @@ as Option+E for an accent, is the page's too.
 - **The background module crashes** (it threw as it started, or ran out of
   memory): Settings says so, and **Reload** starts it again. Its pages keep
   working.
-- The plugin's page in Settings has its **log** - the last 500 lines its
+- The plugin's page in Settings has its **log** - the last 1,000 lines its
   programs and service printed, and what Floti noted about it - and the memory
   and CPU its processes are using.
 
