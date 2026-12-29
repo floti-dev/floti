@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EMPTY_ARRANGEMENT, holdsPanel, LOCAL_HOST_KEY, paneId, sessionsOf, type Arrangement, type PanelRef, type ParentOf, type SessionRef } from '@floti/core/types'
 import type { KeptGroup, KeptPanels } from '../../../../shared/host/protocol'
-import { groupKey, hold } from '../arrangements'
+import { groupKey, hold, putBack } from '../arrangements'
 import { bridgeFor } from '../bridge'
 import type { ArrangementsState } from '../useArrangements'
 import { useHostStates } from '../useHostStates'
@@ -136,6 +136,12 @@ export interface Groups {
   settled: (host: string, group: string, arrangement: Arrangement) => Arrangement
   /** Takes a session out of a group, which goes as well with its last pair, unless a person named it. */
   takeOut: (host: string, group: string, session: SessionRef) => void
+  /**
+   * Puts a session in a group, out of group `from` where it is moved: a panel
+   * where there is room, else minimized, with what it has open of its own
+   * minimized, whether the group is on show or not. Both happen or neither.
+   */
+  putIn: (host: string, group: string, session: SessionRef, from?: string) => Promise<void>
   /** What takes a session out of all its groups once it is closed. Asked before, while it still has its name. */
   closing: (session: SessionRef) => () => void
   /** Makes a group with nothing in it, and shows it. False when the host would not. */
@@ -252,14 +258,44 @@ export function useGroups({ lists, hasTold, factsOf, arrangements, sessionNames,
     const count = Math.max(inIt.length, groupThreads(known?.panels, group).length)
     return name !== undefined && count < 3 && isNamedByFloti(name, inIt.map(nameOf), sessionNames(host))
   }
-  /** Asks a host to remove a group that is gone here already. Where it will not, what changed here is put back. */
-  const askRemoval = (host: string, group: string, sessions: readonly SessionRef[]): void => {
+  /** Asks a host to remove a group that is gone here already. Where it will not, what changed here is put back, and it answers false. */
+  const askRemoval = async (host: string, group: string, sessions: readonly SessionRef[]): Promise<boolean> => {
     const was = now()
     // It is not one that went elsewhere: its sessions have what was theirs.
     heldLast.current = new Map([...heldLast.current].filter(([key]) => key !== groupKey(host, group)))
-    void told(groupAsks.remove(host, group)).then((isGone) => {
-      if (!isGone) takeBack(was, [groupKey(host, group), ...sessions.map(paneId)])
-    })
+    const isGone = await told(groupAsks.remove(host, group))
+    if (!isGone) takeBack(was, [groupKey(host, group), ...sessions.map(paneId)])
+    return isGone
+  }
+  /** Takes a session out of a group that stays, by its host's `panel` of it. Where the host will not, it is there as before, and it answers false. */
+  const askLeave = async (host: string, group: string, session: SessionRef, panel: number): Promise<boolean> => {
+    const key = groupKey(host, group)
+    const was = now().all.get(key)
+    // It is asked for here, and not as the group is brought together with its list.
+    const seen = memory.current.get(key) ?? NO_MEMORY
+    memory.current.set(key, { ...seen, closing: new Set([...seen.closing, panel]) })
+    takeOut(key, session, { goes: false })
+    const isGone = await told(groupAsks.removePanel(host, panel))
+    if (!isGone) {
+      memory.current.set(key, removalRefused(memory.current.get(key) ?? NO_MEMORY, panel))
+      if (was !== undefined) change((window) => putBack(window, key, was))
+    }
+    return isGone
+  }
+  /** Takes a session out of group `from`, which goes as well with its last pair. False where the host refused. */
+  const askOut = async (host: string, from: string, session: SessionRef, thread: string): Promise<boolean> => {
+    const arrangement = now().all.get(groupKey(host, from))?.arrangement
+    // It has left meanwhile.
+    if (arrangement === undefined || !holdsPanel(arrangement, paneId(session))) return true
+    if (goesWithLast(host, from, arrangement)) {
+      const isGone = askRemoval(host, from, sessionsOf(arrangement, kin.parentOf))
+      takeOut(groupKey(host, from), session, { goes: true })
+      return isGone
+    }
+    const panel = panelsOfGroup(lists.panels.get(host), from)?.panels.find(({ shows }) => shows.kind === 'session' && shows.session === thread)
+    if (panel !== undefined) return askLeave(host, from, session, panel.id)
+    takeOut(groupKey(host, from), session, { goes: false })
+    return true
   }
   return {
     inside: (host, group) => {
@@ -281,8 +317,24 @@ export function useGroups({ lists, hasTold, factsOf, arrangements, sessionNames,
       const arrangement = held(host, group)
       if (arrangement === null) return
       const goes = goesWithLast(host, group, arrangement)
-      if (goes) askRemoval(host, group, sessionsOf(arrangement, kin.parentOf))
+      if (goes) void askRemoval(host, group, sessionsOf(arrangement, kin.parentOf))
       takeOut(groupKey(host, group), session, { goes })
+    },
+    putIn: async (host, group, session, from) => {
+      const thread = threadOf(factsOf(host), session)
+      if (thread === undefined || held(host, group) === null || (from !== undefined && held(host, from) === null)) return
+      let panel: number
+      try {
+        // The group has it here as its host lists it.
+        panel = await groupAsks.addSession(host, group, thread)
+      } catch (error) {
+        onProblem((error as Error).message)
+        return
+      }
+      if (from === undefined) return
+      // What was opened for it there is its own again by now, and comes along.
+      if (await askOut(host, from, session, thread)) bringOwn(groupKey(host, group))
+      else await askLeave(host, group, session, panel)
     },
     closing: (session) => {
       const { host = LOCAL_HOST_KEY, id } = session
@@ -294,7 +346,7 @@ export function useGroups({ lists, hasTold, factsOf, arrangements, sessionNames,
       return () => {
         leaveGroups(lists, host, thread, new Set(going.map(({ group }) => group)))
         for (const { group, sessions } of going) {
-          askRemoval(host, group, sessions)
+          void askRemoval(host, group, sessions)
           takeOut(groupKey(host, group), session, { goes: true, closed: true })
         }
       }
@@ -307,7 +359,7 @@ export function useGroups({ lists, hasTold, factsOf, arrangements, sessionNames,
       const arrangement = held(host, group) ?? now().all.get(key)?.arrangement ?? groupLeft(host, group) ?? EMPTY_ARRANGEMENT
       // Not held yet where its host has not said what it has: then it is as the last run left it.
       change((window) => hold(window, key, { session: null, host, group, arrangement }))
-      askRemoval(host, group, sessionsOf(arrangement, kin.parentOf))
+      void askRemoval(host, group, sessionsOf(arrangement, kin.parentOf))
       dissolve(key)
     }
   }

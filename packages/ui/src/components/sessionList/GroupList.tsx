@@ -4,6 +4,7 @@ import { IconButton } from '../IconButton'
 import { PlusIcon } from '../icons'
 import { rowClass } from '../ListRow'
 import type { MenuEntry } from '../Menu'
+import { DropTarget } from '../panels/DropTarget'
 import { GroupIcon } from '../panels/GroupIcon'
 import { chooseInGroupMenu, GROUP_NAME_MAX, groupHolds, groupMenu } from '../panels/groupWords'
 import { RenameField } from '../panels/RenameField'
@@ -24,12 +25,16 @@ export interface GroupListProps {
   openMenu: OpenRowMenu
   /** What the rows of its sessions do. */
   acts: SessionActs
+  /** Whether the session whose row is dragged can be put in this group. */
+  takes: (host: string, id: string) => boolean
+  /** Its row was let go over a group. */
+  onDropIn: (host: string, id: string) => void
 }
 
 const OPEN: MenuEntry = { kind: 'item', id: 'open', label: 'Open' }
 
 /** The groups of the sidebar, each with its sessions under its name, under a heading that is always there. */
-export function GroupList({ groups, onOpen, onAdd, menus, openMenu, acts }: GroupListProps): JSX.Element {
+export function GroupList({ groups, onOpen, onAdd, menus, openMenu, acts, takes, onDropIn }: GroupListProps): JSX.Element {
   /** The row whose name is being typed, by its key, or `new` for a group to be. */
   const [naming, setNaming] = useState<string | null>(null)
   return (
@@ -70,7 +75,7 @@ export function GroupList({ groups, onOpen, onAdd, menus, openMenu, acts }: Grou
             </span>
           )
           return (
-            <li key={key} data-group={id} className={cn('rounded-small', shown && 'bg-fill-faint')}>
+            <li key={key} data-group={id} className={cn('relative rounded-small', shown && 'bg-fill-faint')}>
               <div
                 onContextMenu={(event) =>
                 openMenu(event, {
@@ -124,6 +129,7 @@ export function GroupList({ groups, onOpen, onAdd, menus, openMenu, acts }: Grou
                   ))}
                 </ul>
               )}
+              {takes(host, id) && <DropTarget active does="move" empty says="Add to group" onDrop={() => onDropIn(host, id)} />}
             </li>
           )
         })}

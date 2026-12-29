@@ -168,6 +168,11 @@ describe('arrangements kept', () => {
     expect(() => writeArrangement(store, kept('a', { ...one, floating: [{}] } as never))).toThrow(/rejected/)
   })
 
+  it('are read in the order they were written in, though that was in one millisecond', () => {
+    for (const owner of ['a', 'b', 'c', 'a']) writeArrangement(store, kept(owner), () => 5000)
+    expect(readArrangements(store).map(({ owner }) => owner)).toEqual(['a', 'c', 'b'])
+  })
+
   it('are kept for the conversations used last, and for every group', () => {
     for (const owner of ['open-before', 'group:4', 'a', 'b', 'c']) writeArrangement(store, kept(owner), now)
     writeArrangement(store, kept('a', one, 'h-build'), now)

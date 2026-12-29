@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, max } from 'drizzle-orm'
 import { ARRANGEMENT_FORMAT, GROUP_OWNER_PREFIX, LOOSE_OWNER, OPEN_BEFORE_OWNER, TABS_MAX, TRAIL_ADDRESS_MAX, TRAIL_MAX, type SavedArrangement } from '../layout/arrangement'
 import { isSavedSplit, type SavedPaneLayout, type SavedPaneNode } from '../layout/panes'
 import type { Store } from './db'
@@ -176,11 +176,17 @@ export function readArrangement(store: Store, host: string, owner: string): Save
   return row === undefined ? null : readLayout(row.layout)
 }
 
-/** Keeps an owner's arrangement in place of the one it had. One that could not be read back is refused. */
+/**
+ * Keeps an owner's arrangement in place of the one it had. One that could not
+ * be read back is refused. It counts as changed after every other, also where
+ * two are written in one millisecond: the last one is read first.
+ */
 export function writeArrangement(store: Store, { owner, host, layout }: KeptArrangement, now: () => number = Date.now): void {
   const problem = owner === '' || host === '' ? 'expected an owner and its host' : arrangementProblem(layout)
   if (problem !== null) throw new SettingsValidationError([`arrangement: ${problem}`])
-  const row = { layout: JSON.stringify(layout), updatedAt: new Date(now()).toISOString() }
+  const newest = store.db.select({ at: max(arrangements.updatedAt) }).from(arrangements).get()?.at
+  const after = newest == null ? 0 : Date.parse(newest) + 1 || 0
+  const row = { layout: JSON.stringify(layout), updatedAt: new Date(Math.max(now(), after)).toISOString() }
   store.db
     .insert(arrangements)
     .values({ owner, host, ...row })

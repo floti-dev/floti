@@ -44,7 +44,7 @@ export interface SessionActs {
   /** Closes a session that has ended. */
   onClose: (host: string, id: string) => void
   menus: RowMenus
-  /** A session is being dragged, to be put beside a panel, or null once the drag is over. */
+  /** A session is being dragged, to be put beside a panel or in a group, or null once the drag is over. */
   onDragging: (session: DraggedSession | null) => void
   noticeActions: {
     onAllowMore: (key: string) => void

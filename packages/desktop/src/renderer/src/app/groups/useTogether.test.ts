@@ -49,17 +49,25 @@ function playHost() {
     queueMicrotask(() => act(tell))
     return { id, name, createdAt: '' }
   })
+  /** What the next ask of this kind is refused, once. */
+  const refusing = new Set<string>()
+  const mayRefuse = (channel: string): void => {
+    if (refusing.delete(channel)) throw new Error('No.')
+  }
   bridge.answer('groups:remove', ({ group }) => {
+    mayRefuse('groups:remove')
     groups.splice(groups.findIndex(({ id }) => id === group), 1)
     queueMicrotask(() => act(tell))
   })
   bridge.answer('panels:add', ({ owner, shows }) => {
+    mayRefuse('panels:add')
     const added = panel(shows)
     groups.find(({ id }) => id === (owner as { group: string }).group)?.panels.push(added)
     queueMicrotask(() => act(tell))
     return added
   })
   bridge.answer('panels:remove', ({ panel: gone }) => {
+    mayRefuse('panels:remove')
     for (const group of groups) group.panels = group.panels.filter(({ id }) => id !== gone)
     queueMicrotask(() => act(tell))
   })
@@ -69,7 +77,7 @@ function playHost() {
     const at = groups.find(({ id }) => id === group)!
     at.panels = at.panels.filter(({ shows }) => !is(shows))
   }
-  return { tell, make, close, groups, drop: (id: string) => groups.splice(groups.findIndex((each) => each.id === id), 1), has: () => groups.map(({ name, panels }) => [name, panels.flatMap(({ shows }) => (shows.kind === 'session' ? [shows.session] : []))]) }
+  return { tell, make, close, groups, refusing, drop: (id: string) => groups.splice(groups.findIndex((each) => each.id === id), 1), has: () => groups.map(({ name, panels }) => [name, panels.flatMap(({ shows }) => (shows.kind === 'session' ? [shows.session] : []))]) }
 }
 
 /** The window as App wires it, with session 1 on show and the notes beside session 2. */
@@ -510,4 +518,77 @@ it('removes a group of three that Floti named once one is left', async () => {
   act(() => result.current.groups.takeOut('local', group!, TWO))
   await settleAll()
   expect(host.has()).toEqual([])
+})
+
+describe('a session put in a group from the sidebar', () => {
+  const putIn = async (app: Awaited<ReturnType<typeof apart>>, group: string, session: SessionRef, from?: string): Promise<void> => {
+    await act(async () => app.result.current.groups.putIn('local', group, session, from))
+    await settleAll()
+  }
+  it.each(['never opened', 'opened before', 'on show'])('joins one that was %s, with its own panels minimized, and nothing else moves', async (when) => {
+    const app = await apart()
+    const { host, result, ids, shown } = app
+    const id = host.make('Morning', ['t3'])
+    act(() => host.tell())
+    if (when !== 'never opened') act(() => result.current.groups.show('local', id))
+    if (when === 'opened before') act(() => result.current.arrangements.show(ONE))
+    await settleAll()
+    const before = [shown(), result.current.arrangements.onShow.tiled.focused]
+    await putIn(app, id, TWO)
+    expect([shown(), result.current.arrangements.onShow.tiled.focused]).toEqual(before)
+    if (when !== 'on show') expect(ids()).toEqual(['session:1'])
+    expect(host.has()).toEqual([['Morning', ['t3', 't2']]])
+    act(() => result.current.groups.show('local', id))
+    await settleAll()
+    expect(ids()).toEqual(['session:2', 'session:3', paneId(NOTES)].sort())
+    expect(aside(result.current.arrangements.onShow)).toEqual([paneId(NOTES)])
+    expect(problems).not.toHaveBeenCalled()
+  })
+
+  /** Session 2 in group `from`, with a file opened for it there, and group `to` with session 3. */
+  async function between(name: string) {
+    const app = await apart()
+    const { host, result } = app
+    const [from, to] = [host.make(name, ['t1', 't2']), host.make('Evening', ['t3'])]
+    act(() => host.tell())
+    act(() => result.current.groups.show('local', from, ONE))
+    act(() => result.current.arrangements.commit((now) => openPanel(now, NEW, { maker: TWO, keep: true, focus: false })))
+    await settleAll()
+    return { ...app, from, to }
+  }
+
+  it('moves from another, with what was opened for it there', async () => {
+    const app = await between('Morning')
+    await putIn(app, app.to, TWO, app.from)
+    expect(app.host.has()).toEqual([['Morning', ['t1']], ['Evening', ['t3', 't2']]])
+    expect([app.shown(), app.ids()]).toEqual([groupKey('local', app.from), ['session:1']])
+    act(() => app.result.current.groups.show('local', app.to))
+    await settleAll()
+    expect(app.ids()).toEqual(['session:2', 'session:3', paneId(NOTES), paneId(NEW)].sort())
+  })
+
+  it('has the group it leaves go with its last pair, where Floti named that', async () => {
+    const app = await between('s1, s2')
+    await putIn(app, app.to, TWO, app.from)
+    expect(app.host.has()).toEqual([['Evening', ['t3', 't2']]])
+    expect([app.shown(), app.ids()]).toEqual(['session:1', ['session:1']])
+  })
+
+  it.each([
+    ['the group does not take it', 'Morning', 'panels:add'],
+    ['the other does not let it go', 'Morning', 'panels:remove'],
+    ['the other does not go', 's1, s2', 'groups:remove']
+  ] as const)('stays where it was, and says why, where %s', async (_, name, refused) => {
+    const app = await between(name)
+    const before = [app.shown(), app.ids(), app.result.current.arrangements.onShow.tiled.focused]
+    const had = app.host.has()
+    app.host.refusing.add(refused)
+    await putIn(app, app.to, TWO, app.from)
+    expect(problems.mock.calls).toEqual([['No.']])
+    expect(app.host.has()).toEqual(had)
+    expect([app.shown(), app.ids(), app.result.current.arrangements.onShow.tiled.focused]).toEqual(before)
+    act(() => app.result.current.groups.show('local', app.to))
+    await settleAll()
+    expect(app.ids()).toEqual(['session:3'])
+  })
 })

@@ -1457,7 +1457,11 @@ screen. What agents read is written for them and is not held to this.
   what it asks under the first. The group on show stands on `fill-faint` with its
   sessions, its name at 500, and the session in focus has the chosen fill. A
   row dragged from a group to Sessions, or its menu's **Take out of group**,
-  takes the session out.
+  takes the session out. A session's row dragged onto a group's name or its rows
+  puts it in that group, out of the one it is dragged from: all of the group
+  takes the drop's look with "Add to group", and one that cannot take it, as it
+  has the session or is another computer's, shows no target. What is on show
+  stays so.
 
   **Two sessions are together only in a group.** Putting one beside another
   makes it at once, by whatever way: what the session has open comes along
