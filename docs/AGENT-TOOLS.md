@@ -108,7 +108,9 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
 
 - `desktop_open` (`crates/host/src/server/desktop_tools.rs`) opens one of
   Floti's views for the user: `file` (a path and an optional line: the file
-  beside the caller, scrolled to the line), `folder` (Files, beside the caller, on
+  beside the caller, scrolled to the line, or with `changes` on what the caller
+  and the sessions below it changed in it, which needs no file to be there any
+  more), `folder` (Files, beside the caller, on
   the known folder holding it or else on the folder itself, that folder opened,
   its changed files marked), `project` (the page of the workspace or project
   holding it, beside the caller, or Files on its repository where Floti has not

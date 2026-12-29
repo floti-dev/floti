@@ -28,14 +28,15 @@ use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::plugins::{PluginAddRequest, PluginsAdd};
 use floti_protocol::channels::push::{ClientUsed, PushAddress, PushRegister, PushRegistration};
 use floti_protocol::channels::sessions::{
-    AnswerPromptRequest, BackgroundTasks, BlockBody, CancelQueuedRequest, ClientMessage,
-    ClientMessageState, CloseSessionRequest, ConversationBefore, ConversationBeforeRequest,
-    ConversationBlock, ConversationEvent, ConversationPicture, ConversationPictureRequest,
-    ConversationSnapshot, ConversationState, EditChange, EffortLevel, EnqueueMessageRequest,
-    FileEdit, HistoryRefresh, HistoryResume, HostSessionKey, LaunchChoices, LaunchSessionRequest,
-    LaunchedSession, MessageWait, PromptAnswer, RenameSessionRequest, ResumeSessionRequest,
-    SendNowRequest, SessionActivity, SessionActivityState, SessionAnswerPrompt,
-    SessionCancelQueued, SessionClose, SessionConversation, SessionEnqueue, SessionFocus,
+    AnswerPromptRequest, BackgroundTasks, BlockBody, CancelQueuedRequest, ChangedFiles,
+    ClientMessage, ClientMessageState, CloseSessionRequest, ConversationBefore,
+    ConversationBeforeRequest, ConversationBlock, ConversationEvent, ConversationPicture,
+    ConversationPictureRequest, ConversationSnapshot, ConversationState, EditChange, EffortLevel,
+    EnqueueMessageRequest, FileEdit, FileEditsRequest, HistoryRefresh, HistoryResume,
+    HostSessionKey, LaunchChoices, LaunchSessionRequest, LaunchedSession, MessageWait,
+    PromptAnswer, RenameSessionRequest, ResumeSessionRequest, SendNowRequest, SessionActivity,
+    SessionActivityState, SessionAnswerPrompt, SessionCancelQueued, SessionChangedFiles,
+    SessionClose, SessionConversation, SessionEnqueue, SessionFileEdits, SessionFocus,
     SessionFocusRequest, SessionInterrupt, SessionInterruptRequest, SessionLastLines,
     SessionLastLinesRequest, SessionLaunch, SessionList, SessionMessages, SessionPicture,
     SessionPictureRequest, SessionRename, SessionSendNow, SessionSetNotify, SessionTasks,
@@ -762,7 +763,8 @@ fn snapshot<T: DeserializeOwned>(started: Message) -> T {
 }
 
 /// A client reads what a tool call changed as a diff on its block, and the
-/// agent's whole to-do list on the block of each call that changes it.
+/// agent's whole to-do list on the block of each call that changes it. The
+/// file is among those the session changed, with each edit of it.
 pub async fn edits_and_todos<S: Subject>() {
     let world = World::<S>::new();
     let backend = world.backend();
@@ -800,6 +802,34 @@ pub async fn edits_and_todos<S: Subject>() {
     );
     assert!(!edited.truncated);
 
+    let key = HostSessionKey {
+        host_session_id: session.id(),
+    };
+    let mut beside = world.client().await;
+    let changed: ChangedFiles = snapshot(
+        beside
+            .subscribe_keyed::<SessionChangedFiles>(CHANGES, &key)
+            .await,
+    );
+    let [file] = &changed.files[..] else {
+        panic!("one file, not {:?}", changed.files);
+    };
+    assert_eq!(
+        (file.name.as_str(), file.added, file.removed),
+        ("notes.txt", 2, 1)
+    );
+    let page = beside
+        .request::<SessionFileEdits>(&FileEditsRequest {
+            host_session_id: session.id(),
+            path: file.path.clone(),
+            before: None,
+            limit: 10,
+        })
+        .await
+        .expect("its edits");
+    let hunks: Vec<_> = page.edits.iter().map(|each| &each.edit.hunks).collect();
+    assert_eq!(hunks, [&edited.hunks, &written.hunks], "the latest first");
+
     if !S::RECORDS_TODOS {
         host.stop(HostStopReason::Stop).await;
         return;
@@ -821,6 +851,7 @@ pub async fn edits_and_todos<S: Subject>() {
 }
 
 const TASKS: u64 = 52;
+const CHANGES: u64 = 53;
 
 /// A client is told what the agent has running in the background, by name,
 /// with the conversation followed beside it or not, until each ends or the

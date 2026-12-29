@@ -7042,7 +7042,10 @@ async fn desktop_open_goes_to_the_window_showing_the_callers_tab_with_its_path_r
     let call = desktop_call(&mut showing).await;
     assert_eq!(call.session, alpha.id());
     assert_eq!(call.tool, "desktop_open");
-    let DesktopOpen::File { root, path, line } = asked(&call) else {
+    let DesktopOpen::File {
+        root, path, line, ..
+    } = asked(&call)
+    else {
         panic!("a file: {call:?}")
     };
     assert!(same_path(&root, &folder), "{root}");

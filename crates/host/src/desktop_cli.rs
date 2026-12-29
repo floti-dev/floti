@@ -47,7 +47,7 @@ use crate::agent_cli::{Family, Outcome, TOKEN_VAR, address_and_token, call, prin
 pub const DESKTOP_URL_VAR: &str = "FLOTI_AGENT_DESKTOP_URL";
 
 /// What `floti desktop` accepts.
-pub const USAGE: &str = "usage: floti desktop open file <path> [--line <n>] [--json]\n       floti desktop open folder <path> [--json]\n       floti desktop open project <path> [--json]\n       floti desktop open history [<search>...] [--past <handle>] [--json]\n       floti desktop open settings [<section>] [--json]\n       floti desktop settings [--json]\n       floti desktop set <name> <value> [<name> <value>...] [--host <id>] [--json]\n       floti desktop status [--json]\n       floti desktop log [<word>] [--lines <n>] [--plugin <id>] [--json]\n       floti desktop panels [--session <n> | --group <id>] [--json]\n       floti desktop arrange <steps as JSON, or - for standard input> [--json]\n       floti desktop retry --plugin <id>|--host <id> [--json]\n       floti desktop plugin add <folder>|remove <plugin> [--json]\n       floti desktop pi [install|remove <package>] [update packages|models] [removeServer <id>] [findModels|saveServer|set <JSON, or - for standard input>] [--json]";
+pub const USAGE: &str = "usage: floti desktop open file <path> [--line <n>] [--changes] [--json]\n       floti desktop open folder <path> [--json]\n       floti desktop open project <path> [--json]\n       floti desktop open history [<search>...] [--past <handle>] [--json]\n       floti desktop open settings [<section>] [--json]\n       floti desktop settings [--json]\n       floti desktop set <name> <value> [<name> <value>...] [--host <id>] [--json]\n       floti desktop status [--json]\n       floti desktop log [<word>] [--lines <n>] [--plugin <id>] [--json]\n       floti desktop panels [--session <n> | --group <id>] [--json]\n       floti desktop arrange <steps as JSON, or - for standard input> [--json]\n       floti desktop retry --plugin <id>|--host <id> [--json]\n       floti desktop plugin add <folder>|remove <plugin> [--json]\n       floti desktop pi [install|remove <package>] [update packages|models] [removeServer <id>] [findModels|saveServer|set <JSON, or - for standard input>] [--json]";
 
 const DESKTOP: Family = Family {
     url_var: DESKTOP_URL_VAR,
@@ -449,6 +449,7 @@ fn parse_open(args: &[String], here: &Path) -> Result<Command, String> {
     let mut json = false;
     let mut line: Option<String> = None;
     let mut past: Option<String> = None;
+    let mut changes = false;
     let mut words: Vec<&str> = Vec::new();
     let mut flags_done = false;
     let mut rest = rest.iter();
@@ -457,6 +458,7 @@ fn parse_open(args: &[String], here: &Path) -> Result<Command, String> {
             word if flags_done => words.push(word),
             "--" => flags_done = true,
             "--json" => json = true,
+            "--changes" => changes = true,
             "--past" if view == "history" => {
                 let handle = rest
                     .next()
@@ -481,6 +483,9 @@ fn parse_open(args: &[String], here: &Path) -> Result<Command, String> {
     if line.is_some() && view != "file" {
         return Err("`--line` goes only with a file.".to_owned());
     }
+    if changes && view != "file" {
+        return Err("`--changes` goes only with a file.".to_owned());
+    }
     match view.as_str() {
         "file" | "folder" | "project" => {
             let [path] = words.as_slice() else {
@@ -495,6 +500,9 @@ fn parse_open(args: &[String], here: &Path) -> Result<Command, String> {
                     format!("`--line {line}` is not a line number: lines count from 1.")
                 })?;
                 arguments.insert("line".to_owned(), json!(line));
+            }
+            if changes {
+                arguments.insert("changes".to_owned(), json!(true));
             }
         }
         "history" => {
@@ -610,6 +618,13 @@ mod tests {
         assert_eq!(
             command,
             open(json!({ "view": "file", "path": src, "line": 7 }), true)
+        );
+        assert_eq!(
+            parse(&args(&["open", "file", "--changes", &src]), &here()),
+            Ok(open(
+                json!({ "view": "file", "path": src, "changes": true }),
+                false
+            ))
         );
         let absolute = here().join("docs").display().to_string();
         assert_eq!(
@@ -940,6 +955,10 @@ mod tests {
             ),
             (
                 &["open", "folder", "a", "--line", "3"][..],
+                "only with a file",
+            ),
+            (
+                &["open", "folder", "a", "--changes"][..],
                 "only with a file",
             ),
             (

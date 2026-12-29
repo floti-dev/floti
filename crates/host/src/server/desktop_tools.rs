@@ -926,7 +926,7 @@ fn resolve_open(
             "Say which view to open: file, folder, project, history or settings.".to_owned()
         })?;
     let takes: &[&str] = match view {
-        "file" => &["view", "path", "line"],
+        "file" => &["view", "path", "line", "changes"],
         "folder" | "project" => &["view", "path"],
         "history" => &["view", "search", "past"],
         "settings" => &["view", "section"],
@@ -956,11 +956,22 @@ fn resolve_open(
                         })?,
                 ),
             };
-            let place = file_at(world, &path, "open it with view folder")?;
+            let changes = match arguments.get("changes") {
+                None => false,
+                Some(Value::Bool(changes)) => *changes,
+                Some(other) => return Err(format!("changes is true or false, not {other}.")),
+            };
+            // What was changed is shown of a file that is gone too.
+            let place = if changes && !path.exists() {
+                world.place(&path)?
+            } else {
+                file_at(world, &path, "open it with view folder")?
+            };
             Ok(DesktopOpen::File {
                 root: place.root.display().to_string(),
                 path: path.display().to_string(),
                 line,
+                changes,
             })
         }
         "folder" => {
@@ -2077,6 +2088,7 @@ mod tests {
                     .display()
                     .to_string(),
                 line: Some(12),
+                changes: false,
             }
         );
         let folder = open(&fixture, json!({ "view": "folder", "path": "./src dir" })).unwrap();
@@ -2114,10 +2126,24 @@ mod tests {
                     root: fixture.outside.display().to_string(),
                     path: note.display().to_string(),
                     line: None,
+                    changes: false,
                 }),
                 "{path}"
             );
         }
+        let gone = fixture.outside.join("gone.txt");
+        assert_eq!(
+            open(
+                &fixture,
+                json!({ "view": "file", "path": gone, "changes": true })
+            ),
+            Ok(DesktopOpen::File {
+                root: fixture.outside.display().to_string(),
+                path: gone.display().to_string(),
+                line: None,
+                changes: true,
+            })
+        );
         let sign_in = fixture.outside.join("auth.json");
         assert_eq!(
             open(&fixture, json!({ "view": "file", "path": sign_in })),

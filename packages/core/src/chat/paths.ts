@@ -94,6 +94,12 @@ function trimmed(word: string): [start: number, end: number] {
 /** Whether a path is whole: from a drive, a share or the root. */
 export const isWhole = (path: string): boolean => /^([a-z]:[\\/]|[\\/]{2}[^\\/]|\/)/i.test(path)
 
+/** Whether two whole paths are one file's: Windows takes either slash, and capitals for small letters. */
+export function samePath(a: string, b: string): boolean {
+  const key = (path: string) => (/^([a-z]:|[\\/]{2})/i.test(path) ? path.replaceAll('/', '\\').toLowerCase() : path)
+  return key(a) === key(b)
+}
+
 /** `path` whole and in one spelling: from `folder` on where it is not absolute. */
 export function wholePath(path: string, folder: string): string {
   const windows = /^([a-z]:|[\\/]{2})/i.test(folder)

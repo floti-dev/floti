@@ -27,7 +27,10 @@
 //! **Of a picture only its place in the record is kept** ([`PictureAt`]), for
 //! every block of the conversation, so a client's request for one reads that
 //! line or file and nothing else ([`picture`]).
+//!
+//! **Of an edit only its counts are kept**, for every block too ([`Change`]).
 
+pub mod changes;
 pub mod picture;
 mod watch;
 
@@ -52,6 +55,7 @@ use crate::agent::live::{
 use crate::agent::pictures::PictureAt;
 use crate::{Error, Result};
 
+pub use changes::{Change, RecordStamp, Touched, edits_in};
 pub use watch::{RecordWatch, Watched};
 
 /// The most bytes of blocks in one message: half a frame, which leaves the
@@ -296,18 +300,21 @@ struct Place {
     window: Window,
     /// Where the pictures of each block that has any are, by its id.
     pictures: HashMap<String, Vec<PictureAt>>,
+    /// What its calls changed in files.
+    changes: changes::Changes,
 }
 
 impl Place {
-    fn at_start_of(file: PathBuf, reader: Box<dyn RecordReader>) -> Self {
+    fn at_start_of(file: PathBuf, reader: Box<dyn RecordReader>, most: usize) -> Self {
         Self {
             file,
             next: LineAt::default(),
             mark: Vec::new(),
             stamp: None,
             reader,
-            window: Window::new(CONVERSATION_BLOCKS),
+            window: Window::new(most),
             pictures: HashMap::new(),
+            changes: changes::Changes::default(),
         }
     }
 }
@@ -330,6 +337,8 @@ pub struct Tail {
     copies: Vec<PathBuf>,
     search: Option<Search>,
     place: Option<Place>,
+    /// The most of the latest blocks it keeps.
+    most: usize,
 }
 
 impl Tail {
@@ -341,6 +350,15 @@ impl Tail {
             copies: Vec::new(),
             search: None,
             place: None,
+            most: CONVERSATION_BLOCKS,
+        }
+    }
+
+    /// The same, for what it changed in files alone: it keeps no blocks.
+    pub fn for_changes(backend: Arc<dyn AgentBackend>, conversation_id: String) -> Self {
+        Self {
+            most: 0,
+            ..Self::new(backend, conversation_id)
         }
     }
 
@@ -383,6 +401,22 @@ impl Tail {
     pub fn before(&self) -> Option<EarlierWork> {
         let window = &self.place.as_ref()?.window;
         window.has_earlier.then(|| window.before.clone())
+    }
+
+    /// What the conversation changed in files, as far as the record was read.
+    pub fn changes(&self) -> &[Change] {
+        self.place.as_ref().map_or(&[], |place| place.changes.all())
+    }
+
+    /// The record as it was when it was read last.
+    pub fn stamp(&self) -> Option<RecordStamp> {
+        let place = self.place.as_ref()?;
+        let (len, modified) = place.stamp?;
+        Some(RecordStamp {
+            file: place.file.clone(),
+            len,
+            modified,
+        })
     }
 
     /// What the record says runs in the background, as far as it was read.
@@ -490,7 +524,7 @@ impl Tail {
         let mut afresh = held.is_none();
         let at_start = |file: PathBuf| {
             let reader = source.reader(&self.conversation_id, &file);
-            Place::at_start_of(file, reader)
+            Place::at_start_of(file, reader, self.most)
         };
         let mut place = held.unwrap_or_else(|| at_start(file));
         let failed = |file: &Path| {
@@ -516,6 +550,7 @@ impl Tail {
             reader,
             window,
             pictures,
+            changes: changed_files,
             ..
         } = &mut place;
         let read = lines::for_each_line_from(file, encoding_of(file), *next, |at, line| {
@@ -523,12 +558,14 @@ impl Tail {
             for change in changes.drain(..) {
                 match change {
                     BlockChange::New(block) => {
+                        changed_files.take(&block);
                         if !afresh {
                             new.push(block.clone());
                         }
                         window.push(block);
                     }
                     BlockChange::Changed(block) => {
+                        changed_files.take(&block);
                         window.change(&block);
                         if afresh {
                             continue;

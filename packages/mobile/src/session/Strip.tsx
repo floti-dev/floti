@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { BackHandler, Keyboard, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import type { BackgroundTask } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { BackgroundTask, ChangedFiles } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { waitsOnLine } from '../../../core/src/attention/waits'
 import { OnSheet } from '../components/ground'
 import { Facts } from '../components/Facts'
@@ -12,6 +12,7 @@ import { Text } from '../components/Text'
 import { useNow, useStore } from '../hosts'
 import { commandInRow } from '../hosts/asking'
 import { ago, isLive } from '../hosts/home'
+import { useAppNavigation } from '../navigation/types'
 import type { HostRuntime, HostSession } from '../runtime/types'
 import { control, makeStyles, radius, space } from '../theme'
 import { doingOf, type Task, taskDoes, tasksOf } from './agents'
@@ -37,6 +38,8 @@ export interface Strip {
   readonly on: string
   /** What the agent on that page runs by its own means. */
   readonly tasks: readonly Task[]
+  /** What the session of that page and those below it changed, where it is a session's: `files` is null where that is not known. */
+  readonly changed?: { readonly sessionId: number; readonly files: ChangedFiles | null }
   readonly goTo: (key: string) => void
 }
 
@@ -94,7 +97,8 @@ interface StripViewProps {
  * page has a line, which goes to it, and what one asks can be answered there.
  */
 export function StripView({ strip, open, onOpen }: StripViewProps) {
-  const { host, panels, on, tasks, goTo } = strip
+  const { host, panels, on, tasks, changed, goTo } = strip
+  const navigation = useAppNavigation()
   const styles = useStyles()
   const { height } = useWindowDimensions()
   const now = useNow(TICK)
@@ -123,6 +127,8 @@ export function StripView({ strip, open, onOpen }: StripViewProps) {
         : null
   const works = says.working.length === 0 ? null : open ? `${says.working.length} working` : says.working.join(', ')
   const runs = works === null && matters === null && says.commands > 0 ? `${says.commands} ${says.commands === 1 ? 'command' : 'commands'}` : null
+  const files = changed?.files ?? null
+  const edited = files === null || files.files.length === 0 ? null : filesSaid(files)
   const place = says.of > 1 ? `${says.at} of ${says.of}${open ? ' panels' : ''}` : null
   const rows = open ? stripRows(panels, on, live) : []
   const top = panels.find(({ key }) => key === on)?.top ?? null
@@ -138,6 +144,7 @@ export function StripView({ strip, open, onOpen }: StripViewProps) {
           says.of > 1 && `Panel ${says.at} of ${says.of}`,
           works !== null && `Working: ${says.working.join(', ')}`,
           runs,
+          place === null && works === null && runs === null && edited,
           matters && `${matters.text}, ${STATE_WORDS[matters.state]}`
         ]
           .filter(Boolean)
@@ -173,6 +180,14 @@ export function StripView({ strip, open, onOpen }: StripViewProps) {
                   </Text>
                 </View>
               )}
+              {edited !== null && place === null && works === null && runs === null && matters === null && (
+                <View style={styles.word}>
+                  <Icon name="file" size={14} tone="fgMuted" />
+                  <Text size="small" tone="fgMuted" numberOfLines={1} style={styles.shrinks}>
+                    {edited}
+                  </Text>
+                </View>
+              )}
               {matters && (
                 <View style={[styles.word, styles.matters]}>
                   <StateDot session={matters} />
@@ -189,7 +204,22 @@ export function StripView({ strip, open, onOpen }: StripViewProps) {
       {open && (
         <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: height * MOST }} contentContainerStyle={styles.lines}>
           {rows.map((row, index) => {
-            const under = index === lastOfTop && tasks.map((task) => <TaskLine key={task.id} task={task} live={live} now={now} onLeave={() => onOpen(false)} />)
+            const under = index === lastOfTop && (
+              <>
+                {tasks.map((task) => (
+                  <TaskLine key={task.id} task={task} live={live} now={now} onLeave={() => onOpen(false)} />
+                ))}
+                {changed && files !== null && edited !== null && (
+                  <ChangedLine
+                    files={files}
+                    onPress={() => {
+                      onOpen(false)
+                      navigation.navigate('ChangedFiles', { hostId: host.id, sessionId: changed.sessionId })
+                    }}
+                  />
+                )}
+              </>
+            )
             const tree = isGroup && topOf(row) !== null && <View style={styles.tree} />
             if (row.kind === 'finished') {
               return (
@@ -401,6 +431,30 @@ function TaskLine({ task, live, now, onLeave }: { task: Task; live: boolean; now
   )
 }
 
+/** The files the session of this page and those below it changed. */
+function ChangedLine({ files, onPress }: { files: ChangedFiles; onPress: () => void }) {
+  const styles = useStyles()
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={filesSaid(files)} onPress={onPress} style={[styles.line, { paddingLeft: space.xl + INDENT }]}>
+      {({ pressed }) => (
+        <>
+          <View style={[styles.chosen, pressed && styles.pressed]} />
+          <View style={styles.lead}>
+            <Icon name="file" size={control.lead} tone="fgMuted" />
+          </View>
+          <Text size="word" numberOfLines={1} style={styles.changed}>
+            {filesSaid(files)}
+          </Text>
+          <Icon name="chevron" size={16} tone="fgMuted" />
+        </>
+      )}
+    </Pressable>
+  )
+}
+
+/** The number only where it is of all of them. */
+const filesSaid = ({ files, whole }: ChangedFiles): string => (!whole ? 'Changed files' : files.length === 1 ? '1 changed file' : `${files.length} changed files`)
+
 interface FinishedProps {
   panels: readonly SessionPanel[]
   live: boolean
@@ -445,7 +499,7 @@ function Finished({ panels, live, now, onGo }: FinishedProps) {
 export function StripFoot({ strip, showing }: { strip: Strip; showing: boolean }) {
   const styles = useStyles()
   const { bottom } = useSafeAreaInsets()
-  if (!hasStrip(strip.panels, strip.tasks)) return null
+  if (!hasStrip(strip.panels, strip.tasks, strip.changed?.files?.files.length)) return null
   return (
     <Pinned>
       <OnSheet value={true}>
@@ -512,6 +566,7 @@ const useStyles = makeStyles(({ colors, fills }) => ({
   viewing: { position: 'absolute', top: space.md, bottom: space.md, left: INSET, width: 3, borderRadius: radius.pill, backgroundColor: colors.fg },
   lead: { width: control.lead, alignItems: 'center' },
   name: { maxWidth: '55%', flexShrink: 0 },
+  changed: { flex: 1, minWidth: 0 },
   names: { flex: 1, minWidth: 0, textAlign: 'right' },
   doing: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   asks: { marginLeft: space.xl + control.lead + control.leadGap, marginRight: space.xl, paddingBottom: space.xs }

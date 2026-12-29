@@ -397,5 +397,11 @@ export const MIGRATIONS: readonly EmbeddedMigration[] = [
     "statements": [
       "ALTER TABLE `profiles` ADD `pi` text;"
     ]
+  },
+  {
+    "tag": "0051_session_changes",
+    "statements": [
+      "CREATE TABLE `session_changes` (\n\t`backend` text NOT NULL,\n\t`conversation` text NOT NULL,\n\t`format` integer NOT NULL,\n\t`record` text,\n\t`length` integer NOT NULL,\n\t`modified` integer,\n\t`edits` text NOT NULL,\n\tPRIMARY KEY(`backend`, `conversation`)\n);"
+    ]
   }
 ]

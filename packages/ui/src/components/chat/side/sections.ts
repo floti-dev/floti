@@ -1,4 +1,4 @@
-import type { ChangedFile, TodoItem } from '@floti/core/chat'
+import type { TodoItem } from '@floti/core/chat'
 import { counted, groupCapsules, needsYou, type CapsuleGroups } from '../../panels/capsuleGroups'
 import type { Capsule, CapsuleAnswer, PageCapsule, PanelState } from '../../panels/types'
 
@@ -37,10 +37,26 @@ export interface SideRun {
   readonly open: boolean
 }
 
+/** A file the session or one below it changed. */
+export interface SideFile {
+  /** Names it among the others. */
+  readonly key: string
+  /** Its path as it is shown. */
+  readonly path: string
+  readonly added: number
+  readonly removed: number
+  readonly deleted: boolean
+  /** The child session that changed it last, or null. */
+  readonly child: string | null
+  /** Its edits can be shown: an older host knows only the file. */
+  readonly hasEdits: boolean
+  readonly open: boolean
+}
+
 /** What a session has beside its conversation. */
 export interface SideHolds {
   readonly todos: readonly TodoItem[]
-  readonly files: readonly (ChangedFile & { readonly open: boolean })[]
+  readonly files: readonly SideFile[]
   /** Whether `files` are all there are. */
   readonly allFiles: boolean
   readonly artifacts: readonly SideArtifact[]
@@ -53,6 +69,8 @@ export interface SideHolds {
 
 /** What a side does when something in it is pressed. A file and a child session are opened as the chat opens them. */
 export interface SideActs {
+  /** Shows what was changed in a file, by its key. */
+  onOpenEdits: (file: string) => void
   onAnswer: (child: number, answer: CapsuleAnswer) => void
   onOpenArtifact: (artifact: string) => void
   onOpenPage: (page: number) => void

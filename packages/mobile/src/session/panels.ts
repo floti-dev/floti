@@ -372,5 +372,5 @@ export function stripSays(panels: readonly Panel[], on: string, tasks: readonly 
   }
 }
 
-/** Whether there is anything for the strip to say of a page. */
-export const hasStrip = (panels: readonly Panel[], tasks: readonly Task[]): boolean => panels.length > 1 || tasks.length > 0
+/** Whether there is anything for the strip to say of a page. `files` is how many files its session changed. */
+export const hasStrip = (panels: readonly Panel[], tasks: readonly Task[], files = 0): boolean => panels.length > 1 || tasks.length > 0 || files > 0

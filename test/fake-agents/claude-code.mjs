@@ -1853,7 +1853,8 @@ function run(line) {
 /**
  * `/act <kind> <target>`: one of its own tools as its model would call it, as
  * a turn. `read <path>` is Read, `write <path>` Write, `edit <path>` Edit of
- * what `write` wrote, `notebook <path>`
+ * what `write` wrote, or `write <path> :: <text>` and `edit <path> :: <old> ==>
+ * <new>` with `\n` for each line's end, `notebook <path>`
  * NotebookEdit, `run <command line>` Bash and `fetch <url>` WebFetch. Its hooks and rules decide
  * (`decideTool`): carried out, a write writes the file, and a read, a run
  * and a fetch are recorded and reach nothing; refused, it answers
@@ -1864,16 +1865,17 @@ function run(line) {
 function act(rest) {
   const space = rest.indexOf(' ')
   const kind = space < 0 ? rest : rest.slice(0, space)
-  const target = space < 0 ? '' : rest.slice(space + 1).trim()
+  const [target, said] = (space < 0 ? '' : rest.slice(space + 1).trim()).split(' :: ')
+  const [was, now] = (said ?? `written by ${BACKEND} ==> edited by ${BACKEND}`).replaceAll('\\n', '\n').split(' ==> ')
   const calls = {
     read: ['Read', { file_path: resolve(cwd, target) }],
-    write: ['Write', { file_path: resolve(cwd, target), content: `written by ${BACKEND}\n` }],
+    write: ['Write', { file_path: resolve(cwd, target), content: `${said === undefined ? `written by ${BACKEND}` : was}\n` }],
     edit: [
       'Edit',
       {
         file_path: resolve(cwd, target),
-        old_string: `written by ${BACKEND}`,
-        new_string: `edited by ${BACKEND}`,
+        old_string: was,
+        new_string: now ?? '',
         replace_all: false
       }
     ],
@@ -1927,21 +1929,43 @@ function act(rest) {
 
 /**
  * Carries out the Write or Edit `input`, and answers what the CLI records of
- * it: the file's one line changed, or for a file it creates its content and no
- * patch.
+ * it: the lines changed, or for a file it creates its content and no patch.
  */
 function changeFile(kind, input) {
   const { file_path: filePath } = input
   const originalFile = existsSync(filePath) ? readFileSync(filePath, 'utf8') : null
   const content = kind === 'write' ? input.content : (originalFile ?? '').replace(input.old_string, input.new_string)
   writeFileSync(filePath, content)
-  const lines = [`-${(originalFile ?? '').trimEnd()}`, `+${content.trimEnd()}`]
-  const structuredPatch =
-    originalFile === null ? [] : [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines }]
+  const structuredPatch = originalFile === null ? [] : [patchOf(originalFile.trimEnd().split('\n'), content.trimEnd().split('\n'))]
   const same = { filePath, structuredPatch, originalFile, userModified: false }
   return kind === 'write'
     ? { type: originalFile === null ? 'create' : 'update', content, ...same }
     : { oldString: input.old_string, newString: input.new_string, replaceAll: false, ...same }
+}
+
+/** The one hunk that leads from the lines `was` to `now`, with up to three lines round it. */
+function patchOf(was, now) {
+  const shorter = Math.min(was.length, now.length)
+  let before = 0
+  while (before < shorter && was[before] === now[before]) before += 1
+  let after = 0
+  while (after < shorter - before && was.at(-1 - after) === now.at(-1 - after)) after += 1
+  const from = Math.max(0, before - 3)
+  const under = was.slice(was.length - after, was.length - after + 3)
+  const [out, into] = [was.slice(before, was.length - after), now.slice(before, now.length - after)]
+  const round = before - from + under.length
+  return {
+    oldStart: from + 1,
+    oldLines: round + out.length,
+    newStart: from + 1,
+    newLines: round + into.length,
+    lines: [
+      ...was.slice(from, before).map((line) => ` ${line}`),
+      ...out.map((line) => `-${line}`),
+      ...into.map((line) => `+${line}`),
+      ...under.map((line) => ` ${line}`)
+    ]
+  }
 }
 
 /** Escape, Claude Code's stop key: no to its prompt, or the end of the oldest turn in progress. */

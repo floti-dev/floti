@@ -3,7 +3,7 @@ import type { KeptPanel } from '../../../../crates/floti-protocol/generated/flot
 import type { KeptArtifact } from '../artifacts/artifacts'
 import type { HostSession } from '../runtime/types'
 import type { Task } from './agents'
-import { groupPanels, type Has, isBorrowed, nameOf, pageAfter, type Panel, panelsOf, placeOf, sessionKey, stripRows, stripSays } from './panels'
+import { groupPanels, type Has, hasStrip, isBorrowed, nameOf, pageAfter, type Panel, panelsOf, placeOf, sessionKey, stripRows, stripSays } from './panels'
 
 const session = (id: number, parentId: number | null = null, more: Partial<HostSession> = {}): HostSession => ({
   id,
@@ -196,4 +196,10 @@ it('a group has each of its sessions with its own pages, and what was opened in 
   // One of them that is put beside another too keeps its own place and pages.
   const both = { ...owners, 'session a': [put('f', 6)], 'session f': [file('/work/of-f.ts')] }
   expect(keys(groupPanels(has(list, both), 'g', null))).toEqual(['session 1', 'session 2', 'session 7', 'session 6', 'file /work/of-f.ts', 'file /work/by-f.ts', 'file /work/loose.ts'])
+})
+
+it('has a strip for a session by itself once it changed a file', () => {
+  const panels = of([session(1)], 1)
+  expect(hasStrip(panels, [])).toBe(false)
+  expect(hasStrip(panels, [], 1)).toBe(true)
 })

@@ -1071,6 +1071,29 @@ export const artifactLinks = sqliteTable(
 )
 
 /**
+ * What each conversation changed in files, as its agent's record said when it
+ * was last read, so that a record is read once. Only the Floti host writes it.
+ */
+export const sessionChanges = sqliteTable(
+  'session_changes',
+  {
+    /** The agent that keeps the record, and its id for the conversation. */
+    backend: text('backend').notNull(),
+    conversation: text('conversation').notNull(),
+    /** What the host read it by. One of another number is read again. */
+    format: integer('format').notNull(),
+    /** The record's file, or null once the agent has none. The row holds while the file has this length and time. */
+    record: text('record'),
+    length: integer('length').notNull(),
+    /** Nanoseconds since the epoch. */
+    modified: integer('modified'),
+    /** JSON of each edit's file and line counts, without its lines. */
+    edits: text('edits').notNull()
+  },
+  (t) => [primaryKey({ columns: [t.backend, t.conversation] })]
+)
+
+/**
  * How the panels of each session and group are laid out on this device, one
  * row for each. `desktop.db` alone uses it: what belongs to a session or group
  * is its host's to keep, and where it stands is this device's.

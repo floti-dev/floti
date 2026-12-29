@@ -18,7 +18,7 @@ export interface ConversationWork {
 
 export const NO_WORK: ConversationWork = { edits: [], todos: [], whole: false }
 
-export interface ChangedFile {
+export interface EditedFile {
   /** Where it is now, from the session's folder on where it is in it. */
   readonly path: string
   readonly added: number
@@ -52,10 +52,10 @@ export function sameWork(held: ConversationWork, next: ConversationWork): Conver
  * Each file the edits changed, once, the latest first, however its path was
  * written. One that was made here and deleted again is not among them.
  */
-export function filesOf(edits: readonly FileEdit[], folder: string | null): readonly ChangedFile[] {
+export function filesOf(edits: readonly FileEdit[], folder: string | null): readonly EditedFile[] {
   const windows = folder !== null && /^([a-z]:|[\\/]{2})/i.test(folder)
   const keyOf = (path: string) => (windows ? path.replaceAll('/', '\\').toLowerCase() : path)
-  const files = new Map<string, ChangedFile & { readonly made: boolean }>()
+  const files = new Map<string, EditedFile & { readonly made: boolean }>()
   for (const { path, movedTo, change, added, removed } of edits) {
     const from = keyOf(within(path, folder))
     const held = files.get(from)

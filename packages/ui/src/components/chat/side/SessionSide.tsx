@@ -142,7 +142,7 @@ export function SideList({ kind, holds, acts }: SideProps & { kind: SideKind }):
         </div>
       )
     case 'files':
-      return <FileRows files={holds.files} />
+      return <FileRows files={holds.files} acts={acts} />
     case 'pages':
       return (
         <ul className={CAPSULES}>
@@ -191,14 +191,14 @@ function Lines({ added, removed }: { added: number; removed: number }): JSX.Elem
   )
 }
 
-function FileRows({ files }: { files: SideHolds['files'] }): JSX.Element {
+function FileRows({ files, acts }: { files: SideHolds['files']; acts: SideActs }): JSX.Element {
   const { actions } = useChatWorld()
   const [all, setAll] = useOpened('side files')
   const more = files.length - FILES
   return (
     <>
       <ul className={LIST}>
-        {(all ? files : files.slice(0, FILES)).map(({ path, added, removed, deleted, open }) => {
+        {(all ? files : files.slice(0, FILES)).map(({ key, path, added, removed, deleted, child, hasEdits, open }) => {
           const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1
           const inside = (
             <>
@@ -207,15 +207,16 @@ function FileRows({ files }: { files: SideHolds['files'] }): JSX.Element {
                 <span className="truncate text-fg-muted">{path.slice(0, cut)}</span>
                 <span className="max-w-full shrink-0 truncate">{path.slice(cut)}</span>
               </span>
-              <span className="ml-auto flex shrink-0 items-center gap-2.5 text-meta text-fg-muted">
-                {deleted ? 'Deleted' : open && 'Open'}
+              <span className="ml-auto flex max-w-1/2 shrink-0 items-center gap-2.5 text-meta text-fg-muted">
+                {child !== null && <span className="min-w-0 truncate">{child}</span>}
+                {(deleted || open) && <span className="shrink-0">{deleted ? 'Deleted' : 'Open'}</span>}
                 <Lines added={added} removed={removed} />
               </span>
             </>
           )
           return (
-            <li key={path}>
-              {deleted ? (
+            <li key={key}>
+              {deleted && !hasEdits ? (
                 <div title={path} className={ROW}>
                   {inside}
                 </div>
@@ -223,9 +224,9 @@ function FileRows({ files }: { files: SideHolds['files'] }): JSX.Element {
                 <button
                   type="button"
                   title={path}
-                  aria-label={[path, open && 'open', `${String(added)} added, ${String(removed)} removed`].filter(Boolean).join(', ')}
+                  aria-label={[path, child, deleted ? 'deleted' : open && 'open', `${String(added)} added, ${String(removed)} removed`].filter(Boolean).join(', ')}
                   data-opens-panel=""
-                  onClick={() => actions.onOpenFile(path, null)}
+                  onClick={() => (hasEdits ? acts.onOpenEdits(key) : actions.onOpenFile(path, null))}
                   className={cn(ROW, rowFill())}
                 >
                   {inside}

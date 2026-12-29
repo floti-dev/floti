@@ -28,6 +28,7 @@ import { cn } from '../../lib/cn'
 import { formatMoment } from '../../lib/time'
 import { ArtifactIcon, BackendIcon, CaretIcon, CheckIcon, CloseIcon, WorkflowIcon } from '../icons'
 import { StateMark } from '../StateMark'
+import { timeOf } from './time'
 import { useChatWorld } from './context'
 import { Counts, FileLink, Files } from './Diff'
 import { Line } from './Line'
@@ -96,13 +97,6 @@ function Named({ at }: { at: number }): JSX.Element {
       </time>
     </div>
   )
-}
-
-/** The time alone today, and with its day on any other. */
-function timeOf(at: number): string {
-  const then = new Date(at)
-  const time = then.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-  return then.toDateString() === new Date().toDateString() ? time : `${then.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}, ${time}`
 }
 
 function contentOf(row: Row): JSX.Element | null {

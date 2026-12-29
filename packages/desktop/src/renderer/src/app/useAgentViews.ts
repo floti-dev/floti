@@ -6,6 +6,8 @@ import type { SettingsSectionId } from '@floti/ui'
 export type AgentView =
   /** The file at `path` is scrolled to `line`. */
   | { view: 'line'; host: string; path: string; line: number }
+  /** The file at `path` shows what `session` and those below it changed in it. */
+  | { view: 'changes'; host: string; path: string; session: number }
   /** The artifact shows its newest version, whichever was picked. */
   | { view: 'newest'; ref: ArtifactRef }
   /** The folder `path` is open in the tree of the project at `root`. */

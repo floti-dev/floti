@@ -23,13 +23,15 @@
 //! the same gates.
 //!
 //! `session:tasks`, what the agent has running in the background, is served
-//! from here too and looked at in [`super::background`].
+//! from here too and looked at in [`super::background`], as are
+//! `session:changes` and `session:fileEdits`, the files the session and those
+//! below it changed, in [`super::changed_files`].
 //!
 //! These are for the user's own clients. An agent reads a conversation with
 //! `session_read` (`server/session_tools/reading.rs`), from the same records.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use floti_protocol::ClientChannels;
@@ -38,19 +40,21 @@ use floti_protocol::channels::sessions::{
     AnsweredPrompt, CancelledMessage, ClientMessage, ConversationBefore, ConversationEvent,
     ConversationPicture, ConversationPictureRequest, ConversationSnapshot, ConversationState,
     EnqueuedMessage, HostSessionKey, InterruptedSession, ModelUse, PicturePiece, ReceivedPicture,
-    SentNow, SessionAnswerPrompt, SessionCancelQueued, SessionConversation, SessionEnqueue,
-    SessionInterrupt, SessionMessages, SessionPicture, SessionSendNow, SessionTasks,
+    SentNow, SessionAnswerPrompt, SessionCancelQueued, SessionChangedFiles, SessionConversation,
+    SessionEnqueue, SessionFileEdits, SessionInterrupt, SessionMessages, SessionPicture,
+    SessionSendNow, SessionTasks,
 };
 use tokio::runtime::Handle;
 use tokio::sync::Notify;
 
 use super::background::Tasks;
 use super::blocking::{BlockingRoutes, Keyed};
+use super::changed_files::{ChangedBySession, ChangedFilesOf};
 use super::{Caller, Feature, FeatureContext};
 use crate::agent::AgentBackend;
 use crate::agent::live::Background;
 use crate::agent::pictures::PictureAt;
-use crate::conversation::{self, Found, RecordWatch, Tail};
+use crate::conversation::{self, Change, Found, RecordStamp, RecordWatch, Tail};
 use crate::server::hosted::{ConversationSource, Hosted};
 use crate::server::topics::{Followed, Topics};
 use crate::session::ClientId;
@@ -60,6 +64,8 @@ pub(crate) struct Conversations {
     conversations: Arc<Topics<Records>>,
     messages: Arc<Topics<Messages>>,
     tasks: Arc<Topics<Tasks>>,
+    changed: Arc<ChangedBySession>,
+    changed_files: Arc<Topics<ChangedFilesOf>>,
     /// The texts queued and taken back, the turns stopped and the prompts
     /// answered, in the order they were routed for each session.
     queued: Keyed<u64>,
@@ -79,6 +85,19 @@ impl Conversations {
                 conversations: Arc::clone(&conversations),
             },
         );
+        let changed = Arc::new(ChangedBySession {
+            store: hosted.ledger().shared_store(),
+            backends: hosted.backends().to_vec(),
+            home: context.workspace.run.home.clone(),
+            followed: {
+                let conversations = Arc::clone(&conversations);
+                Box::new(move |session, conversation, held| {
+                    conversations.peek(session, |topic| topic.changes(conversation, held))
+                })
+            },
+            reading: Mutex::default(),
+        });
+        let changed_files = Topics::serve(&context.events, ChangedFilesOf(Arc::clone(&changed)));
         let mut settled = hosted.messages_settled();
         let mut moments = hosted.queue_moments();
         let waking = Arc::downgrade(&messages);
@@ -99,6 +118,8 @@ impl Conversations {
             conversations,
             messages,
             tasks,
+            changed,
+            changed_files,
             queued: Keyed::default(),
         }
     }
@@ -131,6 +152,15 @@ impl Feature for Conversations {
                     )
                     .map_err(|err| err.to_string())?
                     .ok_or_else(gone)
+                }
+            })
+            .handle_blocking::<SessionFileEdits, _>(move |request| {
+                let changed = Arc::clone(&self.changed);
+                let files = Arc::clone(&self.changed_files);
+                move || {
+                    changed.edits(&request, |page| {
+                        files.peek(request.host_session_id, |listing| Some(page(listing)))
+                    })
                 }
             })
             .handle_blocking::<ConversationPicture, _>(move |request| {
@@ -230,12 +260,15 @@ impl Feature for Conversations {
             .follow(client, sessions(channels.keys::<SessionMessages>()));
         self.tasks
             .follow(client, sessions(channels.keys::<SessionTasks>()));
+        self.changed_files
+            .follow(client, sessions(channels.keys::<SessionChangedFiles>()));
     }
 
     fn client_left(&self, client: ClientId) {
         self.conversations.follow(client, Default::default());
         self.messages.follow(client, Default::default());
         self.tasks.follow(client, Default::default());
+        self.changed_files.follow(client, Default::default());
     }
 }
 
@@ -458,6 +491,20 @@ impl Followee {
             ConversationState::None => Some(Vec::new()),
             ConversationState::Unknown => None,
         })
+    }
+
+    /// What conversation `conversation` changed in files and the record that
+    /// says so, where this is that one and it could be read. The inner one is
+    /// `None` where that is the record as it was at `held`.
+    pub(super) fn changes(
+        &self,
+        conversation: &str,
+        held: Option<&RecordStamp>,
+    ) -> Option<Option<(RecordStamp, Vec<Change>)>> {
+        let tail = self.read_tail()?;
+        let stamp = tail.stamp()?;
+        (tail.conversation_id() == conversation)
+            .then(|| (Some(&stamp) != held).then(|| (stamp, tail.changes().to_vec())))
     }
 
     /// The conversation it is told to be in: none where nothing is recorded.

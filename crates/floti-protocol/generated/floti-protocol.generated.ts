@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 42 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 43 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -1319,6 +1319,63 @@ export type CarryStatus = {
 finishedAt: string | null, };
 
 /**
+ * A file that sessions changed, all their edits together. Added in 4.43.
+ */
+export type ChangedFile = { 
+/**
+ * Its whole path, one in an agent's worktree as the project's own file:
+ * one of a kind in the list.
+ */
+path: string, 
+/**
+ * The path to show: from the project's folder on where it is in it, and
+ * from `~` on where it is in the home folder.
+ */
+name: string, 
+/**
+ * Where to open it when that is not `path`: in the worktree it was
+ * changed in last, while that is there.
+ */
+file?: string, added: number, removed: number, deleted: boolean, 
+/**
+ * When it was changed last, in epoch milliseconds.
+ */
+at: number, 
+/**
+ * The name of the session below that changed it last. Left out when no
+ * session below changed it.
+ */
+child?: string, };
+
+/**
+ * The files a session and the sessions below it changed. Added in 4.43.
+ */
+export type ChangedFiles = { 
+/**
+ * Each file once, the latest changed first.
+ */
+files: Array<ChangedFile>, 
+/**
+ * Whether every session's record has been read: more may come while it
+ * is false.
+ */
+whole: boolean, };
+
+/**
+ * What became of a [`ChangedFiles`]. Added in 4.43.
+ */
+export type ChangedFilesEvent = { 
+/**
+ * The files that are new or say something else now, whole, the latest
+ * changed first.
+ */
+files: Array<ChangedFile>, 
+/**
+ * The `path` of each file that is not listed any more.
+ */
+gone: Array<string>, whole: boolean, };
+
+/**
  * A typed path checked: the shell as the pickers show it, or a sentence
  * saying why it cannot be one. Exactly one of the two is set.
  */
@@ -1851,7 +1908,7 @@ expectedHash: string | null, };
  * What `desktop_open` asks the window to show, with every path already
  * resolved, made absolute and checked by the host.
  */
-export type DesktopOpen = { "view": "file", root: string, path: string, line?: number, } | { "view": "folder", root: string, path: string, } | { "view": "project", path: string, } | { "view": "history", search: string, conversation?: string, } | { "view": "settings", section?: string, } | { "view": "artifact", id: string, version: number, };
+export type DesktopOpen = { "view": "file", root: string, path: string, line?: number, changes?: boolean, } | { "view": "folder", root: string, path: string, } | { "view": "project", path: string, } | { "view": "history", search: string, conversation?: string, } | { "view": "settings", section?: string, } | { "view": "artifact", id: string, version: number, };
 
 /**
  * A shell found on the host's machine.
@@ -2167,6 +2224,38 @@ hunks: Array<DiffHunk>,
  * Whether the change has more lines than `hunks` hold.
  */
 truncated: boolean, };
+
+/**
+ * Some of the edits of one file, the latest first. Added in 4.43.
+ */
+export type FileEditsPage = { edits: Array<RecordedEdit>, 
+/**
+ * The id to ask for what is `before` this page with. Left out when these
+ * are the earliest.
+ */
+earlier?: string, 
+/**
+ * How many edits of this page are not in the agents' records any more,
+ * and so not in `edits`.
+ */
+lost: number, };
+
+/**
+ * Asks for one file's edits. Added in 4.43.
+ */
+export type FileEditsRequest = { hostSessionId: number, 
+/**
+ * The file's whole path, as `session:changes` lists it or in a worktree.
+ */
+path: string, 
+/**
+ * The last page's `earlier`. Left out for the latest edits.
+ */
+before?: string, 
+/**
+ * The most edits to answer: 50 at most, whatever is asked.
+ */
+limit: number, };
 
 /**
  * Where a file list came from.
@@ -4508,6 +4597,27 @@ export type ReceivedPicture = {
 receivedBytes: number, };
 
 /**
+ * One edit of a file as it was recorded. Added in 4.43.
+ */
+export type RecordedEdit = { 
+/**
+ * Stays the edit's own.
+ */
+id: string, 
+/**
+ * When it was recorded, in epoch milliseconds.
+ */
+at: number, 
+/**
+ * What the session that made it is called.
+ */
+session: string, 
+/**
+ * The edit, its paths whole and in the project.
+ */
+edit: FileEdit, };
+
+/**
  * The host's answer to a `hello` it cannot accept. Frozen across majors.
  */
 export type Refused = { 
@@ -6619,6 +6729,7 @@ export interface RequestChannels {
   "session:crashed": { request: null; response: Array<SessionRecord>; capability: null };
   "session:endings": { request: SessionEndingsRequest; response: Array<SessionEnding>; capability: null };
   "session:enqueue": { request: EnqueueMessageRequest; response: EnqueuedMessage; capability: "terminal" };
+  "session:fileEdits": { request: FileEditsRequest; response: FileEditsPage; capability: null };
   "session:focus": { request: SessionFocusRequest; response: null; capability: null };
   "session:giveSize": { request: SessionGiveSizeRequest; response: null; capability: "terminal" };
   "session:interrupt": { request: SessionInterruptRequest; response: InterruptedSession; capability: "terminal" };
@@ -6696,6 +6807,7 @@ export interface EventChannels {
   "secrets:changed": { event: SecretsState; snapshot: SecretsState; capability: null };
   "session:activate": { event: SessionActivation; snapshot: null; capability: null };
   "session:activity": { event: Array<SessionActivityState>; snapshot: Array<SessionActivityState>; capability: null };
+  "session:changes": { event: ChangedFilesEvent; snapshot: ChangedFiles; key: HostSessionKey; capability: null };
   "session:confirm": { event: SessionConfirmRequest; snapshot: null; capability: null };
   "session:conversation": { event: ConversationEvent; snapshot: ConversationSnapshot; key: HostSessionKey; capability: null };
   "session:exit": { event: SessionRecord; snapshot: null; capability: null };
@@ -6876,6 +6988,7 @@ export const CHANNELS = [
   { name: "session:activity", kind: "event", capability: null },
   { name: "session:answerPrompt", kind: "request", capability: "terminal" },
   { name: "session:cancelQueued", kind: "request", capability: "terminal" },
+  { name: "session:changes", kind: "event", capability: null },
   { name: "session:close", kind: "request", capability: null },
   { name: "session:commands", kind: "request", capability: null },
   { name: "session:confirm", kind: "event", capability: null },
@@ -6886,6 +6999,7 @@ export const CHANNELS = [
   { name: "session:endings", kind: "request", capability: null },
   { name: "session:enqueue", kind: "request", capability: "terminal" },
   { name: "session:exit", kind: "event", capability: null },
+  { name: "session:fileEdits", kind: "request", capability: null },
   { name: "session:focus", kind: "request", capability: null },
   { name: "session:giveSize", kind: "request", capability: "terminal" },
   { name: "session:interrupt", kind: "request", capability: "terminal" },

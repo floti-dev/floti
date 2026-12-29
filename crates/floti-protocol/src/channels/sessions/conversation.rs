@@ -5,7 +5,8 @@
 //! [`SessionConversation`] for what was said, and to [`SessionMessages`] for
 //! where the texts it sent stand. Both are keyed by session, so a client
 //! follows several sessions at once, each with its own snapshot and numbers.
-//! [`SessionTasks`] is what the agent has running in the background.
+//! [`SessionTasks`] is what the agent has running in the background, and
+//! [`SessionChangedFiles`] the files it and its children changed.
 //! Everything here comes from the agent's own records, never its screen.
 
 use schemars::JsonSchema;
@@ -25,7 +26,9 @@ pub(super) fn declare(catalogue: &mut Catalogue) {
         .request::<SessionCancelQueued>()
         .request::<SessionSendNow>()
         .keyed_event::<SessionMessages>()
-        .keyed_event::<SessionTasks>();
+        .keyed_event::<SessionTasks>()
+        .keyed_event::<SessionChangedFiles>()
+        .request::<SessionFileEdits>();
 }
 
 /// The most blocks a conversation's snapshot or one page of earlier blocks
@@ -49,6 +52,9 @@ pub const EDIT_LINES_BYTES: usize = 32 * 1024;
 /// The most bytes of a picture one `conversation:picture` answer or one
 /// `session:picture` request carries: 4 MiB, as a `plugins:file` answer does.
 pub const PICTURE_PIECE_LEN: u64 = 4 * 1024 * 1024;
+
+/// The most edits one `session:fileEdits` answer holds.
+pub const FILE_EDITS: usize = 50;
 
 /// The length of `session:enqueue`'s `once`.
 pub const ENQUEUE_ONCE_LEN: usize = 16;
@@ -118,6 +124,22 @@ event_channel! {
     /// means, the whole of it on every change. The host looks only while a
     /// client is subscribed. Added in 4.26.
     SessionTasks = "session:tasks", keyed HostSessionKey, state BackgroundTasks
+}
+
+event_channel! {
+    /// The files one session and every session below it changed, as their
+    /// agents recorded it: the whole list first, then what became of it. The
+    /// host looks only while a client is subscribed. Added in 4.43.
+    SessionChangedFiles = "session:changes", keyed HostSessionKey,
+        state ChangedFilesEvent, snapshot ChangedFiles
+}
+
+request_channel! {
+    /// The edits of one file that `session:changes` lists, with their lines,
+    /// the latest first, whether or not the file is there still. Fails with a
+    /// sentence when these sessions changed no such file, or no longer hold
+    /// the edit `before` names. Added in 4.43.
+    SessionFileEdits = "session:fileEdits", FileEditsRequest => FileEditsPage
 }
 
 /// Names the session a keyed subscription follows.
@@ -555,6 +577,103 @@ pub enum BackgroundTaskKind {
     Command,
     /// A subagent.
     Agent,
+}
+
+/// The files a session and the sessions below it changed. Added in 4.43.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangedFiles {
+    /// Each file once, the latest changed first.
+    pub files: Vec<ChangedFile>,
+    /// Whether every session's record has been read: more may come while it
+    /// is false.
+    pub whole: bool,
+}
+
+/// What became of a [`ChangedFiles`]. Added in 4.43.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangedFilesEvent {
+    /// The files that are new or say something else now, whole, the latest
+    /// changed first.
+    pub files: Vec<ChangedFile>,
+    /// The `path` of each file that is not listed any more.
+    pub gone: Vec<String>,
+    pub whole: bool,
+}
+
+/// A file that sessions changed, all their edits together. Added in 4.43.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangedFile {
+    /// Its whole path, one in an agent's worktree as the project's own file:
+    /// one of a kind in the list.
+    pub path: String,
+    /// The path to show: from the project's folder on where it is in it, and
+    /// from `~` on where it is in the home folder.
+    pub name: String,
+    /// Where to open it when that is not `path`: in the worktree it was
+    /// changed in last, while that is there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub file: Option<String>,
+    pub added: u32,
+    pub removed: u32,
+    pub deleted: bool,
+    /// When it was changed last, in epoch milliseconds.
+    #[ts(type = "number")]
+    pub at: u64,
+    /// The name of the session below that changed it last. Left out when no
+    /// session below changed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub child: Option<String>,
+}
+
+/// Asks for one file's edits. Added in 4.43.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct FileEditsRequest {
+    #[ts(type = "number")]
+    pub host_session_id: u64,
+    /// The file's whole path, as `session:changes` lists it or in a worktree.
+    pub path: String,
+    /// The last page's `earlier`. Left out for the latest edits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub before: Option<String>,
+    /// The most edits to answer: 50 at most, whatever is asked.
+    pub limit: u32,
+}
+
+/// Some of the edits of one file, the latest first. Added in 4.43.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct FileEditsPage {
+    pub edits: Vec<RecordedEdit>,
+    /// The id to ask for what is `before` this page with. Left out when these
+    /// are the earliest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub earlier: Option<String>,
+    /// How many edits of this page are not in the agents' records any more,
+    /// and so not in `edits`.
+    pub lost: u32,
+}
+
+/// One edit of a file as it was recorded. Added in 4.43.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordedEdit {
+    /// Stays the edit's own.
+    pub id: String,
+    /// When it was recorded, in epoch milliseconds.
+    #[ts(type = "number")]
+    pub at: u64,
+    /// What the session that made it is called.
+    pub session: String,
+    /// The edit, its paths whole and in the project.
+    pub edit: FileEdit,
 }
 
 /// A queued text, as `session:messages` lists it and `session:cancelQueued`

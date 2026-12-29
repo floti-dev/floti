@@ -62,7 +62,10 @@ function targetOf(value: unknown): P.DesktopOpen | null {
   const string = (key: string): boolean => typeof target[key] === 'string'
   switch (target.view) {
     case 'file':
-      return string('root') && string('path') && (target.line === undefined || typeof target.line === 'number')
+      return string('root') &&
+        string('path') &&
+        (target.line === undefined || typeof target.line === 'number') &&
+        (target.changes === undefined || typeof target.changes === 'boolean')
         ? (target as P.DesktopOpen)
         : null
     case 'folder':
@@ -96,6 +99,14 @@ export function openForAgent(call: DesktopCall, window: DesktopOpenWindow): Prom
         const ref: PanelRef = { kind: 'file', root: target.root, path: target.path, ...onHost(call.host) }
         if (target.line !== undefined) show({ view: 'line', host: call.host, path: target.path, line: target.line })
         openBeside(ref)
+        if (target.changes === true) {
+          show({ view: 'changes', host: call.host, path: target.path, session: call.session })
+          return text(`Opened what your session and those below it changed in ${baseName(target.path)} beside your session.`, {
+            opened: 'file',
+            path: target.path,
+            changes: true
+          })
+        }
         const at = target.line === undefined ? '' : `, at line ${String(target.line)}`
         return text(`Opened ${baseName(target.path)} beside your session${at}.`, {
           opened: 'file',
