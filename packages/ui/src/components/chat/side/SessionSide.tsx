@@ -1,4 +1,5 @@
 import { useId, useState, type JSX, type ReactNode } from 'react'
+import { unreadSaid } from '@floti/core/chat'
 import { cn } from '../../../lib/cn'
 import { commandTone } from '../../../lib/sessionstate'
 import { Button } from '../../Button'
@@ -142,7 +143,7 @@ export function SideList({ kind, holds, acts }: SideProps & { kind: SideKind }):
         </div>
       )
     case 'files':
-      return <FileRows files={holds.files} acts={acts} />
+      return <FileRows files={holds.files} unread={holds.unread} acts={acts} />
     case 'pages':
       return (
         <ul className={CAPSULES}>
@@ -191,7 +192,7 @@ function Lines({ added, removed }: { added: number; removed: number }): JSX.Elem
   )
 }
 
-function FileRows({ files, acts }: { files: SideHolds['files']; acts: SideActs }): JSX.Element {
+function FileRows({ files, unread, acts }: Pick<SideHolds, 'files' | 'unread'> & { acts: SideActs }): JSX.Element {
   const { actions } = useChatWorld()
   const [all, setAll] = useOpened('side files')
   const more = files.length - FILES
@@ -241,6 +242,7 @@ function FileRows({ files, acts }: { files: SideHolds['files']; acts: SideActs }
           Show {more} more
         </Button>
       )}
+      {unread > 0 && <p className="m-0 flex min-h-line items-center px-1.5 text-secondary text-fg-muted">{unreadSaid(unread)}</p>}
     </>
   )
 }

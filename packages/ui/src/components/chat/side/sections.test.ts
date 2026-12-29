@@ -21,6 +21,7 @@ const artifact = { id: 'a', title: 'Costs', version: 1, isPublic: false, open: f
 
 it('has the sections there is something for, always in the same order', () => {
   expect(sectionsOf(holds())).toEqual([])
+  expect(sectionsOf(holds({ unread: 1, allFiles: false }))).toEqual(['files'])
   expect(sectionsOf(holds({ children: [child(1)], files: [file('a.ts')] }))).toEqual(['files', 'children'])
   const all = holds({ children: [child(1)], runs: [run()], artifacts: [artifact], files: [file('a.ts')], todos: [{ text: 'a', state: 'now' }] })
   expect(sectionsOf(all)).toEqual(['todos', 'files', 'pages', 'runs', 'children'])

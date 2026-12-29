@@ -15,6 +15,11 @@
 //! runs is read on from where the last look got to, or from the conversation a
 //! client follows, which reads it already.
 //!
+//! **A record that cannot be read is told as such**, never as one that changed
+//! nothing: the list says how many sessions have one. It counts as looked at,
+//! so nothing waits on it, and is tried again at later looks, further and
+//! further apart ([`RETRY_FIRST`]).
+//!
 //! **A file in one of Floti's worktrees is the project's file.** Its path is
 //! told from its spelling, so it is right once the worktree is gone.
 //!
@@ -26,7 +31,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use floti_protocol::BackendId;
 use floti_protocol::channels::sessions::{
@@ -53,6 +58,11 @@ const FORMAT: i64 = 1;
 /// kept, about half a minute: a restart then finds it.
 const QUIET_LOOKS: u32 = 40;
 
+/// How long a record that could not be read is left alone: at first, and at
+/// most. Each failure doubles it.
+const RETRY_FIRST: Duration = Duration::from_secs(10);
+const RETRY_LAST: Duration = Duration::from_secs(5 * 60);
+
 /// The most sessions above one another that are looked at: a guard against a
 /// row that names itself somewhere above.
 const DEEPEST: usize = 32;
@@ -72,6 +82,8 @@ pub(super) struct ChangedBySession {
     pub followed: Box<InConversation>,
     /// Held while a record is read from its start.
     pub reading: Mutex<()>,
+    /// The clock that says when a record is tried again.
+    pub now: Box<dyn Fn() -> Instant + Send + Sync>,
 }
 
 /// Which records a look may read from their start.
@@ -165,7 +177,7 @@ struct Record {
     marks: Vec<Vec<Mark>>,
     /// Reads on while its session runs.
     tail: Option<Tail>,
-    /// Its session has ended, and it was looked at since.
+    /// Its session has ended, and it was read since.
     settled: bool,
     /// The agent had no record when it was looked for.
     missing: bool,
@@ -173,8 +185,28 @@ struct Record {
     kept: bool,
     /// Looks since it changed.
     quiet: u32,
-    /// The last read failed, which was logged.
-    failed: bool,
+    /// The last read failed.
+    failed: Option<Failed>,
+}
+
+/// That a record could not be read.
+#[derive(Debug, Clone, Copy)]
+struct Failed {
+    /// How long it is left alone.
+    wait: Duration,
+    /// When it is tried again.
+    again: Instant,
+}
+
+impl Failed {
+    /// After `before`, if that try failed too.
+    fn after(before: Option<Self>, now: Instant) -> Self {
+        let wait = before.map_or(RETRY_FIRST, |failed| (failed.wait * 2).min(RETRY_LAST));
+        Self {
+            wait,
+            again: now + wait,
+        }
+    }
 }
 
 /// One session's changed files, as they were at the last look.
@@ -260,13 +292,18 @@ impl ChangedBySession {
             family, records, ..
         } = &mut *listing;
         let mut waits = false;
+        let mut unread: HashSet<u64> = HashSet::new();
         for (key, member, running) in family.in_turn() {
             if let Some(record) = records.get_mut(&key) {
                 let looked = self.look_at_record(record, &key, member, running, &mut may);
                 changed |= looked.changed;
                 waits |= looked.waits;
+                if record.failed.is_some() {
+                    unread.insert(member.session);
+                }
             }
         }
+        let unread = u32::try_from(unread.len()).unwrap_or(u32::MAX);
         let moved = listing
             .worktrees
             .iter()
@@ -283,13 +320,14 @@ impl ChangedBySession {
         if waits && may != MayRead::One {
             listing.wake.notify_one();
         }
-        if files.is_none() && whole == listing.told.whole {
+        let before = &listing.told;
+        if files.is_none() && (whole, unread) == (before.whole, before.unread) {
             return Ok(None);
         }
-        let before = &listing.told;
         let now = ChangedFiles {
             files: files.unwrap_or_else(|| before.files.clone()),
             whole,
+            unread,
         };
         let event = difference(before, &now);
         listing.told = now;
@@ -306,14 +344,14 @@ impl ChangedBySession {
         if listing.read_at == Some(changes) {
             return Ok(false);
         }
-        listing.read_at = Some(changes);
-        // One that was deleted leaves the list as it was.
-        let Some(family) = family(conn, listing.session).map_err(said)? else {
-            return Ok(false);
+        let family = match family(conn, listing.session).map_err(said)? {
+            Some(family) if family != listing.family => family,
+            // One that was deleted leaves the list as it was.
+            _ => {
+                listing.read_at = Some(changes);
+                return Ok(false);
+            }
         };
-        if family == listing.family {
-            return Ok(false);
-        }
         let mut wanted: HashMap<Key, &Member> = HashMap::new();
         for member in &family.members {
             wanted.extend(keys_of(member).map(|(key, _)| (key, member)));
@@ -327,6 +365,7 @@ impl ChangedBySession {
             }
         }
         drop(store);
+        listing.read_at = Some(changes);
         for (key, cwd, kept) in new {
             let record = kept.map_or_else(Record::default, |kept| kept.into_record(&cwd));
             listing.records.insert(key, record);
@@ -357,11 +396,18 @@ impl ChangedBySession {
             && let Some(found) = (self.followed)(member.session, &key.1, record.stamp.as_ref())
         {
             record.tail = None;
+            record.failed = None;
             let changed =
                 found.is_some_and(|(stamp, changes)| record.set(Some(stamp), changes, &member.cwd));
             self.keep_quiet(record, key);
             return Looked::done(changed);
         }
+        // Nothing waits on one that failed: it was looked at.
+        let later = match record.failed {
+            Some(failed) if (self.now)() < failed.again => return Looked::default(),
+            Some(_) => Looked::default(),
+            None => Looked::waits(),
+        };
         if record.tail.is_none() {
             // It is what it was when it was read, or was looked for and not
             // found: what has ended is recorded no more.
@@ -370,6 +416,7 @@ impl ChangedBySession {
                 None => record.missing && !running,
             };
             if same {
+                record.failed = None;
                 if running {
                     self.keep_quiet(record, key);
                 } else {
@@ -379,16 +426,20 @@ impl ChangedBySession {
                 return Looked::default();
             }
             let _turn = match *may {
-                MayRead::Nothing => return Looked::waits(),
+                MayRead::Nothing => return later,
                 MayRead::OneInTurn => lock(&self.reading),
                 MayRead::One => match self.reading.try_lock() {
                     Ok(turn) => turn,
                     Err(TryLockError::Poisoned(turn)) => turn.into_inner(),
                     // The next poll finds it free, or finds it taken again.
-                    Err(TryLockError::WouldBlock) => return Looked::waits(),
+                    Err(TryLockError::WouldBlock) => return later,
                 },
             };
             *may = MayRead::Nothing;
+            if let Some(changed) = self.take_kept(record, key, member) {
+                record.settled = !running;
+                return Looked::done(changed);
+            }
             let tail = Tail::for_changes(Arc::clone(backend), key.1.clone());
             return self.read(
                 record.tail.insert(tail).read(),
@@ -413,8 +464,8 @@ impl ChangedBySession {
         member: &Member,
         running: bool,
     ) -> Looked {
-        let failed = found.is_err();
         let mut changed = false;
+        let failed = record.failed.take();
         match found {
             Ok(Found::NoRecord) => {
                 // What it said before it went still stands.
@@ -431,24 +482,48 @@ impl ChangedBySession {
                     changed = record.set(stamp, changes, &member.cwd);
                 }
             }
-            Err(err) if !record.failed => log_line!(
-                "floti host: what session {} changed could not be read: {}",
-                member.session,
-                conversation::without_path(&err)
-            ),
-            Err(_) => {}
+            Err(err) => {
+                if failed.is_none() {
+                    log_line!(
+                        "floti host: what session {} changed could not be read: {}",
+                        member.session,
+                        conversation::without_path(&err)
+                    );
+                }
+                record.failed = Some(Failed::after(failed, (self.now)()));
+                record.missing = false;
+                // The next try takes its turn, as it may read from the start.
+                record.tail = None;
+            }
         }
-        record.failed = failed;
         if running {
             self.keep_quiet(record, key);
         } else {
-            record.settled = true;
             record.tail = None;
-            if !failed {
+            if record.failed.is_none() {
+                record.settled = true;
                 self.keep(record, key);
             }
         }
         Looked::done(changed)
+    }
+
+    /// Takes what another look has read of the record and kept since this one
+    /// asked for it, where the record is still that. Whether the list may
+    /// differ for it, or `None` where nothing was taken.
+    fn take_kept(&self, record: &mut Record, key: &Key, member: &Member) -> Option<bool> {
+        let kept = kept(self.store().connection(), key).ok()??;
+        let stamp = kept.stamp.as_ref()?;
+        if record.stamp.as_ref() == Some(stamp)
+            || RecordStamp::of(&stamp.file).as_ref() != kept.stamp.as_ref()
+        {
+            return None;
+        }
+        let changes = serde_json::from_str(&kept.edits).ok()?;
+        let changed = record.set(kept.stamp, changes, &member.cwd);
+        record.kept = true;
+        record.failed = None;
+        Some(changed)
     }
 
     /// Keeps what a running session changed once it has changed nothing for a
@@ -480,12 +555,18 @@ impl ChangedBySession {
     }
 
     /// The edits `request` asks for, of the sessions `listing` holds.
-    fn page(&self, listing: &Listing, request: &FileEditsRequest) -> Result<Wanted, String> {
+    fn page(listing: &Listing, request: &FileEditsRequest) -> Asked {
         let asked = Place::of(&request.path, Path::new(""));
-        let files = listing.fold();
-        let file = files
-            .get(asked.key.as_str())
-            .ok_or("This session has not changed this file.")?;
+        match listing.fold().get(asked.key.as_str()) {
+            Some(file) => Asked::Listed(Self::page_of(file, request)),
+            None => Asked::NotListed {
+                whole: listing.told.whole,
+                unread: listing.told.unread,
+            },
+        }
+    }
+
+    fn page_of(file: &Folded<'_>, request: &FileEditsRequest) -> Result<Wanted, String> {
         let mut edits = file.edits.iter().rev();
         if let Some(before) = &request.before {
             edits
@@ -561,8 +642,10 @@ impl ChangedBySession {
     }
 
     /// The edits `request` asks for. `followed` finds them where the session's
-    /// changes are followed; where they are not, its records are read. Call it
-    /// from a blocking thread.
+    /// changes are followed. Where they are not, its records are read; where
+    /// they are and the file is not listed yet, those are read that may hold
+    /// it, beside the list and not in its followers' way. Call it from a
+    /// blocking thread.
     ///
     /// # Errors
     ///
@@ -573,18 +656,30 @@ impl ChangedBySession {
         request: &FileEditsRequest,
         followed: impl FnOnce(&dyn Fn(&Listing) -> Asked) -> Option<Asked>,
     ) -> Result<FileEditsPage, String> {
-        let page = |listing: &Listing| Asked(self.page(listing, request));
-        let asked = match followed(&page) {
-            Some(asked) => asked,
-            None => {
+        let page = |listing: &Listing| Self::page(listing, request);
+        let followed = followed(&page);
+        let is_followed = followed.is_some();
+        let asked = match followed {
+            None | Some(Asked::NotListed { whole: false, .. }) => {
                 let mut listing = self.listing(request.host_session_id, &Arc::default())?;
-                while !listing.told.whole {
+                // A client that follows the list asks again as it grows.
+                let is_found =
+                    |listing: &Listing| is_followed && matches!(page(listing), Asked::Listed(_));
+                while !listing.told.whole && !is_found(&listing) {
                     self.look_at(&mut listing, MayRead::OneInTurn)?;
                 }
                 page(&listing)
             }
+            Some(asked) => asked,
         };
-        self.with_lines(asked.0?)
+        match asked {
+            Asked::Listed(wanted) => self.with_lines(wanted?),
+            Asked::NotListed { unread: 0, .. } => {
+                Err("This session has not changed this file.".to_owned())
+            }
+            Asked::NotListed { unread: 1, .. } => Err("1 session couldn’t be read.".to_owned()),
+            Asked::NotListed { unread, .. } => Err(format!("{unread} sessions couldn’t be read.")),
+        }
     }
 }
 
@@ -613,7 +708,7 @@ impl Looked {
 }
 
 /// The edits an answer is to hold, without their lines.
-struct Wanted {
+pub(super) struct Wanted {
     edits: Vec<WantedEdit>,
     earlier: Option<String>,
 }
@@ -630,7 +725,14 @@ struct WantedEdit {
 }
 
 /// What [`ChangedBySession::page`] answered.
-pub(super) struct Asked(Result<Wanted, String>);
+pub(super) enum Asked {
+    Listed(Result<Wanted, String>),
+    /// The file is not in the list, as it was told.
+    NotListed {
+        whole: bool,
+        unread: u32,
+    },
+}
 
 impl Record {
     /// Takes what was read. Whether other files, or other counts, came of it.
@@ -860,8 +962,11 @@ fn difference(before: &ChangedFiles, now: &ChangedFiles) -> Option<ChangedFilesE
             .map(|file| file.path.clone())
             .collect(),
         whole: now.whole,
+        unread: now.unread,
     };
-    let same = event.files.is_empty() && event.gone.is_empty() && before.whole == now.whole;
+    let same = event.files.is_empty()
+        && event.gone.is_empty()
+        && (before.whole, before.unread) == (now.whole, now.unread);
     (!same).then_some(event)
 }
 

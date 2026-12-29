@@ -201,5 +201,9 @@ it('a group has each of its sessions with its own pages, and what was opened in 
 it('has a strip for a session by itself once it changed a file', () => {
   const panels = of([session(1)], 1)
   expect(hasStrip(panels, [])).toBe(false)
-  expect(hasStrip(panels, [], 1)).toBe(true)
+  const changed = { files: [], whole: true, unread: 0 }
+  expect(hasStrip(panels, [], changed)).toBe(false)
+  expect(hasStrip(panels, [], { ...changed, unread: 1 })).toBe(true)
+  const file = { path: '/work/a.ts', name: 'a.ts', added: 1, removed: 0, deleted: false, at: 1 }
+  expect(hasStrip(panels, [], { ...changed, files: [file] })).toBe(true)
 })

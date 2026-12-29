@@ -130,7 +130,7 @@ export function SessionPage({ runtime, host, state, panel, group, panels, goTo, 
   }
   const tasks = useTasks(runtime, sessionId)
   const changed = useChangedFiles(runtime, sessionId)
-  const strip: Strip | null = hasStrip(panels, tasks, changed?.files.length) ? { host: runtime, panels, on: panel.key, tasks, changed: { sessionId, files: changed }, goTo } : null
+  const strip: Strip | null = hasStrip(panels, tasks, changed) ? { host: runtime, panels, on: panel.key, tasks, changed: { sessionId, files: changed }, goTo } : null
   const { was } = panel
   const name = session === null ? (was?.name ?? null) : nameOf({ ...panel, session })
   const under = placeOf(panel)

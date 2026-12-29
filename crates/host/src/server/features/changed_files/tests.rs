@@ -23,6 +23,7 @@ fn id_of(name: &str) -> String {
 
 struct World {
     changed: ChangedBySession,
+    clock: Arc<Mutex<Instant>>,
     records: PathBuf,
     project: PathBuf,
     /// Last: fields drop in order.
@@ -37,8 +38,10 @@ impl World {
         std::fs::create_dir_all(&records).unwrap();
         let store = Arc::new(Mutex::new(Store::open(&dirs.data).unwrap()));
         let project = dirs.folder("a project");
+        let clock = Arc::new(Mutex::new(Instant::now()));
         Self {
-            changed: changed_in(&store, config_dir, &dirs.home),
+            changed: changed_in(&store, config_dir, &dirs.home, &clock),
+            clock,
             records,
             project,
             dirs,
@@ -51,7 +54,35 @@ impl World {
             &self.changed.store,
             self.dirs.home.join(".claude"),
             &self.dirs.home,
+            &self.clock,
         );
+    }
+
+    fn pass(&self, time: Duration) {
+        *lock(&self.clock) += time;
+    }
+
+    /// Whatever is read of `conversation` fails: a folder has its record's name.
+    fn break_record(&self, conversation: &str) {
+        std::fs::create_dir(self.record(conversation)).unwrap();
+    }
+
+    fn mend_record(&self, conversation: &str) {
+        std::fs::remove_dir(self.record(conversation)).unwrap();
+    }
+
+    /// Writes over the record without its size and time changing, which only
+    /// a read would tell.
+    fn overwrite(&self, conversation: &str, from: &str, to: &str) {
+        let record = self.record(conversation);
+        let before = RecordStamp::of(&record).unwrap();
+        let text = std::fs::read_to_string(&record).unwrap();
+        std::fs::write(&record, text.replace(from, to)).unwrap();
+        let options = std::fs::OpenOptions::new().write(true).open(&record);
+        let file = options.unwrap();
+        file.set_modified(before.modified.unwrap()).unwrap();
+        drop(file);
+        assert_eq!(RecordStamp::of(&record), Some(before));
     }
 
     fn start(
@@ -161,7 +192,13 @@ impl World {
     }
 }
 
-fn changed_in(store: &Arc<Mutex<Store>>, config_dir: PathBuf, home: &Path) -> ChangedBySession {
+fn changed_in(
+    store: &Arc<Mutex<Store>>,
+    config_dir: PathBuf,
+    home: &Path,
+    clock: &Arc<Mutex<Instant>>,
+) -> ChangedBySession {
+    let clock = Arc::clone(clock);
     let settings = ClaudeCodeSettings {
         search_first: Vec::new(),
         program: "claude".into(),
@@ -179,6 +216,7 @@ fn changed_in(store: &Arc<Mutex<Store>>, config_dir: PathBuf, home: &Path) -> Ch
         home: Some(home.to_path_buf()),
         followed: Box::new(|_, _, _| None),
         reading: Mutex::default(),
+        now: Box::new(move || *lock(&clock)),
     }
 }
 
@@ -322,19 +360,7 @@ fn an_ended_sessions_record_is_read_once_and_one_at_a_time_and_not_again_after_a
     // The session itself, which has no record, then the latest below it.
     assert_eq!(lengths, [0, 0, 1, 2]);
 
-    // Written over without its size and time changing, which only a read
-    // would tell.
-    let record = world.record("second");
-    let before = RecordStamp::of(&record).unwrap();
-    let text = std::fs::read_to_string(&record).unwrap();
-    std::fs::write(&record, text.replace("second.ts", "unread.ts")).unwrap();
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .open(&record)
-        .unwrap();
-    file.set_modified(before.modified.unwrap()).unwrap();
-    drop(file);
-    assert_eq!(RecordStamp::of(&record), Some(before));
+    world.overwrite("second", "second.ts", "unread.ts");
     world.restart();
     let mut listing = world.open(lead);
     assert_eq!(world.whole(&mut listing), 0);
@@ -345,7 +371,7 @@ fn an_ended_sessions_record_is_read_once_and_one_at_a_time_and_not_again_after_a
     assert_eq!(told(&listing), both);
 
     // What was read stands when the record goes, and it is looked for once.
-    std::fs::remove_file(&record).unwrap();
+    std::fs::remove_file(world.record("second")).unwrap();
     world.restart();
     let mut listing = world.open(lead);
     assert_eq!(world.whole(&mut listing), 1);
@@ -489,4 +515,107 @@ fn a_session_brought_back_is_one_session_with_what_it_did_before() {
         told(&listing),
         [("a.ts", 2, None), ("b.ts", 1, Some("child"))]
     );
+}
+
+#[test]
+fn a_record_that_cannot_be_read_is_counted_and_tried_again_further_and_further_apart() {
+    let world = World::new();
+    let lead = world.start("lead", &world.project, None);
+    for name in ["good", "bad"] {
+        let child = world.start(name, &world.project, Some((lead, None)));
+        world.end(child);
+    }
+    world.end(lead);
+    world.edits("good", "a", 1, &world.project.join("a.ts"), "1");
+    world.break_record("bad");
+    let state = |listing: &Listing| {
+        let told = &listing.told;
+        (told.files.len(), told.whole, told.unread)
+    };
+    let look = |listing: &mut Listing| world.changed.look_at(listing, MayRead::One).unwrap();
+
+    let mut listing = world.open(lead);
+    world.whole(&mut listing);
+    assert_eq!(state(&listing), (1, true, 1));
+    // The next try fails too, and the one after it is as far again.
+    world.pass(RETRY_FIRST);
+    assert_eq!(look(&mut listing), None);
+    world.mend_record("bad");
+    world.edits("bad", "b", 2, &world.project.join("b.ts"), "1");
+    world.pass(RETRY_FIRST);
+    assert_eq!(look(&mut listing), None, "it is not due");
+    world.pass(RETRY_FIRST);
+    let reading = lock(&world.changed.reading);
+    assert_eq!(look(&mut listing), None, "nothing waits on it");
+    drop(reading);
+    let event = look(&mut listing).expect("a change");
+    assert_eq!((event.files.len(), event.whole, event.unread), (1, true, 0));
+    assert_eq!(state(&listing), (2, true, 0));
+}
+
+#[test]
+fn a_file_the_followed_list_has_not_reached_is_looked_for_beside_it() {
+    let world = World::new();
+    let lead = world.start("lead", &world.project, None);
+    for name in ["first", "second", "third"] {
+        let child = world.start(name, &world.project, Some((lead, None)));
+        world.end(child);
+    }
+    world.end(lead);
+    let file = |name: &str| world.project.join(name);
+    world.edits("first", "a", 1, &file("a.ts"), "1");
+    world.edits("second", "b", 2, &file("b.ts"), "1");
+    world.break_record("third");
+    let ask = |listing: &Listing, name: &str| {
+        let request = FileEditsRequest {
+            host_session_id: lead.0.unsigned_abs(),
+            path: file(name).display().to_string(),
+            before: None,
+            limit: 2,
+        };
+        world.changed.edits(&request, |page| Some(page(listing)))
+    };
+
+    let mut listing = world.open(lead);
+    world
+        .changed
+        .look_at(&mut listing, MayRead::Nothing)
+        .unwrap();
+    assert!(!listing.told.whole);
+    assert_eq!(ask(&listing, "b.ts").unwrap().edits[0].session, "second");
+    let unknown = ask(&listing, "none.ts").unwrap_err();
+    assert_eq!(unknown, "1 session couldn’t be read.");
+    // What was read beside the list is not read again for it.
+    world.overwrite("first", "a.ts", "z.ts");
+    world.whole(&mut listing);
+    assert_eq!(
+        told(&listing),
+        [("b.ts", 1, Some("second")), ("a.ts", 1, Some("first"))]
+    );
+    assert_eq!(ask(&listing, "none.ts").unwrap_err(), unknown);
+
+    world.mend_record("third");
+    world.pass(RETRY_FIRST);
+    world.changed.look_at(&mut listing, MayRead::One).unwrap();
+    let changed_not = ask(&listing, "none.ts").unwrap_err();
+    assert_eq!(changed_not, "This session has not changed this file.");
+}
+
+#[test]
+fn rows_that_could_not_be_read_are_read_at_the_next_look() {
+    let world = World::new();
+    let lead = world.start("lead", &world.project, None);
+    let mut listing = world.open(lead);
+    let rename = |from: &str, to: &str| {
+        let store = world.changed.store();
+        let renamed = format!("ALTER TABLE {from} RENAME TO {to}");
+        store.connection().execute(&renamed, []).unwrap();
+    };
+    rename("session_changes", "away");
+    let look = |listing: &mut Listing| world.changed.look_at(listing, MayRead::Nothing);
+    assert!(look(&mut listing).is_err());
+    assert_eq!(listing.read_at, None);
+    rename("away", "session_changes");
+    look(&mut listing).unwrap();
+    assert_eq!(listing.records.len(), 1);
 }

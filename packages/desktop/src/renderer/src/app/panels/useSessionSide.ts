@@ -42,7 +42,7 @@ export function useSessionSide(props: SessionSideOf): NonNullable<ChatProps['sid
   const { conversation } = sessionChats.of(host, id)
   const work = useSyncExternalStore(conversation.work.subscribe, conversation.work.get)
   const changed = useChangedFiles(host, id)
-  const { files, allFiles } = useMemo(() => sideFiles(changed, work, cwd, shown.files), [changed, work, cwd, shown.files])
+  const { files, allFiles, unread } = useMemo(() => sideFiles(changed, work, cwd, shown.files), [changed, work, cwd, shown.files])
 
   const isRunning = session.status === 'running'
   const tasks = useTasks(host, id, isRunning)
@@ -61,6 +61,7 @@ export function useSessionSide(props: SessionSideOf): NonNullable<ChatProps['sid
       todos: work.todos,
       files,
       allFiles,
+      unread,
       artifacts: made.map((artifact) => ({
         id: artifact.id,
         title: artifact.title,
@@ -97,10 +98,10 @@ export function sideFiles(
   work: ConversationWork,
   cwd: string,
   shown: ReadonlySet<string>
-): { files: readonly SideFile[]; allFiles: boolean } {
+): { files: readonly SideFile[]; allFiles: boolean; unread: number } {
   switch (changed.of) {
     case 'none':
-      return { files: [], allFiles: false }
+      return { files: [], allFiles: false, unread: 0 }
     case 'list':
       return {
         files: changed.files.map(({ path, name, file, added, removed, deleted, child }) => ({
@@ -113,7 +114,8 @@ export function sideFiles(
           hasEdits: true,
           open: shown.has(spelled(file ?? path))
         })),
-        allFiles: changed.whole
+        allFiles: changed.whole && changed.unread === 0,
+        unread: changed.unread
       }
     case 'unserved':
       return {
@@ -121,7 +123,8 @@ export function sideFiles(
           const key = wholePath(file.path, cwd)
           return { ...file, key, child: null, hasEdits: false, open: shown.has(spelled(key)) }
         }),
-        allFiles: work.whole
+        allFiles: work.whole,
+        unread: 0
       }
   }
 }

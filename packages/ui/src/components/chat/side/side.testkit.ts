@@ -31,6 +31,7 @@ export const holds = (more: Partial<SideHolds> = {}): SideHolds => ({
   todos: [],
   files: [],
   allFiles: true,
+  unread: 0,
   artifacts: [],
   pages: [],
   runs: [],

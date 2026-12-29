@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useSyncExternalStore, type JSX } from 'react'
-import { changedAtPath, FileEdits } from '@floti/core/chat'
+import { FileEdits } from '@floti/core/chat'
 import { FileChanges, type PanelModes } from '@floti/ui'
 import { hostChats } from '../bridge'
 import { useChangedFiles } from '../panels/useChangedFiles'
@@ -20,12 +20,9 @@ export function FileChangesPane({ host, session, path }: FileChangesPaneProps): 
     [host, session, path]
   )
   const changed = useChangedFiles(host, session)
-  const file = changed.of === 'list' ? changedAtPath(changed.files, path) : undefined
-  // Its host is there once it has listed them, and what it lists of this file is another at each edit.
-  const says = changed.of === 'list' ? JSON.stringify([file?.at, file?.added, file?.removed, changed.whole]) : null
   useEffect(() => {
-    if (says !== null) edits.read()
-  }, [edits, says])
+    if (changed.of === 'list') edits.follow(changed, path)
+  }, [edits, changed, path])
   return <FileChanges view={useSyncExternalStore(edits.view.subscribe, edits.view.get)} onEarlier={() => edits.showEarlier()} />
 }
 

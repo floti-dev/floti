@@ -4987,6 +4987,7 @@ export function App(): JSX.Element {
     raiseToast: raiseAgentToast,
     setOpening,
     setClosed: setClosedByAgent,
+    showFile: showItself,
   });
   const resumeInGroup = useGroupResume({
     resume: historyResume,

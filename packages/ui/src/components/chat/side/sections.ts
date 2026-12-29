@@ -59,6 +59,8 @@ export interface SideHolds {
   readonly files: readonly SideFile[]
   /** Whether `files` are all there are. */
   readonly allFiles: boolean
+  /** How many sessions could not be read, so that `files` may lack some. */
+  readonly unread: number
   readonly artifacts: readonly SideArtifact[]
   readonly pages: readonly SidePage[]
   readonly runs: readonly SideRun[]
@@ -82,7 +84,7 @@ export type SideKind = 'todos' | 'files' | 'pages' | 'runs' | 'children'
 /** What each section is of, in the order they stand in: about this session first. What needs the user is over them all. */
 const HAS: readonly (readonly [SideKind, (holds: SideHolds) => boolean])[] = [
   ['todos', ({ todos }) => todos.length > 0],
-  ['files', ({ files }) => files.length > 0],
+  ['files', ({ files, unread }) => files.length + unread > 0],
   ['pages', ({ artifacts, pages }) => artifacts.length + pages.length > 0],
   ['runs', ({ runs }) => runs.length > 0],
   ['children', ({ children }) => children.length > 0]

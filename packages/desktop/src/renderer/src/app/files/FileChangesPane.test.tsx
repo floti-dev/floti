@@ -11,10 +11,11 @@ vi.mock('../bridge', () => ({ hostChats: (host: string) => hosts.get(host) }))
 const { changesModes, FileChangesPane } = await import('./FileChangesPane')
 
 let connection: FakeConnection
+let reach: ReturnType<typeof reconnectingReach>
 
 beforeEach(async () => {
   connection = new FakeConnection()
-  const reach = reconnectingReach(connection)
+  reach = reconnectingReach(connection)
   hosts.set('local', createChatsAdapter(reach))
   await reach.connection()
 })
@@ -33,14 +34,29 @@ it('reads the file’s edits, and reads them again only when this file changes',
   connection.answer('session:fileEdits', () => ({ edits, lost: 0 }))
   render(<FileChangesPane host="local" session={7} path={PATH} />)
   expect(screen.getByRole('status').textContent).toBe('Reading…')
-  act(() => connection.snapshot('session:changes', { files: [file(1)], whole: true }))
+  act(() => connection.snapshot('session:changes', { files: [file(1)], whole: true, unread: 0 }))
   expect(await screen.findByRole('heading', { name: /^lead/ })).toBeDefined()
   expect(connection.payloads('session:fileEdits')).toEqual([{ hostSessionId: 7, path: PATH, limit: 20 }])
-  act(() => connection.push('session:changes', { files: [{ ...file(2), path: 'C:\\work\\b.ts' }], gone: [], whole: true }))
+  act(() => connection.push('session:changes', { files: [{ ...file(2), path: 'C:\\work\\b.ts' }], gone: [], whole: true, unread: 0 }))
   edits = [edit('2', 'builder'), ...edits]
-  act(() => connection.push('session:changes', { files: [file(3)], gone: [], whole: true }))
+  act(() => connection.push('session:changes', { files: [file(3)], gone: [], whole: true, unread: 0 }))
   expect(await screen.findByRole('heading', { name: /^builder/ })).toBeDefined()
   expect(connection.payloads('session:fileEdits')).toHaveLength(2)
+})
+
+it('reads them again once connected, when the connection dropped while they were read', async () => {
+  const list = { files: [file(1)], whole: true, unread: 0 }
+  connection.answer('session:fileEdits', () => {
+    throw new Error('The connection to the host was closed.')
+  })
+  render(<FileChangesPane host="local" session={7} path={PATH} />)
+  act(() => connection.snapshot('session:changes', list))
+  expect(await screen.findByText('The connection to the host was closed.')).toBeDefined()
+  const next = new FakeConnection()
+  next.answer('session:fileEdits', () => ({ edits: [edit('1', 'lead')], lost: 0 }))
+  await act(() => reach.reconnect(next))
+  act(() => next.snapshot('session:changes', list))
+  expect(await screen.findByRole('heading', { name: /^lead/ })).toBeDefined()
 })
 
 it('switches between the changes and the ways to show the file, while there is a file', () => {

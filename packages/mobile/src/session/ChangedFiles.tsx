@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react'
 import { FlatList, Pressable, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { ChangedFile, RecordedEdit } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import { changedAtPath, FileEdits } from '../../../core/src/chat/changed'
+import { changedAtPath, FileEdits, unreadSaid } from '../../../core/src/chat/changed'
 import { countsSpoken } from '../../../core/src/chat/diff'
 import { Empty } from '../components/Empty'
 import { Facts } from '../components/Facts'
@@ -49,14 +49,23 @@ export function ChangedFilesScreen({ route, navigation }: PageProps<'ChangedFile
 
 function List({ host, sessionId, onOpen }: { host: HostRuntime; sessionId: number; onOpen: (file: ChangedFile) => void }) {
   const { bottom } = useSafeAreaInsets()
+  const styles = useStyles()
   const changed = useChangedFiles(host, sessionId)
   if (changed === null) return <Loading />
+  const unread = unreadSaid(changed.unread)
   return (
     <FlatList
       data={changed.files}
       keyExtractor={({ path }) => path}
       contentContainerStyle={{ paddingBottom: bottom + space.xl }}
-      ListEmptyComponent={changed.whole ? <Empty title="No changed files" /> : <Loading />}
+      ListEmptyComponent={changed.whole ? <Empty title={unread ?? 'No changed files'} /> : <Loading />}
+      ListFooterComponent={
+        unread !== null && changed.files.length > 0 ? (
+          <Text size="small" tone="fgMuted" style={styles.unread}>
+            {unread}
+          </Text>
+        ) : undefined
+      }
       renderItem={({ item }) => <FileRow file={item} onPress={() => onOpen(item)} />}
     />
   )
@@ -111,11 +120,9 @@ export function FileChanges({ host, sessionId, path, shown }: FileChangesProps) 
   const view = useStore(edits.view)
   const changed = useChangedFiles(host, sessionId)
   const file = changed ? changedAtPath(changed.files, path) : undefined
-  // Another at each edit of this file, and there once the host is.
-  const says = changed && JSON.stringify([file?.at, file?.added, file?.removed, changed.whole])
   useEffect(() => {
-    if (says !== null) edits.read()
-  }, [edits, says])
+    if (changed) edits.follow(changed, path)
+  }, [edits, changed, path])
   if (view.state === 'reading') return <Loading />
   if (view.state === 'failed') return <Empty title="These changes can’t be shown">{view.trouble ?? undefined}</Empty>
   return (
@@ -174,5 +181,6 @@ const useStyles = makeStyles(({ colors, fills }) => ({
   head: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md },
   who: { flexShrink: 1, minWidth: 0 },
   when: { flex: 1 },
+  unread: { paddingTop: space.md, paddingHorizontal: space.xl },
   end: { paddingTop: space.md, paddingHorizontal: space.md }
 }))

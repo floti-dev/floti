@@ -18,7 +18,7 @@ import { control, makeStyles, radius, space } from '../theme'
 import { doingOf, type Task, taskDoes, tasksOf } from './agents'
 import { useOpenFile } from './chat/folder'
 import { Pinned } from './Pager'
-import { hasStrip, kindOf, nameOf, type Panel, type SessionPanel, type StripRow, stripRows, stripSays } from './panels'
+import { hasChanged, hasStrip, kindOf, nameOf, type Panel, type SessionPanel, type StripRow, stripRows, stripSays } from './panels'
 import { headingOf, wantsLine } from './prompt'
 
 /** How often the times are told again, in ms. */
@@ -128,7 +128,7 @@ export function StripView({ strip, open, onOpen }: StripViewProps) {
   const works = says.working.length === 0 ? null : open ? `${says.working.length} working` : says.working.join(', ')
   const runs = works === null && matters === null && says.commands > 0 ? `${says.commands} ${says.commands === 1 ? 'command' : 'commands'}` : null
   const files = changed?.files ?? null
-  const edited = files === null || files.files.length === 0 ? null : filesSaid(files)
+  const edited = hasChanged(files) ? filesSaid(files) : null
   const place = says.of > 1 ? `${says.at} of ${says.of}${open ? ' panels' : ''}` : null
   const rows = open ? stripRows(panels, on, live) : []
   const top = panels.find(({ key }) => key === on)?.top ?? null
@@ -453,7 +453,7 @@ function ChangedLine({ files, onPress }: { files: ChangedFiles; onPress: () => v
 }
 
 /** The number only where it is of all of them. */
-const filesSaid = ({ files, whole }: ChangedFiles): string => (!whole ? 'Changed files' : files.length === 1 ? '1 changed file' : `${files.length} changed files`)
+const filesSaid = ({ files, whole, unread }: ChangedFiles): string => (!whole || unread > 0 ? 'Changed files' : files.length === 1 ? '1 changed file' : `${files.length} changed files`)
 
 interface FinishedProps {
   panels: readonly SessionPanel[]
@@ -499,7 +499,7 @@ function Finished({ panels, live, now, onGo }: FinishedProps) {
 export function StripFoot({ strip, showing }: { strip: Strip; showing: boolean }) {
   const styles = useStyles()
   const { bottom } = useSafeAreaInsets()
-  if (!hasStrip(strip.panels, strip.tasks, strip.changed?.files?.files.length)) return null
+  if (!hasStrip(strip.panels, strip.tasks, strip.changed?.files)) return null
   return (
     <Pinned>
       <OnSheet value={true}>

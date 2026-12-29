@@ -1356,10 +1356,15 @@ export type ChangedFiles = {
  */
 files: Array<ChangedFile>, 
 /**
- * Whether every session's record has been read: more may come while it
- * is false.
+ * Whether every session's record has been looked at: more may come while
+ * it is false.
  */
-whole: boolean, };
+whole: boolean, 
+/**
+ * How many of the sessions have a record that could not be read, so that
+ * what they changed may not be among `files`. Each is tried again.
+ */
+unread: number, };
 
 /**
  * What became of a [`ChangedFiles`]. Added in 4.43.
@@ -1373,7 +1378,7 @@ files: Array<ChangedFile>,
 /**
  * The `path` of each file that is not listed any more.
  */
-gone: Array<string>, whole: boolean, };
+gone: Array<string>, whole: boolean, unread: number, };
 
 /**
  * A typed path checked: the shell as the pickers show it, or a sentence

@@ -1837,6 +1837,8 @@ control is written; a component gets them through `makeStyles`.
   file as in the desktop's side (§5e), its name in mono over its folder and the
   child session that changed it, with the lines added and removed at the end. One
   opens on its changes, with Changes and File in the header while the file is there.
+  Sessions that could not be read are counted as in the side, in place of
+  "No changed files" too.
 - **Groups** come first in the list, while there is one or one can be made, with
   their count and a plus. A group's row has the group glyph, its name with
   what in it has ended under that, Needs you at the right when a session of it does, and a
@@ -2037,7 +2039,9 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
      also where it was changed in a worktree. The child session that changed it
      last is named after it in `text-meta` and `fg-muted`. Pressing one opens it on
      its changes (below), a deleted one too. The count is there once every
-     session's files are known. A host before protocol 4.43 lists what the
+     session's files are known. Sessions whose records could not be read are
+     counted in one line under the files, or in place of them ("2 sessions
+     couldn’t be read"). A host before protocol 4.43 lists what the
      session's own edits changed, and opens the file itself.
   4. **Artifacts and pages**, a line each.
   5. **Running**: commands and dev servers, for how long, and a server's address,
@@ -2054,7 +2058,7 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
   name of the session that made it and the time, a line in `border` between two.
   **Changes** stands in the header's switch before the ways to show the file: Preview,
   Source and Edit for a document, File for any other. There is no switch while
-  the file is not there. A file opened from anywhere else has no Changes. What a
+  the file is not there. A file opened from anywhere else, by `desktop_arrange` too, has no Changes. What a
   record no longer holds is said in one line at the end.
 - **One column** in the middle of the chat, set in `text-chat`. Beside a side it
   is no wider than 1016: words run no wider than 700, and code, tables, diffs and

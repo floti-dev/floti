@@ -131,3 +131,13 @@ it('opens the file itself where its host tells no edits, and no file that is gon
   expect(did.onOpenEdits).not.toHaveBeenCalled()
   expect(screen.queryByRole('button', { name: /b\.ts/ })).toBeNull()
 })
+
+it('says how many sessions could not be read, under the files there are and in place of none', () => {
+  wide(1500)
+  const { rerender, props, acts, hidden, onOffered } = show(holds({ files: [file('src/a.ts')], allFiles: false, unread: 2 }))
+  const section = () => within(screen.getByRole('region', { name: 'Changed files' }))
+  expect(section().getByRole('button', { name: /a\.ts/ })).toBeDefined()
+  expect(section().getByText('2 sessions couldn’t be read')).toBeDefined()
+  rerender(<Chat {...props} side={{ holds: holds({ allFiles: false, unread: 1 }), acts, hidden, onOffered }} />)
+  expect(section().getByText('1 session couldn’t be read')).toBeDefined()
+})

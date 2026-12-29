@@ -103,6 +103,7 @@ const openPage = vi.fn(async ({ url }: { url?: string }) => ({ id: 7, url }) as 
 const closePage = vi.fn()
 let terminal = 0
 const nextTerminal = (): number => (terminal += 1)
+const showFile = vi.fn()
 const floatQuietly = vi.fn(async (_ids: readonly string[], commit: () => void) => (commit(), true))
 /** What the web page says it is called. */
 let pageTitle = 'A page'
@@ -180,7 +181,8 @@ async function start() {
       keyboardToPanel: () => goTo(null),
       raiseToast: toast.raise,
       setOpening: () => undefined,
-      setClosed
+      setClosed,
+      showFile
     } satisfies ArrangingDeps)
     return { arrangements, groups, toast, tools, closed }
   }
@@ -371,6 +373,14 @@ it('undoes a rename whose list is drawn after the host answered', async () => {
   await waitFor(() => expect(app.result.current.toast.toast?.detail).toBe('Named A Other'))
   await undo(app)
   await waitFor(() => expect(app.host.has()).toEqual([['A', []]]))
+})
+
+it('has the panel of a file it opens show the file, and only once it is open', async () => {
+  const app = await start()
+  await app.arrange({ do: 'open', file: '/work/b.ts', root: '/work' }, { do: 'close', panel: 'nothing' })
+  expect(showFile).not.toHaveBeenCalled()
+  await app.arrange({ do: 'open', file: '/work/a.ts', root: '/work' })
+  expect(showFile.mock.calls).toEqual([['local', '/work/a.ts']])
 })
 
 it('keeps what the user did while the call ran, and what they did after it', async () => {

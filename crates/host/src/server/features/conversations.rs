@@ -32,7 +32,7 @@
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 use floti_protocol::ClientChannels;
 use floti_protocol::channel::Router;
@@ -96,6 +96,7 @@ impl Conversations {
                 })
             },
             reading: Mutex::default(),
+            now: Box::new(Instant::now),
         });
         let changed_files = Topics::serve(&context.events, ChangedFilesOf(Arc::clone(&changed)));
         let mut settled = hosted.messages_settled();

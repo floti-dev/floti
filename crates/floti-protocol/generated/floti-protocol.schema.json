@@ -2797,14 +2797,21 @@
           },
           "type": "array"
         },
+        "unread": {
+          "description": "How many of the sessions have a record that could not be read, so that\nwhat they changed may not be among `files`. Each is tried again.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
         "whole": {
-          "description": "Whether every session's record has been read: more may come while it\nis false.",
+          "description": "Whether every session's record has been looked at: more may come while\nit is false.",
           "type": "boolean"
         }
       },
       "required": [
         "files",
-        "whole"
+        "whole",
+        "unread"
       ],
       "type": "object"
     },
@@ -2825,6 +2832,11 @@
           },
           "type": "array"
         },
+        "unread": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
         "whole": {
           "type": "boolean"
         }
@@ -2832,7 +2844,8 @@
       "required": [
         "files",
         "gone",
-        "whole"
+        "whole",
+        "unread"
       ],
       "type": "object"
     },

@@ -4921,13 +4921,19 @@
           },
           "type": "array"
         },
+        "unread": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
         "whole": {
           "type": "boolean"
         }
       },
       "required": [
         "files",
-        "whole"
+        "whole",
+        "unread"
       ],
       "type": "object"
     },
@@ -4945,6 +4951,11 @@
           },
           "type": "array"
         },
+        "unread": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
         "whole": {
           "type": "boolean"
         }
@@ -4952,7 +4963,8 @@
       "required": [
         "files",
         "gone",
-        "whole"
+        "whole",
+        "unread"
       ],
       "type": "object"
     },

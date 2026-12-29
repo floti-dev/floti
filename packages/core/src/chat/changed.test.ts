@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import type { ChangedFile, FileEditsPage, RecordedEdit } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import { changedAtPath, FileEdits, withChanges } from './changed'
+import { changedAtPath, FileEdits, unreadSaid, withChanges } from './changed'
 
 const file = (path: string, at: number, more: Partial<ChangedFile> = {}): ChangedFile => ({
   path,
@@ -21,10 +21,11 @@ const page = (ids: string[], earlier?: string, lost = 0): FileEditsPage => ({ ed
 const turn = () => new Promise((resolve) => setImmediate(resolve))
 
 it('puts what changed in its place, the latest first, and drops what is gone', () => {
-  const held = { files: [file('c', 3), file('b', 2), file('a', 1)], whole: false }
-  const now = withChanges(held, { files: [file('a', 4), file('d', 2)], gone: ['c'], whole: true })
+  const held = { files: [file('c', 3), file('b', 2), file('a', 1)], whole: false, unread: 1 }
+  const now = withChanges(held, { files: [file('a', 4), file('d', 2)], gone: ['c'], whole: true, unread: 2 })
   expect(now.files.map(({ path, at }) => [path, at])).toEqual([['a', 4], ['d', 2], ['b', 2]])
-  expect(now.whole).toBe(true)
+  expect(now).toMatchObject({ whole: true, unread: 2 })
+  expect([0, 1, 2].map(unreadSaid)).toEqual([null, '1 session couldn’t be read', '2 sessions couldn’t be read'])
 })
 
 it('finds a file by its path in the project or in its worktree, as its system compares them', () => {
@@ -82,4 +83,39 @@ it('reads once more for what changed while it read, and keeps what it has when a
   await turn()
   expect(edits.view.get()).toMatchObject({ state: 'ready', trouble: 'Not connected.' })
   expect(edits.view.get().edits).toHaveLength(1)
+})
+
+it('reads as its list tells of the file, and again once the list is told after a read that failed', async () => {
+  const ask = vi.fn<(before: string | undefined, limit: number) => Promise<FileEditsPage>>()
+  const edits = new FileEdits(ask)
+  const list = (at: number, more = {}) => ({ files: [file('/w/a.ts', at)], whole: true, unread: 0, ...more })
+  ask.mockResolvedValue(page(['2', '1']))
+  edits.follow(list(1), '/w/a.ts')
+  await turn()
+  edits.follow(list(1), '/w/a.ts')
+  await turn()
+  expect(ask).toHaveBeenCalledTimes(1)
+  // The connection drops while it reads, and the list is told again on the next one, before or after the read ends.
+  for (const isLate of [false, true]) {
+    ask.mockRejectedValueOnce(new Error('Not connected.'))
+    edits.follow(list(isLate ? 3 : 2), '/w/a.ts')
+    if (isLate) await turn()
+    edits.follow(list(isLate ? 3 : 2), '/w/a.ts')
+    await turn()
+    expect(edits.view.get().trouble).toBeNull()
+  }
+  expect(ask).toHaveBeenCalledTimes(5)
+})
+
+it('puts edits from a record read later between those it has', async () => {
+  const ask = vi.fn<(before: string | undefined, limit: number) => Promise<FileEditsPage>>()
+  const edits = new FileEdits(ask)
+  const files = [file('/w/a.ts', 3)]
+  ask.mockResolvedValueOnce(page(['3', '1']))
+  edits.follow({ files, whole: true, unread: 1 }, '/w/a.ts')
+  await turn()
+  ask.mockResolvedValueOnce(page(['3', '2', '1']))
+  edits.follow({ files, whole: true, unread: 0 }, '/w/a.ts')
+  await turn()
+  expect(edits.view.get().edits.map(({ id }) => id)).toEqual(['3', '2', '1'])
 })

@@ -137,8 +137,9 @@ event_channel! {
 request_channel! {
     /// The edits of one file that `session:changes` lists, with their lines,
     /// the latest first, whether or not the file is there still. Fails with a
-    /// sentence when these sessions changed no such file, or no longer hold
-    /// the edit `before` names. Added in 4.43.
+    /// sentence when these sessions changed no such file, when it is not known
+    /// because a record could not be read, or when they no longer hold the
+    /// edit `before` names. Added in 4.43.
     SessionFileEdits = "session:fileEdits", FileEditsRequest => FileEditsPage
 }
 
@@ -585,9 +586,12 @@ pub enum BackgroundTaskKind {
 pub struct ChangedFiles {
     /// Each file once, the latest changed first.
     pub files: Vec<ChangedFile>,
-    /// Whether every session's record has been read: more may come while it
-    /// is false.
+    /// Whether every session's record has been looked at: more may come while
+    /// it is false.
     pub whole: bool,
+    /// How many of the sessions have a record that could not be read, so that
+    /// what they changed may not be among `files`. Each is tried again.
+    pub unread: u32,
 }
 
 /// What became of a [`ChangedFiles`]. Added in 4.43.
@@ -600,6 +604,7 @@ pub struct ChangedFilesEvent {
     /// The `path` of each file that is not listed any more.
     pub gone: Vec<String>,
     pub whole: bool,
+    pub unread: u32,
 }
 
 /// A file that sessions changed, all their edits together. Added in 4.43.
