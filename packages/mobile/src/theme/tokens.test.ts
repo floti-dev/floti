@@ -56,7 +56,7 @@ describe('the phone’s themes', () => {
       ['claude-code', '#d97757'],
       ['antigravity', '#7ea6e8']
     ])
-    expect(themeBy('daylight').marks.get('claude-code')).toBe('#bd6a51')
+    expect(themeBy('daylight').marks.get('claude-code')).toBe('#b3654f')
   })
 })
 

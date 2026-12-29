@@ -18,6 +18,8 @@ export interface SessionsSidebarProps extends Omit<SessionListProps, 'openMenu' 
   groupMenus: GroupListProps['menus']
   /** Takes a session out of the group its row stood under. */
   onTakeOut: (host: string, group: string, id: string) => void
+  takesDragged: GroupListProps['takes']
+  onDropIn: GroupListProps['onDropIn']
   /** How this PC's host stands. */
   local: { name: string; phase: HostPhase; onRelist: () => void }
   /** Why the sessions outside Floti could not be read on this PC, and what reads them again. Null once they are. */
@@ -30,7 +32,7 @@ export interface SessionsSidebarProps extends Omit<SessionListProps, 'openMenu' 
 
 /** What the Sessions view of the sidebar lists: the groups, the sessions, and the computers there is something to say of. */
 export function SessionsSidebar(props: SessionsSidebarProps): JSX.Element {
-  const { groups, onOpenGroup, onAddGroup, groupMenus, local, outsideUnread, hosts, onAddHost, onNewSession, sessions, onTakeOut, onHistory, onDragging, ...rest } = props
+  const { groups, onOpenGroup, onAddGroup, groupMenus, local, outsideUnread, hosts, onAddHost, onNewSession, sessions, onTakeOut, takesDragged, onDropIn, onHistory, onDragging, ...rest } = props
   const [query, setQuery] = useState('')
   const [menu, setMenu] = useState<Pick<MenuProps, 'label' | 'at' | 'entries' | 'onSelect'> | null>(null)
   /** The session whose row is dragged. */
@@ -68,7 +70,16 @@ export function SessionsSidebar(props: SessionsSidebarProps): JSX.Element {
         }}
       >
         {(!isFiltering || groupsShown.length > 0) && (
-          <GroupList groups={groupsShown} onOpen={onOpenGroup} onAdd={onAddGroup} menus={groupMenus} openMenu={openMenu} acts={acts} />
+          <GroupList
+            groups={groupsShown}
+            onOpen={onOpenGroup}
+            onAdd={onAddGroup}
+            menus={groupMenus}
+            openMenu={openMenu}
+            acts={acts}
+            takes={takesDragged}
+            onDropIn={onDropIn}
+          />
         )}
         <SessionList
           {...acts}

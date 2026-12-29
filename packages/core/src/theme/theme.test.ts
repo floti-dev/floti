@@ -20,6 +20,7 @@ import {
   PALETTE_HUES,
   PALETTE_MIN_DISTANCE,
   parseThemeFile,
+  programMarks,
   resolveTheme,
   terminalLook,
   THEME_TOKENS,
@@ -190,10 +191,23 @@ describe('fitMark', () => {
   it.each([
     ['floti-black', '#d97757', '#d97757'],
     ['graphite', '#7ea6e8', '#7ea6e8'],
-    ['daylight', '#d97757', '#bd6a51'],
-    ['daylight', '#7ea6e8', '#6684ba']
+    ['daylight', '#d97757', '#b3654f'],
+    ['daylight', '#7ea6e8', '#617eb0']
   ])('in %s draws %s as %s', (id, own, drawn) => {
     expect(fitMark(tokensOf(id), own)).toBe(drawn)
+  })
+})
+
+describe('programMarks', () => {
+  it.each(BUILTIN_THEMES.map(({ id }) => id))('holds every program’s colour at 3:1 on every ground of %s', (id) => {
+    const tokens = tokensOf(id)
+    const marks = programMarks(tokens)
+    expect([...marks.keys()]).toEqual(['claude-code', 'antigravity'])
+    for (const color of [...marks.values(), tokens.fg]) {
+      for (const ground of [canvasOf(tokens), tokens.bg, tokens.surface, tokens['surface-raised']]) {
+        expect(contrastRatio(must(parseColor(color)), must(parseColor(ground)))).toBeGreaterThanOrEqual(3)
+      }
+    }
   })
 })
 

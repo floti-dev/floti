@@ -5,19 +5,20 @@ import { agentCliName, BackendIcon } from './icons'
 const svg = (container: HTMLElement): SVGSVGElement => container.querySelector('svg')!
 
 describe('BackendIcon', () => {
-  it('draws Claude’s mark for Claude Code and OpenAI’s for Codex, as one path filled with the text’s colour', () => {
+  it('draws Claude’s mark for Claude Code and OpenAI’s for Codex, as one path in the program’s colour', () => {
     const claude = svg(render(<BackendIcon backend="claude-code" />).container)
     const codex = svg(render(<BackendIcon backend="codex" />).container)
 
     expect(claude.getAttribute('data-backend-mark')).toBe('claude-code')
     expect(codex.getAttribute('data-backend-mark')).toBe('codex')
     for (const mark of [claude, codex]) {
-      expect(mark.getAttribute('fill')).toBe('currentColor')
       expect(mark.getAttribute('viewBox')).toBe('0 0 24 24')
       expect(mark.querySelectorAll('path')).toHaveLength(1)
-      // No colour of its own: the theme's token colours it.
+      // Its colour is the theme's to give, and none is written in the mark.
       expect(mark.innerHTML).not.toMatch(/#[0-9a-f]{3,8}/i)
     }
+    expect(claude.getAttribute('fill')).toBe('var(--floti-mark-claude-code, var(--floti-fg))')
+    expect(codex.getAttribute('fill')).toBe('var(--floti-mark-codex, var(--floti-fg))')
     expect(claude.querySelector('path')!.getAttribute('d')).not.toBe(codex.querySelector('path')!.getAttribute('d'))
   })
 
@@ -35,7 +36,7 @@ describe('BackendIcon', () => {
   ])('draws the own mark of %s, on its own viewBox, named by its name', (backend, name) => {
     const { container } = render(<BackendIcon backend={backend} labelled />)
     expect(svg(container).getAttribute('data-backend-mark')).toBe(backend)
-    expect(svg(container).getAttribute('fill')).toBe('currentColor')
+    expect(svg(container).getAttribute('fill')).toBe(`var(--floti-mark-${backend}, var(--floti-fg))`)
     expect(svg(container).getAttribute('viewBox')).not.toBe('0 0 24 24')
     expect(svg(container).querySelectorAll('path')).toHaveLength(1)
     expect(svg(container).getAttribute('aria-label')).toBe(name)
@@ -56,6 +57,11 @@ describe('BackendIcon', () => {
     expect(agentCliName('claude-code')).toBe('Claude Code')
     expect(agentCliName('shell')).toBe('Terminal')
     expect(agentCliName('other-agent')).toBe('other-agent')
+  })
+
+  it('takes the text’s colour on a main button', () => {
+    const { container } = render(<BackendIcon backend="codex" asText />)
+    expect(svg(container).getAttribute('fill')).toBe('currentColor')
   })
 
   it('knows a backend id in any case', () => {

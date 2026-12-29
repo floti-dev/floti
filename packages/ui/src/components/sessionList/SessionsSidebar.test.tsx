@@ -16,7 +16,7 @@ const box = (over: Partial<HostLineProps> = {}): HostLineProps => ({
 })
 function show(over: Partial<SessionsSidebarProps> = {}): SessionsSidebarProps {
   const props: SessionsSidebarProps = {
-    groups: [group], onOpenGroup: vi.fn(), onAddGroup: vi.fn(), onTakeOut: vi.fn(), groupMenus: { onRename: vi.fn(), onResume: vi.fn(), onRemove: vi.fn() },
+    groups: [group], onOpenGroup: vi.fn(), onAddGroup: vi.fn(), onTakeOut: vi.fn(), takesDragged: () => false, onDropIn: vi.fn(), groupMenus: { onRename: vi.fn(), onResume: vi.fn(), onRemove: vi.fn() },
     menus: { entriesOf: () => [{ kind: 'item', id: 'rename', label: 'Rename' }, { kind: 'item', id: 'end-session', label: 'End session' }], onSelect: vi.fn(), onRename: vi.fn() }, sessions: [session()], onOpen: vi.fn(), onOpenBeside: vi.fn(), onAnswer: vi.fn(),
     onClose: vi.fn(), onHistory: vi.fn(), onDragging: vi.fn(), noticeActions: { onAllowMore: vi.fn(), onSettings: vi.fn(), onDismiss: vi.fn() },
     local: { name: 'This PC', phase: { kind: 'live' }, onRelist: vi.fn() }, outsideUnread: null, hosts: [], onAddHost: vi.fn(), onNewSession: vi.fn(), ...over
@@ -65,6 +65,20 @@ describe('SessionsSidebar', () => {
     fireEvent.dragOver(target, { dataTransfer })
     fireEvent.drop(target, { dataTransfer })
     expect(props.onTakeOut).toHaveBeenCalledWith('local', 'g1', 'session:3')
+  })
+
+  it('puts a session in a group when its row is let go over the group’s name or a row of it, and has no target on one that cannot take it', () => {
+    const rows = [session({ id: 'session:3', name: 'labels' })]
+    const props = show({ groups: [{ ...group, rows }, { ...group, id: 'g2', name: 'Shop' }], takesDragged: (_, id) => id === 'g1' })
+    const dataTransfer = { dropEffect: '', types: [PANEL_MIME], getData: () => 'session:1' }
+    expect(document.querySelector('[data-group="g2"] [data-drop-target]')).toBeNull()
+    // One place over all of the group.
+    const target = document.querySelector('[data-group="g1"] > [data-drop-target]')!
+    fireEvent.dragOver(target, { dataTransfer })
+    expect(screen.getByText('Add to Release')).toBeTruthy()
+    fireEvent.drop(target, { dataTransfer })
+    expect(props.onDropIn).toHaveBeenCalledWith('local', 'g1')
+    expect(props.onTakeOut).not.toHaveBeenCalled()
   })
 
   it('says Unknown of the sessions outside Floti while they cannot be read, and reads them again', async () => {

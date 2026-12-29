@@ -1,5 +1,5 @@
 export { HostLine, type HostFailure, type HostLineProps, type HostPhase, type LocalStartupStep } from './HostLine'
 export { matchingGroups, matchingSessions } from './matching'
-export { RENAME_ROW, type RowMenus } from './SessionList'
+export { RENAME_ROW, type DraggedSession, type RowMenus } from './SessionList'
 export { SessionsSidebar, type SessionsSidebarProps } from './SessionsSidebar'
 export type { BesidePanel, SidebarAsk, SidebarGroup, SidebarNotice, SidebarSession } from './types'
