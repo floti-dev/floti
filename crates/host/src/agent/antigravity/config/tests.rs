@@ -347,3 +347,47 @@ fn its_project_files_are_what_discovery_reads_and_the_shared_ones_are_codexs_too
     let shared: Vec<&String> = kept.iter().filter(|file| codex.contains(file)).collect();
     assert_eq!(shared, ["AGENTS.md", ".agents/"]);
 }
+
+#[test]
+fn saved_permissions_are_the_users_lists_and_an_odd_list_is_none() {
+    let dirs = TestDirs::new();
+    let state = dirs.folder("agy state");
+    let saved = || saved_permissions(&state).map(|saved| (saved.allow, saved.deny));
+    let texts = |list: &[&str]| -> Vec<String> { list.iter().map(|&text| text.into()).collect() };
+    assert_eq!(saved(), Some((vec![], vec![])), "with no file");
+    for (text, allow, deny) in [
+        (
+            r#"{"permissions":{"allow":["mcp(a/b)"],"deny":["command(x)"],"ask":["mcp(c/d)"]},"showTips":1}"#,
+            &["mcp(a/b)"][..],
+            &["command(x)"][..],
+        ),
+        (
+            r#"{"permissions":{"deny":["command(x)"]}}"#,
+            &[],
+            &["command(x)"],
+        ),
+        (
+            r#"{"permissions":{"allow":["mcp(a/b)",7],"deny":["command(x)"]}}"#,
+            &[],
+            &["command(x)"],
+        ),
+        (
+            r#"{"permissions":{"allow":"mcp(a/b)","deny":null}}"#,
+            &[],
+            &[],
+        ),
+        (r#"{"permissions":["mcp(a/b)"]}"#, &[], &[]),
+        (r#"{"permissions":null}"#, &[], &[]),
+        ("{}", &[], &[]),
+    ] {
+        put(&state.join(SETTINGS_FILE), text);
+        assert_eq!(saved(), Some((texts(allow), texts(deny))), "{text}");
+    }
+    for text in ["", "{ not json", "\"text\""] {
+        put(&state.join(SETTINGS_FILE), text);
+        assert_eq!(saved(), None, "{text}");
+    }
+    std::fs::remove_file(state.join(SETTINGS_FILE)).unwrap();
+    std::fs::create_dir(state.join(SETTINGS_FILE)).unwrap();
+    assert_eq!(saved(), None, "there, and not a file");
+}

@@ -1091,11 +1091,22 @@ screen. What agents read is written for them and is not held to this.
     and the mark sits in its 48px column right after them. No right reserve.
   - **Linux**: the native frame stays, and the strip sits under it as on
     Windows.
-- **The mark** (`FlotiMarkIcon`): the longship in one colour, filled with
-  the text token of where it sits - `accent` in the title bar (24px; at 20 the sail, dragon and waves crowd) and
-  `fg-muted` in the New workspace and profile dialogs' headers (16px). Never under 16px: below it
-  the shields and waves close up. A filled mark in accent is a glyph, not a
-  flood: at 24px it lays about 210px² of ink, under the 256 a checked 16px
+- **The mark** (`FlotiMarkIcon`, `FlotiMark` on the phone): the longship in
+  one colour, its eye an opening, filled with the text token of where it sits -
+  `accent` in the title bar (24px) and `fg-muted` in the New workspace and
+  profile dialogs' headers (16px). It comes in four cuts, and its size picks
+  one (`flotiMarkAt` in `flotiMark.ts`, for both apps); no caller does:
+
+  | drawn at | cut, in `assets/brand/` | what it has |
+  |---|---|---|
+  | 128px and up | `ship-full.svg` | everything |
+  | 40 to 127px | `ship-mid.svg` | no oars or shields, two waves |
+  | 28 to 39px | `ship-small.svg` | a solid hull, one wave |
+  | under 28px | `ship-smallest.svg` | the same with a plain sail |
+
+  Never under 16px: below it even the smallest closes up. Android's
+  notifications draw the smallest (`floti_mark.xml`). A filled mark in accent
+  is a glyph, not a flood: at 24px it lays about 220px² of ink, under the 256 a checked 16px
   checkbox fills solid, so it sits on the near side of §1's line as the
   `busy` dot does.
 - **The app icon** is the ship's dragon alone, white with its ember eye on
@@ -1106,8 +1117,9 @@ screen. What agents read is written for them and is not held to this.
   the taskbar is not Floti's to theme. `pnpm icon` cuts it from the colour
   mark and renders every size, the phone's splash included; nothing is drawn
   for it. The ship stays the mark inside the app and in the lockup. The
-  artwork's colours are not tokens: no component draws in them. The lockup (the mark and the word) heads the README and is not
-  used in the app's chrome.
+  artwork's colours are not tokens: no component draws in them. The lockup (the mark
+  and the word, `lockup-ship.svg` and `lockup-ship-dark.svg`) heads the README
+  and is not used in the app's chrome.
 - **The rail**: 48px of 36px icon buttons, `rounded-field`, each
   a 20px glyph (`RAIL_ICON`) drawn with a stroke thinned to keep the 1.6px line
   of the rest of the chrome - bigger, not bolder. It holds what is not a panel:

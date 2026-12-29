@@ -16,7 +16,9 @@
 //! `headers` and `env`. So what is kept of each is chosen as it is parsed,
 //! into types that have a field for nothing else: the settings in
 //! [`SHOWN_SETTINGS`], and each server's name with its `command` or `url`.
-//! For the same reason neither is ever copied into a template.
+//! For the same reason neither is ever copied into a template. A launch
+//! alone reads the rules the user has saved under `permissions`
+//! ([`saved_permissions`]), and writes them only into its own settings file.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -392,6 +394,47 @@ pub(super) fn enter_gives_at_once(state_dir: &Path) -> bool {
         .flatten()
         .and_then(|settings| settings.queued_messages)
         .is_some_and(|set| set == "send-immediately")
+}
+
+/// The rules the user has saved in agy's own settings, their "always allow"
+/// and "always deny" answers among them, each as agy spelled it. They name
+/// the user's folders and commands, so there is no `Debug` to print them by.
+#[derive(Default)]
+pub struct SavedPermissions {
+    pub allow: Vec<String>,
+    pub deny: Vec<String>,
+}
+
+/// What a launch keeps of `settings.json`: `permissions`, and nothing else is
+/// kept as it is parsed.
+#[derive(Deserialize)]
+struct Permitted {
+    permissions: Option<serde_json::Value>,
+}
+
+/// The rules the user has saved in the `settings.json` of `state_dir`: none
+/// where there is no such file, and `None` when it is there and does not
+/// read. A list that is not one of texts is no list.
+pub(super) fn saved_permissions(state_dir: &Path) -> Option<SavedPermissions> {
+    let text = match std::fs::read_to_string(state_dir.join(SETTINGS_FILE)) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Some(SavedPermissions::default());
+        }
+        Err(_) => return None,
+    };
+    let permissions = serde_json::from_str::<Permitted>(&text).ok()?.permissions;
+    let list = |name: &str| -> Vec<String> {
+        permissions
+            .as_ref()
+            .and_then(|permissions| permissions.get(name))
+            .and_then(|list| Vec::deserialize(list).ok())
+            .unwrap_or_default()
+    };
+    Some(SavedPermissions {
+        allow: list("allow"),
+        deny: list("deny"),
+    })
 }
 
 /// The user's `settings.json`, as a layer holding only what may be shown.

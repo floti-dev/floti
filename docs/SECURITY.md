@@ -38,11 +38,13 @@ together. The agent tools listener's token and origin rules are in
   wherever it is: `workspace/reading.rs` refuses these paths, `hosts.yml` and
   Floti's own keys, as spelled, where links lead, and by which file it is
   (`platform/file_identity`), so that a hard link or a share of the same
-  computer opens none. It reads from the file it checked. The one file Floti
-  reads in the state root, `cache/onboarding.json`, says only whether agy's
-  first-run setup is done. The session's agent-tools token is written into
-  that launch's `.agents/mcp_config.json`, owner-only, because agy reads a
-  server's header as written; it is never logged and goes with the launch
+  computer opens none. It reads from the file it checked. In the state
+  root, `cache/onboarding.json` says only whether agy's first-run setup is
+  done, and of `settings.json` a launch keeps only the user's saved
+  `permissions`, which name their folders and commands: they go into that
+  launch's own settings file, owner-only, and are never logged, shown or
+  sent. The session's agent-tools token is written into that launch's
+  `.agents/mcp_config.json`, owner-only, because agy reads a server's header as written; it is never logged and goes with the launch
   folder. The same file also holds copies of the MCP server definitions of
   a composed workspace above the repository (its `.agents/mcp_config.json`,
   which agy's own walk stops short of), headers and environment included,

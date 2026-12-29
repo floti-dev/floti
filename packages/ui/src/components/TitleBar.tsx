@@ -5,10 +5,10 @@ import { IconButton } from './IconButton'
 import { FlotiMarkIcon, SidebarIcon } from './icons'
 
 /**
- * The mark's size in the strip. Larger than the rail's 20px icons: at 20 the
- * longship's sail, dragon and waves crowd into each other. 24 leaves 6px of
- * the 36px strip above and below, and keeps the mark's ink under what a
- * checked checkbox fills (DESIGN.md, the mark).
+ * The mark's size in the strip. Larger than the rail's 20px icons, so the
+ * longship's sail and dragon stay apart. 24 leaves 6px of the 36px strip above
+ * and below, and keeps the mark's ink under what a checked checkbox fills
+ * (DESIGN.md, the mark).
  */
 export const TITLE_MARK_SIZE = 24
 

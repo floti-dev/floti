@@ -2,30 +2,54 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { FLOTI_MARK_PATH } from './flotiMark'
+import { flotiMarkAt } from './flotiMark'
 import { FlotiMarkIcon } from './icons'
 
+const ROOT = join(import.meta.dirname, '../../../..')
 const spaced = (d: string): string => d.replace(/\s+/g, ' ').trim()
 
-describe('FlotiMarkIcon', () => {
-  it('draws the path of the brand source, so the two cannot drift apart', () => {
-    const source = readFileSync(join(import.meta.dirname, '../../../../assets/brand/mark-black.svg'), 'utf8')
-    const paths = [...source.matchAll(/<path\b[^>]*\sd="([^"]*)"/g)].map((m) => m[1]!)
+/** The ship of a file in `assets/brand/`: its first path, the eye's being the second. */
+function shipOf(file: string): { viewBox: string; path: string } {
+  const source = readFileSync(join(ROOT, 'assets/brand', file), 'utf8')
+  return { viewBox: /viewBox="([^"]*)"/.exec(source)![1]!, path: spaced(/\sd="([^"]*)"/.exec(source)![1]!) }
+}
 
-    expect(paths).toHaveLength(1)
-    expect(spaced(FLOTI_MARK_PATH)).toBe(spaced(paths[0]!))
+describe('flotiMarkAt', () => {
+  it.each([
+    [16, 'ship-smallest.svg'],
+    [27, 'ship-smallest.svg'],
+    [28, 'ship-small.svg'],
+    [39, 'ship-small.svg'],
+    [40, 'ship-mid.svg'],
+    [127, 'ship-mid.svg'],
+    [128, 'ship-full.svg'],
+    [512, 'ship-full.svg']
+  ])('gives a mark of %ipx the ship of %s', (size, file) => {
+    const { viewBox, path } = flotiMarkAt(size)
+    expect({ viewBox, path: spaced(path) }).toEqual(shipOf(file))
   })
 
-  it('is the mark as one path, filled with the colour of the text around it, on the art cropped square', () => {
-    const { container } = render(<FlotiMarkIcon />)
-    const svg = container.querySelector('svg')!
+  it('is what the phone’s notifications draw, in the smallest cut', () => {
+    const drawable = readFileSync(
+      join(ROOT, 'packages/mobile/modules/push/android/src/main/res/drawable/floti_mark.xml'),
+      'utf8'
+    )
+    expect(spaced(/android:pathData="([^"]*)"/.exec(drawable)![1]!)).toBe(spaced(flotiMarkAt(24).path))
+  })
+})
 
-    expect(svg.getAttribute('viewBox')).toBe('31.3 32 226.7 226.7')
+describe('FlotiMarkIcon', () => {
+  it.each([16, 32, 64, 160])('is one path at %ipx, the cut for that size, in the colour of the text around it', (size) => {
+    const { container } = render(<FlotiMarkIcon width={size} height={size} />)
+    const svg = container.querySelector('svg')!
+    const cut = flotiMarkAt(size)
+
+    expect(svg.getAttribute('viewBox')).toBe(cut.viewBox)
     expect(svg.getAttribute('fill')).toBe('currentColor')
     expect(svg.getAttribute('stroke')).toBeNull()
     const paths = svg.querySelectorAll('path')
     expect(paths).toHaveLength(1)
-    expect(paths[0]!.getAttribute('d')).toBe(FLOTI_MARK_PATH)
+    expect(paths[0]!.getAttribute('d')).toBe(cut.path)
     expect(paths[0]!.getAttribute('fill')).toBeNull()
   })
 

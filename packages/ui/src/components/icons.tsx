@@ -1,7 +1,7 @@
 import type { JSX, SVGProps } from 'react'
 import { backendName } from '@floti/core/types'
 import { BACKEND_MARKS } from './backendMarks'
-import { FLOTI_MARK_PATH, FLOTI_MARK_VIEWBOX } from './flotiMark'
+import { flotiMarkAt } from './flotiMark'
 
 /**
  * Hand-rolled rather than an icon package: an icon font or a 300-icon
@@ -635,31 +635,33 @@ export function ListIcon(props: IconProps): JSX.Element {
 }
 
 
+/** Its size is in pixels, because the size picks the cut. */
+type FlotiMarkProps = Omit<IconProps, 'width' | 'height' | 'viewBox'> & { width?: number; height?: number }
+
 /**
- * The brand mark: the longship, in one colour.
+ * The brand mark: the longship, in one colour, in the cut for its size.
  *
  * Filled with `currentColor`, so the caller's text token colours it. The app
- * icon is the colour mark in its circle (`assets/brand/mark-colour-circle.svg`,
- * rasterised by `scripts/make-icon.mjs`); this is the bare ship, which holds
- * up in one colour at 16px where the circle and its three colours do not.
+ * icon is the ship's dragon alone (`scripts/make-icon.mjs`).
  *
  * Vector rather than the .ico the window itself is given: this renders at
  * whatever the display's pixel ratio is, and a 16px bitmap on a 150% monitor is
- * the one place that artwork visibly softens. Below 16px the shields and waves
- * close up, so nothing draws it smaller.
+ * the one place that artwork visibly softens. Nothing draws it under 16px,
+ * where even the smallest cut closes up.
  */
-export function FlotiMarkIcon(props: IconProps): JSX.Element {
+export function FlotiMarkIcon({ width = 16, height = 16, ...props }: FlotiMarkProps): JSX.Element {
+  const { viewBox, path } = flotiMarkAt(Math.min(width, height))
   return (
     <svg
-      viewBox={FLOTI_MARK_VIEWBOX}
-      width="16"
-      height="16"
+      viewBox={viewBox}
+      width={width}
+      height={height}
       fill="currentColor"
       aria-hidden="true"
       focusable="false"
       {...props}
     >
-      <path d={FLOTI_MARK_PATH} />
+      <path d={path} />
     </svg>
   )
 }

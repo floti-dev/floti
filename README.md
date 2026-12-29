@@ -1,7 +1,7 @@
 <h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/lockup-colour-dark.svg">
-    <img src="assets/brand/lockup-colour.svg" alt="Floti" width="280">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/lockup-ship-dark.svg">
+    <img src="assets/brand/lockup-ship.svg" alt="Floti" width="280">
   </picture>
 </h1>
 
