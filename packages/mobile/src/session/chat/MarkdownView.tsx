@@ -8,9 +8,11 @@ import { useOpenLink } from '../../pages'
 import { makeStyles, MONO, radius, space, type } from '../../theme'
 import { clip, CODE } from '../../../../core/src/chat/clip'
 import { CELL_EDGE, columnWidths } from '../../../../core/src/chat/columns'
+import { type PageSpan, withPages } from '../../../../core/src/chat/links'
 import type { Block, Span } from '../../../../core/src/chat/markdown'
 import type { NoteLink } from '../../../../core/src/chat/noteLinks'
 import { splitFiles } from '../../../../core/src/chat/paths'
+import { LinkedWordsContext } from '../linkedPages'
 import { useOpenFile } from './folder'
 import { More } from './More'
 import { TodoMark } from './TodoCard'
@@ -98,6 +100,7 @@ interface ProseProps {
 }
 
 function Prose({ spans, selectable, heading = false, style }: ProseProps) {
+  const finder = use(LinkedWordsContext)?.finder ?? null
   return (
     <Text
       size="chat"
@@ -107,25 +110,27 @@ function Prose({ spans, selectable, heading = false, style }: ProseProps) {
       accessibilityRole={heading ? 'header' : undefined}
       style={style}
     >
-      {spans.map((span, index) => (
+      {withPages(spans, finder).map((span, index) => (
         <SpanView key={index} span={span} />
       ))}
     </Text>
   )
 }
 
-/** What the user says, with the files it names as links. */
+/** What the user says, with the files and the plugin pages it names as links. */
 export function Words({ text }: { text: string }) {
-  return splitFiles(text).map((span, index) => <SpanView key={index} span={span} />)
+  const finder = use(LinkedWordsContext)?.finder ?? null
+  return withPages(splitFiles(text), finder).map((span, index) => <SpanView key={index} span={span} />)
 }
 
-function SpanView({ span }: { span: Span }) {
+function SpanView({ span }: { span: PageSpan }) {
   const styles = useStyles()
   const openLink = useOpenLink()
   const openFile = useOpenFile()
   const note = use(NoteLinksContext)
-  const { text, bold, italic, struck, code, href, file, link, opacity } = span
-  const open = href ? () => openLink(href) : link ? note && (() => note.open(link)) : file && openFile(file.path)
+  const linked = use(LinkedWordsContext)
+  const { text, bold, italic, struck, code, href, file, link, page, opacity } = span
+  const open = href ? () => openLink(href) : link ? note && (() => note.open(link)) : file ? openFile(file.path) : page !== undefined && linked ? () => linked.open(page) : undefined
   const isBroken = link !== undefined && note?.isBroken(link) === true
   if (!bold && !italic && !struck && !code && !open && opacity === undefined) return text
   return (

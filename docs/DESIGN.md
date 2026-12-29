@@ -1815,14 +1815,16 @@ control is written; a component gets them through `makeStyles`.
 - **The strip** is one line of 46 on the top edge of the sheet at a page's foot,
   over the keys in a terminal and over the message box in a chat. It is there while
   there is more than one page, the session's own agent runs something in the
-  background, or files were changed. Folded it says which page of how many is on show, who works, and who
+  background, files were changed, or it is about a plugin's pages. Folded it says which page of how many is on show, who works, and who
   needs the user or has an error. A tap unfolds it over the keys, up to 55% of the
   screen, into a line of 44 for each page: mark, name, state or kind, since when,
   a child's line one step in. The one on show stands on the plain fill with
   Viewing in the chevron's place; any other opens its page. A command that a
   session's row could show whole is answered there with Allow once and Deny, and
   anything else in its session. Two or more child sessions that are idle and not on
-  show fold into one line. What the agent runs itself comes last, with the terminal
+  show fold into one line. The plugins' pages it is about that work on a phone come
+  after its sessions, the first 5 and then a line that shows the rest; one opens over the
+  session, and held it has Remove from this list. What the agent runs itself comes last, with the terminal
   glyph or the agent's mark, and opens nothing, and then the number of changed
   files, which opens their list. While the host is away it is at half
   strength and says no state. The terminal slides up under the unfolded lines, and no
@@ -2049,7 +2051,13 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
      counted in one line under the files, or in place of them ("2 sessions
      couldn’t be read"). A host before protocol 4.43 lists what the
      session's own edits changed, and opens the file itself.
-  4. **Artifacts and pages**, a line each.
+  4. **Artifacts and pages**, a line each: the artifacts, the plugins' pages the
+     session is about, then the web pages it drives. A plugin's page has its
+     plugin's icon, its title, and a note in `fg-muted` ("In progress"), and after them the
+     child session it was linked in, where that is not this one. It is there once, the
+     latest linked first, for the session and every session below it. After the
+     first 12 one row shows the rest. Its menu has Remove from this list, which
+     leaves the child's own list as it is.
   5. **Running**: commands and dev servers, for how long, and a server's address,
      which opens it. Pressing a command opens its terminal, or the file its
      output goes to, at its end and followed while the end is in view. A row with
@@ -2079,6 +2087,8 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
   `text-heading` and the time over it, once a turn. No
   HTML of a conversation is drawn: its Markdown becomes the app's own elements.
   A file a message names is a link like one to the web, and opens beside the session.
+  So are the words a plugin gives a page the session is about ("API-12"), wherever
+  they stand as a word and are not code.
 - **What the agent did** is one line in `text-secondary` and `fg-muted` behind a
   chevron: "Read 4 files", "Edited Player.tsx and trim.ts". It opens in place, and
   stays where it was pressed. An edit opens onto its diff on `canvas`, as code

@@ -45,13 +45,17 @@ floti.tools.handle('list_items', async (args) => {
   return list.items.map(({ id, title, read }) => ({ id, title, read }))
 })
 
-floti.tools.handle('create_item', async (args) => {
+floti.tools.handle('create_item', async (args, call) => {
   const title = typeof args['title'] === 'string' ? args['title'].trim() : ''
   if (title === '') throw new Error('create_item needs a title.')
   const item = await createItem(optionsOf(await floti.settings.get()), title)
   // The panel and any tab show it now, and the badge counts it.
   channel.postMessage('changed')
   void refresh()
+  // The item is one press away beside the session. A Floti without `link` has no list for it.
+  if (typeof call.link === 'function') {
+    await call.link({ tab: 'item', params: { id: item.id }, title: item.title, note: 'Unread', text: `Item ${item.id}` })
+  }
   return item
 })
 

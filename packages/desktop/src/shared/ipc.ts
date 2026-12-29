@@ -1495,6 +1495,8 @@ export interface IpcRequests {
   /** The blocks of a session's conversation before one the window has. */
   'conversation:before': { request: P.ConversationBeforeRequest; response: P.ConversationPage }
   'session:fileEdits': { request: P.FileEditsRequest; response: P.FileEditsPage }
+  /** Takes the link to a plugin's page away from one session's list. */
+  'session:takeLink': { request: P.TakeLinkRequest; response: null }
   /** One picture of a conversation's block, a piece at a time. */
   'conversation:picture': { request: P.ConversationPictureRequest; response: P.PicturePiece }
   /**
@@ -2681,12 +2683,12 @@ export type SendPayload<K extends SendChannel> = IpcSends[K]
 
 /**
  * What the window follows for one session at a time: its conversation, the
- * messages that wait for it, what its agent runs in the background, and what
- * it and the sessions below it changed in files. `on`
+ * messages that wait for it, what its agent runs in the background, what it
+ * and the sessions below it changed in files, and the plugin pages they are about. `on`
  * names no session, so these are followed by `hostSessionFollow` in
  * `renderer/src/app/bridge.ts`, on the window's own connection to the host.
  */
-export type FollowedChannel = 'session:conversation' | 'session:messages' | 'session:tasks' | 'session:changes'
+export type FollowedChannel = 'session:conversation' | 'session:messages' | 'session:tasks' | 'session:changes' | 'session:links'
 
 export type EventChannel = keyof IpcEvents
 export type EventPayload<K extends EventChannel> = IpcEvents[K]
@@ -2793,6 +2795,7 @@ export const REQUEST_CHANNELS = Object.keys({
   'session:commands': true,
   'conversation:before': true,
   'session:fileEdits': true,
+  'session:takeLink': true,
   'conversation:picture': true,
   'session:restorable': true,
   'session:restore': true,

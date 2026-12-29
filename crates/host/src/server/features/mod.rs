@@ -18,6 +18,8 @@
 //! - [`resources`]: processes and ports, what each hosted session holds.
 //! - [`conversations`]: what is said in a session as its agent records it,
 //!   and the texts clients queue for it.
+//! - [`links`]: the pages of plugins a session and those below it are about
+//!   (`session:links`, `session:takeLink`).
 //! - [`commands`]: what a session takes behind a `/` (`session:commands`).
 //! - [`forwards`]: connections to the loopback ports a session's own process
 //!   tree listens on (`sessions:port`).
@@ -72,9 +74,11 @@ mod config;
 mod content;
 mod conversations;
 mod discovery;
+mod family;
 mod files;
 mod forwards;
 mod history;
+mod links;
 mod notices;
 mod panels;
 mod phones;
@@ -124,6 +128,7 @@ pub use artifacts::{
 pub(crate) use blocking::{BlockingRoutes, Earlier, InFlight};
 pub(crate) use discovery::ProjectsHandle;
 pub(crate) use history::HistoryHandle;
+pub(crate) use links::LinkBook;
 pub(crate) use pi_setup::PiSetupHandle;
 pub(crate) use profiles::ProfilesHandle;
 pub use resources::ResourcesHandle;
@@ -334,6 +339,7 @@ pub(crate) struct Features {
     phones: Phones,
     shares: Shares,
     artifacts: Arc<ArtifactBook>,
+    links: Arc<LinkBook>,
     /// The plugin registry the plugins feature keeps: the host waits on its
     /// shutdown before it lets go of the store.
     plugins: crate::plugins::Registry,
@@ -419,11 +425,15 @@ impl Features {
             Box::new(agents::Agents::new(&context)?),
             Box::new(notices::Notices::new(&context)?),
         ];
+        let session_links = links::Links::new(&context);
+        let links = Arc::clone(session_links.book());
+        features.push(Box::new(session_links));
         let plugins = plugins::Plugins::new(
             &context,
             activity.clone(),
             plugin_sessions,
             Arc::clone(&host_plugin_tools),
+            &links,
         )?;
         let plugin_registry = plugins.registry().clone();
         features.push(Box::new(plugins));
@@ -465,6 +475,7 @@ impl Features {
             phones,
             shares,
             artifacts,
+            links,
             plugins: plugin_registry,
             past,
             projects,
@@ -472,6 +483,11 @@ impl Features {
             workspaces,
             pi,
         })
+    }
+
+    /// The links plugins left in sessions, for the tools that open one.
+    pub(crate) fn links(&self) -> &Arc<LinkBook> {
+        &self.links
     }
 
     /// The plugin registry, for the host to shut down as it stops.

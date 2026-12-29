@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
-import type { SessionPrompt } from '@floti/core/chat'
+import { pageFinder, type SessionPrompt } from '@floti/core/chat'
 import { Chat } from './Chat'
 import { actions, answered, attachment, chatProps, EMPTY, outgoing, said, talk, tool, Written } from './chat.testkit'
 import type { ChatProps } from './types'
@@ -299,4 +299,16 @@ it('says under the box which model answers, where, and how full its context is, 
   expect(line()?.lastElementChild?.className).toContain('text-danger')
   rerender(<Chat {...chatProps({ facts: { model: null, project: 'cove', branch: null, context: null } })} />)
   expect(line()?.textContent).toBe('cove')
+})
+
+it('opens a plugin\u2019s page from the words that stand for it, but not from code', async () => {
+  const props = chatProps({
+    conversation: talk([said('u', 'Do L-1'), answered('a', '**L-1** is done, not `L-1`:\n\n```\nL-1\n```')]),
+    linkedPages: pageFinder([['L-1', 'link one']])
+  })
+  render(<Chat {...props} />)
+  const links = screen.getAllByRole('link', { name: 'L-1' })
+  expect(links).toHaveLength(2)
+  for (const link of links) await userEvent.click(link)
+  expect(vi.mocked(props.actions.onOpenLinked).mock.calls).toEqual([['link one'], ['link one']])
 })

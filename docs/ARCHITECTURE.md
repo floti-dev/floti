@@ -557,6 +557,21 @@ while the host's `sharePages` setting is on. The rules are in
   needs the name in `allowedHosts`, and Next.js serves the page but needs it in
   `allowedDevOrigins` for hot reload. One that refuses is said to, not shared.
 
+### Links to plugins' pages
+
+- The plugin pages a session is about are told on `session:links` (protocol
+  4.44), keyed by session (`server/features/links.rs`): those plugins' tools left in it
+  and in every session below it (`server/features/family.rs`), running or ended,
+  each page once with the child it was linked in last. A snapshot has the list,
+  500 at most, and each event only what changed.
+- They are kept in `session_links` by the session's `thread`, so they are there
+  after a restart, a restore and a resume, the 50 linked last for each session. Those of a
+  plugin that is off or gone, or to a tab its manifest lacks, stay in the store and in no list.
+- `session:takeLink` takes one away from one session's list alone
+  (`session_links_taken`), until it is linked again.
+- A client opens one through what `floti.tabs.open` ends in, and finds a page's
+  words in the chat as it draws a text (`packages/core/src/chat/links.ts`).
+
 ### Sharing an artifact
 
 - `artifacts:share` gives an artifact a link on the tailnet, a public one or

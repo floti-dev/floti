@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::channel::{Catalogue, EventChannel};
+use crate::channels::plugins::PluginParams;
 use crate::delivery::ClientChannels;
 use crate::message::Payload;
 
@@ -106,7 +107,7 @@ impl AgentDesktopOutcome {
 
 /// What `desktop_open` asks the window to show, with every path already
 /// resolved, made absolute and checked by the host.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(tag = "view", rename_all = "camelCase")]
 pub enum DesktopOpen {
     /// A file beside the caller, scrolled to `line` when one is
@@ -156,6 +157,16 @@ pub enum DesktopOpen {
     /// and nothing opens. Added in 4.30.
     #[serde(rename_all = "camelCase")]
     Artifact { id: String, version: u32 },
+    /// A plugin's page beside the caller, which a link of the caller's session
+    /// leads to. A window that does not know it answers that it cannot read
+    /// it, and nothing opens. Added in 4.44.
+    #[serde(rename_all = "camelCase")]
+    Plugin {
+        plugin: String,
+        tab: String,
+        params: PluginParams,
+        title: String,
+    },
 }
 
 /// Whether `client` takes floti-desktop calls: it declared `desktop` and

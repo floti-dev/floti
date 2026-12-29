@@ -1,4 +1,4 @@
-import type { JSX } from 'react'
+import type { JSX, MouseEvent } from 'react'
 import { cn } from '../../lib/cn'
 import { commandTone } from '../../lib/sessionstate'
 import { Button } from '../Button'
@@ -21,23 +21,30 @@ interface QuietRowProps {
   what: string
   /** The same for its accessible name. */
   said: readonly string[]
+  /** Said on hover, where that is not `what`. */
+  tip?: string | undefined
   isPublic?: boolean | undefined
+  /** Whose it is, where that is another session's. */
+  from?: string | undefined
   /** It has a panel on show. */
   open?: boolean | undefined
   onOpen: () => void
+  /** It has a menu, by a right-click or the keyboard's menu key. */
+  onMenu?: ((event: MouseEvent) => void) | undefined
 }
 
 /** One with no state: a web page or a panel. */
-export function QuietRow({ name, icon, what, said, isPublic = false, open = false, onOpen }: QuietRowProps): JSX.Element {
+export function QuietRow({ name, icon, what, said, tip = what, isPublic = false, from, open = false, onOpen, onMenu }: QuietRowProps): JSX.Element {
   return (
-    <button type="button" aria-label={[name, ...said, open && 'open'].filter(Boolean).join(', ')} title={what} data-opens-panel="" onClick={onOpen} className={cn(ROW, rowFill())}>
+    <button type="button" aria-label={[name, ...said, open && 'open'].filter(Boolean).join(', ')} title={tip} data-opens-panel="" onClick={onOpen} onContextMenu={onMenu} className={cn(ROW, rowFill())}>
       <span className="grid size-4 shrink-0 place-items-center text-fg-muted">
         <PanelIconView icon={icon} />
       </span>
       <span className="min-w-0 truncate text-control @[300px]:max-w-[60%]">{name}</span>
       {what !== '' && what !== name && <span className="hidden min-w-0 truncate text-secondary text-fg-muted @[300px]:inline">{what}</span>}
       {isPublic && <span className="shrink-0 text-secondary text-warn">Public</span>}
-      <span className="ml-auto flex shrink-0 items-center gap-2.5 text-meta text-fg-muted">
+      <span className={cn('ml-auto flex shrink-0 items-center gap-2.5 text-meta text-fg-muted', from !== undefined && 'max-w-1/3')}>
+        {from !== undefined && <span className="min-w-0 truncate">{from}</span>}
         {open && 'Open'}
         <CaretIcon width={11} height={11} />
       </span>

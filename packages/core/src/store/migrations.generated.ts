@@ -403,5 +403,14 @@ export const MIGRATIONS: readonly EmbeddedMigration[] = [
     "statements": [
       "CREATE TABLE `session_changes` (\n\t`backend` text NOT NULL,\n\t`conversation` text NOT NULL,\n\t`format` integer NOT NULL,\n\t`record` text,\n\t`length` integer NOT NULL,\n\t`modified` integer,\n\t`edits` text NOT NULL,\n\tPRIMARY KEY(`backend`, `conversation`)\n);"
     ]
+  },
+  {
+    "tag": "0052_session_links",
+    "statements": [
+      "CREATE TABLE `session_links` (\n\t`thread` text NOT NULL,\n\t`plugin` text NOT NULL,\n\t`tab` text NOT NULL,\n\t`params` text NOT NULL,\n\t`title` text NOT NULL,\n\t`note` text,\n\t`text` text,\n\t`linked_at` integer NOT NULL,\n\tPRIMARY KEY(`thread`, `plugin`, `tab`, `params`)\n);",
+      "CREATE INDEX `session_links_page_idx` ON `session_links` (`plugin`,`tab`,`params`);",
+      "CREATE INDEX `session_links_linked_idx` ON `session_links` (`linked_at`);",
+      "CREATE TABLE `session_links_taken` (\n\t`thread` text NOT NULL,\n\t`plugin` text NOT NULL,\n\t`tab` text NOT NULL,\n\t`params` text NOT NULL,\n\t`until` integer NOT NULL,\n\tPRIMARY KEY(`thread`, `plugin`, `tab`, `params`)\n);"
+    ]
   }
 ]

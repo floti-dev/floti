@@ -33,6 +33,9 @@ it('counts each in the one line, and claims no number of files it does not know'
   expect(itemWords('files', holds({ files: [file('a.ts')] }))).toBe('1 file')
   expect(itemWords('files', holds({ files: [file('a.ts')], allFiles: false }))).toBe('Changed files')
   expect(itemWords('pages', holds({ artifacts: [artifact], pages: [page, page] }))).toBe('1 artifact, 2 pages')
+  const linked = { id: 'l', title: 'L-1', note: null, child: null, picture: null, open: false }
+  expect(itemWords('pages', holds({ linked: [linked] }))).toBe('1 page')
+  expect(itemWords('pages', holds({ pages: [page], linked: [linked, linked] }))).toBe('3 pages')
   expect(itemWords('runs', holds({ runs: [run({ port: { session: 1, port: 3000 } })] }))).toBe('Dev server')
   expect(itemWords('runs', holds({ runs: [run(), run({ state: 'failed' })] }))).toBe('1 running, 1 failed')
   expect(itemWords('runs', holds({ runs: [run({ state: 'failed' })] }))).toBe('1 failed')

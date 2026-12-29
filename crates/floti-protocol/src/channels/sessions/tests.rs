@@ -89,6 +89,8 @@ const DECLARED: &[(&str, ChannelKind, Option<Capability>)] = &[
     ("session:tasks", STATE, None),
     ("session:changes", STATE, None),
     ("session:fileEdits", REQUEST, None),
+    ("session:links", STATE, None),
+    ("session:takeLink", REQUEST, None),
     ("profile:list", REQUEST, None),
     ("profile:save", REQUEST, None),
     ("profile:delete", REQUEST, None),

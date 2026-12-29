@@ -1094,6 +1094,51 @@ export const sessionChanges = sqliteTable(
 )
 
 /**
+ * The pages of plugins that sessions are about, as each plugin linked them in
+ * a session. Only the Floti host writes it.
+ */
+export const sessionLinks = sqliteTable(
+  'session_links',
+  {
+    /** The session's `thread`. */
+    thread: text('thread').notNull(),
+    plugin: text('plugin').notNull(),
+    tab: text('tab').notNull(),
+    /** JSON of the tab's parameters, in one spelling. */
+    params: text('params').notNull(),
+    title: text('title').notNull(),
+    note: text('note'),
+    /** What links to the page in the session's chat. */
+    text: text('text'),
+    /** When it was linked last, in epoch milliseconds. No two rows have the same. */
+    linkedAt: integer('linked_at').notNull()
+  },
+  (t) => [
+    primaryKey({ columns: [t.thread, t.plugin, t.tab, t.params] }),
+    index('session_links_page_idx').on(t.plugin, t.tab, t.params),
+    index('session_links_linked_idx').on(t.linkedAt)
+  ]
+)
+
+/**
+ * The links the user took away from the list of a session, its own and those
+ * of the sessions below it. One stays away until its page is linked after
+ * `until`. Only the Floti host writes it.
+ */
+export const sessionLinksTaken = sqliteTable(
+  'session_links_taken',
+  {
+    thread: text('thread').notNull(),
+    plugin: text('plugin').notNull(),
+    tab: text('tab').notNull(),
+    params: text('params').notNull(),
+    /** The `linked_at` it had. */
+    until: integer('until').notNull()
+  },
+  (t) => [primaryKey({ columns: [t.thread, t.plugin, t.tab, t.params] })]
+)
+
+/**
  * How the panels of each session and group are laid out on this device, one
  * row for each. `desktop.db` alone uses it: what belongs to a session or group
  * is its host's to keep, and where it stands is this device's.

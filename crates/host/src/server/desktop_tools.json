@@ -5,13 +5,13 @@
   "tools": [
     {
       "name": "desktop_open",
-      "description": "Opens one of Floti's views for the user, beside your session, without taking the keyboard from where it is. The next one you open replaces it, unless the user has kept it. view \"file\" opens a file (path, and line to scroll to, or changes for each edit you and the agents you started made in it); \"folder\" opens Files on the project holding a folder, with that folder opened and its changed files marked (path); \"project\" opens the page of the project holding path, or its files where Floti has not found that project; \"history\" gives the user a notice that opens the History palette with search typed into it, or that shows one past session; \"settings\" opens Settings on a section. A relative path is resolved against your own folder, and it may be anywhere, but for what holds an agent's or GitHub's sign-in. Use it when the user asks to see something, such as \"show me the code you just wrote\" or \"show me what you changed\".",
+      "description": "Opens one of Floti's views for the user, beside your session, without taking the keyboard from where it is. The next one you open replaces it, unless the user has kept it. view \"file\" opens a file (path, and line to scroll to, or changes for each edit you and the agents you started made in it); \"folder\" opens Files on the project holding a folder, with that folder opened and its changed files marked (path); \"project\" opens the page of the project holding path, or its files where Floti has not found that project; \"history\" gives the user a notice that opens the History palette with search typed into it, or that shows one past session; \"plugin\" opens a plugin's page that you or the agents you started have a link to (link); \"settings\" opens Settings on a section. A relative path is resolved against your own folder, and it may be anywhere, but for what holds an agent's or GitHub's sign-in. Use it when the user asks to see something, such as \"show me the code you just wrote\" or \"show me what you changed\".",
       "inputSchema": {
         "type": "object",
         "properties": {
           "view": {
             "type": "string",
-            "enum": ["file", "folder", "project", "history", "settings"],
+            "enum": ["file", "folder", "project", "history", "plugin", "settings"],
             "description": "Which view to open."
           },
           "path": {
@@ -34,6 +34,10 @@
           "past": {
             "type": "string",
             "description": "For history: the past session to show, by its handle in sessions_history."
+          },
+          "link": {
+            "type": "string",
+            "description": "For plugin: the page, by its words, such as an item's id, or its title. A plugin's tools leave a link to what you use them on."
           },
           "section": {
             "type": "string",

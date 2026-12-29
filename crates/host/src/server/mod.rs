@@ -920,6 +920,7 @@ fn start_agent_tools(
         plugins: features.plugins().downgrade(),
         past: features.past().clone(),
         pi: features.pi().clone(),
+        links: Arc::downgrade(features.links()),
         folders,
         tool_families: Box::new(move || listening.upgrade().map(|tools| tools.tool_families())),
     });

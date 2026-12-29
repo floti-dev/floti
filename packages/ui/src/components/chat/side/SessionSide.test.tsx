@@ -141,3 +141,22 @@ it('says how many sessions could not be read, under the files there are and in p
   rerender(<Chat {...props} side={{ holds: holds({ allFiles: false, unread: 1 }), acts, hidden, onOffered }} />)
   expect(section().getByText('1 session couldn’t be read')).toBeDefined()
 })
+
+it('lists the plugin pages the session is about after its artifacts, each opened by a press and taken away by its menu', async () => {
+  wide(1500)
+  const linked = (id: number, more = {}) => ({ id: `l${String(id)}`, title: `L-${String(id)} Entry`, note: null, child: null, picture: null, open: false, ...more })
+  const first = linked(1, { note: 'In progress', child: 'builder', open: true })
+  const { acts: did } = show({ ...full, linked: [first, ...Array.from({ length: 13 }, (_, index) => linked(index + 2))] })
+  const pages = screen.getByRole('region', { name: 'Artifacts and pages' })
+  expect(within(pages).getAllByRole('listitem').slice(0, 2).map((row) => row.textContent)).toEqual(['CostsVersion 2Public', 'L-1 EntryIn progressbuilderOpen'])
+  await userEvent.click(within(pages).getByRole('button', { name: 'L-1 Entry, In progress, builder, open' }))
+  expect(did.onOpenLinked).toHaveBeenCalledWith('l1')
+
+  expect(within(pages).queryByRole('button', { name: 'L-14 Entry' })).toBeNull()
+  await userEvent.click(within(pages).getByRole('button', { name: 'Show 2 more' }))
+  await userEvent.pointer({ keys: '[MouseRight]', target: within(pages).getByRole('button', { name: 'L-14 Entry' }) })
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Remove from this list' }))
+  expect(did.onTakeLinked).toHaveBeenCalledWith('l14')
+  expect(did.onOpenLinked).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole('menu')).toBeNull()
+})

@@ -1662,6 +1662,7 @@ export function App(): JSX.Element {
       title: string | null,
       asPreview: boolean,
       host: string = LOCAL_HOST_KEY,
+      maker?: SessionRef,
     ) => {
       const ref: PanelRef =
         host === LOCAL_HOST_KEY
@@ -1670,6 +1671,7 @@ export function App(): JSX.Element {
       openPanelHere(ref, {
         host,
         keep: !asPreview,
+        ...(maker === undefined ? {} : { maker }),
         // One panel for its pages is this PC's plugins' only.
         strip:
           host === LOCAL_HOST_KEY && plugins.get(plugin)?.pageStrip === true,
@@ -1678,6 +1680,25 @@ export function App(): JSX.Element {
         commitHeld((current) => retitled(current, paneId(ref), title));
     },
     [plugins, commitHeld, openPanelHere],
+  );
+
+  const openLinkedPage = useCallback<SessionPanelProps["onOpenLink"]>(
+    (host, session, { plugin, tab, params, title }) =>
+      openPluginTab(
+        plugin,
+        tab,
+        params as PluginParams,
+        title,
+        false,
+        host,
+        sessionRef(session, host),
+      ),
+    [openPluginTab],
+  );
+  const pluginIconOf = useCallback(
+    (host: string, plugin: string): string | null =>
+      pluginsOn(host).get(plugin)?.icon ?? null,
+    [pluginsOn],
   );
 
   useHeldFrames(held);
@@ -6316,6 +6337,7 @@ change(closePage)
               )
             : NO_PAGES,
           publicArtifacts: publicArtifacts(shares.get(host)),
+          iconOf: pluginIconOf,
           shown: shownPanels(arrangement, host),
           resources: isLocal
             ? machineSessions.resources
@@ -6343,6 +6365,7 @@ change(closePage)
         onOpenArtifact={openPublished}
         onOpenFile={openChatFile}
         onOpenEdits={openEdits}
+        onOpenLink={openLinkedPage}
         onTrouble={setMenuError}
       />
     );

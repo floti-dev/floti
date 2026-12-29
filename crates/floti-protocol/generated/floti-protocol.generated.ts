@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 43 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 44 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -1913,7 +1913,7 @@ expectedHash: string | null, };
  * What `desktop_open` asks the window to show, with every path already
  * resolved, made absolute and checked by the host.
  */
-export type DesktopOpen = { "view": "file", root: string, path: string, line?: number, changes?: boolean, } | { "view": "folder", root: string, path: string, } | { "view": "project", path: string, } | { "view": "history", search: string, conversation?: string, } | { "view": "settings", section?: string, } | { "view": "artifact", id: string, version: number, };
+export type DesktopOpen = { "view": "file", root: string, path: string, line?: number, changes?: boolean, } | { "view": "folder", root: string, path: string, } | { "view": "project", path: string, } | { "view": "history", search: string, conversation?: string, } | { "view": "settings", section?: string, } | { "view": "artifact", id: string, version: number, } | { "view": "plugin", plugin: string, tab: string, params: PluginParams, title: string, };
 
 /**
  * A shell found on the host's machine.
@@ -4000,6 +4000,60 @@ startsSessions: boolean,
  */
 seesSessions: boolean, status: PluginStatusItem | null, badge: number | null, };
 
+/**
+ * A page of a plugin, with what the plugin says of it. Its texts are shown as
+ * they are, never as markup. Added in 4.44.
+ */
+export type PluginLink = { 
+/**
+ * The same for the same page: one of a kind in the list.
+ */
+id: string, plugin: string, 
+/**
+ * One of the tabs the plugin's manifest declares, as it reads now.
+ */
+tab: string, params: PluginParams, title: string, 
+/**
+ * A word or two on how it stands.
+ */
+note?: string, 
+/**
+ * What links to the page wherever it stands as a word in the chat.
+ */
+text?: string, 
+/**
+ * When it was linked last, in epoch milliseconds. No two are the same.
+ */
+at: number, 
+/**
+ * The name of the session below that it was linked in last. Left out
+ * where that was the session itself.
+ */
+child?: string, };
+
+/**
+ * The plugin pages a session and the sessions below it are about. Added in
+ * 4.44.
+ */
+export type PluginLinks = { 
+/**
+ * Each page once, the latest linked first.
+ */
+links: Array<PluginLink>, };
+
+/**
+ * What became of a [`PluginLinks`]. Added in 4.44.
+ */
+export type PluginLinksEvent = { 
+/**
+ * The links that are new or say something else now, whole.
+ */
+links: Array<PluginLink>, 
+/**
+ * The `id` of each link that is not listed any more.
+ */
+gone: Array<string>, };
+
 export type PluginLogLine = { 
 /**
  * ISO 8601.
@@ -5919,6 +5973,15 @@ subscription: number,
 channel: string, code: ErrorCode, message: string, };
 
 /**
+ * Names a link in one session's list. Added in 4.44.
+ */
+export type TakeLinkRequest = { hostSessionId: number, 
+/**
+ * The link's `id`.
+ */
+id: string, };
+
+/**
  * One row of the template picker.
  */
 export type TemplateChoice = { 
@@ -6754,6 +6817,7 @@ export interface RequestChannels {
   "session:size": { request: SessionSizeRequest; response: SessionSizeResult; capability: null };
   "session:start": { request: StartSessionRequest; response: SessionRecord; capability: null };
   "session:stopBackground": { request: BackgroundSessionRequest; response: null; capability: null };
+  "session:takeLink": { request: TakeLinkRequest; response: null; capability: null };
   "session:takeSize": { request: SessionTakeSizeRequest; response: null; capability: "terminal" };
   "sessions:watch": { request: SessionsWatchRequest; response: null; capability: null };
   "settings:read": { request: null; response: HostSettings; capability: null };
@@ -6816,6 +6880,7 @@ export interface EventChannels {
   "session:confirm": { event: SessionConfirmRequest; snapshot: null; capability: null };
   "session:conversation": { event: ConversationEvent; snapshot: ConversationSnapshot; key: HostSessionKey; capability: null };
   "session:exit": { event: SessionRecord; snapshot: null; capability: null };
+  "session:links": { event: PluginLinksEvent; snapshot: PluginLinks; key: HostSessionKey; capability: null };
   "session:messages": { event: Array<ClientMessage>; snapshot: Array<ClientMessage>; key: HostSessionKey; capability: null };
   "session:notify": { event: SessionRecord; snapshot: null; capability: null };
   "session:tasks": { event: BackgroundTasks; snapshot: BackgroundTasks; key: HostSessionKey; capability: null };
@@ -7010,6 +7075,7 @@ export const CHANNELS = [
   { name: "session:interrupt", kind: "request", capability: "terminal" },
   { name: "session:lastLines", kind: "request", capability: null },
   { name: "session:launch", kind: "request", capability: null },
+  { name: "session:links", kind: "event", capability: null },
   { name: "session:list", kind: "request", capability: null },
   { name: "session:messages", kind: "event", capability: null },
   { name: "session:notTaken", kind: "request", capability: null },
@@ -7026,6 +7092,7 @@ export const CHANNELS = [
   { name: "session:size", kind: "request", capability: null },
   { name: "session:start", kind: "request", capability: null },
   { name: "session:stopBackground", kind: "request", capability: null },
+  { name: "session:takeLink", kind: "request", capability: null },
   { name: "session:takeSize", kind: "request", capability: "terminal" },
   { name: "session:tasks", kind: "event", capability: null },
   { name: "sessions:overview", kind: "event", capability: null },

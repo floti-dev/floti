@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { filesOf, wholePath, type ChangedFile, type ConversationWork } from '@floti/core/chat'
-import type { KeptArtifact, SessionRecord, SessionResources } from '@floti/core/types'
+import { filesOf, wholePath, type ChangedFile, type ConversationWork, type PluginLink } from '@floti/core/chat'
+import { pluginTabId, type KeptArtifact, type PluginParams, type SessionRecord, type SessionResources } from '@floti/core/types'
 import type { ChatProps, PageCapsule, SideFile } from '@floti/ui'
-import { hostChats } from '../bridge'
+import { bridgeFor, hostChats } from '../bridge'
 import { sessionChats } from '../chat/useSessionChat'
 import { isMadeBy, spelled } from '../sessionOwners'
 import { useSecondsClock } from '../sessionView'
@@ -19,6 +19,10 @@ export interface SessionSideOf extends CapsulesFrom {
   publicArtifacts: ReadonlySet<string>
   /** Every web page it drives, but for one with a panel somewhere else. */
   pages: readonly PageCapsule[]
+  /** The plugin pages it and those below it are about. */
+  links: readonly PluginLink[]
+  /** A plugin's icon as an address, or null for one that has none. */
+  iconOf: (host: string, plugin: string) => string | null
   shown: ShownPanels
   /** What each session of its host holds, while somebody looks (`onLook`). */
   resources: ReadonlyMap<number, SessionResources>
@@ -32,11 +36,13 @@ export interface SessionSideOf extends CapsulesFrom {
   onOpenEdits: (host: string, session: SessionRecord, file: ChangedFile) => void
   onOpenPage: (page: number) => void
   onOpenPort: (host: string, session: number, port: number) => void
+  onOpenLinked: (link: string) => void
+  onTrouble: (why: string) => void
 }
 
 /** What a session has beside its conversation, for its chat to draw. */
 export function useSessionSide(props: SessionSideOf): NonNullable<ChatProps['side']> {
-  const { host, session, artifacts, publicArtifacts, pages, shown, resources, onLook, onOffered, now } = props
+  const { host, session, artifacts, publicArtifacts, pages, links, iconOf, shown, resources, onLook, onOffered, now } = props
   const { id, cwd } = session
   const { capsules, onAnswer } = useCapsules(props)
   const { conversation } = sessionChats.of(host, id)
@@ -70,6 +76,14 @@ export function useSessionSide(props: SessionSideOf): NonNullable<ChatProps['sid
         open: shown.artifacts.has(artifact.id)
       })),
       pages: pages.map((page) => ({ ...page, open: shown.pages.has(page.page) })),
+      linked: links.map(({ id: link, plugin, tab, params, title, note, child }) => ({
+        id: link,
+        title,
+        note: note ?? null,
+        child: child ?? null,
+        picture: iconOf(host, plugin),
+        open: shown.plugins.has(pluginTabId(plugin, tab, params as PluginParams))
+      })),
       runs: runsOf({ session, commands, tasks, resources, clock, isOpen: (path) => shown.files.has(spelled(path)) }),
       children: capsules.filter(({ backend }) => backend !== null),
       asks: capsules.filter(({ state }) => state === 'waiting')
@@ -85,7 +99,13 @@ export function useSessionSide(props: SessionSideOf): NonNullable<ChatProps['sid
         if (version !== undefined) props.onOpenArtifact(host, id, { id: artifact, version })
       },
       onOpenPage: props.onOpenPage,
-      onOpenPort: (holder, port) => props.onOpenPort(host, holder, port)
+      onOpenPort: (holder, port) => props.onOpenPort(host, holder, port),
+      onOpenLinked: props.onOpenLinked,
+      onTakeLinked: (link) => {
+        bridgeFor(host)
+          .invoke('session:takeLink', { hostSessionId: id, id: link })
+          .catch((error: unknown) => props.onTrouble(error instanceof Error ? error.message : String(error)))
+      }
     },
     hidden: props.hidden,
     onOffered: useCallback((offered: boolean) => onOffered(host, id, offered), [onOffered, host, id])

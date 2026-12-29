@@ -203,6 +203,18 @@ describe('installing', () => {
   })
 })
 
+describe('links', () => {
+  it('names a link by its tab and parameters, and asks the host', () => {
+    const { win, floti } = page()
+    void floti.links.update('item', { id: 2 }, { note: null })
+    void floti.links.remove('item')
+    expect(sent(connect(win))).toEqual([
+      { t: 'call', id: 1, method: 'links.update', args: ['item', { id: 2 }, { note: null }] },
+      { t: 'call', id: 2, method: 'links.remove', args: ['item', {}] }
+    ])
+  })
+})
+
 describe('the port', () => {
   it('holds calls made before CONNECT, then sends them in order', () => {
     const { win, floti } = page()

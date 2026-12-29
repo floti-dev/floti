@@ -41,6 +41,8 @@ function ItemView({ options, id }: { options: Options; id: string }): JSX.Elemen
         if (!found.read) {
           await markRead(options, id)
           new BroadcastChannel(CHANNEL).postMessage('changed')
+          // Where a session has a link to it, the link says so no more.
+          await floti.links?.update('item', { id }, { note: null })
         }
       },
       (failure: unknown) => live && setError(messageOf(failure))

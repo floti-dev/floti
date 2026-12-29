@@ -35,7 +35,8 @@ const props = (more: Partial<SessionPanelProps> = {}): SessionPanelProps => ({
   side: {
     pages: [],
     publicArtifacts: new Set(),
-    shown: { artifacts: new Set(), files: new Set(), pages: new Set() },
+    iconOf: () => null,
+    shown: { artifacts: new Set(), files: new Set(), pages: new Set(), plugins: new Set() },
     resources: new Map(),
     onLook: vi.fn(),
     hidden: false,
@@ -51,6 +52,7 @@ const props = (more: Partial<SessionPanelProps> = {}): SessionPanelProps => ({
   onOpenArtifact: vi.fn(),
   onOpenFile: vi.fn(),
   onOpenEdits: vi.fn(),
+  onOpenLink: vi.fn(),
   onTrouble: vi.fn(),
   ...more
 })
@@ -182,4 +184,34 @@ it('names the view it goes to', () => {
   })
   expect(pressed).toEqual(['Chat', 'Terminal'])
   expect(onView.mock.calls).toEqual([['chat'], ['terminal']])
+})
+
+it('has the plugin pages the session is about, in its list and by their words in the chat', async () => {
+  const onOpenLink = vi.fn()
+  const onTrouble = vi.fn()
+  bridge.answer('session:takeLink', () => Promise.reject(new Error('It could not be written.')))
+  render(<SessionPanel {...props({ onOpenLink, onTrouble })} />)
+  const link = { id: 'ledger/entry?{"id":1}', plugin: 'ledger', tab: 'entry', params: { id: 1 }, title: 'L-1 Rent', text: 'L-1', at: 1 }
+  await act(async () => {
+    await Promise.resolve()
+    connection.snapshot('session:conversation', { state: 'ready', conversationId: 'c', hasEarlier: false, blocks: [{ kind: 'user', id: 'u', at: 1, text: 'Pay L-1 now' }] })
+    connection.snapshot('session:links', { links: [link] })
+  })
+  await userEvent.click(await screen.findByRole('link', { name: 'L-1' }))
+  expect(onOpenLink).toHaveBeenLastCalledWith('local', 1, link)
+
+  const paid = { ...link, note: 'Paid', child: 'worker-2', at: 2 }
+  act(() => connection.push('session:links', { links: [paid], gone: [] }))
+  await userEvent.click(screen.getByRole('button', { name: '1 page' }))
+  const row = screen.getByRole('button', { name: 'L-1 Rent, Paid, worker-2' })
+  await userEvent.click(row)
+  expect(onOpenLink).toHaveBeenLastCalledWith('local', 1, paid)
+  fireEvent.contextMenu(row)
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Remove from this list' }))
+  expect(bridge.invoked('session:takeLink')).toEqual([{ hostSessionId: 1, id: link.id }])
+  await vi.waitFor(() => expect(onTrouble).toHaveBeenCalledWith('It could not be written.'))
+
+  act(() => connection.push('session:links', { links: [], gone: [link.id] }))
+  expect(screen.queryByRole('button', { name: '1 page' })).toBeNull()
+  expect(screen.queryByRole('link', { name: 'L-1' })).toBeNull()
 })

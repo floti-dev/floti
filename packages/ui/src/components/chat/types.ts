@@ -1,5 +1,5 @@
 import type { SessionPrompt } from '@floti/core/chat'
-import type { Command, ContextFacts, ConversationView, Drawn, OutboxView, PictureOf, PromptState, Published, Revealing, Shown, StopStanding, Store } from '@floti/core/chat'
+import type { Command, ContextFacts, ConversationView, Drawn, OutboxView, PageFinder, PictureOf, PromptState, Published, Revealing, Shown, StopStanding, Store } from '@floti/core/chat'
 import type { ChatPlace } from './place'
 import type { SideActs, SideHolds } from './side/sections'
 
@@ -61,6 +61,8 @@ export interface ChatActions {
   onOpenChild: (child: number) => void
   /** Opens a file by its path, which may be said from the session's folder on, at a line where one is known; one past the last is the last. */
   onOpenFile: (path: string, line: number | null) => void
+  /** Opens a plugin's page the session is about, by its link. */
+  onOpenLinked: (link: string) => void
   /** Puts text on the clipboard; false when it was refused. */
   onCopy: (text: string) => Promise<boolean>
 }
@@ -106,6 +108,8 @@ export interface ChatProps {
    * object while they are the same: every row is drawn with it.
    */
   childSessions: ReadonlyMap<string, ChatChild>
+  /** Finds the words that stand for the plugin pages the session is about, or null where there are none. The same object while they are the same. */
+  linkedPages: PageFinder | null
   /** What the session has beside its conversation: at the chat's side where there is room, or in a line over the message box. */
   side?:
     | {

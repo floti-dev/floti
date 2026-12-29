@@ -452,7 +452,12 @@ async function answerTool(message) {
         `The plugin's background script has no handler for ${message.name}. It registers one with floti.tools.handle('${message.name}', ...) as it starts.`,
       );
     }
-    const value = await handler(message.args, { session: message.session, signal: controller.signal });
+    const value = await handler(message.args, {
+      session: message.session,
+      signal: controller.signal,
+      // The session's id goes with the call, whatever the handler made of its own copy.
+      link: ((session) => (link) => nothing(call("links.add", [session, link])))(message.session.id),
+    });
     text = toolText(value);
     ok = true;
   } catch (error) {
@@ -652,6 +657,11 @@ const floti = ObjectFreeze({
 
   badge: ObjectFreeze({
     set: (count) => nothing(call("badge.set", [count])),
+  }),
+
+  links: ObjectFreeze({
+    update: (tab, params, change) => nothing(call("links.update", [tab, params, change])),
+    remove: (tab, params) => nothing(call("links.remove", [tab, params])),
   }),
 
   settings: ObjectFreeze({
