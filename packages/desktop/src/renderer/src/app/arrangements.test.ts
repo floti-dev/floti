@@ -13,6 +13,7 @@ import {
   panelsOf,
   sessionRef,
   setAside,
+  tabsOf,
   type Arrangement,
   type PanelRef
 } from '@floti/core/types'
@@ -116,6 +117,19 @@ describe('the arrangements a window holds', () => {
     expect(there.shown).toBe('session:2')
     expect(idsOf(there.all.get('session:1')?.arrangement)).toContain('artifact:ab')
     expect(focusedPanel(there.all.get('session:1')!.arrangement)).not.toEqual({ kind: 'artifact', artifact: 'ab' })
+  })
+
+  it("open a plugin's page for a session in the plugin's own panel, and not where the session reads", () => {
+    const page = (tab: string): PanelRef => ({ kind: 'plugin', plugin: 'notes', tab, params: {}, title: null })
+    const read = paneId(file('/work/b.ts'))
+    const readWith = (strip: boolean) => {
+      const window = ['one', 'two'].reduce((now, tab) => openFor(now, page(tab), [sessionRef(2)], undefined, undefined, strip), two)
+      const { arrangement } = window.all.get('session:2')!
+      expect(idsOf(arrangement)).toContain(paneId(page('two')))
+      return tabsOf(arrangement, read).map(paneId)
+    }
+    expect(readWith(true)).toEqual([read])
+    expect(readWith(false)).toEqual([read, paneId(page('two'))])
   })
 
   it('say whether what a session opens is seen at once: not from another arrangement, nor under a page', () => {

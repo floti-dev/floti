@@ -357,7 +357,8 @@ impl LinkBook {
 
 /// The lasting id of session `session`.
 fn thread_of(conn: &Connection, session: u64) -> Result<String, String> {
-    let none = || format!("There is no session {session}.");
+    // A plugin is told this, and never the session's number.
+    let none = || "The session is not there any more.".to_owned();
     let id = session_id(session).ok_or_else(none)?;
     conn.prepare_cached("SELECT thread FROM sessions WHERE id = ?1")
         .and_then(|mut select| {
@@ -374,6 +375,12 @@ fn family_of(conn: &Connection, session: u64) -> Result<Family, String> {
     family(conn, session)
         .map_err(unread)?
         .ok_or_else(|| format!("There is no session {session}."))
+}
+
+/// Whether any session has a link.
+fn has_links(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.prepare_cached("SELECT EXISTS (SELECT 1 FROM session_links)")?
+        .query_row([], |row| row.get(0))
 }
 
 /// The links of `family`, each page once, the latest linked first: those to
@@ -672,10 +679,16 @@ impl Followed for LinksOf {
             if topic.read_at == read_at {
                 return Ok(Vec::new());
             }
-            let links = match family(conn, topic.session).map_err(unread)? {
-                Some(family) => links_of(conn, &family, &tabs).map_err(unread)?,
-                // One that was deleted leaves the list as it was.
-                None => return Ok(Vec::new()),
+            // Every write to the database leads here, so while no session has
+            // a link none looks for the sessions below it.
+            let links = if has_links(conn).map_err(unread)? {
+                match family(conn, topic.session).map_err(unread)? {
+                    Some(family) => links_of(conn, &family, &tabs).map_err(unread)?,
+                    // One that was deleted leaves the list as it was.
+                    None => return Ok(Vec::new()),
+                }
+            } else {
+                Vec::new()
             };
             topic.read_at = read_at;
             links.into_iter().map(|(_, link)| link).collect()

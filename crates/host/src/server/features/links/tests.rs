@@ -170,6 +170,15 @@ fn a_follower_is_told_only_what_changed() {
     let events = world.book.look(&mut listing).unwrap();
     assert_eq!(events[0].gone, [entry("2").id()]);
     assert!(events[0].links.is_empty());
+
+    // The last link there is goes, and the first comes, as any other does.
+    world.book().remove(&entry("1")).unwrap();
+    let events = world.book.look(&mut listing).unwrap();
+    assert_eq!(events[0].gone, [entry("1").id()]);
+    assert!(world.book.look(&mut listing).unwrap().is_empty());
+    world.link(session, &entry("3"), "Water");
+    let events = world.book.look(&mut listing).unwrap();
+    assert_eq!(said(&events[0].links), ["Water"]);
 }
 
 #[test]
@@ -319,5 +328,6 @@ fn a_session_that_is_not_there_has_no_list() {
     let world = World::new();
     assert!(world.book.open(404, &Arc::default()).is_err());
     let refused = world.book().link(404, &entry("1"), "Rent", None, None, 5);
-    assert!(refused.is_err());
+    // Told to a plugin, which learns no session's number.
+    assert_eq!(refused.unwrap_err(), "The session is not there any more.");
 }

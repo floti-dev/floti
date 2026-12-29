@@ -1648,6 +1648,15 @@ export function App(): JSX.Element {
     });
   }, [commitHeld]);
 
+  /** Whether a plugin's page goes in the one panel its plugin has for its pages: this PC's plugins' only. */
+  const hasOwnPanel = useCallback(
+    (ref: PanelRef, host: string): boolean =>
+      ref.kind === "plugin" &&
+      host === LOCAL_HOST_KEY &&
+      plugins.get(ref.plugin)?.pageStrip === true,
+    [plugins],
+  );
+
   /**
    * Opens one of a plugin's tabs, or brings it forward: in the plugin's own
    * panel when it declares `pageStrip`, and where the session reads when it
@@ -1672,14 +1681,12 @@ export function App(): JSX.Element {
         host,
         keep: !asPreview,
         ...(maker === undefined ? {} : { maker }),
-        // One panel for its pages is this PC's plugins' only.
-        strip:
-          host === LOCAL_HOST_KEY && plugins.get(plugin)?.pageStrip === true,
+        strip: hasOwnPanel(ref, host),
       });
       if (title !== null)
         commitHeld((current) => retitled(current, paneId(ref), title));
     },
-    [plugins, commitHeld, openPanelHere],
+    [hasOwnPanel, commitHeld, openPanelHere],
   );
 
   const openLinkedPage = useCallback<SessionPanelProps["onOpenLink"]>(
@@ -4052,7 +4059,7 @@ export function App(): JSX.Element {
     const opener: DesktopOpenWindow = {
       openBeside: (ref, host, session) => {
         if (ref.kind === "file") showItself(host, ref.path);
-        openFor(ref, sessionLine(host, session));
+        openFor(ref, sessionLine(host, session), hasOwnPanel(ref, host));
       },
       show: showAgentView,
       isOnShow: (host, session) => isOnShowFor(sessionLine(host, session)),
@@ -4089,6 +4096,7 @@ export function App(): JSX.Element {
     showHostOn,
     openSettings,
     openFor,
+    hasOwnPanel,
     isOnShowFor,
     sessionLine,
     showAgentView,

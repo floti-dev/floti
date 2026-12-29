@@ -470,14 +470,16 @@ export const isOnShowFor = (window: Arrangements, line: readonly SessionRef[], g
  * Opens a panel for the session that asked, in the arrangement it is in, on
  * show or not, with the keyboard left where it is. `line` is that session and
  * those it was started by, nearest first; where none of them is in an
- * arrangement yet, the last one's is held from now on, as `kept` has it.
+ * arrangement yet, the last one's is held from now on, as `kept` has it. With
+ * `strip`, a plugin's page goes in the one panel its plugin has for its pages.
  */
 export function openFor(
   window: Arrangements,
   ref: PanelRef,
   line: readonly SessionRef[],
   kept?: Arrangement,
-  groups: GroupsKnown = NO_GROUPS
+  groups: GroupsKnown = NO_GROUPS,
+  strip = false
 ): Arrangements {
   const [maker] = line
   const root = line.at(-1)
@@ -491,7 +493,7 @@ export function openFor(
       ? { session: root, host, arrangement: kept ?? arrangementOf(root) }
       : { session: null, host, group, arrangement: window.all.has(key) ? EMPTY_ARRANGEMENT : groups.leftOf(host, group) }
   )
-  return changeAt(held, key, (now) => openPanel(now, ref, { maker, focus: false }))
+  return changeAt(held, key, (now) => openPanel(now, ref, { maker, focus: false, strip }))
 }
 
 /** Opens a web page beside page `from`, which opened it and stays, wherever that is. */
