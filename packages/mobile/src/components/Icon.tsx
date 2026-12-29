@@ -1,6 +1,6 @@
 import Svg, { Circle, Path } from 'react-native-svg'
 import { BACKEND_MARKS } from '../../../ui/src/components/backendMarks'
-import { FLOTI_MARK_PATH, FLOTI_MARK_VIEWBOX } from '../../../ui/src/components/flotiMark'
+import { flotiMarkAt } from '../../../ui/src/components/flotiMark'
 import { type Tone, useTheme } from '../theme'
 import { DOTS, GLYPHS, type IconName } from './glyphs'
 
@@ -48,11 +48,12 @@ export function BackendMark({ backend, size = 16, tone }: MarkProps & { backend:
   )
 }
 
-/** Floti's own mark, the longship. */
+/** Floti's own mark, the longship, in the cut for its size. */
 export function FlotiMark({ size, tone = 'fg' }: MarkProps & { size: number }) {
+  const { viewBox, path } = flotiMarkAt(size)
   return (
-    <Svg width={size} height={size} viewBox={FLOTI_MARK_VIEWBOX} fill={useTheme().tones[tone]}>
-      <Path d={FLOTI_MARK_PATH} />
+    <Svg width={size} height={size} viewBox={viewBox} fill={useTheme().tones[tone]}>
+      <Path d={path} />
     </Svg>
   )
 }
