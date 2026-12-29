@@ -202,6 +202,7 @@ it('lists what else is open with no session after the terminals', () => {
     ['agent', 's1', 'cove-web', true],
     ['panel', 'notes.md', 'app', false]
   ])
+  expect(rows[1]?.hint).toBe('notes.md\napp')
 })
 
 it('says of a terminal that it is one where a session has its name', () => {

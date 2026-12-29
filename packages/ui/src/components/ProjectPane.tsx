@@ -801,7 +801,7 @@ function StartButton({
         data-start-backend={first?.id}
         className={cn(part, choosing && 'rounded-r-none')}
       >
-        {first === undefined ? <TerminalIcon width={16} height={16} /> : <BackendIcon backend={first.id} width={16} height={16} />}
+        {first === undefined ? <TerminalIcon width={16} height={16} /> : <BackendIcon backend={first.id} asText width={16} height={16} />}
         {launching ? 'Starting…' : first === undefined ? 'Start session here' : `Start ${first.name} here`}
       </button>
       {choosing && (

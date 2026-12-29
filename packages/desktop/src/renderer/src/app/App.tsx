@@ -168,6 +168,7 @@ import {
   GroupBar,
   GroupEmpty,
   SessionsSidebar,
+  type DraggedSession,
   type SessionsSidebarProps,
   type HostLineProps,
   type HostPhase,
@@ -457,6 +458,7 @@ import {
   type HostSessions,
   type LoosePanel,
 } from "./sidebar/sessionRows";
+import { canJoinGroup } from "./sidebar/joinsGroup";
 import { rowMenu } from "./sidebar/rowMenu";
 import { rootOfFile, type HostFacts } from "./groups/listed";
 import {
@@ -1819,6 +1821,8 @@ export function App(): JSX.Element {
   const { note: noteForPicker, end: endPicker } =
     useKeyboardReturn(keyboardToPanel);
   const switcherKeyboard = useKeyboardReturn(keyboardToPanel);
+  /** A row takes the keyboard as it is pressed, before it is known to be dragged. */
+  const rowDragKeyboard = useKeyboardReturn(keyboardToPanel);
   const openHistory = useCallback(() => {
     setHistorySeed("");
     noteForHistory();
@@ -5026,9 +5030,7 @@ export function App(): JSX.Element {
     ...(host === LOCAL_HOST_KEY ? {} : { host }),
   });
   /** The row being dragged from the sidebar. */
-  const [carried, setCarried] = useState<{ host: string; id: string } | null>(
-    null,
-  );
+  const [carried, setCarried] = useState<DraggedSession | null>(null);
   /** Whether a row's panel has a place beside another: on show are panels of its own computer, and it is not among them. */
   const canPlaceRow = (host: string, id: string): boolean => {
     if (page !== null || arrangements.host !== host) return false;
@@ -6360,6 +6362,29 @@ change(closePage)
     if (record !== undefined)
       groups.takeOut(host, group, sessionRef(record.id, host));
   };
+  /** Whether the dragged row's session can be put in this group. */
+  const groupTakesCarried = (host: string, id: string): boolean => {
+    if (carried === null) return false;
+    const isCarried = (row: { host: string; id: string }): boolean =>
+      row.host === carried.host && row.id === carried.id;
+    const row = sidebarRows.find(isCarried);
+    const group = groupRows.find((each) => each.host === host && each.id === id);
+    if (row === undefined || group === undefined) return false;
+    const { sessions, arrangement } = groups.inside(host, id);
+    return canJoinGroup(
+      { ...row, record: recordOfRow(row.host, row.id) },
+      group,
+      sessions.includes(row.id) || holdsPanel(arrangement, row.id),
+    );
+  };
+  /** Puts the dragged row's session in this group, out of the one its row stands under. */
+  const putCarriedIn = (host: string, group: string): void => {
+    if (carried === null || !groupTakesCarried(host, group)) return;
+    rowDragKeyboard.end(true);
+    const record = recordOfRow(host, carried.id);
+    if (record !== undefined)
+      void groups.putIn(host, group, sessionRef(record.id, host), carried.group);
+  };
   /** What a right-click on a row of the sidebar offers. */
   const rowEntries = (
     host: string,
@@ -7360,6 +7385,7 @@ change(closePage)
     <>
       <div
         className={cn("flex h-full", sidebarView !== "sessions" && "hidden")}
+        onPointerDownCapture={rowDragKeyboard.note}
       >
         <Sidebar
           title="Sessions"
@@ -7403,6 +7429,8 @@ change(closePage)
             }}
             sessions={inNoGroup(sidebarRows, groupRows)}
             onTakeOut={takeOutRow}
+            takesDragged={groupTakesCarried}
+            onDropIn={putCarriedIn}
             onOpen={openRow}
             onOpenBeside={(host, id, panel) => {
               const record = recordOfRow(host, id);

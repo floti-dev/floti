@@ -34,6 +34,15 @@ describe('applyTheme', () => {
     expect(root.style.getPropertyValue('--floti-canvas')).toBe('#dbdde3')
   })
 
+  it('paints the programs’ colours as the theme on screen has them', () => {
+    const root = document.documentElement
+    applyTheme(stateOf('floti-black'))
+    expect(root.style.getPropertyValue('--floti-mark-claude-code')).toBe('#d97757')
+    const own = stateOf('floti-black')
+    applyTheme({ ...own, applied: { ...own.applied, tokens: { ...own.applied.tokens, bg: '#d97757', fg: '#000000' } } })
+    expect(root.style.getPropertyValue('--floti-mark-claude-code')).not.toBe('#d97757')
+  })
+
   it('grounds a terminal on a dark theme, and leaves it the stylesheet’s own ground on a light one', () => {
     const root = document.documentElement
     applyTheme(stateOf('floti-black'))

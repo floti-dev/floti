@@ -182,6 +182,8 @@ export function createKeptArrangements(bridge: Pick<DesktopBridge, 'invoke'>): K
       }),
     save: (window, ownerOf, known = () => true) => {
       const held = [...window.all].filter(([, one]) => known(one)).sort(([a], [b]) => Number(a === window.shown) - Number(b === window.shown))
+      /** One behind it is written later than it was, so it is written again. */
+      let isBehindWritten = false
       for (const [key, one] of held) {
         const { host, arrangement } = one
         const owner = ownerOf(one)
@@ -197,7 +199,8 @@ export function createKeptArrangements(bridge: Pick<DesktopBridge, 'invoke'>): K
         }
         const layout = toSavedArrangement(arrangement)
         const json = JSON.stringify(layout)
-        if (written.get(name) === json && (key !== window.shown || lastShown === key)) continue
+        if (written.get(name) === json && (key !== window.shown || (lastShown === key && !isBehindWritten))) continue
+        if (key !== window.shown) isBehindWritten = true
         written.set(name, json)
         bridge.invoke('ownArrangements:write', { host, owner, layout }).catch(warn)
       }

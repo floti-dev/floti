@@ -802,6 +802,10 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   Where two devices make one of the same sessions at once, both keep the first
   the host lists, and each removes only what it made. A child is a panel like
   any other and makes none.
+- A session dropped on a group in the sidebar is added at the host first, and the
+  window follows its list as for one another device adds; only then does it leave
+  the group it came from, and a refusal of that takes it out of the new one again
+  (`putIn` in `app/groups/useGroups.ts`).
 - A session's own arrangement stands behind its groups. Every change of the
   window goes through `inStep` (`app/groups/together.ts`): a panel a session has
   of its own that its group does not comes into the group, minimized, and one

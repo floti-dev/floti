@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { arrangementOf, closePanel, fromSavedArrangement, openPanel, paneId, panelsOf, sessionRef, toSavedArrangement } from '@floti/core/types'
-import { NO_ARRANGEMENTS, openHere, showSession, type Arrangements } from './arrangements'
+import { changeAt, NO_ARRANGEMENTS, openHere, showSession, type Arrangements } from './arrangements'
 import { bridge } from './bridge.testkit'
 import { createKeptArrangements, ownerName } from './keptArrangements'
 
@@ -55,6 +55,15 @@ describe('the arrangements kept on this device', () => {
     expect(written()).toHaveLength(2)
     kept.save(showSession(both, sessionRef(1)), names)
     expect(written().slice(2)).toEqual(['c1'])
+  })
+
+  it('leave the one on show the one used last, as one behind it changes', () => {
+    const kept = createKeptArrangements(bridge)
+    const names = ownerOf({ 1: 'c1', 2: 'c2' })
+    const both = showSession(showSession(NO_ARRANGEMENTS, sessionRef(1)), sessionRef(2))
+    kept.save(both, names)
+    kept.save(changeAt(both, paneId(sessionRef(1)), (now) => openPanel(now, FILE, { keep: true })), names)
+    expect(written().slice(2)).toEqual(['c1', 'c2'])
   })
 
   it('move to a session’s conversation once it has one', () => {

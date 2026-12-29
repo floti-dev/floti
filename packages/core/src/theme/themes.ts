@@ -680,13 +680,23 @@ export function fitWords(tokens: ThemeTokens): ThemeTokens {
 
 /**
  * A colour that is not the theme's, such as a program's own mark, moved toward
- * `fg` until it holds **3:1** on the canvas and on an island.
+ * `fg` until it holds **3:1** on the canvas, `bg` and `surface`.
  */
 export function fitMark(tokens: ThemeTokens, color: string): string {
   const mark = parseColor(color)
   if (mark === null) return tokens.fg
-  return formatColor(reach(mark, colorOf(tokens, 'fg'), [colorOf(tokens, 'bg'), colorOf(tokens, 'surface')], 3, 0))
+  return formatColor(reach(mark, colorOf(tokens, 'fg'), [parseColor(canvasOf(tokens))!, colorOf(tokens, 'bg'), colorOf(tokens, 'surface')], 3, 0))
 }
+
+/** The agent programs' own colours, by backend id. One whose mark is black or white is not here, and takes `fg`. */
+const PROGRAM_COLORS = [
+  ['claude-code', '#d97757'],
+  ['antigravity', '#7ea6e8']
+] as const
+
+/** Each program's own colour as a theme draws its mark (`fitMark`), by backend id. One that is not here takes `fg`. */
+export const programMarks = (tokens: ThemeTokens): ReadonlyMap<string, string> =>
+  new Map(PROGRAM_COLORS.map(([backend, color]) => [backend, fitMark(tokens, color)]))
 
 /** What a terminal is drawn with where its ground is the theme's. */
 export interface TerminalLook {

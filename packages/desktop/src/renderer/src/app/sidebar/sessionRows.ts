@@ -183,7 +183,7 @@ const looseRow = ({ host, computer, away }: HostSessions, { id, subject, project
   backend: null,
   state: null,
   note: '',
-  hint: [subject.name, ...subject.facts].join(' · '),
+  hint: [subject.name, ...subject.facts].join('\n'),
   outside: false,
   ended: false,
   away,

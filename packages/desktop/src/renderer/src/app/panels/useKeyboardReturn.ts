@@ -11,7 +11,7 @@ export interface KeyboardReturn {
 const FIELD = 'input, textarea, select, [contenteditable="true"]'
 
 /**
- * Gives the keyboard back to what had it before a dialog, or to the panel in
+ * Gives the keyboard back to what had it before a dialog or a drag, or to the panel in
  * focus when that is gone. A web page that has the keyboard leaves it on its
  * panel in the document, so in a panel anything but a field gives it to what
  * the panel shows.

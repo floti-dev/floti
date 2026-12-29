@@ -40,7 +40,7 @@ export interface DropTargetProps {
   does: 'open' | 'move'
   /** There is nothing here yet, so it takes the whole place and not a side of it. */
   empty?: boolean | undefined
-  /** What a drop does in a place that is no panel's, instead of where it lands: its words alone, on one line. */
+  /** What a drop does in a place that is no panel's, instead of where it lands: its words alone, on one line, cut where they are too long. */
   says?: string | undefined
   /** Whether a drop at an edge would change anything. One the panel is too small to share is refused already. */
   allows?: ((edge: PaneEdge) => boolean) | undefined
@@ -115,7 +115,7 @@ export function DropTarget({ active, does, empty = false, says, allows = () => t
             {shown !== 'tab' && says === undefined && (
               <SplitIcon width={28} height={28} strokeWidth={1.1} className={cn('shrink-0', (shown === 'top' || shown === 'bottom') && 'rotate-90')} />
             )}
-            {says ?? WORDS[does][shown]}
+            {says === undefined ? WORDS[does][shown] : <span className="min-w-0 truncate px-2">{says}</span>}
           </div>
         )}
       </div>
