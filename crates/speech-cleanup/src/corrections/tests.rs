@@ -42,6 +42,8 @@ fn cues_are_found_with_what_belongs_to_them() {
         ("Sorry, I was late.", ""),
         ("I'm sorry about it.", ""),
         ("I would rather wait for it.", ""),
+        ("Take the small one or rather all of them.", ""),
+        ("Take the small one, or rather all of them.", "or rather"),
         ("Scratch that.", ""),
         ("", ""),
     ] {
@@ -89,6 +91,11 @@ fn an_edit_the_model_did_not_mean_is_not_made() {
             "I think they close every day, or rather for every lunch, so go early.",
             "For every lunch, so go early.",
         ),
+        (
+            "Take the cups out of the box, scratch that, the first two cups, and wash them.",
+            "The first two cups, and wash them.",
+        ),
+        ("Cut the board to 90, scratch that, 80.", "80."),
     ] {
         let (text, asked) = settled(said, &[answer]);
         assert_eq!(asked.len(), 1, "{said}");
@@ -182,4 +189,65 @@ fn words_that_were_taken_back_may_not_return() {
     let (said, settled) = ("at 415, scratch that, 445", "at 445");
     assert!(brought_back(said, settled, "at 4:15"));
     assert!(!brought_back(said, settled, "At 4:45."));
+}
+
+#[test]
+fn an_edit_of_another_kind_is_not_made() {
+    for (said, answer) in [
+        (
+            "Wake them in ten minutes, make that twenty.",
+            "Wake them in twenty.",
+        ),
+        (
+            "Set the first to 200, no, 300, and the other to 100, scratch that, 150.",
+            "Set the first to 150.",
+        ),
+        (
+            "Make them lighter in the garage, or rather in the yard, and wait.",
+            "Make them in the yard, and wait.",
+        ),
+        (
+            "Write the letter in German, actually no, English is fine.",
+            "English is fine.",
+        ),
+    ] {
+        let before = said.matches(", no,").count() * usize::from(answer.ends_with("150."));
+        let answers: Vec<&str> = std::iter::repeat_n("none", before)
+            .chain([answer])
+            .collect();
+        assert_eq!(settled(said, &answers).0, said, "{answer}");
+    }
+}
+
+#[test]
+fn an_edit_of_the_same_kind_is_made() {
+    for (said, answer) in [
+        (
+            "Wake them in ten minutes, make that twenty minutes.",
+            "Wake them in twenty minutes.",
+        ),
+        (
+            "Wake them at ten, no, twelve, please.",
+            "Wake them at twelve, please.",
+        ),
+        (
+            "Get a chair for the hall, make that two chairs.",
+            "Get two chairs for the hall.",
+        ),
+        (
+            "Look in the yard, or rather behind the house.",
+            "Look behind the house.",
+        ),
+        ("Anna, no, Marie has the key.", "Marie has the key."),
+        (
+            "Take my old bike, scratch that, the new one.",
+            "Take the new one.",
+        ),
+        (
+            "Close the door and go home, scratch that, call me instead.",
+            "Call me instead.",
+        ),
+    ] {
+        assert_eq!(settled(said, &[answer]).0, answer, "{said}");
+    }
 }

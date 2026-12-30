@@ -167,7 +167,7 @@ fn number(words: &[&str]) -> Option<String> {
                 }
                 None => value,
             });
-            room = if (20..100).contains(&value) && value % 10 == 0 {
+            room = if (20..100).contains(&value) && value.is_multiple_of(10) {
                 10
             } else {
                 0

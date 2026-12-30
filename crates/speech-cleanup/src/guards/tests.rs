@@ -39,7 +39,7 @@ fn rewording_is_fine() {
         ),
     ];
     for (said, written) in REWRITTEN.iter().chain(&more) {
-        assert_eq!(fault(said, written), None, "{said}");
+        assert_eq!(fault(said, written, &[]), None, "{said}");
     }
 }
 
@@ -110,7 +110,7 @@ fn something_else_is_a_fault() {
         ("Open it and wait.", "", "nothing written"),
         ("Open it and wait.", " ... ", "nothing written"),
     ] {
-        assert_eq!(fault(said, written), Some(why), "{said}");
+        assert_eq!(fault(said, written, &[]), Some(why), "{said}");
     }
 }
 
@@ -128,4 +128,44 @@ fn signs_nobody_dictates_are_plain() {
         plain("\u{201c}Yes\u{201d}\u{2026} \u{2014}"),
         "\"Yes\"... \u{2014}"
     );
+}
+
+#[test]
+fn a_heard_word_may_become_the_own_word_and_no_other() {
+    let heard = [("floaty".to_owned(), "floti".to_owned())];
+    let fault = |said, written| fault(said, written, &heard);
+    for (said, written, why) in [
+        (
+            "Restart floaty and look again.",
+            "Restart Floti and look again.",
+            None,
+        ),
+        (
+            "The dress is light and floaty.",
+            "The dress is light and floaty.",
+            None,
+        ),
+        (
+            "Open floaty and buy a floaty.",
+            "Open Floti and buy a floaty.",
+            None,
+        ),
+        (
+            "Restart the app and look again.",
+            "Restart Floti and look again.",
+            Some("a name added"),
+        ),
+        (
+            "Restart floaty and look again.",
+            "Restart Floti and look at Floti.",
+            Some("a name added"),
+        ),
+        (
+            "Restart floaty and look again.",
+            "Restart Codex and look again.",
+            Some("a name added"),
+        ),
+    ] {
+        assert_eq!(fault(said, written), why, "{said}");
+    }
 }

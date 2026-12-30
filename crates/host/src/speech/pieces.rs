@@ -1,5 +1,6 @@
-//! What voice typing downloads: the engine, a program for each kind of
-//! computer, and the model's files, which are the same on all of them.
+//! What voice typing and the cleanup download, each for itself: an engine, a
+//! program for each kind of computer, and the model's files, which are the same
+//! on all of them.
 
 use url::Url;
 
@@ -29,12 +30,22 @@ pub enum SpeechFrom {
 }
 
 impl SpeechFrom {
-    /// The pieces this computer needs, or `None` where voice typing does not
-    /// run on it.
+    /// The pieces voice typing needs on this computer, or `None` where it does
+    /// not run on it.
     pub fn pieces(&self) -> Option<Vec<Piece>> {
+        self.of(ENGINES, MODEL)
+    }
+
+    /// The same for the cleanup.
+    pub fn cleanup_pieces(&self) -> Option<Vec<Piece>> {
+        self.of(CLEANUP_ENGINES, CLEANUP_MODEL)
+    }
+
+    fn of(&self, engines: &[Published], model: &[Published]) -> Option<Vec<Piece>> {
+        let (os, arch) = (std::env::consts::OS, std::env::consts::ARCH);
         match self {
             Self::Nowhere => None,
-            Self::Published => published(ENGINES, std::env::consts::OS, std::env::consts::ARCH),
+            Self::Published => published(engines, model, os, arch),
             Self::Pieces(pieces) => Some(pieces.clone()),
         }
     }
@@ -154,10 +165,34 @@ const MODEL: &[Published] = &[
     ),
 ];
 
-fn published(engines: &[Published], os: &str, arch: &str) -> Option<Vec<Piece>> {
+/// The program that runs the language model, for each kind of computer it is
+/// built for, from a GitHub release of its own. A computer with none here has no
+/// cleanup.
+const CLEANUP_ENGINES: &[Published] = &[];
+
+/// Gemma 4 E2B by Google, Apache-2.0, as llama.cpp's authors publish it.
+const CLEANUP_MODEL: &[Published] = &[Published {
+    name: "gemma-4-E2B-it-Q4_0.gguf",
+    target: None,
+    url: concat!(
+        "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF",
+        "/resolve/2a8538c2e2d4687953a86c422c7c623cfd022880/",
+        "gemma-4-E2B-it-Q4_0.gguf"
+    ),
+    bytes: 2_841_481_184,
+    sha256: "8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52",
+    program: false,
+}];
+
+fn published(
+    engines: &[Published],
+    model: &[Published],
+    os: &str,
+    arch: &str,
+) -> Option<Vec<Piece>> {
     let pieces: Vec<Piece> = engines
         .iter()
-        .chain(MODEL)
+        .chain(model)
         .filter(|piece| piece.target.is_none_or(|target| target == (os, arch)))
         .map(|piece| Piece {
             name: piece.name.to_owned(),
@@ -188,14 +223,14 @@ mod tests {
 
     #[test]
     fn a_computer_gets_its_own_engine_and_the_model() {
-        let pieces = published(&[ENGINE], "windows", "x86_64").unwrap();
+        let pieces = published(&[ENGINE], MODEL, "windows", "x86_64").unwrap();
         assert_eq!(pieces[0].name, "engine.exe");
         assert_eq!(pieces.len(), 1 + MODEL.len());
     }
 
     #[test]
     fn a_computer_with_no_engine_downloads_no_model() {
-        assert!(published(&[ENGINE], "windows", "aarch64").is_none());
+        assert!(published(&[ENGINE], MODEL, "windows", "aarch64").is_none());
         assert!(SpeechFrom::Nowhere.pieces().is_none());
     }
 
@@ -208,18 +243,21 @@ mod tests {
             ("linux", "x86_64"),
             ("linux", "aarch64"),
         ] {
-            let pieces = published(ENGINES, os, arch).unwrap();
+            let pieces = published(ENGINES, MODEL, os, arch).unwrap();
             let programs: Vec<_> = pieces.iter().filter(|piece| piece.program).collect();
             assert_eq!(programs.len(), 1, "{os} {arch}");
             assert_eq!(programs[0].name.ends_with(".exe"), os == "windows");
         }
-        assert!(published(ENGINES, "macos", "x86_64").is_none());
+        assert!(published(ENGINES, MODEL, "macos", "x86_64").is_none());
     }
 
     #[test]
     fn every_published_piece_is_whole() {
         let mut named = BTreeSet::new();
-        for piece in ENGINES.iter().chain(MODEL) {
+        for piece in [ENGINES, MODEL, CLEANUP_ENGINES, CLEANUP_MODEL]
+            .into_iter()
+            .flatten()
+        {
             assert!(piece.url.starts_with("https://"), "{}", piece.name);
             assert_eq!(piece.sha256.len(), 64, "{}", piece.name);
             let hex = |c: char| c.is_ascii_digit() || ('a'..='f').contains(&c);
