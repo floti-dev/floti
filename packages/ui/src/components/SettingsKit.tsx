@@ -48,6 +48,7 @@ export function SettingsPage({
       {...rest}
       title={title ?? label}
       hint={hint}
+      close={hosted}
       above={
         parent !== null &&
         onOpen !== undefined && (
@@ -81,6 +82,7 @@ export function SettingsSheet({
   hint,
   above,
   aside,
+  close = false,
   children,
   ...rest
 }: {
@@ -88,13 +90,15 @@ export function SettingsSheet({
   hint?: ReactNode | undefined
   above?: ReactNode | undefined
   aside?: ReactNode | undefined
+  /** Its rows start nearer its title: a page of many. */
+  close?: boolean | undefined
   children: ReactNode
 } & Record<`data-${string}`, unknown>): JSX.Element {
   return (
     <div data-settings-pane {...rest} className="h-full overflow-y-auto">
-      <div className="w-full max-w-[776px] px-7 pt-[17px] pb-7">
+      <div className="w-full max-w-[776px] px-7 pt-[17px] pb-4">
         {above}
-        <div data-settings-head className="mb-3 flex min-h-8 flex-wrap items-center gap-x-4 gap-y-2">
+        <div data-settings-head className={cn('flex min-h-8 flex-wrap items-center gap-x-4 gap-y-2', close ? 'mb-2' : 'mb-3')}>
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-page text-fg">{title}</h2>
             {hint !== undefined && <p className="mt-1 text-secondary text-fg-muted">{hint}</p>}
@@ -137,6 +141,7 @@ export function Group({
   hint,
   aside,
   untitled = false,
+  close = false,
   children
 }: {
   name: string
@@ -147,13 +152,15 @@ export function Group({
   /** At the heading's right: the group's one action, or a note on all of it. */
   aside?: ReactNode | undefined
   untitled?: boolean | undefined
+  /** Its rows are nearer each other: a run of small numbers. */
+  close?: boolean | undefined
   children?: ReactNode
 }): JSX.Element {
   const headingId = useId()
   return (
-    <section data-settings-group={name} {...(untitled ? { 'aria-label': title } : { 'aria-labelledby': headingId })}>
+    <section data-settings-group={name} data-settings-close={close ? '' : undefined} {...(untitled ? { 'aria-label': title } : { 'aria-labelledby': headingId })}>
       {/* Between two groups, never under the page's own title. */}
-      <div aria-hidden className="island-rule my-[11px] [[data-settings-head]+section>&]:hidden" />
+      <div aria-hidden className="island-rule my-[10px] [[data-settings-head]+section>&]:hidden [[data-settings-host-away]+section>&]:hidden" />
       {!untitled && (
         <header className="flex min-h-7 flex-wrap items-center justify-between gap-x-4">
           <h3 id={headingId} className="text-heading text-fg">
@@ -182,7 +189,7 @@ export function Row({
   const Icon = result?.icon
   const named = typeof label === 'string' ? <Marked text={label} /> : label
   return (
-    <div className="flex min-h-[38px] flex-wrap items-center justify-between gap-x-4 gap-y-1 py-[3px]">
+    <div className="flex min-h-[38px] flex-wrap items-center justify-between gap-x-4 gap-y-1 py-[5px] @[640px]:py-px [[data-settings-close]_&]:min-h-[34px]">
       <div className="flex min-w-[180px] flex-1 items-center gap-2.5">
         {Icon !== undefined && <Icon width={15} height={15} className="shrink-0 text-fg-muted" />}
         <div className="min-w-0 flex-1">
@@ -196,7 +203,7 @@ export function Row({
           {hint !== undefined && <p className="text-secondary text-fg-muted">{typeof hint === 'string' ? <Marked text={hint} /> : hint}</p>}
         </div>
       </div>
-      {children !== undefined && <div className="flex min-w-0 items-center justify-end gap-2">{children}</div>}
+      {children !== undefined && <div className={cn('flex min-w-0 items-center justify-end gap-2', result !== null && 'pl-[25px] @[640px]:pl-0')}>{children}</div>}
     </div>
   )
 }
@@ -316,7 +323,7 @@ export function Verdict({
 /** A machine fact: a label and a mono value that can be selected. */
 export function Fact({ label, children }: { label: string; children: ReactNode }): JSX.Element {
   return (
-    <div className="grid min-h-[26px] grid-cols-[110px_minmax(0,1fr)] items-center">
+    <div className="grid min-h-[26px] grid-cols-[116px_minmax(0,1fr)] items-center">
       <dt className="text-body text-fg-muted">{label}</dt>
       <dd className="truncate font-mono text-code text-fg select-text">{children}</dd>
     </div>

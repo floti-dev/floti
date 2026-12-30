@@ -160,10 +160,10 @@ export function SettingsSections({ current, onSelect, speech = false, found }: S
                   : cn('hover:bg-fill-faint hover:text-fg active:bg-fill', found === undefined ? 'text-fg-muted' : found.has(id) ? 'text-fg' : 'text-off')
               )}
             >
-              <Icon width={14} height={14} className={cn('shrink-0', id !== lit && found === undefined && 'text-fg-subtle')} />
+              <Icon width={15} height={15} className={cn('shrink-0', id !== lit && found === undefined && 'text-fg-subtle')} />
               <span className="min-w-0 flex-1 truncate">{label}</span>
               {found?.has(id) === true && (
-                <span data-settings-section-found className="text-fg-muted tabular-nums">
+                <span data-settings-section-found className="-mr-1.5 -ml-1.5 shrink-0 text-fg-muted tabular-nums">
                   {found.get(id)}
                 </span>
               )}

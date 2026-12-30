@@ -120,7 +120,7 @@ export function SettingsSearch({ data, query, matches, selected, onSelect, listR
           <div ref={listRef}>
             {matches.map(({ section, rows }, at) => (
               <section key={section.id} data-settings-results-of={section.id} aria-labelledby={`${ids}-${section.id}`}>
-                {at > 0 && <div aria-hidden className="island-rule my-[11px]" />}
+                {at > 0 && <div aria-hidden className="island-rule my-[13px]" />}
                 <h3 id={`${ids}-${section.id}`} className="flex min-h-7 items-center text-heading text-fg">
                   <button type="button" title={`Open ${section.label}`} data-settings-results-open={section.id} onClick={() => onOpen(section.id)} className="hover:underline">
                     {section.label}
@@ -189,7 +189,7 @@ function Result({
         data-settings-result={row.id}
         data-selected={selected ? '' : undefined}
         onFocus={onSelect}
-        className={cn('-mx-2.5 rounded-raised px-2.5 transition-colors', selected ? 'bg-chosen' : 'hover:bg-fill-faint')}
+        className={cn('-mx-2.5 rounded-raised px-2.5 py-px transition-colors', selected ? 'bg-chosen' : 'hover:bg-fill-faint')}
       >
         {row.draw === undefined ? (
           <Row label={row.label}>{value === null ? <UnknownValue /> : value !== undefined && <span className="text-body text-fg-muted">{value}</span>}</Row>

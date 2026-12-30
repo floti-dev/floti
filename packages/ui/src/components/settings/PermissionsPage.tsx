@@ -21,9 +21,11 @@ export function PermissionsPage({ data }: { data: SettingsPaneProps }): JSX.Elem
   return (
     <HostedPage data={data} section="permissions">
       <Group name="permissions" title="Allow sessions to">
-        {PERMISSIONS_ROWS.map((row) => (
-          <Fragment key={row.id}>{draw(row.id)}</Fragment>
-        ))}
+        <div className="flex flex-col gap-1.5">
+          {PERMISSIONS_ROWS.map((row) => (
+            <Fragment key={row.id}>{draw(row.id)}</Fragment>
+          ))}
+        </div>
       </Group>
       <p className="mt-3 text-secondary text-fg-muted">A profile can stop its sessions from starting agents.</p>
     </HostedPage>

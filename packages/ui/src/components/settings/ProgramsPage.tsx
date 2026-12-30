@@ -116,7 +116,7 @@ export function ProgramsPage({ data }: { data: SettingsPaneProps }): JSX.Element
         )}
       </Group>
       {shown !== null && <ProgramDetails agent={shown} remote={host.remote} name={host.name} onCopy={data.onCopy} />}
-      <Group name="shell" title={labelOf('terminalShell')} untitled>
+      <Group name="shell" title={labelOf('terminalShell')} untitled close>
         {draw('terminalShell')}
       </Group>
     </HostedPage>

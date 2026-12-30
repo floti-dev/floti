@@ -56,15 +56,15 @@ export function AgentsPage({ data }: { data: SettingsPaneProps }): JSX.Element {
   const draw = drawerOf(AGENTS_ROWS, data)
   return (
     <HostedPage data={data} section="agents">
-      <Group name="agents" title="Agents" untitled>
+      <Group name="agents" title="Agents" untitled close>
         {draw('sessionAgents')}
       </Group>
-      <Group name="agent-limits" title="Limits at one time" aside="Sessions you start don’t count.">
+      <Group name="agent-limits" title="Limits at one time" close aside="Sessions you start don’t count.">
         {draw('agentSessionsPerHost')}
         {draw('agentChildrenPerParent')}
         {draw('agentCommandsPerParent')}
       </Group>
-      <Group name="agent-session-limits" title="Per session">
+      <Group name="agent-session-limits" title="Per session" close>
         {draw('agentStartsPerParent')}
         {draw('agentDepth')}
         {!isUnknown(data) && <Levels levels={data.agentLimits.agentDepth} />}

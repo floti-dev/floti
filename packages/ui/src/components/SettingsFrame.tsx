@@ -123,7 +123,7 @@ export function SettingsFrame({ data, children, onSelect, choice, onClose, onSea
       {onClose !== undefined ? (
         <header
           data-page-header
-          className="flex h-[calc(var(--floti-strip)+12px)] shrink-0 items-center gap-2.5 border-b border-border pr-2 pl-4 text-fg"
+          className="flex h-[calc(var(--floti-strip)+6px)] shrink-0 items-center gap-2.5 border-b border-border pr-2 pl-4 text-fg"
         >
           <span className="flex shrink-0 items-center gap-2.5 @[640px]:w-[197px]">
             <GearIcon width={17} height={17} />
@@ -132,7 +132,7 @@ export function SettingsFrame({ data, children, onSelect, choice, onClose, onSea
           {searchField}
           <span className="ml-auto" />
           <IconButton label="Close Settings" title="Close" size="sm" onClick={onClose}>
-            <CloseIcon width={14} height={14} />
+            <CloseIcon width={17} height={17} />
           </IconButton>
         </header>
       ) : (

@@ -1184,7 +1184,7 @@ screen. What agents read is written for them and is not held to this.
 
   A page has its title in `text-page`, then its groups, each with a
   `text-heading` and set apart by an `.island-rule`; a page that is one group has
-  no heading of its own. A setting is a row, 38 at least, with its
+  no heading of its own. A setting is a row, 38 at least (34 in a run of numbers), with its
   label and hint at the left and its control at the right, with no box and no
   line between rows. One that is on or off is a `Switch`. A page whose values a
   computer keeps has the host switch beside its title, while there is more than one
@@ -1193,7 +1193,7 @@ screen. What agents read is written for them and is not held to this.
   places) under one notice on `fill-faint` with a `danger` warning glyph and a link to
   Computers & phones - never defaults.
 
-  **Its search** is in its header, in line with the page, 30 high and at most 342 wide, with
+  **Its search** is in its header (6px taller than a strip), in line with the page, 30 high and at most 342 wide, with
   its shortcut or the count at its end; a panel has it over its pages. While something is
   typed the page is **Search results**: each setting that matches, under the name of its page, which opens
   it. A result is the row its page has, with its real control and its icon before it, what was typed underlined at
