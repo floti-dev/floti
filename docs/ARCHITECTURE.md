@@ -379,8 +379,9 @@ host up:
   for each host owns its connection and everything asked through it. The
   screens read its stores and never call the core.
 - A slow link carries one thing after another, so `channels.ts` asks in turn:
-  what the session list is made of, then what the page on show follows, then the
-  chats of the pages beside it, and last what the page on show does not use.
+  what the session list is made of and, right behind it, the chat on show; once
+  the list has come, what else the page on show follows, then the chats of the
+  pages beside it, and last what the page on show does not use.
 - A connection is slow while something still comes by it, and dead once it is
   silent. Every limit on one counts how long nothing has come (`heard.rs` in the
   core, `Link.quiet` in the runtime), with 90 s at most until the welcome.

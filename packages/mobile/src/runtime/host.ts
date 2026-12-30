@@ -185,6 +185,7 @@ export class OneHost implements HostRuntime {
         this.#limit()
         this.#list()
         this.#followSessions()
+        this.#channels.listing()
         this.#followTerminals()
         this.#followPanels()
         this.#followRoute()
