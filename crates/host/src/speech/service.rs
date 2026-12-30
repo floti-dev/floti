@@ -65,6 +65,11 @@ pub trait Uses: Send + Sync + 'static {
     /// Answers once every engine that was ended has exited.
     fn gone(&self) -> oneshot::Receiver<()>;
 
+    /// What keeps the engine from working at this moment, with the files here.
+    fn hindrance(&self) -> Option<&'static str> {
+        None
+    }
+
     /// Gets the engine going for the first time, with the files here and before
     /// anybody is told so. Blocks, until it is ended or is ready as it can be.
     fn prepare(&self, _stop: &Stop) {}
@@ -95,19 +100,20 @@ pub type Speech = Part<Talks>;
 
 /// What a part is made of.
 pub struct Made {
-    /// `None` where it does not run on this computer.
+    /// What it needs, or `None` where there is none for this kind of computer.
     pub pieces: Option<Vec<Piece>>,
+    /// Why this computer cannot run it though there are pieces for its kind.
+    /// Nothing is downloaded then, and what is there can be removed.
+    pub unfit: Option<&'static str>,
     /// Where they go.
     pub files: Files,
     pub networks: Networks,
     pub pauses: &'static [Duration],
-    /// Why it does not run on this computer, where there is more to say.
-    pub note: Option<String>,
     pub tell: Tell,
 }
 
 struct Inner<U> {
-    /// `None` where it does not run on this computer.
+    /// `None` where there is none for this kind of computer.
     pieces: Option<Vec<Piece>>,
     files: Files,
     uses: U,
@@ -165,9 +171,15 @@ impl<U: Uses> Reports<U> {
     }
 }
 
-/// What a loaded model of so many bytes takes, with room to work.
+/// What a loaded language model of so many bytes takes, with room to work.
 pub const fn takes(model: u64) -> u64 {
     model / 5 * 7
+}
+
+/// What a loaded speech model of so many bytes takes at most: 1.5 GB was
+/// measured for the published one.
+const fn speech_takes(model: u64) -> u64 {
+    model / 9 * 20
 }
 
 /// The network a host downloads from.
@@ -207,7 +219,7 @@ impl Speech {
             files: Files::new(data.join(SPEECH_FOLDER)),
             networks,
             pauses,
-            note: None,
+            unfit: None,
             tell,
         };
         Self::make(made, |reports| {
@@ -231,7 +243,7 @@ impl Speech {
         let model = model
             .filter(|piece| !piece.program)
             .map(|piece| piece.bytes);
-        let (all, loaded) = (takes(model.sum()), self.0.uses.loaded());
+        let (all, loaded) = (speech_takes(model.sum()), self.0.uses.loaded());
         move || {
             if loaded.load(Ordering::Relaxed) {
                 0
@@ -255,12 +267,12 @@ impl<U: Uses> Part<U> {
             files,
             networks,
             pauses,
-            note,
+            unfit,
             tell,
         } = made;
         let here = pieces.as_deref().map_or(0, |pieces| files.here(pieces));
         let whole = pieces.as_deref().is_some_and(|all| files.are_whole(all));
-        let standing = if pieces.is_some() {
+        let standing = if pieces.is_some() && unfit.is_none() {
             SpeechStanding::Off
         } else {
             SpeechStanding::Unavailable
@@ -278,7 +290,7 @@ impl<U: Uses> Part<U> {
                 working: false,
                 whole,
                 looked: false,
-                note,
+                note: unfit.map(str::to_owned),
                 stop: Arc::default(),
             }),
             changed: Condvar::new(),
@@ -304,9 +316,10 @@ impl<U: Uses> Part<U> {
 
     /// Why it cannot be turned on here, if it cannot.
     pub fn available(&self) -> Result<(), String> {
-        match self.0.pieces {
-            Some(_) => Ok(()),
-            None => Err(unavailable::<U>(&lock(&self.0.now))),
+        let now = lock(&self.0.now);
+        match now.standing {
+            SpeechStanding::Unavailable => Err(unavailable::<U>(&now)),
+            _ => Ok(()),
         }
     }
 
@@ -360,9 +373,14 @@ impl<U: Uses> Drop for Part<U> {
 
 impl<U: Uses> Inner<U> {
     fn state(&self, now: &Now) -> SpeechPart {
+        // Nothing is to be downloaded where it cannot run.
+        let pieces = match now.standing {
+            SpeechStanding::Unavailable => None,
+            _ => self.pieces.as_deref(),
+        };
         SpeechPart {
             standing: now.standing.clone(),
-            bytes: self.pieces.iter().flatten().map(|piece| piece.bytes).sum(),
+            bytes: pieces.into_iter().flatten().map(|piece| piece.bytes).sum(),
             here: now.here,
             note: now.note.clone(),
         }
@@ -393,7 +411,7 @@ impl<U: Uses> Inner<U> {
 
     fn turn(self: &Arc<Self>, on: bool) {
         let mut now = lock(&self.now);
-        if now.on == on || self.pieces.is_none() {
+        if now.on == on || now.standing == SpeechStanding::Unavailable {
             return;
         }
         now.on = on;
@@ -407,6 +425,7 @@ impl<U: Uses> Inner<U> {
             self.told(&now);
         } else if now.whole && !now.working {
             now.standing = SpeechStanding::Ready;
+            now.note = self.uses.hindrance().map(str::to_owned);
             self.told(&now);
         } else {
             self.download_in_its_own_time(&mut now, false);

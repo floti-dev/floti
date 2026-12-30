@@ -2008,6 +2008,7 @@ its version in `crates/cleanup-engine/Cargo.toml`.
   and needs CMake and libclang. Only the crate's `model` feature needs them.
 - It is built for processors with AVX2 on x64 and with the dot product on Arm,
   and does not run on another. The host looks first.
+- The host offers it only on a computer with 10 GB of memory or more.
 - The workflow tries each program with the real model on the texts of
   `crates/speech-cleanup/texts`.
 

@@ -69,6 +69,17 @@ impl Engines for Stage {
     }
 }
 
+/// The one file the tests download.
+fn engine_piece() -> Piece {
+    Piece {
+        name: "engine".into(),
+        url: Url::parse("https://example.com/engine").unwrap(),
+        bytes: ENGINE.len() as u64,
+        sha256: hex_digest(ENGINE),
+        program: true,
+    }
+}
+
 struct World {
     engines: mpsc::Receiver<Played>,
     speech: Speech,
@@ -90,15 +101,8 @@ impl World {
         let asked = Arc::new(AtomicU32::new(0));
         let asking = Arc::clone(&asked);
         let (started, engines) = mpsc::channel();
-        let pieces = vec![Piece {
-            name: "engine".into(),
-            url: Url::parse("https://example.com/engine").unwrap(),
-            bytes: ENGINE.len() as u64,
-            sha256: hex_digest(ENGINE),
-            program: true,
-        }];
         let speech = Speech::with(
-            Some(pieces),
+            Some(vec![engine_piece()]),
             &dirs.data,
             Box::new(move |state| {
                 let _ = tell.send(state.clone());
@@ -234,6 +238,50 @@ async fn turned_off_a_download_stops_and_what_came_can_be_deleted() {
     world.told(|part| part.standing == SpeechStanding::Off && part.here == 0);
     let left = std::fs::read_dir(world.dirs.data.join(SPEECH_FOLDER)).unwrap();
     assert_eq!(left.count(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn where_it_cannot_run_nothing_is_downloaded_and_what_is_there_can_be_deleted() {
+    const WHY: &str = "This computer is too small.";
+    // Downloaded before the computer counted as too small.
+    let (world, turn) = World::ready();
+    turn(false);
+    let World { speech, dirs, .. } = world;
+    drop(speech);
+    let (tell, told) = mpsc::channel();
+    let folder = dirs.data.join(SPEECH_FOLDER);
+    let made = Made {
+        pieces: Some(vec![engine_piece()]),
+        unfit: Some(WHY),
+        files: Files::new(folder.clone()),
+        networks: Box::new(|| unreachable!("nothing is downloaded")),
+        pauses: &[],
+        tell: Box::new(move |state| tell.send(state.clone()).unwrap()),
+    };
+    let stage = Arc::new(Stage(Mutex::new(mpsc::channel().0)));
+    let speech = Speech::make(made, |_| Talks::new(stage, Box::new(|| {})));
+    let part = speech.state();
+    assert_eq!(part.standing, SpeechStanding::Unavailable);
+    assert_eq!((part.bytes, part.here), (0, ENGINE.len() as u64));
+    assert_eq!(part.note.as_deref(), Some(WHY));
+    assert_eq!(speech.available().unwrap_err(), WHY);
+    let turn = speech.follow();
+    turn(true);
+    speech.again();
+    turn(false);
+    assert_eq!(told.try_iter().count(), 0);
+
+    tokio::task::block_in_place(|| speech.remove()).unwrap();
+    let part = told.try_recv().expect("it is told");
+    assert_eq!(part.standing, SpeechStanding::Unavailable);
+    assert_eq!(part.here, 0);
+    assert_eq!(std::fs::read_dir(folder).unwrap().count(), 0);
+}
+
+#[test]
+fn the_speech_model_is_reckoned_at_what_was_measured() {
+    let published = speech_takes(671_607_391);
+    assert!((1_400_000_000..=1_500_000_000).contains(&published));
 }
 
 #[tokio::test(flavor = "multi_thread")]

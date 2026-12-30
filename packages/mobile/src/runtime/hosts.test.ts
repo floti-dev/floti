@@ -349,6 +349,35 @@ test('a connection by which something still comes is kept however long its list 
   expect(host.tried.get()).toMatchObject({ connected: false })
 })
 
+test('on a return the chat on show is asked for beside the list, and a session that is gone ends by the list as ever', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  await say(world.link, [record(1), record(2)])
+  host.show(1)
+  const told: unknown[] = []
+  host.subscribe('session:conversation', { hostSessionId: 1 }, {
+    snapshot: () => told.push('snapshot'),
+    event: () => {},
+    refused: () => told.push('refused')
+  })
+  await world.link.lose()
+  await world.clock.step(1_000)
+  const back = world.link
+  back.crashed = [record(1, CRASH)]
+  await back.succeed()
+  const chats = () => back.followed.filter(({ channel }) => channel === 'session:conversation')
+  expect(back.asked.map(({ channel }) => channel)).toEqual(['session:list'])
+  expect(chats()).toHaveLength(1)
+  chats()[0]?.subscriber.ended('There is no session 1.')
+  expect(host.sessions.get()).toMatchObject({ current: false, list: [{ id: 1 }, { id: 2 }] })
+  await say(back, [record(2)])
+  expect(host.sessions.get()).toMatchObject({ current: true, list: [{ id: 2 }], crashed: [{ id: 1 }] })
+  expect(chats()).toHaveLength(1)
+  expect(told).toEqual(['refused'])
+})
+
 test('the list is asked for before anything else and once, and again with each activity after the first, one at a time', async () => {
   const world = new World()
   saved(world)

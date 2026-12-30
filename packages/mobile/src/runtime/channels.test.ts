@@ -164,6 +164,42 @@ test('a link carries the list first, then the page on show, those beside it, and
   expect(topics(only)).toEqual([...beside, 'plugins:changed'])
 })
 
+test('the chat on show goes beside the list, once, and nothing else before the list has come', () => {
+  const channels = new Channels()
+  for (const session of [3, 4]) {
+    channels.follow(CHAT, { hostSessionId: session }, quiet)
+    channels.follow('session:tasks', { hostSessionId: session }, quiet)
+  }
+  channels.read('pterm:data', { id: 1 }, { opened: () => {}, data: () => {}, ended: () => {} })
+  channels.show(4)
+  const only = link()
+  channels.carryOver(only)
+  expect(topics(only)).toEqual([])
+  channels.listing()
+  expect(topics(only)).toEqual([`${CHAT} 4`])
+  only.followed[0]?.subscriber.snapshot({})
+  expect(topics(only)).toEqual([`${CHAT} 4`])
+  expect(only.streams).toEqual([])
+  channels.listed()
+  expect(topics(only)).toEqual([`${CHAT} 4`, 'session:tasks 4', `${CHAT} 3`, 'session:tasks 3'])
+  expect(only.streams).toHaveLength(1)
+})
+
+test('a chat that was refused before the list came is told so once and not asked for again', () => {
+  const channels = new Channels()
+  const { told, heard } = listener()
+  channels.follow(CHAT, { hostSessionId: 4 }, heard)
+  channels.show(4)
+  const only = link()
+  channels.carryOver(only)
+  channels.listing()
+  only.subscriber(CHAT).ended('There is no session 4.')
+  channels.listed()
+  carryOver(channels, link())
+  expect(topics(only)).toEqual([`${CHAT} 4`])
+  expect(told).toEqual([['refused', 'There is no session 4.']])
+})
+
 test('a page on show that is no session’s has all it may use before the chats of the pages beside it', () => {
   const channels = new Channels()
   for (const session of [3, 5]) channels.follow(CHAT, { hostSessionId: session }, quiet)

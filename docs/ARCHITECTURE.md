@@ -379,8 +379,9 @@ host up:
   for each host owns its connection and everything asked through it. The
   screens read its stores and never call the core.
 - A slow link carries one thing after another, so `channels.ts` asks in turn:
-  what the session list is made of, then what the page on show follows, then the
-  chats of the pages beside it, and last what the page on show does not use.
+  what the session list is made of and, right behind it, the chat on show; once
+  the list has come, what else the page on show follows, then the chats of the
+  pages beside it, and last what the page on show does not use.
 - A connection is slow while something still comes by it, and dead once it is
   silent. Every limit on one counts how long nothing has come (`heard.rs` in the
   core, `Link.quiet` in the runtime), with 90 s at most until the welcome.
@@ -651,8 +652,11 @@ own computer, over `speech:*` (`server/features/speech.rs`).
   its prompts for a minute, so that is done after the download, before the part
   is ready, and again when the user's own words change. It is not started
   where less memory is free than the model takes, with the speech model's share
-  while that is not loaded, or where that cannot be told, or on a processor it is not
-  built for (`cleanup/processor.rs`), and `SpeechPart.note` says so.
+  while that is not loaded, or where that cannot be told, and `SpeechPart.note`
+  says so, also as it is turned on. On a processor it is not built for
+  (`cleanup/processor.rs`), and on a computer with less than 10 GB of memory,
+  it is `unavailable`: nothing is downloaded, and files that are there go when
+  Speech dictation's are removed.
 - What to ask the model and which answers to believe is `crates/speech-cleanup`'s.
   Where a phrase such as "scratch that" is heard, the model says how the sentence
   ends up, and the edit that comes closest is made on the words that were said,
