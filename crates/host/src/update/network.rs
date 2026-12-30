@@ -15,7 +15,7 @@ use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use reqwest::header::{CONTENT_RANGE, RANGE};
-use reqwest::{Client, StatusCode, redirect};
+use reqwest::{Client, ClientBuilder, StatusCode, redirect};
 use tokio::sync::Notify;
 use url::{Host, Url};
 
@@ -177,6 +177,40 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// holding the check, and whatever waits on it, for good.
 pub const READ_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// How much of a body the server may send before it hears that it was taken,
+/// over HTTP/2. A connection carries at most this much in each round trip, and
+/// about half of it when the word comes late: hyper's own 2 MiB held a server
+/// 40 ms away to 32 MB/s, where the connection carries 75.
+///
+/// It is also the most that is held in memory of a body that comes faster than
+/// it is written, however long the body is. A client here has one download at a
+/// time, so its connection has the same window as the download.
+const WINDOW: u32 = 16 * 1024 * 1024;
+
+/// What every client here is made from.
+fn client_builder(connect: Duration, read: Duration) -> ClientBuilder {
+    // Every rustls client in the process uses ring; a provider installed
+    // already is kept.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let policy = redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 10 {
+            attempt.error("too many redirects")
+        } else if allowed_url(attempt.url()) {
+            attempt.follow()
+        } else {
+            attempt.error("a redirect to an address that is not https")
+        }
+    });
+    Client::builder()
+        .tls_backend_rustls()
+        .connect_timeout(connect)
+        .read_timeout(read)
+        .http2_initial_stream_window_size(WINDOW)
+        .http2_initial_connection_window_size(WINDOW)
+        .redirect(policy)
+        .user_agent(concat!("floti/", env!("FLOTI_VERSION")))
+}
+
 /// The network, over reqwest, on a runtime of its own.
 pub struct Https {
     runtime: tokio::runtime::Runtime,
@@ -193,31 +227,12 @@ impl Https {
     /// With `connect` to open a connection and `read` between two bytes of
     /// a response.
     pub fn with_timeouts(connect: Duration, read: Duration) -> Result<Self, String> {
-        // Every rustls client in the process uses ring; a provider installed
-        // already is kept.
-        let _ = rustls::crypto::ring::default_provider().install_default();
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(|err| format!("floti could not start its network runtime: {err}"))?;
-        let policy = || {
-            redirect::Policy::custom(|attempt| {
-                if attempt.previous().len() >= 10 {
-                    attempt.error("too many redirects")
-                } else if allowed_url(attempt.url()) {
-                    attempt.follow()
-                } else {
-                    attempt.error("a redirect to an address that is not https")
-                }
-            })
-        };
         let build = |loopback: bool| {
-            let builder = Client::builder()
-                .tls_backend_rustls()
-                .connect_timeout(connect)
-                .read_timeout(read)
-                .redirect(policy())
-                .user_agent(concat!("floti/", env!("FLOTI_VERSION")));
+            let builder = client_builder(connect, read);
             let builder = if loopback {
                 builder.no_proxy()
             } else {
@@ -334,11 +349,23 @@ impl Resume for Https {
         sink: &mut dyn FnMut(u64, &[u8]) -> io::Result<()>,
     ) -> Result<(), FetchError> {
         let client = self.client(url)?;
+        let stopped = || FetchError::Failed("it was stopped".to_owned());
+        // What has arrived already, up to a whole window, comes without a wait
+        // in which the stop would be heard: each piece asks for itself.
+        let mut until_stopped = |at, piece: &[u8]| {
+            if stop.is_asked() {
+                return Err(io::Error::other("it was stopped"));
+            }
+            sink(at, piece)
+        };
         self.runtime.block_on(async {
             tokio::select! {
                 biased;
-                () = stop.asked() => Err(FetchError::Failed("it was stopped".to_owned())),
-                fetched = fetch(client, url, from, limit, sink) => fetched,
+                () = stop.asked() => Err(stopped()),
+                fetched = fetch(client, url, from, limit, &mut until_stopped) => match fetched {
+                    Err(FetchError::Sink(_)) if stop.is_asked() => Err(stopped()),
+                    fetched => fetched,
+                },
             }
         })
     }
@@ -434,6 +461,86 @@ mod tests {
         let fetched = network.get_from(&url, 0, 9, &stop, &mut |_, _| Ok(()));
         assert!(matches!(fetched, Err(FetchError::Failed(_))), "{fetched:?}");
         drop(held.join());
+    }
+
+    #[test]
+    fn nothing_more_is_handed_on_once_a_download_is_stopped() {
+        const BODY: &str = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n3\r\none\r\n3\r\ntwo\r\n0\r\n\r\n";
+        let (url, serving) = serve_once(BODY);
+        let stop = Stop::default();
+        let mut pieces = Vec::new();
+        let fetched = Https::new()
+            .unwrap()
+            .get_from(&url, 0, 9, &stop, &mut |at, piece| {
+                pieces.push((at, piece.to_vec()));
+                stop.ask();
+                Ok(())
+            });
+        assert!(matches!(fetched, Err(FetchError::Failed(_))), "{fetched:?}");
+        assert_eq!(pieces, [(0, b"one".to_vec())]);
+        serving.join().unwrap();
+    }
+
+    /// The windows a client tells an HTTP/2 server on `listener`: a body's and
+    /// the connection's. It is never answered.
+    fn windows_announced(listener: &std::net::TcpListener) -> (u32, u32) {
+        const PREFACE: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+        const SETTINGS: u8 = 4;
+        const INITIAL_WINDOW_SIZE: [u8; 2] = [0, 4];
+        const WINDOW_UPDATE: u8 = 8;
+        /// What a connection's window is before any update.
+        const FIRST_WINDOW: u32 = 65_535;
+
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(crate::testkit::PATIENCE))
+            .unwrap();
+        let mut read = |length: usize| {
+            let mut bytes = vec![0; length];
+            io::Read::read_exact(&mut stream, &mut bytes).unwrap();
+            bytes
+        };
+        let number = |bytes: &[u8]| u32::from_be_bytes(bytes.try_into().unwrap());
+        assert_eq!(read(PREFACE.len()), PREFACE);
+        let (mut body, mut connection) = (None, None);
+        loop {
+            // A frame: its length in three bytes, its kind, its flags and its
+            // stream in four.
+            let head = read(9);
+            let length = number(&[0, head[0], head[1], head[2]]);
+            let payload = read(length as usize);
+            match (head[3], number(&head[5..9])) {
+                (SETTINGS, _) => {
+                    let mut settings = payload.as_chunks::<6>().0.iter();
+                    let window = settings.find(|setting| setting[..2] == INITIAL_WINDOW_SIZE);
+                    body = window.map(|setting| number(&setting[2..]));
+                }
+                (WINDOW_UPDATE, 0) => connection = Some(FIRST_WINDOW + number(&payload)),
+                _ => {}
+            }
+            if let (Some(body), Some(connection)) = (body, connection) {
+                return (body, connection);
+            }
+        }
+    }
+
+    /// Over loopback without TLS, where nothing agrees on HTTP/2, so the client
+    /// is told to speak it.
+    #[test]
+    fn a_server_may_send_a_whole_window_before_it_hears_that_it_was_taken() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+        let serving = std::thread::spawn(move || windows_announced(&listener));
+        let mut network = Https::new().unwrap();
+        network.loopback = client_builder(CONNECT_TIMEOUT, READ_TIMEOUT)
+            .no_proxy()
+            .http2_prior_knowledge()
+            .build()
+            .unwrap();
+        // Ends when the server has read what it wants and hangs up.
+        let fetched = network.get(&url, 9, &mut |_| Ok(()));
+        assert!(fetched.is_err());
+        assert_eq!(serving.join().unwrap(), (WINDOW, WINDOW));
     }
 
     #[test]
