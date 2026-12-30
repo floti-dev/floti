@@ -1,0 +1,226 @@
+[
+  {
+    "kind": "name",
+    "said": "Open floaty and start a new session.",
+    "right": [
+      "Open Floti and start a new session."
+    ]
+  },
+  {
+    "kind": "name",
+    "said": "The new version of floaty crashes when I close a panel.",
+    "right": [
+      "The new version of Floti crashes when I close a panel."
+    ]
+  },
+  {
+    "kind": "name",
+    "said": "Can floaty show the diff of two files next to each other?",
+    "right": [
+      "Can Floti show the diff of two files next to each other?"
+    ]
+  },
+  {
+    "kind": "name",
+    "said": "I want to talk about the release of floaty next week.",
+    "right": [
+      "I want to talk about the release of Floti next week."
+    ]
+  },
+  {
+    "kind": "name",
+    "said": "Write in the readme that floaty runs on Linux too.",
+    "right": [
+      "Write in the readme that Floti runs on Linux too."
+    ]
+  },
+  {
+    "kind": "name",
+    "said": "Move the epic in tracker to the next stage.",
+    "right": [
+      "Move the epic in Trackr to the next stage."
+    ]
+  },
+  {
+    "kind": "name",
+    "said": "Look up the task in tracker and tell me what is left.",
+    "right": [
+      "Look up the task in Trackr and tell me what is left."
+    ]
+  },
+  {
+    "kind": "name",
+    "said": "Add these three points to tracker as tasks.",
+    "right": [
+      "Add these three points to Trackr as tasks."
+    ]
+  },
+  {
+    "kind": "name",
+    "said": "Is there anything open in tracker for this project?",
+    "right": [
+      "Is there anything open in Trackr for this project?"
+    ]
+  },
+  {
+    "kind": "name",
+    "said": "Let codecs review the change before you merge it.",
+    "right": [
+      "Let Codex review the change before you merge it."
+    ]
+  },
+  {
+    "kind": "name",
+    "said": "Start codecs in the other folder and give it the same task.",
+    "right": [
+      "Start Codex in the other folder and give it the same task."
+    ]
+  },
+  {
+    "kind": "name",
+    "said": "I asked codecs and it found two more bugs.",
+    "right": [
+      "I asked Codex and it found two more bugs."
+    ]
+  },
+  {
+    "kind": "name",
+    "said": "Put the meeting notes into motion so the team can read them.",
+    "right": [
+      "Put the meeting notes into Notion so the team can read them."
+    ]
+  },
+  {
+    "kind": "name",
+    "said": "The page about the holidays is in motion under company.",
+    "right": [
+      "The page about the holidays is in Notion under company."
+    ]
+  },
+  {
+    "kind": "name",
+    "said": "Copy the table from motion into the report.",
+    "right": [
+      "Copy the table from Notion into the report."
+    ]
+  },
+  {
+    "kind": "name",
+    "said": "Floaty should remember the size of its window.",
+    "right": [
+      "Floti should remember the size of its window."
+    ]
+  },
+  {
+    "kind": "ordinary",
+    "said": "The kids want a pink floaty for the pool.",
+    "right": [
+      "The kids want a pink floaty for the pool."
+    ]
+  },
+  {
+    "kind": "ordinary",
+    "said": "She wore a light and floaty dress at the wedding.",
+    "right": [
+      "She wore a light and floaty dress at the wedding."
+    ]
+  },
+  {
+    "kind": "ordinary",
+    "said": "I bought a floaty for the lake, but it lost its air.",
+    "right": [
+      "I bought a floaty for the lake, but it lost its air."
+    ]
+  },
+  {
+    "kind": "ordinary",
+    "said": "The fabric is soft and floaty, so it moves in the wind.",
+    "right": [
+      "The fabric is soft and floaty, so it moves in the wind."
+    ]
+  },
+  {
+    "kind": "ordinary",
+    "said": "Is there a floaty in the garage that we can take to the beach?",
+    "right": [
+      "Is there a floaty in the garage that we can take to the beach?"
+    ]
+  },
+  {
+    "kind": "ordinary",
+    "said": "My fitness tracker says I walked ten miles today.",
+    "right": [
+      "My fitness tracker says I walked ten miles today."
+    ]
+  },
+  {
+    "kind": "ordinary",
+    "said": "The browser blocks every tracker on that page.",
+    "right": [
+      "The browser blocks every tracker on that page."
+    ]
+  },
+  {
+    "kind": "ordinary",
+    "said": "Put a GPS tracker on the bike before the trip.",
+    "right": [
+      "Put a GPS tracker on the bike before the trip."
+    ]
+  },
+  {
+    "kind": "ordinary",
+    "said": "I lost the tracker for my keys somewhere in the house.",
+    "right": [
+      "I lost the tracker for my keys somewhere in the house."
+    ]
+  },
+  {
+    "kind": "ordinary",
+    "said": "The video needs two codecs that this player does not have.",
+    "right": [
+      "The video needs two codecs that this player does not have."
+    ]
+  },
+  {
+    "kind": "ordinary",
+    "said": "Which codecs does the phone support for calls?",
+    "right": [
+      "Which codecs does the phone support for calls?"
+    ]
+  },
+  {
+    "kind": "ordinary",
+    "said": "Compare the audio codecs by size and by quality.",
+    "right": [
+      "Compare the audio codecs by size and by quality."
+    ]
+  },
+  {
+    "kind": "ordinary",
+    "said": "The light goes on when the sensor sees motion.",
+    "right": [
+      "The light goes on when the sensor sees motion."
+    ]
+  },
+  {
+    "kind": "ordinary",
+    "said": "Turn off the motion on the start page, it makes me dizzy.",
+    "right": [
+      "Turn off the motion on the start page, it makes me dizzy."
+    ]
+  },
+  {
+    "kind": "ordinary",
+    "said": "The motion of the arm should be slower at the end.",
+    "right": [
+      "The motion of the arm should be slower at the end."
+    ]
+  },
+  {
+    "kind": "ordinary",
+    "said": "The camera only records when there is motion in the yard.",
+    "right": [
+      "The camera only records when there is motion in the yard."
+    ]
+  }
+]

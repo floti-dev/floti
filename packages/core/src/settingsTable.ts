@@ -631,9 +631,18 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'speech',
-      label: 'Speech to text',
+      label: 'Dictation',
       description:
-        'Writes down what you say, on this computer. Turning it on downloads the speech model once, about 670 MB. What you say stays on this computer and is never saved. Speech model: Parakeet by NVIDIA, CC BY 4.0.',
+        'Writes down what you say, on this computer. Turning it on downloads the speech model once, about 690 MB. What you say stays on this computer and is never saved. Speech model: Parakeet by NVIDIA, CC BY 4.0.',
+      section: 'speech',
+      values: { kind: 'boolean' },
+      scope: 'host'
+    }),
+    plain({
+      key: 'speechCleanup',
+      label: 'Improved dictation',
+      description:
+        'Leaves out slips of the tongue and what you took back, with a language model on this computer. Turning it on downloads the model once, about 2.8 GB. English only. Language model: Gemma 4 by Google, Apache 2.0.',
       section: 'speech',
       values: { kind: 'boolean' },
       scope: 'host'
@@ -649,7 +658,7 @@ function build(): readonly SettingEntry[] {
     plain({
       key: 'speechMicrophone',
       label: 'Microphone',
-      description: 'The microphone speech to text listens with. While it is not there, the system’s own is used.',
+      description: 'The microphone dictation listens with. While it is not there, the system’s own is used.',
       hint: null,
       section: 'speech',
       values: { kind: 'microphone' }
@@ -657,7 +666,7 @@ function build(): readonly SettingEntry[] {
     plain({
       key: 'speechWords',
       label: 'Own words',
-      description: 'Names and words speech to text should spell your way.',
+      description: 'Names and words dictation should spell your way.',
       section: 'speech',
       values: { kind: 'words' },
       scope: 'host'
@@ -833,7 +842,7 @@ export function describeSettingValues(values: SettingValues): string {
     case 'folders':
       return `a list of ${values.most === null ? '' : `at most ${String(values.most)} `}absolute folder paths${values.unique ? ', each once' : ''}`
     case 'words':
-      return `a list of at most ${String(SPEECH_WORDS.most)} words, each as {"word": "Trackr", "heard": ["tracker"], "what": null}: the word, what speech to text writes for it instead, and what it is or null, none over ${String(SPEECH_WORDS.letters)} letters`
+      return `a list of at most ${String(SPEECH_WORDS.most)} words, each as {"word": "Trackr", "heard": ["tracker"], "what": null}: the word, what dictation writes for it instead, and what it is or null, none over ${String(SPEECH_WORDS.letters)} letters`
   }
 }
 

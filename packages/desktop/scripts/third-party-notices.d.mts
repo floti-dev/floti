@@ -88,6 +88,7 @@ export const LICENSE_FILE: RegExp
 export const FLOTI_TITLE: string
 export const SPEECH_ENGINE_TITLE: string
 export const GLIBC_VERSION: string
+export const CLEANUP_ENGINE_TITLE: string
 export const DESKTOP_TITLE: string
 export const VENDORED: Readonly<Record<string, { file: (version: string) => string; how: string }>>
 export const V8_LIBRARIES: readonly V8Library[]
@@ -102,6 +103,8 @@ export function mitText(holders: string): string
 export function copyrightHolders(pkg: Pick<NoticePackage, 'name' | 'authors'>): string
 export function v8VendoredName(version: string): string
 export function sherpaVendoredName(version: string): string
+export function llamaVendoredName(version: string): string
+export function vendorLlama(version: string, dir: string): string
 export function crateClosure(metadata: CargoMetadata, root?: string): NoticePackage[]
 export function cargoMetadata(repoRoot?: string, features?: string[]): CargoMetadata
 export function npmClosure(desktopDir?: string): NoticePackage[]
@@ -114,6 +117,7 @@ export function missingError(missing: MissingNotice[]): Error
 export function renderNotices(options: { title: string; intro: string; resolved: ResolvedNotice[] }): string
 export function flotiNotices(options?: { metadata?: CargoMetadata; vendoredDir?: string; apacheText?: string }): string
 export function speechEngineNotices(options?: { metadata?: CargoMetadata; vendoredDir?: string; apacheText?: string }): string
+export function cleanupEngineNotices(options?: { metadata?: CargoMetadata; vendoredDir?: string; apacheText?: string }): string
 export function desktopNotices(options: { desktopDir?: string; flotiText: string; vendoredDir?: string; apacheText?: string }): string
 export function noticesHold(appText: string, flotiText: string): boolean
 export function lockedVersions(lockText: string, name: string): string[]

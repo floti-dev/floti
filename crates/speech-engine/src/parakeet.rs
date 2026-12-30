@@ -4,8 +4,9 @@ use std::path::Path;
 
 use sherpa_onnx::{OfflineRecognizer, OfflineRecognizerConfig};
 
-use crate::cores;
-use crate::engine::{self, Model, tokens};
+use floti_speech_engine::cores;
+
+use crate::engine::{Model, tokens};
 
 /// The fewest samples it is given, a tenth of a second. sherpa-onnx ends the
 /// program over a sound too short for a single step of the model.
@@ -49,9 +50,7 @@ impl Parakeet {
         model.transducer.joiner = Some(JOINER.into());
         model.tokens = Some(TOKENS.into());
         model.model_type = Some("nemo_transducer".into());
-        let cores = cores::all();
-        let allowed = std::thread::available_parallelism().map_or(1, usize::from);
-        model.num_threads = engine::threads(cores, cores::fast().unwrap_or(cores), allowed) as i32;
+        model.num_threads = cores::threads() as i32;
         Ok(Self {
             recognizer: OfflineRecognizer::create(&config).ok_or(NOT_LOADED)?,
         })

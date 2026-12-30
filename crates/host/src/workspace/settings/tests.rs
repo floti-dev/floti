@@ -386,6 +386,7 @@ fn sharing_pages_is_off_until_turned_on() {
 fn voice_typing_is_off_until_turned_on_and_keeps_the_users_own_words() {
     let world = World::new();
     assert!(!world.stored().speech);
+    assert!(!world.stored().speech_cleanup);
     assert!(world.stored().speech_words.is_empty());
     let words = vec![SpeechWord {
         word: "Trackr".into(),
@@ -396,11 +397,13 @@ fn voice_typing_is_off_until_turned_on_and_keeps_the_users_own_words() {
         .service
         .write(&HostSettingsPatch {
             speech: Some(true),
+            speech_cleanup: Some(true),
             speech_words: Some(words.clone()),
             ..Default::default()
         })
         .unwrap();
     assert!(written.speech);
+    assert!(written.speech_cleanup);
     assert_eq!(written.speech_words, words);
     assert_eq!(world.stored(), written, "a later read finds what was kept");
     world.told();

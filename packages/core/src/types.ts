@@ -1962,6 +1962,11 @@ export interface AppSettings {
    * nothing for it. The host keeps it, and the words.
    */
   speech: boolean
+  /**
+   * Whether this host cleans that up with a language model, which turning it on
+   * downloads once. The host keeps it.
+   */
+  speechCleanup: boolean
   /** Words voice typing writes the user's way. */
   speechWords: SpeechWord[]
   /** The port of that computer's own SSH server, the one place such a connection ends. */
@@ -2322,6 +2327,7 @@ export const HOST_SETTING_KEYS = [
   'reachAnywhere',
   'sharePages',
   'speech',
+  'speechCleanup',
   'speechWords',
   'reachSshPort',
   'reachRelay',
@@ -2414,6 +2420,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   reachAnywhere: false,
   sharePages: false,
   speech: false,
+  speechCleanup: false,
   speechWords: [],
   reachSshPort: REACH_SSH_PORT.default,
   reachRelay: '',

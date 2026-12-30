@@ -1,0 +1,258 @@
+name: Cleanup engine
+
+# The program Improved dictation runs (crates/cleanup-engine, feature `model`),
+# which has a version and a release of its own. A pull request and a push to
+# main only lint it. By hand it is built for the five systems
+# floti has, and each is tried on a machine of its own with the real model:
+#
+#   gh workflow run cleanup-engine.yml --ref <branch>
+#
+# and, on main, published:
+#
+#   gh workflow run cleanup-engine.yml -f publish=true
+#
+# The release is `cleanup-engine-v<version>`, with the version in the crate's
+# Cargo.toml, and is never `latest`: floti's updater, its releases page and
+# floti.dev follow /releases/latest. release.yml looks only at tags that start
+# with `v`. The host names each program by its address, size and SHA-256
+# (crates/host/src/speech/pieces.rs).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "crates/cleanup-engine/**"
+      - "crates/speech-engine/src/cores.rs"
+      - "crates/speech-engine/src/frames.rs"
+      - ".github/workflows/cleanup-engine.yml"
+  pull_request:
+    paths:
+      - "crates/cleanup-engine/**"
+      - "crates/speech-engine/src/cores.rs"
+      - "crates/speech-engine/src/frames.rs"
+      - ".github/workflows/cleanup-engine.yml"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish what was built and tried as a release
+        type: boolean
+        default: false
+
+# A run that publishes is never cancelled, nor is one beside it.
+concurrency:
+  group: cleanup-engine-${{ inputs.publish && 'publish' || github.ref }}
+  cancel-in-progress: ${{ !inputs.publish }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install
+      # The crate's tests need no model, and host.yml runs them. This compiles
+      # llama.cpp too: its bindings are made from it.
+      - run: |
+          target=$(bash crates/cleanup-engine/scripts/settings.sh linux-x64 settings | tail -1)
+          cargo clippy -p floti-cleanup-engine --all-targets --features model --locked --config settings/cargo.toml --target "$target" -- -D warnings
+
+  build:
+    if: github.event_name == 'workflow_dispatch'
+    name: build (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Linux on the oldest Ubuntu there is here, so that it asks for an old glibc.
+        include:
+          - { system: windows-x64, runner: windows-latest, suffix: .exe }
+          - { system: windows-arm64, runner: windows-11-arm, suffix: .exe }
+          - { system: macos-arm64, runner: macos-latest }
+          - { system: linux-x64, runner: ubuntu-22.04 }
+          - { system: linux-arm64, runner: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      SYSTEM: ${{ matrix.system }}
+      # The one the host downloads (crates/host/src/speech/pieces.rs).
+      MODEL: https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/2a8538c2e2d4687953a86c422c7c623cfd022880/gemma-4-E2B-it-Q4_0.gguf
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          rustup toolchain install
+          target=$(bash crates/cleanup-engine/scripts/settings.sh "$SYSTEM" settings | tail -1)
+          rustup target add "$target"
+          cargo build --release --locked -p floti-cleanup-engine --features model --config settings/cargo.toml --target "$target"
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/cleanup-engine/Cargo.toml)
+          program=out/floti-cleanup-engine-$version-$SYSTEM${{ matrix.suffix }}
+          mkdir out
+          cp "target/$target/release/floti-cleanup-engine${{ matrix.suffix }}" "$program"
+          ls -l out
+          echo "PROGRAM=$program" >>"$GITHUB_ENV"
+          cargo build --release --locked -p floti-speech-cleanup --example measure --config settings/cargo.toml --target "$target"
+          echo "MEASURE=target/$target/release/examples/measure${{ matrix.suffix }}" >>"$GITHUB_ENV"
+
+      # No C++ runtime or library that a computer may lack.
+      - name: What it asks of the computer
+        run: |
+          set -euo pipefail
+          case $SYSTEM in
+            linux-*)
+              objdump -p "$PROGRAM" | sed -n 's/^ *NEEDED *//p' | tee asks.txt
+              grep -qx 'libc\.so\.6' asks.txt
+              ! grep -v '^\(libc\|libm\|libdl\|libpthread\|librt\|ld-linux-[a-z0-9_-]*\)\.so\.[0-9]$' asks.txt
+              newest=$(objdump -T "$PROGRAM" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+              echo "It asks for $newest."
+              [[ $(printf '%s\n' "$newest" GLIBC_2.34 | sort -V | tail -1) == GLIBC_2.34 ]] ;;
+            macos-*) otool -L "$PROGRAM" | tail -n +2 | tee asks.txt; ! grep -v '/usr/lib/\|/System/Library/' asks.txt ;;
+            windows-*)
+              studio=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property installationPath)
+              dumpbin=$(find "$(cygpath -u "$studio")/VC/Tools/MSVC" -name dumpbin.exe | head -1)
+              MSYS_NO_PATHCONV=1 "$dumpbin" /dependents "$PROGRAM" | grep -i '\.dll' | tee asks.txt
+              ! grep -i 'msvcp\|vcruntime\|api-ms-win-crt' asks.txt ;;
+          esac
+
+      - name: The model
+        run: |
+          set -euo pipefail
+          curl -sSfL --retry 5 -o model.gguf "$MODEL"
+          # With the SHA-256 the host wants of it.
+          if command -v sha256sum >/dev/null; then sum=$(sha256sum <model.gguf); else sum=$(shasum -a 256 <model.gguf); fi
+          grep -q "\"${sum%% *}\"" crates/host/src/speech/pieces.rs || { echo "::error::this is not the model the host downloads"; exit 1; }
+
+      # The second time it finds the beginnings of its prompts where it kept them.
+      - name: Try it
+        run: |
+          set -euo pipefail
+          texts=crates/speech-cleanup/texts
+          "$MEASURE" "$PROGRAM" model.gguf --read "what it read" --least 30 $texts/corrections.json
+          ls -l "what it read"
+          [[ $(ls "what it read" | wc -l) == 2 ]]
+          "$MEASURE" "$PROGRAM" model.gguf --read "what it read" $texts/messy.json | sed -n 1,2p
+
+      - name: A damaged model, and an input that ends at once
+        run: |
+          set -euo pipefail
+          head -c 1000000 model.gguf >damaged.gguf
+          for model in damaged.gguf "none.gguf"; do
+            code=0
+            sleep 20 | "$PROGRAM" $model >said.bin || code=$?
+            [[ $code == 1 ]] || { echo "::error::it ended with $code for $model"; exit 1; }
+            grep -aq 'language model' said.bin
+          done
+          "$PROGRAM" model.gguf </dev/null
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cleanup-engine-${{ matrix.system }}
+          path: out/
+          if-no-files-found: error
+
+  files:
+    name: the release's files
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: rustup toolchain install
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cleanup-engine-*
+          path: release
+          merge-multiple: true
+      - name: Their list and the licenses
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/cleanup-engine/Cargo.toml)
+          cd release
+          [[ $(ls | wc -l) == 5 ]] || { echo "::error::expected five programs, there are: $(ls | tr '\n' ' ')"; exit 1; }
+          sha256sum * >../SHA256SUMS
+          node ../packages/desktop/scripts/third-party-notices.mjs cleanup-engine "floti-cleanup-engine-$version-THIRD-PARTY-NOTICES.txt"
+          sha256sum *.txt >>../SHA256SUMS
+          mv ../SHA256SUMS .
+          {
+            echo '| File | Bytes | SHA-256 |'
+            echo '|---|---|---|'
+            while read -r sum name; do echo "| $name | $(stat -c %s "$name") | \`$sum\` |"; done <SHA256SUMS
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: release/
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    if: inputs.publish
+    needs: files
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Confirm this is main
+        run: '[[ $GITHUB_REF == refs/heads/main ]] || { echo "::error::This workflow publishes from main only, not from $GITHUB_REF."; exit 1; }'
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: release
+      - name: Publish
+        run: |
+          set -euo pipefail
+          cd release
+          sha256sum --check SHA256SUMS
+          version=$(ls | sed -n 's/^floti-cleanup-engine-\(.*\)-linux-x64$/\1/p')
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::\"$version\" is no version"; exit 1; }
+          tag=cleanup-engine-v$version
+
+          existing=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
+          ! grep -qx "refs/tags/$tag" <<<"$existing" || { echo "::error::$tag exists already: a new release needs a new version in crates/cleanup-engine/Cargo.toml."; exit 1; }
+
+          # A run that failed partway leaves a draft, which has no tag yet.
+          if gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null | grep -qx true; then
+            echo "Deleting a leftover draft for $tag from an earlier run."
+            gh release delete "$tag" --yes
+          fi
+
+          # A draft first, so the tag and every file appear in the same
+          # instant. GitHub lets no workflow's token put a tag on a commit that
+          # changes a workflow, unless a branch or tag is there already.
+          {
+            gh release create "$tag" --draft --latest=false --target "$GITHUB_SHA" \
+              --title "Cleanup engine $version" \
+              --notes "The program Floti downloads when Improved dictation is turned on. It runs a language model that leaves out slips of the tongue, on your own computer. Nothing to install by hand." \
+              -- * &&
+            gh release edit "$tag" --draft=false --latest=false
+          } || {
+            echo "::error::GitHub did not publish $tag at $GITHUB_SHA. If it refused the token, that commit changes a workflow and main has moved on: run this again on main."
+            exit 1
+          }
+
+          release=$(gh release view "$tag" --json isDraft,assets)
+          now=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+          [[ $(jq -r .isDraft <<<"$release") == false ]] || { echo "::error::$tag is still a draft"; exit 1; }
+          [[ $(jq -r '.assets[].name' <<<"$release" | sort) == "$(ls | sort)" ]] || { echo "::error::$tag does not have the files it should"; exit 1; }
+          [[ $(gh api "repos/$GH_REPO/commits/$tag" --jq .sha) == "$GITHUB_SHA" ]] || { echo "::error::$tag is not at $GITHUB_SHA"; exit 1; }
+          [[ $now != "$tag" ]] || { echo "::error::/releases/latest answers $tag, which floti's updater cannot use"; exit 1; }
+          echo "**Released [\`$tag\`](https://github.com/$GH_REPO/releases/tag/$tag)**. \`/releases/latest\` answers \`$now\`." >>"$GITHUB_STEP_SUMMARY"

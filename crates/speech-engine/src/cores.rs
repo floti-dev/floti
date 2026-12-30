@@ -1,5 +1,6 @@
 //! The computer's processor cores: how many there are, and how many of them
-//! are its fast ones, on a computer that has two kinds.
+//! are its fast ones, on a computer that has two kinds, and how many threads
+//! that makes for a model.
 
 /// The cores of this computer, not the two logical ones many of them are.
 pub fn all() -> usize {
@@ -98,4 +99,49 @@ pub fn fast() -> Option<usize> {
             .filter(|speed| **speed > fastest / 4 * 3)
             .count(),
     )
+}
+
+/// How many threads a model gets on this computer.
+pub fn threads() -> usize {
+    let cores = all();
+    let allowed = std::thread::available_parallelism().map_or(1, usize::from);
+    threads_for(cores, fast().unwrap_or(cores), allowed)
+}
+
+/// How many threads a model gets on a computer with so many `cores`, of which
+/// `fast` are its fast ones, where this process may use `allowed` logical ones.
+///
+/// It is slower with two threads for each core, with more than eight, and with
+/// slow cores beside four fast ones. Where there are fewer fast ones, slow ones
+/// make up the four.
+fn threads_for(cores: usize, fast: usize, allowed: usize) -> usize {
+    fast.max(4).min(cores).min(allowed).clamp(1, 8)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_computer_has_cores_and_no_more_fast_ones_than_that() {
+        let (fast, all) = (fast(), all());
+        println!("{fast:?} of {all} cores are fast");
+        assert!(all > 0);
+        assert!(fast.is_none_or(|fast| (1..=all).contains(&fast)));
+        // These two always say.
+        assert!(fast.is_some() || cfg!(target_os = "linux"));
+    }
+
+    #[test]
+    fn a_model_gets_a_thread_for_each_fast_core_and_eight_at_most() {
+        assert_eq!(threads_for(6, 6, 12), 6);
+        assert_eq!(threads_for(16, 16, 32), 8);
+        assert_eq!(threads_for(8, 4, 8), 4);
+        // Too few fast ones, and too few of any.
+        assert_eq!(threads_for(10, 2, 12), 4);
+        assert_eq!(threads_for(2, 2, 4), 2);
+        // A container that may use less than the computer has.
+        assert_eq!(threads_for(16, 16, 2), 2);
+        assert_eq!(threads_for(0, 0, 0), 1);
+    }
 }
