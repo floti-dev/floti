@@ -9,10 +9,6 @@ on:
       - "spikes/speech-runtime/**"
       - ".github/workflows/speech-spike.yml"
 
-concurrency:
-  group: speech-spike-${{ github.ref }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
 
@@ -58,7 +54,7 @@ jobs:
           set -euo pipefail
           get() { # address, file, sha256
             curl -sSfL --retry 5 -o "$2" "$1"
-            echo "$3  $2" | shasum -a 256 -c -
+            if command -v sha256sum >/dev/null; then echo "$3  $2" | sha256sum -c -; else echo "$3  $2" | shasum -a 256 -c -; fi
           }
           mkdir -p files/model files/sounds
           if [ ${{ matrix.what }} = cleanup ]; then
@@ -81,6 +77,18 @@ jobs:
           made.writeframes((sound * 11)[: rate * 2 * 40]); made.close()'
           here=$PWD; [ "$RUNNER_OS" != Windows ] || here=$(cygpath -m "$PWD")
           echo "SHERPA_ONNX_LIB_DIR=$here/files/sherpa-onnx-v2.0.4-${{ matrix.on.lib }}/lib" >>"$GITHUB_ENV"
+
+      # The libraries were built where threads were a library of their own, and
+      # name its functions weakly: a static program must be told to take them.
+      - name: Static on Linux
+        if: matrix.what != 'cleanup' && startsWith(matrix.on.name, 'linux-')
+        run: |
+          bash link-static-linux.sh ${{ matrix.on.target }} "$SHERPA_ONNX_LIB_DIR"
+          for name in __pthread_key_create pthread_once pthread_self pthread_mutex_lock pthread_mutex_unlock \
+            pthread_rwlock_rdlock pthread_rwlock_wrlock pthread_rwlock_unlock pthread_cond_timedwait sched_yield; do
+            RUSTFLAGS="$RUSTFLAGS -C link-arg=-Wl,-u,$name"
+          done
+          echo "RUSTFLAGS=$RUSTFLAGS" >>"$GITHUB_ENV"
 
       # ggml's Arm code is not for Microsoft's compiler; clang-cl comes with the machine.
       - name: clang-cl

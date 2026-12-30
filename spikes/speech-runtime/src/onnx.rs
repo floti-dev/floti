@@ -117,9 +117,9 @@ fn largest(values: &[f32]) -> usize {
 
 impl Parakeet {
     pub fn load(runtime: &Path, model: &Path, threads: usize) -> Result<Self, Error> {
-        ort::init_from(runtime)?.commit();
+        let environment = ort::init_from(runtime)?.build()?;
         let session = |name: &str| -> Result<Session, Error> {
-            Ok(Session::builder()?.with_intra_threads(threads)?.commit_from_file(model.join(name))?)
+            Ok(Session::builder(&environment)?.with_intra_threads(threads)?.commit_from_file(model.join(name))?)
         };
         let tokens = std::fs::read_to_string(model.join("tokens.txt"))?;
         Ok(Self {
