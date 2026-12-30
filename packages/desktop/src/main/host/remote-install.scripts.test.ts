@@ -27,6 +27,10 @@ const TRANSPORT: HostTransport = { kind: 'command', program: process.execPath, a
 const WINDOWS = process.platform === 'win32'
 const OS: FlotiOs = WINDOWS ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux'
 const VERSION = '9.9.9'
+/** The CPU the computer says it has: one floti has a build for on its OS, whatever this machine's is. */
+const CPU = OS === 'macos' ? 'arm64' : 'x64'
+/** What that computer answers the check's line for its OS and CPU. */
+const SYSTEM = { windows: 'Windows_NT AMD64', macos: 'Darwin arm64', linux: 'Linux x86_64' }[OS]
 
 /**
  * A stand-in for floti.dev's install script: it puts `floti` where floti goes
@@ -38,7 +42,7 @@ const STAND_IN: Record<'windows' | 'posix', (status: number) => string> = {
   if ($env:STAND_IN -eq 'refuses') { [Console]::Error.WriteLine('floti install: the stand-in refuses.'); return }
   $dir = Join-Path $env:LOCALAPPDATA 'Programs\\Floti\\bin'
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
-  $code = 'class F { static void Main() { System.Console.WriteLine("floti ${VERSION} protocol 1.0 windows ${process.arch}"); } }'
+  $code = 'class F { static void Main() { System.Console.WriteLine("floti ${VERSION} protocol 1.0 windows ${CPU}"); } }'
   Add-Type -TypeDefinition $code -OutputAssembly (Join-Path $dir 'floti.exe') -OutputType ConsoleApplication
   Write-Host 'Installing floti ${VERSION}.'
   & cmd /c exit ${status}
@@ -48,7 +52,7 @@ Get-Floti
   posix: (status) => `
 if [ "$STAND_IN" = refuses ]; then echo "floti install: the stand-in refuses." >&2; exit 1; fi
 mkdir -p "$HOME/.local/bin"
-printf '#!/bin/sh\\necho "floti ${VERSION} protocol 1.0 ${OS} ${process.arch}"\\n' > "$HOME/.local/bin/floti"
+printf '#!/bin/sh\\necho "floti ${VERSION} protocol 1.0 ${OS} ${CPU}"\\n' > "$HOME/.local/bin/floti"
 chmod 755 "$HOME/.local/bin/floti"
 echo "Installing floti ${VERSION}."
 exit ${status}
@@ -110,8 +114,9 @@ describe('the install command, run where floti goes', () => {
   const carried = (env: NodeJS.ProcessEnv, extra: NodeJS.ProcessEnv = {}): RunTransport =>
     spawnTransportRun(spawn, {
       ...env,
+      FAKE_SSH_SYSTEM: SYSTEM,
       FAKE_SSH_MISSING_LINE: 'floti ',
-      FAKE_SSH_STANDALONE_VERSION: `floti ${VERSION} protocol 1.0 ${OS} ${process.arch}`,
+      FAKE_SSH_STANDALONE_VERSION: `floti ${VERSION} protocol 1.0 ${OS} ${CPU}`,
       ...extra
     })
 
