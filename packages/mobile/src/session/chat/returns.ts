@@ -12,14 +12,15 @@ export class Returns {
 
   /**
    * Where the cursor goes, once for each that came back, or null where the
-   * keyboard stays as it is. One that came while another page was on show does
-   * not open it later.
+   * box stays as it is. One that came while another page was on show does not
+   * open the keyboard later. Words that were said never open it, and leave the
+   * cursor after them wherever they came.
    */
   caret(outbox: Outbox, showing: boolean): number | null {
     const { back } = outbox.view.get()
     const isNew = outbox === this.#outbox && back !== this.#seen
     this.#outbox = outbox
     this.#seen = back
-    return isNew && showing && back !== null ? back.caret : null
+    return isNew && back !== null && (showing || back.spoken) ? back.caret : null
   }
 }

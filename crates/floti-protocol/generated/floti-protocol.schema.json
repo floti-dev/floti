@@ -14647,11 +14647,16 @@
           "const": "pcm16",
           "description": "Signed 16-bit samples, little-endian.",
           "type": "string"
+        },
+        {
+          "const": "imaAdpcm",
+          "description": "IMA ADPCM, a quarter of the size, for a client that is far away. Each\npiece can be read by itself. It begins with 4 bytes: the sample before\nits first, as in `pcm16`; the index into IMA's 89 steps, 0 to 88; and 1\nwhere the last code is there only to fill its byte, or 0. The codes\nfollow, one of 4 bits for each sample, the lower half of a byte first.\nAdded in 4.46.",
+          "type": "string"
         }
       ]
     },
     "SoundForm": {
-      "description": "The form a sound comes in. Hosts take 16 kHz, one channel, `pcm16`.",
+      "description": "The form a sound comes in. Hosts take 16 kHz with one channel, in either\nencoding.",
       "properties": {
         "channels": {
           "format": "uint8",

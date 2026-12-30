@@ -91,7 +91,7 @@ async fn settled(talks: &Talks) {
 #[tokio::test(start_paused = true)]
 async fn sound_goes_to_the_engine_as_it_comes_and_the_text_comes_back() {
     let (talks, mut engines) = world();
-    let id = talks.start(ME).await.unwrap();
+    let id = talks.start(ME, SoundEncoding::Pcm16).await.unwrap();
     // Started as somebody begins to talk, before there is any sound.
     let mut engine = engines.recv().await.unwrap();
     assert_eq!(engine.hears().await, ToEngine::Begin(Form::SPEECH));
@@ -107,7 +107,7 @@ async fn sound_goes_to_the_engine_as_it_comes_and_the_text_comes_back() {
     assert_eq!(talks.finish(ME, id).await.unwrap_err(), UNKNOWN);
 
     // The next goes to the same engine.
-    let id = talks.start(ME).await.unwrap();
+    let id = talks.start(ME, SoundEncoding::Pcm16).await.unwrap();
     talks.sound(ME, id, vec![3]).await.unwrap();
     let text = talks.finish(ME, id);
     engine.hears_text(&[3]).await;
@@ -120,8 +120,8 @@ async fn sound_goes_to_the_engine_as_it_comes_and_the_text_comes_back() {
 #[tokio::test(start_paused = true)]
 async fn two_that_talk_at_once_are_written_down_one_after_the_other() {
     let (talks, mut engines) = world();
-    let mine = talks.start(ME).await.unwrap();
-    let yours = talks.start(YOU).await.unwrap();
+    let mine = talks.start(ME, SoundEncoding::Pcm16).await.unwrap();
+    let yours = talks.start(YOU, SoundEncoding::Pcm16).await.unwrap();
     assert_ne!(mine, yours);
     talks.sound(YOU, yours, vec![2]).await.unwrap();
     talks.sound(ME, mine, vec![1]).await.unwrap();
@@ -144,8 +144,8 @@ async fn two_that_talk_at_once_are_written_down_one_after_the_other() {
 #[tokio::test(start_paused = true)]
 async fn an_engine_that_ends_takes_only_the_text_it_was_at() {
     let (talks, mut engines) = world();
-    let mine = talks.start(ME).await.unwrap();
-    let yours = talks.start(YOU).await.unwrap();
+    let mine = talks.start(ME, SoundEncoding::Pcm16).await.unwrap();
+    let yours = talks.start(YOU, SoundEncoding::Pcm16).await.unwrap();
     talks.sound(YOU, yours, vec![2]).await.unwrap();
     let your_text = talks.finish(YOU, yours);
     let first = engines.recv().await.unwrap();
@@ -160,7 +160,7 @@ async fn an_engine_that_ends_takes_only_the_text_it_was_at() {
     assert_eq!(talks.sound(ME, mine, vec![1]).await.unwrap_err(), STOPPED);
     assert_eq!(talks.finish(ME, mine).await.unwrap_err(), STOPPED);
 
-    let again = talks.start(ME).await.unwrap();
+    let again = talks.start(ME, SoundEncoding::Pcm16).await.unwrap();
     let text = talks.finish(ME, again);
     drop(second);
     assert_eq!(text.await.unwrap_err(), STOPPED);
@@ -169,9 +169,9 @@ async fn an_engine_that_ends_takes_only_the_text_it_was_at() {
 #[tokio::test(start_paused = true)]
 async fn an_engine_that_cannot_load_is_over_for_everybody_who_waits() {
     let (talks, mut engines, unloaded) = counting();
-    let mine = talks.start(ME).await.unwrap();
+    let mine = talks.start(ME, SoundEncoding::Pcm16).await.unwrap();
     let my_text = talks.finish(ME, mine);
-    let yours = talks.start(YOU).await.unwrap();
+    let yours = talks.start(YOU, SoundEncoding::Pcm16).await.unwrap();
     talks.sound(YOU, yours, vec![2]).await.unwrap();
     let first = engines.recv().await.unwrap();
     let why = "The model could not be read.";
@@ -183,7 +183,7 @@ async fn an_engine_that_cannot_load_is_over_for_everybody_who_waits() {
     assert!(first.was_ended());
     assert_eq!(unloaded.load(Ordering::SeqCst), 1);
 
-    let again = talks.start(YOU).await.unwrap();
+    let again = talks.start(YOU, SoundEncoding::Pcm16).await.unwrap();
     talks.sound(YOU, again, vec![4]).await.unwrap();
     let text = talks.finish(YOU, again);
     let mut second = engines.recv().await.unwrap();
@@ -193,10 +193,10 @@ async fn an_engine_that_cannot_load_is_over_for_everybody_who_waits() {
     assert_eq!(text.await.unwrap(), "yours");
 
     // One that ends without a word before it has loaded is such a one too.
-    let last = talks.start(ME).await.unwrap();
+    let last = talks.start(ME, SoundEncoding::Pcm16).await.unwrap();
     talks.end(TURNED_OFF);
     assert_eq!(talks.finish(ME, last).await.unwrap_err(), UNKNOWN);
-    let last = talks.start(ME).await.unwrap();
+    let last = talks.start(ME, SoundEncoding::Pcm16).await.unwrap();
     let text = talks.finish(ME, last);
     drop(engines.recv().await.unwrap());
     assert_eq!(text.await.unwrap_err(), STOPPED);
@@ -206,26 +206,25 @@ async fn an_engine_that_cannot_load_is_over_for_everybody_who_waits() {
 #[tokio::test(start_paused = true)]
 async fn an_engine_that_reads_nothing_is_given_no_more_and_then_ended() {
     let (talks, mut engines) = world();
-    let id = talks.start(ME).await.unwrap();
+    let id = talks.start(ME, SoundEncoding::Pcm16).await.unwrap();
     let mut engine = engines.recv().await.unwrap();
     engine.is_loaded();
     for sound in 1..=5 {
         talks.sound(ME, id, vec![sound]).await.unwrap();
     }
     assert_eq!(engine.heard.len(), QUEUE, "the rest waits in the text");
-    // It reads on, and gets the rest in its order.
+    // It reads on, and gets the rest in its order, which is one piece by now.
     assert_eq!(engine.hears().await, ToEngine::Begin(Form::SPEECH));
-    for sound in 1..=5 {
-        assert_eq!(engine.hears().await, ToEngine::Sound(vec![sound]));
-    }
+    assert_eq!(engine.hears().await, ToEngine::Sound(vec![1]));
+    assert_eq!(engine.hears().await, ToEngine::Sound(vec![2, 3, 4, 5]));
 
     // Texts thrown away leave nothing behind for one that does not read.
     for _ in 0..10 {
-        let id = talks.start(ME).await.unwrap();
+        let id = talks.start(ME, SoundEncoding::Pcm16).await.unwrap();
         talks.sound(ME, id, vec![9]).await.unwrap();
         talks.cancel(ME, id);
     }
-    let id = talks.start(ME).await.unwrap();
+    let id = talks.start(ME, SoundEncoding::Pcm16).await.unwrap();
     talks.sound(ME, id, vec![6]).await.unwrap();
     assert_eq!(engine.heard.len(), QUEUE);
     assert!(!engine.was_ended());
@@ -241,7 +240,7 @@ async fn an_engine_that_reads_nothing_is_given_no_more_and_then_ended() {
     assert_eq!(text.await.unwrap(), "six");
 
     // The text that one was at fails.
-    let id = talks.start(ME).await.unwrap();
+    let id = talks.start(ME, SoundEncoding::Pcm16).await.unwrap();
     for sound in 1..=5 {
         talks.sound(ME, id, vec![sound]).await.unwrap();
     }
@@ -253,7 +252,7 @@ async fn an_engine_that_reads_nothing_is_given_no_more_and_then_ended() {
 #[tokio::test(start_paused = true)]
 async fn an_engine_ends_once_nobody_talked_for_a_while() {
     let (talks, mut engines) = world();
-    let id = talks.start(ME).await.unwrap();
+    let id = talks.start(ME, SoundEncoding::Pcm16).await.unwrap();
     let mut engine = engines.recv().await.unwrap();
     // Somebody who talks keeps it, however long.
     tokio::time::sleep(IDLE + Duration::from_secs(1)).await;
@@ -271,7 +270,7 @@ async fn an_engine_ends_once_nobody_talked_for_a_while() {
     settled(&talks).await;
     assert!(engine.was_ended());
 
-    talks.start(ME).await.unwrap();
+    talks.start(ME, SoundEncoding::Pcm16).await.unwrap();
     engines
         .recv()
         .await
@@ -281,9 +280,9 @@ async fn an_engine_ends_once_nobody_talked_for_a_while() {
 #[tokio::test(start_paused = true)]
 async fn a_text_goes_with_its_client_and_with_the_next_one_begun() {
     let (talks, mut engines) = world();
-    let first = talks.start(ME).await.unwrap();
+    let first = talks.start(ME, SoundEncoding::Pcm16).await.unwrap();
     let mut engine = engines.recv().await.unwrap();
-    let second = talks.start(ME).await.unwrap();
+    let second = talks.start(ME, SoundEncoding::Pcm16).await.unwrap();
     assert_eq!(talks.finish(ME, first).await.unwrap_err(), UNKNOWN);
     talks.sound(ME, second, vec![2]).await.unwrap();
     let text = talks.finish(ME, second);
@@ -295,7 +294,7 @@ async fn a_text_goes_with_its_client_and_with_the_next_one_begun() {
     // answers is nobody's, and is not taken for the next one's.
     talks.left(ME);
     assert_eq!(text.await.unwrap_err(), THROWN_AWAY);
-    let yours = talks.start(YOU).await.unwrap();
+    let yours = talks.start(YOU, SoundEncoding::Pcm16).await.unwrap();
     talks.sound(YOU, yours, vec![3]).await.unwrap();
     let your_text = talks.finish(YOU, yours);
     settled(&talks).await;
@@ -306,9 +305,30 @@ async fn a_text_goes_with_its_client_and_with_the_next_one_begun() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn sound_that_comes_smaller_is_given_to_the_engine_as_samples() {
+    let (talks, mut engines) = world();
+    let id = talks.start(ME, SoundEncoding::ImaAdpcm).await.unwrap();
+    let mut engine = engines.recv().await.unwrap();
+    assert_eq!(engine.hears().await, ToEngine::Begin(Form::SPEECH));
+    // Two samples from 256, at the smallest step.
+    talks.sound(ME, id, vec![0, 1, 0, 0, 0]).await.unwrap();
+    assert_eq!(engine.hears().await, ToEngine::Sound(vec![0, 1, 0, 1]));
+    let refused = talks.sound(ME, id, vec![0, 1]).await;
+    assert_eq!(refused.unwrap_err(), NOT_READ);
+    // One with no samples in it is nothing to the engine.
+    talks.sound(ME, id, vec![0, 1, 0, 0]).await.unwrap();
+    talks.sound(ME, id, vec![0, 2, 0, 0, 0]).await.unwrap();
+    assert_eq!(engine.hears().await, ToEngine::Sound(vec![0, 2, 0, 2]));
+    // What counts is how large it is for the engine.
+    let too_big = vec![0; SPEECH_PIECE_MAX / 4 + 5];
+    let refused = talks.sound(ME, id, too_big).await;
+    assert_eq!(refused.unwrap_err(), PIECE_TOO_BIG);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_text_holds_ten_minutes_and_one_that_is_never_finished_goes() {
     let (talks, mut engines) = world();
-    let id = talks.start(ME).await.unwrap();
+    let id = talks.start(ME, SoundEncoding::Pcm16).await.unwrap();
     let _engine = engines.recv().await.unwrap();
     let too_big = vec![0; SPEECH_PIECE_MAX + 1];
     let refused = talks.sound(ME, id, too_big).await;
@@ -328,7 +348,7 @@ async fn a_text_holds_ten_minutes_and_one_that_is_never_finished_goes() {
 #[tokio::test(start_paused = true)]
 async fn an_engine_that_never_answers_is_ended_and_the_text_fails() {
     let (talks, mut engines) = world();
-    let id = talks.start(ME).await.unwrap();
+    let id = talks.start(ME, SoundEncoding::Pcm16).await.unwrap();
     let engine = engines.recv().await.unwrap();
     assert_eq!(talks.finish(ME, id).await.unwrap_err(), HUNG);
     assert!(engine.was_ended());
@@ -339,17 +359,20 @@ async fn one_client_has_only_so_many_waiting() {
     let (talks, _engines) = world();
     let mut waiting = Vec::new();
     for _ in 0..WAITING_MAX {
-        let id = talks.start(ME).await.unwrap();
+        let id = talks.start(ME, SoundEncoding::Pcm16).await.unwrap();
         waiting.push(talks.finish(ME, id));
     }
-    assert_eq!(talks.start(ME).await.unwrap_err(), TOO_MANY);
-    talks.start(YOU).await.unwrap();
+    assert_eq!(
+        talks.start(ME, SoundEncoding::Pcm16).await.unwrap_err(),
+        TOO_MANY
+    );
+    talks.start(YOU, SoundEncoding::Pcm16).await.unwrap();
 }
 
 #[tokio::test(start_paused = true)]
 async fn turned_off_it_fails_every_text_and_waits_for_the_engine_to_exit() {
     let (talks, mut engines) = world();
-    let id = talks.start(ME).await.unwrap();
+    let id = talks.start(ME, SoundEncoding::Pcm16).await.unwrap();
     let text = talks.finish(ME, id);
     let engine = engines.recv().await.unwrap();
     talks.end(TURNED_OFF);

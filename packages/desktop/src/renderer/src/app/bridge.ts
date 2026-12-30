@@ -147,7 +147,7 @@ export const phones: Phones = createPhones({ log })
  */
 export const updates: Updates = createUpdates(link, { log })
 
-/** Speech to text on this PC's host, whichever host a session is on (`host/speech.ts`). */
+/** Speech dictation on this PC's host, whichever host a session is on (`host/speech.ts`). */
 export const hostSpeech: HostSpeech = createHostSpeech(link, log)
 
 /** The window's own connection to this PC's host, for Settings > Devices and Updates. */

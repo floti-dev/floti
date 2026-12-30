@@ -139,7 +139,8 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   in `eslint.config.js`). If core needs something from the host, the host passes
   it in.
 - A value import into the browser bundle comes from `@floti/core/types`, or
-  `@floti/core/chat` for a session's chat, never the package root. This
+  `@floti/core/chat` for a session's chat and `@floti/core/speech` for talking,
+  never the package root. This
   fails at rollup, not at typecheck.
 - Every channel a Floti page uses is declared in `shared/ipc.ts`. The preload
   exposes three generic functions on `window.desktop`; a feature adds a
@@ -252,7 +253,7 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   together. The host's update check is the only request Floti makes on its own
   initiative, but for the spelling dictionary the app downloads once where the
   system has no checker for the language.
-- What is said for voice typing (`crates/host/src/speech`) is never kept: no
+- What is said for Speech dictation (`crates/host/src/speech`) is never kept: no
   sound and no text of it is written to a disk or a log, put in an error or
   printed by `Debug`. What it downloads is pinned by size and SHA-256.
 - The push relay (`crates/host/src/push`) is contacted only while a phone is

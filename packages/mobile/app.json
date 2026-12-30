@@ -71,7 +71,7 @@
       [
         "expo-camera",
         {
-          "microphonePermission": "Floti does not record sound.",
+          "microphonePermission": "To have your computer write down what you say. No sound is kept.",
           "recordAudioAndroid": false
         }
       ],

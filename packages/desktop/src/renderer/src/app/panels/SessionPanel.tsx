@@ -149,10 +149,10 @@ function ChatView({
     {
       element: () => box.current,
       mark: () => null,
-      say: (words) => {
+      say: (words, _mark, original) => {
         if (given.sessionNow(host, id).run === null) return 'Not written. The session ended.'
         const at = box.current
-        sessionChats.of(host, id).outbox.say(words, at === null ? undefined : { start: at.selectionStart, end: at.selectionEnd })
+        sessionChats.of(host, id).outbox.say(words, at === null ? undefined : { start: at.selectionStart, end: at.selectionEnd }, original)
         return null
       },
       focus: () => box.current?.focus({ preventScroll: true })

@@ -242,7 +242,7 @@ fn nothing_is_asked_for_that_the_disk_has_no_room_for() {
     };
     assert_eq!(
         why,
-        "Voice typing needs 201 MB on this disk, and 200 MB are free."
+        "Speech dictation needs 201 MB on this disk, and 200 MB are free."
     );
     world.disk.0 = Some(ROOM_TO_SPARE + MODEL.len() as u64);
     let server = Server::answering([Answer::Rest(MODEL)]);

@@ -2,7 +2,7 @@ import type { SessionActivityState } from '@floti/core/types'
 import { desktop, hostSpeech } from '../bridge'
 import { openMicrophone } from './microphone'
 import { followTalkKey } from './talkKey'
-import { Talking } from './talking'
+import { WindowTalking } from './windowTalking'
 
 /** What a session is as the words come, which can be after its panel is gone. */
 export interface SessionNow {
@@ -27,10 +27,9 @@ export const given: Given = { microphone: null, onLost: () => undefined, session
 export const copyWords = async (words: string): Promise<boolean> => (await desktop.invoke('clipboard:write', words)).outcome !== 'refused'
 
 /** The one talking of this app, in whichever of its windows. */
-export const talking = new Talking({
+export const talking = new WindowTalking({
   speech: hostSpeech,
-  microphone: () => given.microphone,
-  open: openMicrophone,
+  open: (from, cancelled) => openMicrophone(given.microphone, from, cancelled),
   lost: (words) => given.onLost(words),
   copy: copyWords,
   now: () => performance.now(),

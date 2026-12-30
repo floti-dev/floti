@@ -20,11 +20,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use floti_protocol::channel::Later;
-use floti_protocol::channels::speech::{SPEECH_PIECE_MAX, SPEECH_SECONDS_MAX};
+use floti_protocol::channels::speech::{SPEECH_PIECE_MAX, SPEECH_SECONDS_MAX, SoundEncoding};
 use floti_speech_engine::{Form, FromEngine, MOST_BYTES, ToEngine};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, sleep_until};
 
+use super::adpcm;
 use super::engine::{Engines, Next, Running};
 use crate::session::ClientId;
 
@@ -33,6 +34,10 @@ pub const IDLE: Duration = Duration::from_secs(5 * 60);
 
 /// The bytes a second of [`Form::SPEECH`] takes.
 const BYTES_A_SECOND: usize = 2 * 16_000;
+
+/// Sound that waits for the engine is kept in pieces of this size where it
+/// came in smaller ones, each of which would cost more to keep than it holds.
+const HELD_PIECE: usize = BYTES_A_SECOND / 2;
 
 /// The most bytes of sound in one text.
 const SOUND_MAX: usize = SPEECH_SECONDS_MAX as usize * BYTES_A_SECOND;
@@ -53,15 +58,16 @@ const UNKNOWN: &str = "That recording is over.";
 const THROWN_AWAY: &str = "That recording was thrown away.";
 const TOO_LONG: &str = "That is ten minutes, the most one recording holds.";
 const PIECE_TOO_BIG: &str = "That is more sound than fits in one piece.";
+const NOT_READ: &str = "That sound cannot be read.";
 const TOO_MANY: &str = "The recordings before this one are still being written down.";
-pub const TURNED_OFF: &str = "Voice typing was turned off.";
-const STOPPED: &str = "Voice typing stopped working on that recording. Try again.";
-const HUNG: &str = "Voice typing took too long over that recording. Try again.";
+pub const TURNED_OFF: &str = "Speech dictation was turned off.";
+const STOPPED: &str = "Speech dictation stopped working on that recording. Try again.";
+const HUNG: &str = "Speech dictation took too long over that recording. Try again.";
 
 type Reply<T> = oneshot::Sender<Result<T, String>>;
 
 enum Ask {
-    Start(ClientId, Reply<u64>),
+    Start(ClientId, SoundEncoding, Reply<u64>),
     Sound(ClientId, u64, Vec<u8>, Reply<()>),
     Finish(ClientId, u64, Reply<String>),
     Cancel(ClientId, u64),
@@ -98,9 +104,10 @@ impl Talks {
         })
     }
 
-    /// Begins a text of `client`'s, and answers its id.
-    pub fn start(&self, client: ClientId) -> Later<u64> {
-        self.ask(|reply| Ask::Start(client, reply))
+    /// Begins a text of `client`'s, whose sound comes in `encoding`, and
+    /// answers its id.
+    pub fn start(&self, client: ClientId, encoding: SoundEncoding) -> Later<u64> {
+        self.ask(|reply| Ask::Start(client, encoding, reply))
     }
 
     pub fn sound(&self, client: ClientId, id: u64, sound: Vec<u8>) -> Later<()> {
@@ -161,10 +168,11 @@ async fn heard(engine: &mut Option<Running>, waiting: bool) -> Next {
 struct Talk {
     id: u64,
     client: ClientId,
+    encoding: SoundEncoding,
     begun: Instant,
-    /// The sound the engine has not been given yet.
+    /// The sound the engine has not been given yet, as it takes it.
     held: VecDeque<Vec<u8>>,
-    /// How much came in all.
+    /// How much came in all, as the engine takes it.
     bytes: usize,
     /// Who waits for the text, once it was all said.
     finish: Option<Reply<String>>,
@@ -254,8 +262,8 @@ impl Work {
 
     fn asked(&mut self, ask: Ask) {
         match ask {
-            Ask::Start(client, reply) => {
-                let _ = reply.send(self.start(client));
+            Ask::Start(client, encoding, reply) => {
+                let _ = reply.send(self.start(client, encoding));
             }
             Ask::Sound(client, id, sound, reply) => {
                 let _ = reply.send(self.sound(client, id, sound));
@@ -316,7 +324,7 @@ impl Work {
         }
     }
 
-    fn start(&mut self, client: ClientId) -> Result<u64, String> {
+    fn start(&mut self, client: ClientId, encoding: SoundEncoding) -> Result<u64, String> {
         self.throw_away(
             |talk| talk.client == client && talk.finish.is_none(),
             THROWN_AWAY,
@@ -329,6 +337,7 @@ impl Work {
         self.talks.push(Talk {
             id: self.last,
             client,
+            encoding,
             begun: Instant::now(),
             held: VecDeque::new(),
             bytes: 0,
@@ -346,14 +355,26 @@ impl Work {
         if let Some(why) = &talk.lost {
             return Err(why.clone());
         }
-        if sound.len() > SPEECH_PIECE_MAX {
+        let is_too_big = |sound: &[u8]| sound.len() > SPEECH_PIECE_MAX;
+        if is_too_big(&sound) {
+            return Err(PIECE_TOO_BIG.to_owned());
+        }
+        let sound = match talk.encoding {
+            SoundEncoding::Pcm16 => sound,
+            SoundEncoding::ImaAdpcm => adpcm::to_pcm16(&sound).ok_or(NOT_READ)?,
+        };
+        if is_too_big(&sound) {
             return Err(PIECE_TOO_BIG.to_owned());
         }
         if talk.bytes + sound.len() > SOUND_MAX {
             return Err(TOO_LONG.to_owned());
         }
         talk.bytes += sound.len();
-        talk.held.push_back(sound);
+        match talk.held.back_mut() {
+            _ if sound.is_empty() => {}
+            Some(last) if last.len() + sound.len() <= HELD_PIECE => last.extend(sound),
+            _ => talk.held.push_back(sound),
+        }
         Ok(())
     }
 

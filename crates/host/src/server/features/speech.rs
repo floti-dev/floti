@@ -173,10 +173,15 @@ impl Feature for SpeechFeature {
             // These begin as they are routed, so a text's sound stays in its
             // order, and only their answers are waited for.
             .handle_later::<SpeechStart>(move |request| {
-                if request.form != SoundForm::SPEECH {
+                let SoundForm { encoding, .. } = request.form;
+                let taken = SoundForm {
+                    encoding,
+                    ..SoundForm::SPEECH
+                };
+                if request.form != taken {
                     return Err("This computer takes sound at 16 kHz with one channel.".to_owned());
                 }
-                let begun = self.speech.start(client)?;
+                let begun = self.speech.start(client, encoding)?;
                 Ok(Box::pin(async move {
                     begun.await.map(|id| SpeechStarted { id })
                 }))

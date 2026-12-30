@@ -20,16 +20,16 @@ use crate::platform::downloads;
 use crate::session::ClientId;
 use crate::update::network::{Https, Resume, Stop};
 use floti_protocol::channel::Later;
-use floti_protocol::channels::speech::{SpeechPart, SpeechStanding, SpeechState};
+use floti_protocol::channels::speech::{SoundEncoding, SpeechPart, SpeechStanding, SpeechState};
 
 /// Where the pieces are, in the data folder.
 pub const SPEECH_FOLDER: &str = "speech";
 
 /// What a computer voice typing does not run on says.
-const UNAVAILABLE: &str = "Voice typing is not available on this computer.";
+const UNAVAILABLE: &str = "Speech dictation is not available on this computer.";
 
 /// What whoever talked is told while the files are looked at.
-const LOOKING: &str = "Voice typing is checking its files. Try again in a moment.";
+const LOOKING: &str = "Speech dictation is checking its files. Try again in a moment.";
 
 /// How long a download that gets nowhere waits before each further try.
 const PAUSES: [Duration; 4] = [
@@ -213,21 +213,21 @@ impl Speech {
         match &now.standing {
             SpeechStanding::Ready => Ok(()),
             SpeechStanding::Unavailable => Err(UNAVAILABLE.to_owned()),
-            SpeechStanding::Off => Err("Voice typing is off.".to_owned()),
+            SpeechStanding::Off => Err("Speech dictation is off.".to_owned()),
             SpeechStanding::Downloading => {
-                Err("Voice typing is still being downloaded.".to_owned())
+                Err("Speech dictation is still being downloaded.".to_owned())
             }
             SpeechStanding::Failed { why } => Err(why.clone()),
         }
     }
 
-    /// Begins a text of `client`'s.
-    pub fn start(&self, client: ClientId) -> Result<Later<u64>, String> {
+    /// Begins a text of `client`'s, whose sound comes in `encoding`.
+    pub fn start(&self, client: ClientId, encoding: SoundEncoding) -> Result<Later<u64>, String> {
         // Held until the talk is begun: whoever turns it off meanwhile ends
         // that talk too.
         let now = lock(&self.0.now);
         Self::ready(&now)?;
-        Ok(self.0.talks.start(client))
+        Ok(self.0.talks.start(client, encoding))
     }
 
     /// The texts begun with [`Self::start`].
