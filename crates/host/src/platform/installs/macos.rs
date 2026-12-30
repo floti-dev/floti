@@ -258,10 +258,11 @@ impl super::FakeDesktop for Native {
     }
 }
 
-/// An app's `Info.plist`, as electron-builder writes it, cut to its version.
+/// An app's `Info.plist`, as electron-builder writes it, cut to its version and
+/// the program `open` runs, which shows nothing in the Dock.
 #[cfg(any(test, feature = "testkit"))]
 pub fn fake_plist(version: &str) -> String {
     format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n\t<key>CFBundleName</key>\n\t<string>{DESKTOP_NAME}</string>\n\t<key>CFBundleShortVersionString</key>\n\t<string>{version}</string>\n</dict>\n</plist>\n"
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n\t<key>CFBundleName</key>\n\t<string>{DESKTOP_NAME}</string>\n\t<key>CFBundleExecutable</key>\n\t<string>{DESKTOP_NAME}</string>\n\t<key>CFBundlePackageType</key>\n\t<string>APPL</string>\n\t<key>LSBackgroundOnly</key>\n\t<true/>\n\t<key>CFBundleShortVersionString</key>\n\t<string>{version}</string>\n</dict>\n</plist>\n"
     )
 }

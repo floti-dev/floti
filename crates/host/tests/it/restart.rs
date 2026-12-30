@@ -30,6 +30,8 @@ use floti_protocol::channels::update::{UpdateState, UpdateStatus};
 use floti_protocol::{BackendId, KEEPER_LINK_VERSION, Message};
 use serde_json::{Value, json};
 
+use crate::common::paths::resolved;
+
 use super::update::{Ends, HostWorld, alive, until};
 
 /// The host is one of the test's own, whatever session the test runs in, and
@@ -97,7 +99,8 @@ impl Drop for Opened {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restart_keeps_the_session_and_the_terminal_and_opens_the_desktop_again() {
     let mut world = HostWorld::new();
-    let apps = world.dirs.folder("apps dir");
+    // As the program opened from there is listed.
+    let apps = resolved(&world.dirs.folder("apps dir"));
     Native.fake_install(&apps, "1.0.0");
     let program = Native.fake_program(&apps);
     std::fs::create_dir_all(program.parent().unwrap()).unwrap();

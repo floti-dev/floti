@@ -56,7 +56,11 @@ fn main() {
     let watched = std::env::var_os(LOG_VAR)
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
-        .or_else(|| std::env::current_dir().ok());
+        .or_else(|| std::env::current_dir().ok())
+        .filter(|folder| owner::find_owner(folder).is_some())
+        // macOS's `open` hands on neither the folder nor the variables of the
+        // test, but the program it opens is in the test's folders.
+        .or_else(|| std::env::current_exe().ok());
     if let Some(folder) = watched {
         owner::exit_when_owner_is_gone(&folder, |pid| {
             Native.is_alive(pid) != Knowable::Known(false)
