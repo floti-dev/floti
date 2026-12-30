@@ -24,15 +24,18 @@ internal class Listening(context: Context) {
   private val pieces = Channel<ByteArray>(Channel.UNLIMITED)
   private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
-  /** What else plays is quiet meanwhile. A call that comes in takes this away. */
-  private val quiet = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+  /**
+   * What else plays is quiet meanwhile. A call that rings takes this away, which it
+   * would not from one that is exclusive.
+   */
+  private val quiet = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
     .setAudioAttributes(
       AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ASSISTANT)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         .build()
     )
-    .setOnAudioFocusChangeListener({ if (it < 0) close() }, Handler(Looper.getMainLooper()))
+    .setOnAudioFocusChangeListener(::onFocus, Handler(Looper.getMainLooper()))
     .build()
   private val recorder = open()
 
@@ -60,6 +63,11 @@ internal class Listening(context: Context) {
       // Whoever reads it is answered at once.
       runCatching { recorder.stop() }
     }
+  }
+
+  private fun onFocus(change: Int) {
+    // A notification's sound is over at once, and asks only for quiet.
+    if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) close()
   }
 
   private fun hear() {

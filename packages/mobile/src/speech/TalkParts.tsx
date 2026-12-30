@@ -142,7 +142,7 @@ const useStyles = makeStyles(({ fills }) => ({
   cross: { marginBottom: under(control.touch) },
   heard: { flex: 1, minWidth: 0, height: control.touch, marginBottom: under(control.touch), flexDirection: 'row', alignItems: 'center', gap: space.sm },
   wave: { flex: 1, minWidth: 0, height: WAVE },
-  time: { minWidth: 34, textAlign: 'right' },
+  time: { minWidth: 34, marginRight: space.xs, textAlign: 'right' },
   unseen: { opacity: 0 },
   mic: { width: control.touch, height: control.touch, marginBottom: under(control.touch), alignItems: 'center', justifyContent: 'center' },
   ground: { position: 'absolute', width: MIC, height: MIC, borderRadius: radius.segment, backgroundColor: fills.main, opacity: 0 },

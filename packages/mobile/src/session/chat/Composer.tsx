@@ -115,7 +115,6 @@ export function Composer({ host, sessionId, session, name, agent, outbox, takesP
     cursor.current = { start: caret, end: caret }
     // Whoever talked reads the words first, with the keyboard as it was.
     if (!back?.spoken) startTyping()
-    else if (!input.current?.isFocused()) return
     input.current?.setSelection(caret, caret)
   }, [returns, outbox, back, showing])
   const choose = (name: string) => {
@@ -160,7 +159,7 @@ export function Composer({ host, sessionId, session, name, agent, outbox, takesP
           )}
           {talk?.trouble && <Trouble trouble={talk.trouble} onAgain={talk.turnOn} />}
           {pictures.length > 0 && <Attached pictures={pictures} onRemove={(key) => outbox.detach(key)} />}
-          <View style={[styles.box, (writing || talks) && styles.writing]}>
+          <View style={[styles.box, (writing || talks) && styles.writing, talks && styles.talking]}>
             {!talks && (
               <View style={styles.glyphs}>
                 {onClose && <IconButton icon="close" label="Back to the keys" onPress={onClose} />}
@@ -210,7 +209,8 @@ export function Composer({ host, sessionId, session, name, agent, outbox, takesP
                   talk?.presses.away()
                 }}
                 onSelectionChange={({ nativeEvent }) => {
-                  cursor.current = nativeEvent.selection
+                  // Without the keyboard it is not the user who moves it: a text that is put in leaves it behind.
+                  if (input.current?.isFocused()) cursor.current = nativeEvent.selection
                 }}
                 onFocus={() => setWriting(true)}
                 onBlur={() => setWriting(false)}
@@ -418,8 +418,6 @@ const useStyles = makeStyles(({ colors, fills }) => ({
   box: {
     minHeight: control.field,
     flexDirection: 'row',
-    // While the phone listens, a text has a row of its own over the wave.
-    flexWrap: 'wrap',
     // The text grows upward from the line its buttons stand on.
     alignItems: 'flex-end',
     // Always there, so that nothing moves when it is seen.
@@ -430,8 +428,10 @@ const useStyles = makeStyles(({ colors, fills }) => ({
   },
   writing: { borderColor: colors.accent },
   glyphs: { flexDirection: 'row', marginBottom: under(control.touch) },
-  writes: { flex: 1, minWidth: 0 },
-  above: { width: '100%' },
+  writes: { flexGrow: 1, flexShrink: 1, flexBasis: 0, width: 'auto', minWidth: 0 },
+  /** While the phone listens, a text has a row of its own over the wave. */
+  talking: { flexWrap: 'wrap', alignContent: 'flex-end' },
+  above: { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', width: '100%' },
   unseen: { position: 'absolute', left: 0, right: 0, opacity: 0 },
   hint: { position: 'absolute', left: space.xs, right: 0, top: 13, includeFontPadding: false },
   input: {
