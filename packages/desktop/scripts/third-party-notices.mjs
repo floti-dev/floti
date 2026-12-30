@@ -30,6 +30,18 @@
 //     for the v8 version Cargo.lock names is missing, so a v8 update is the
 //     change that runs this again.
 //
+//   node third-party-notices.mjs speech-engine <out-file>
+//     writes the speech engine's (crates/speech-engine): every Rust crate its
+//     program links, and the libraries of sherpa-onnx. Its release carries the
+//     file (.github/workflows/speech-engine.yml).
+//
+//   node third-party-notices.mjs vendor-sherpa
+//     writes `third-party/sherpa-onnx-<version>.txt` for the sherpa-onnx-sys
+//     crate Cargo.lock names, whose static libraries the speech engine links:
+//     the license files of sherpa-onnx, of ONNX Runtime and of the libraries
+//     SHERPA_LIBRARIES names, at the versions sherpa-onnx's tag pins. A new
+//     version is the change that runs this again.
+//
 // A package with no license file of its own is given, in order: the vendored
 // file VENDORED names for it; the license files of a package in the same set
 // from the same repository under the same license; the MIT License text with
@@ -83,6 +95,7 @@ const NOT_LINKED = /^(tests?|testdata|test-data|fixtures?|examples?|benches|benc
 const NESTED_DEPTH = 6
 
 export const FLOTI_TITLE = 'Third-party notices: floti'
+export const SPEECH_ENGINE_TITLE = 'Third-party notices: floti-speech-engine'
 export const DESKTOP_TITLE = 'Third-party notices: Floti'
 
 const RULE = '='.repeat(80)
@@ -227,12 +240,18 @@ export function v8VendoredName(version) {
   return `v8-${version}.txt`
 }
 
+/** `sherpa-onnx-<version>.txt`: the vendored notices for sherpa-onnx's libraries at `version`. */
+export function sherpaVendoredName(version) {
+  return `sherpa-onnx-${version}.txt`
+}
+
 /**
  * The crates whose package leaves out license files they need, each with the
  * vendored file that holds them and how that file is written again.
  */
 export const VENDORED = Object.freeze({
-  v8: { file: (version) => v8VendoredName(version), how: 'node packages/desktop/scripts/third-party-notices.mjs vendor-v8' }
+  v8: { file: (version) => v8VendoredName(version), how: 'node packages/desktop/scripts/third-party-notices.mjs vendor-v8' },
+  'sherpa-onnx-sys': { file: (version) => sherpaVendoredName(version), how: 'node packages/desktop/scripts/third-party-notices.mjs vendor-sherpa' }
 })
 
 /**
@@ -272,10 +291,13 @@ export function crateClosure(metadata, root = 'floti-host') {
     .sort(byNameVersion)
 }
 
-/** `cargo metadata` for the workspace at `repoRoot`, filtered to the targets a release carries floti for. */
-export function cargoMetadata(repoRoot = REPO_ROOT) {
+/**
+ * `cargo metadata` for the workspace at `repoRoot`, filtered to the targets a
+ * release carries floti for, with `features` (`<package>/<feature>`) on.
+ */
+export function cargoMetadata(repoRoot = REPO_ROOT, features = []) {
   const platforms = RELEASE_TARGETS.flatMap((target) => ['--filter-platform', target.triple])
-  const output = execFileSync('cargo', ['metadata', '--format-version', '1', '--locked', ...platforms], {
+  const output = execFileSync('cargo', ['metadata', '--format-version', '1', '--locked', ...platforms, ...features.flatMap((feature) => ['--features', feature])], {
     cwd: repoRoot,
     encoding: 'utf8',
     maxBuffer: 512 * 1024 * 1024,
@@ -453,17 +475,21 @@ function bundledFaces() {
   return [{ pkg: { name: 'Geist and Geist Mono', version: 'typefaces', license: 'OFL-1.1' }, texts: [{ text, how: null }] }]
 }
 
+const vendoredText = (file) => [{ text: normalizeText(readFileSync(join(VENDORED_DIR, file), 'utf8')), how: null }]
+
 /**
  * What floti holds or brings that is no crate: the ordinary English words of
  * `crates/speech-text`, with SCOWL's copyright file, and the speech model it
  * downloads when voice typing is turned on, with the credit its licence asks
- * for.
+ * for, and the libraries in the speech engine it downloads then too. The few
+ * crates in that program are listed in its own release.
  */
 function bundledForSpeech() {
-  const vendored = (file) => [{ text: normalizeText(readFileSync(join(VENDORED_DIR, file), 'utf8')), how: null }]
+  const sherpa = lockedVersion('sherpa-onnx-sys')
   return [
-    { pkg: { name: 'SCOWL', version: '2020.12.07', license: 'word list, under the notices of its copyright file' }, texts: vendored('scowl.txt') },
-    { pkg: { name: 'Parakeet TDT', version: '0.6B v3', license: 'CC-BY-4.0, a speech model' }, texts: vendored('parakeet.txt') }
+    { pkg: { name: 'SCOWL', version: '2020.12.07', license: 'word list, under the notices of its copyright file' }, texts: vendoredText('scowl.txt') },
+    { pkg: { name: 'Parakeet TDT', version: '0.6B v3', license: 'CC-BY-4.0, a speech model' }, texts: vendoredText('parakeet.txt') },
+    { pkg: { name: 'sherpa-onnx', version: sherpa, license: 'Apache-2.0, in the speech engine, with the libraries it links' }, texts: vendoredText(sherpaVendoredName(sherpa)) }
   ]
 }
 
@@ -475,10 +501,34 @@ export function flotiNotices({ metadata = cargoMetadata(), vendoredDir = VENDORE
     title: FLOTI_TITLE,
     intro: [
       "floti, Floti's host program, is built from the Rust crates and the word list below,",
-      'and downloads the speech model below when voice typing is turned on.',
+      'and downloads the speech model and the speech engine below when voice typing is',
+      'turned on.',
       'Each license text appears once, after the list of what it covers.'
     ].join('\n'),
     resolved: [...resolved, ...bundledForSpeech()]
+  })
+}
+
+/** The speech engine's notices, from `cargo metadata` output with its `model` feature on. Throws naming every crate with no notice. */
+export function speechEngineNotices({
+  metadata = cargoMetadata(REPO_ROOT, ['floti-speech-engine/model']),
+  vendoredDir = VENDORED_DIR,
+  apacheText = repositoryApacheText()
+} = {}) {
+  const { resolved, missing } = resolveNotices(crateClosure(metadata, 'floti-speech-engine'), { vendoredDir, apacheText })
+  if (missing.length > 0) throw missingError(missing)
+  return renderNotices({
+    title: SPEECH_ENGINE_TITLE,
+    intro: [
+      'floti-speech-engine, the program that writes down what is said to Floti, is built',
+      'from the Rust crates below and the libraries sherpa-onnx links, ONNX Runtime among',
+      "them. The programs for Linux also hold GCC's C++ library and libgcc.",
+      'Each license text appears once, after the list of what it covers.'
+    ].join('\n'),
+    resolved: [
+      ...resolved,
+      { pkg: { name: 'libstdc++ and libgcc', version: '11', license: 'GPL-3.0-or-later WITH GCC-exception-3.1, in the programs for Linux' }, texts: vendoredText('gcc-runtime.txt') }
+    ]
   })
 }
 
@@ -681,11 +731,85 @@ export async function vendorV8(version, { get = fetchText } = {}) {
   return `${intro}\n${sections.join('\n')}`.replace(/\n+$/, '\n')
 }
 
+// --- vendor-sherpa -----------------------------------------------------------
+
+/**
+ * The libraries sherpa-onnx's static ones hold or are linked with, by the
+ * file in its `cmake` folder that pins each, with the license files that are
+ * not at the root of the library's repository. `files` are all there are where
+ * a repository's files cannot be listed.
+ */
+export const SHERPA_LIBRARIES = Object.freeze([
+  { name: 'kaldi-native-fbank', cmake: 'kaldi-native-fbank' },
+  { name: 'kaldi_native_io', cmake: 'kaldi-native-io' },
+  { name: 'kaldi-decoder', cmake: 'kaldi-decoder' },
+  { name: 'kaldi-hmm-gmm', cmake: 'kaldi-hmm-gmm' },
+  { name: 'kaldifst', cmake: 'kaldifst' },
+  { name: 'OpenFst', cmake: 'openfst' },
+  { name: 'KISS FFT', cmake: 'kissfft', more: ['LICENSES/BSD-3-Clause'] },
+  { name: 'simple-sentencepiece', cmake: 'simple-sentencepiece' },
+  { name: 'utf8proc', cmake: 'utf8proc' },
+  { name: 'hclust-cpp', cmake: 'hclust-cpp' },
+  { name: 'JSON for Modern C++', cmake: 'json' },
+  { name: 'Eigen', cmake: 'eigen', files: ['COPYING.README', 'COPYING.MPL2', 'COPYING.BSD', 'COPYING.MINPACK', 'COPYING.APACHE'] }
+])
+
+/** The repository and the tag or commit whose archive a sherpa-onnx cmake file names: `{ url, ref }`. */
+export function pinnedArchive(cmake) {
+  const url = /^\s*set\([\w-]+_URL\s+"([^"]+)"/m.exec(cmake)?.[1]
+  const archive = /^(https:\/\/(?:github\.com|gitlab\.com)\/[^/]+\/[^/]+)(?:\/-)?\/archive\/(?:refs\/tags\/)?(.+?)(?:\/[^/]+)?\.(?:tar\.gz|zip)$/.exec(url ?? '')
+  if (archive === null) throw new Error(`no archive of a repository is named by ${url ?? 'the file'}`)
+  return { url: archive[1], ref: archive[2] }
+}
+
+/** The vendored notices for the libraries of sherpa-onnx at `version`. `get` fetches a URL's body as text. */
+export async function vendorSherpa(version, { get = fetchText } = {}) {
+  const sherpa = repositoryHost('https://github.com/k2-fsa/sherpa-onnx')
+  const tag = `v${version}`
+  const sections = []
+  const add = (library, name, url, ref, text) => sections.push([THIN_RULE, `${library}: ${name}`, `${url} at ${ref}`, THIN_RULE, '', normalizeText(text), ''].join('\n'))
+  const addAll = async (library, url, ref, more = []) => {
+    const host = repositoryHost(url)
+    const files = await licenseFilesAt(host, ref, get)
+    if (files.length === 0) throw new Error(`${library} (${url} at ${ref}) has no license file at its root`)
+    for (const { name, text } of files) add(library, name, url, ref, text)
+    for (const name of more) add(library, name, url, ref, await fileAt(host, ref, name, get))
+  }
+
+  await addAll('sherpa-onnx', sherpa.url, tag)
+  const runtime = /\/onnxruntime-libs\/releases\/download\/(v[\d.]+)\//.exec(await fileAt(sherpa, tag, 'cmake/onnxruntime-linux-x86_64-static.cmake', get))
+  if (runtime === null) throw new Error(`sherpa-onnx ${tag} names no version of ONNX Runtime`)
+  await addAll('ONNX Runtime', 'https://github.com/microsoft/onnxruntime', runtime[1], ['ThirdPartyNotices.txt'])
+  for (const library of SHERPA_LIBRARIES) {
+    const { url, ref } = pinnedArchive(await fileAt(sherpa, tag, `cmake/${library.cmake}.cmake`, get))
+    if (library.files === undefined) await addAll(library.name, url, ref, library.more)
+    else for (const name of library.files) add(library.name, name, url, ref, await get(`${url}/-/raw/${ref}/${name}`))
+  }
+
+  const intro = [
+    `The libraries of sherpa-onnx ${version}`,
+    '',
+    'floti-speech-engine, which Floti downloads when voice typing is turned on, links',
+    'the static libraries sherpa-onnx publishes. They hold ONNX Runtime and the',
+    `libraries below, unchanged, at the versions sherpa-onnx's tag ${tag} names. Each`,
+    "library's source code is at the address given with its license.",
+    ''
+  ].join('\n')
+  return `${intro}\n${sections.join('\n')}`.replace(/\n+$/, '\n')
+}
+
 // --- command line ------------------------------------------------------------
 
 function writeText(file, text) {
   mkdirSync(dirname(resolve(file)), { recursive: true })
   writeFileSync(file, text)
+}
+
+/** The one version of crate `name` this repository's Cargo.lock lists. */
+function lockedVersion(name) {
+  const versions = lockedVersions(readFileSync(join(REPO_ROOT, 'Cargo.lock'), 'utf8'), name)
+  if (versions.length !== 1) throw new Error(`Cargo.lock lists ${versions.length === 0 ? `no ${name} crate` : `${name} ${versions.join(' and ')}`}, and exactly one is needed`)
+  return versions[0]
 }
 
 async function main(args) {
@@ -705,14 +829,21 @@ async function main(args) {
     }
     console.log(`${rest[0]} holds floti's notices`)
   } else if (command === 'vendor-v8' && rest.length === 0) {
-    const versions = lockedVersions(readFileSync(join(REPO_ROOT, 'Cargo.lock'), 'utf8'), 'v8')
-    if (versions.length !== 1) throw new Error(`Cargo.lock lists ${versions.length === 0 ? 'no v8 crate' : `v8 ${versions.join(' and ')}`}; vendor-v8 needs exactly one`)
-    const file = join(VENDORED_DIR, v8VendoredName(versions[0]))
-    writeText(file, await vendorV8(versions[0]))
+    const version = lockedVersion('v8')
+    const file = join(VENDORED_DIR, v8VendoredName(version))
+    writeText(file, await vendorV8(version))
+    console.log(`Wrote ${relative(REPO_ROOT, file)}`)
+  } else if (command === 'speech-engine' && rest.length === 1) {
+    writeText(rest[0], speechEngineNotices())
+    console.log(`Wrote the speech engine's third-party notices to ${rest[0]}`)
+  } else if (command === 'vendor-sherpa' && rest.length === 0) {
+    const version = lockedVersion('sherpa-onnx-sys')
+    const file = join(VENDORED_DIR, sherpaVendoredName(version))
+    writeText(file, await vendorSherpa(version))
     console.log(`Wrote ${relative(REPO_ROOT, file)}`)
   } else {
     console.error(
-      'usage: node third-party-notices.mjs floti <out-file> | desktop <out-file> [--floti <floti-notices>] | check <app-notices> <floti-notices> | vendor-v8'
+      'usage: node third-party-notices.mjs floti <out-file> | desktop <out-file> [--floti <floti-notices>] | check <app-notices> <floti-notices> | speech-engine <out-file> | vendor-v8 | vendor-sherpa'
     )
     return 2
   }

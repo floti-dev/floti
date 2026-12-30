@@ -1,0 +1,251 @@
+name: Speech engine
+
+# The program voice typing runs (crates/speech-engine, feature `model`), which
+# has a version and a release of its own. A pull request and a push to main
+# only lint it, without its libraries. By hand it is built for the five systems
+# floti has, and each is tried on a machine of its own with the real model:
+#
+#   gh workflow run speech-engine.yml --ref <branch>
+#
+# and, on main, published:
+#
+#   gh workflow run speech-engine.yml -f publish=true
+#
+# The release is `speech-engine-v<version>`, with the version in the crate's
+# Cargo.toml, and is never `latest`: floti's updater, its releases page and
+# floti.dev follow /releases/latest. release.yml looks only at tags that start
+# with `v`. The host names each program by its address, size and SHA-256
+# (crates/host/src/speech/pieces.rs).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "crates/speech-engine/**"
+      - ".github/workflows/speech-engine.yml"
+  pull_request:
+    paths:
+      - "crates/speech-engine/**"
+      - ".github/workflows/speech-engine.yml"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish what was built and tried as a release
+        type: boolean
+        default: false
+
+# A run that publishes is never cancelled, nor is one beside it.
+concurrency:
+  group: speech-engine-${{ inputs.publish && 'publish' || github.ref }}
+  cancel-in-progress: ${{ !inputs.publish }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install
+      # The crate's tests need no model, and host.yml runs them. DOCS_RS keeps
+      # sherpa-onnx's build script from downloading its libraries.
+      - run: cargo clippy -p floti-speech-engine --all-targets --features model --locked -- -D warnings
+        env:
+          DOCS_RS: "1"
+
+  build:
+    if: github.event_name == 'workflow_dispatch'
+    name: build (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Linux on the oldest Ubuntu there is here, so that it asks for an old glibc.
+        include:
+          - { system: windows-x64, runner: windows-latest, suffix: .exe }
+          - { system: windows-arm64, runner: windows-11-arm, suffix: .exe }
+          - { system: macos-arm64, runner: macos-latest }
+          - { system: linux-x64, runner: ubuntu-22.04 }
+          - { system: linux-arm64, runner: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      SYSTEM: ${{ matrix.system }}
+      # The one the host downloads (crates/host/src/speech/pieces.rs).
+      MODEL: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/1b9656b62082e659d631466eedad15e7fa75b2e0
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          rustup toolchain install
+          target=$(bash crates/speech-engine/scripts/runtime.sh "$SYSTEM" runtime | tail -1)
+          rustup target add "$target"
+          cargo build --release --locked -p floti-speech-engine --features model --config runtime/cargo.toml --target "$target"
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/speech-engine/Cargo.toml)
+          program=out/floti-speech-engine-$version-$SYSTEM${{ matrix.suffix }}
+          mkdir out
+          cp "target/$target/release/floti-speech-engine${{ matrix.suffix }}" "$program"
+          ls -l out
+          echo "PROGRAM=$program" >>"$GITHUB_ENV"
+          echo "TARGET=$target" >>"$GITHUB_ENV"
+
+      - name: Its cores
+        run: |
+          set -euo pipefail
+          cargo test --release --locked -p floti-speech-engine --features model --config runtime/cargo.toml --target "$TARGET" \
+            --test engine -- cores --nocapture
+
+      # No C++ runtime or library that a computer may lack.
+      - name: What it asks of the computer
+        run: |
+          set -euo pipefail
+          case $SYSTEM in
+            linux-*)
+              objdump -p "$PROGRAM" | sed -n 's/^ *NEEDED *//p' | tee asks.txt
+              grep -qx 'libc\.so\.6' asks.txt
+              ! grep -v '^\(libc\|libm\|libdl\|libpthread\|librt\|ld-linux-[a-z0-9_-]*\)\.so\.[0-9]$' asks.txt
+              newest=$(objdump -T "$PROGRAM" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+              echo "It asks for $newest."
+              [[ $(printf '%s\n' "$newest" GLIBC_2.34 | sort -V | tail -1) == GLIBC_2.34 ]] ;;
+            macos-*) otool -L "$PROGRAM" | tail -n +2 | tee asks.txt; ! grep -v '/usr/lib/\|/System/Library/' asks.txt ;;
+            windows-*)
+              studio=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property installationPath)
+              dumpbin=$(find "$(cygpath -u "$studio")/VC/Tools/MSVC" -name dumpbin.exe | head -1)
+              MSYS_NO_PATHCONV=1 "$dumpbin" /dependents "$PROGRAM" | grep -i '\.dll' | tee asks.txt
+              ! grep -i 'msvcp\|vcruntime\|api-ms-win-crt' asks.txt ;;
+          esac
+
+      - name: The model and its test sounds
+        run: |
+          set -euo pipefail
+          mkdir -p model sounds
+          curl -sSfL --retry 5 --parallel --remote-name-all --output-dir model \
+            "$MODEL/encoder.int8.onnx" "$MODEL/decoder.int8.onnx" "$MODEL/joiner.int8.onnx" "$MODEL/tokens.txt"
+          curl -sSfL --retry 5 --parallel --remote-name-all --output-dir sounds "$MODEL/test_wavs/"{de,en,es,fr}.wav
+          # Each with the SHA-256 the host wants of it.
+          for file in model/*; do
+            if command -v sha256sum >/dev/null; then sum=$(sha256sum <"$file"); else sum=$(shasum -a 256 <"$file"); fi
+            grep -q "\"${sum%% *}\"" crates/host/src/speech/pieces.rs || { echo "::error::$file is not the model's"; exit 1; }
+          done
+
+      - name: Try it
+        run: |
+          set -euo pipefail
+          check=crates/speech-engine/scripts/check.mjs
+          s=sounds
+          node $check "$PROGRAM" model $s/de.wav $s/en.wav $s/es.wav $s/fr.wav
+          node $check "$PROGRAM" model --show $s/en.wav+$s/fr.wav+$s/de.wav+$s/es.wav+$s/en.wav+$s/fr.wav+$s/de.wav+$s/es.wav+$s/en.wav+$s/fr.wav
+          node $check "$PROGRAM" model --damaged damaged
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: speech-engine-${{ matrix.system }}
+          path: out/
+          if-no-files-found: error
+
+  files:
+    name: the release's files
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: rustup toolchain install
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: speech-engine-*
+          path: release
+          merge-multiple: true
+      - name: Their list and the licenses
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/speech-engine/Cargo.toml)
+          cd release
+          [[ $(ls | wc -l) == 5 ]] || { echo "::error::expected five programs, there are: $(ls | tr '\n' ' ')"; exit 1; }
+          sha256sum * >../SHA256SUMS
+          node ../packages/desktop/scripts/third-party-notices.mjs speech-engine "floti-speech-engine-$version-THIRD-PARTY-NOTICES.txt"
+          sha256sum *.txt >>../SHA256SUMS
+          mv ../SHA256SUMS .
+          {
+            echo '| File | Bytes | SHA-256 |'
+            echo '|---|---|---|'
+            while read -r sum name; do echo "| $name | $(stat -c %s "$name") | \`$sum\` |"; done <SHA256SUMS
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: release/
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    if: inputs.publish
+    needs: files
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Confirm this is main
+        run: '[[ $GITHUB_REF == refs/heads/main ]] || { echo "::error::This workflow publishes from main only, not from $GITHUB_REF."; exit 1; }'
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: release
+      - name: Publish
+        run: |
+          set -euo pipefail
+          cd release
+          sha256sum --check SHA256SUMS
+          version=$(ls | sed -n 's/^floti-speech-engine-\(.*\)-linux-x64$/\1/p')
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::\"$version\" is no version"; exit 1; }
+          tag=speech-engine-v$version
+
+          existing=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
+          ! grep -qx "refs/tags/$tag" <<<"$existing" || { echo "::error::$tag exists already: a new release needs a new version in crates/speech-engine/Cargo.toml."; exit 1; }
+
+          # A run that failed partway leaves a draft, which has no tag yet.
+          if gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null | grep -qx true; then
+            echo "Deleting a leftover draft for $tag from an earlier run."
+            gh release delete "$tag" --yes
+          fi
+
+          # A draft first, so the tag and every file appear in the same
+          # instant. GitHub lets no workflow's token put a tag on a commit that
+          # changes a workflow, unless a branch or tag is there already.
+          {
+            gh release create "$tag" --draft --latest=false --target "$GITHUB_SHA" \
+              --title "Speech engine $version" \
+              --notes "The program Floti downloads when voice typing is turned on. It writes down what you say, on your own computer. Nothing to install by hand." \
+              -- * &&
+            gh release edit "$tag" --draft=false --latest=false
+          } || {
+            echo "::error::GitHub did not publish $tag at $GITHUB_SHA. If it refused the token, that commit changes a workflow and main has moved on: run this again on main."
+            exit 1
+          }
+
+          release=$(gh release view "$tag" --json isDraft,assets)
+          now=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+          [[ $(jq -r .isDraft <<<"$release") == false ]] || { echo "::error::$tag is still a draft"; exit 1; }
+          [[ $(jq -r '.assets[].name' <<<"$release" | sort) == "$(ls | sort)" ]] || { echo "::error::$tag does not have the files it should"; exit 1; }
+          [[ $(gh api "repos/$GH_REPO/commits/$tag" --jq .sha) == "$GITHUB_SHA" ]] || { echo "::error::$tag is not at $GITHUB_SHA"; exit 1; }
+          [[ $now != "$tag" ]] || { echo "::error::/releases/latest answers $tag, which floti's updater cannot use"; exit 1; }
+          echo "**Released [\`$tag\`](https://github.com/$GH_REPO/releases/tag/$tag)**. \`/releases/latest\` answers \`$now\`." >>"$GITHUB_STEP_SUMMARY"
