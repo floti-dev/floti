@@ -281,7 +281,7 @@ describe('the notices', () => {
     )
   })
 
-  it("writes floti's from cargo metadata, with every crate it links", () => {
+  it("writes floti's from cargo metadata, with every crate it links and the word list it holds", () => {
     const root = tempDir('floti')
     write(join(root, 'alpha', 'LICENSE'), 'alpha license')
     write(join(root, 'beta', 'LICENSE-MIT'), 'beta license')
@@ -298,6 +298,8 @@ describe('the notices', () => {
     expect(text).toContain('  alpha 1.0.0 (MIT)\n  beta 1.0.0 (MIT)\n')
     expect(text).toContain('alpha license')
     expect(text).toContain('beta license')
+    expect(text).toContain('  SCOWL 2020.12.07 (')
+    expect(text).toContain('Copyright 2000-2018 by Kevin Atkinson')
     expect(text).not.toContain('\r')
   })
 })

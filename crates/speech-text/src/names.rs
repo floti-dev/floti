@@ -1,0 +1,386 @@
+//! Writes the user's names right in a finished text, and leaves ordinary words
+//! alone.
+//!
+//! A name is found by its letters ("tail scale" is "Tailscale"), by what the
+//! user says is heard for it, or by a spelling that is close and sounds the
+//! same ("kodex" is "Codex"). A name Floti only knows, which the user did not
+//! list, has to be met more closely:
+//!
+//! - One made of ordinary words ("Release", "Voice trial") is never written:
+//!   the words mean themselves far more often. Of a title, only the names in
+//!   it are taken: "Trackr" of "Fix Trackr sync".
+//! - A close spelling is one letter off, or two in a long word, of a single
+//!   word of five letters or more that is not ordinary, capital or not.
+//! - Ordinary words that make it up by accident stay ("over view"), unless the
+//!   model wrote each with a capital inside a sentence ("Tail Scale").
+
+use std::collections::HashMap;
+
+use crate::Names;
+use crate::chunk::{Chunk, is_punctuation, is_small, lead_of, starts_sentence, tail_of, word_of};
+use crate::ordinary::is_ordinary;
+
+#[cfg(test)]
+mod tests;
+
+/// How many words of a text a name may be heard as.
+const LONGEST_PHRASE: usize = 4;
+/// A shorter word is too easily close to another one.
+const SHORTEST_GUESS: usize = 4;
+const SHORTEST_KNOWN_GUESS: usize = 5;
+
+/// The chunks as a text, with the names in it written right.
+pub fn write(chunks: &[Chunk], names: &Names) -> String {
+    let index = Index::new(names);
+    let mut text = String::new();
+    let mut at = 0;
+    while at < chunks.len() {
+        if chunks[at].is_line_break() {
+            text.push_str(&chunks[at].text);
+            at += 1;
+            continue;
+        }
+        if !(text.is_empty() || text.ends_with('\n')) {
+            text.push(' ');
+        }
+        let starts = starts_sentence(chunks, at);
+        let longest = index.longest.min(chunks.len() - at);
+        let found = (1..=longest).rev().find_map(|length| {
+            let said = &chunks[at..at + length];
+            Some((said, index.find(said, starts)?))
+        });
+        if let Some((said, found)) = found {
+            found.push_to(&mut text, said);
+            at += said.len();
+        } else {
+            text.push_str(&chunks[at].text);
+            at += 1;
+        }
+    }
+    text.truncate(text.trim_end().len());
+    text
+}
+
+struct Name<'a> {
+    written: &'a str,
+    letters: String,
+    is_own: bool,
+}
+
+struct Index<'a> {
+    names: Vec<Name<'a>>,
+    /// Places in `names`, by the letters of the name.
+    by_letters: HashMap<String, usize>,
+    /// By the words the user says are heard, with one space between two.
+    by_heard: HashMap<String, usize>,
+    by_sound: HashMap<String, Vec<usize>>,
+    /// The most words any of them can be found in.
+    longest: usize,
+}
+
+/// A name found in a text.
+struct Found<'a> {
+    name: &'a str,
+    /// Whether the chunks end in 's, which is not the name's.
+    has_ending: bool,
+}
+
+impl<'a> Index<'a> {
+    fn new(names: &Names<'a>) -> Self {
+        let mut index = Self {
+            names: Vec::with_capacity(names.own.len() + names.known.len()),
+            by_letters: HashMap::new(),
+            by_heard: HashMap::new(),
+            by_sound: HashMap::new(),
+            longest: 0,
+        };
+        for own in names.own {
+            let Some(place) = index.add(own.word.trim(), true) else {
+                continue;
+            };
+            for heard in &own.heard {
+                let words: Vec<String> = heard.split_whitespace().map(word_of).collect();
+                if words.iter().any(|word| !word.is_empty()) {
+                    index.longest = index.longest.max(words.len());
+                    index.by_heard.entry(words.join(" ")).or_insert(place);
+                }
+            }
+        }
+        for known in names.known {
+            for name in names_in(known) {
+                index.add(name, false);
+            }
+        }
+        index
+    }
+
+    /// Adds a name, or answers the one with the same letters that came first.
+    fn add(&mut self, written: &'a str, is_own: bool) -> Option<usize> {
+        let letters = letters_of(written);
+        if !letters.contains(char::is_alphanumeric) {
+            return None;
+        }
+        if let Some(&place) = self.by_letters.get(&letters) {
+            return Some(place);
+        }
+        let place = self.names.len();
+        self.longest = self
+            .longest
+            .max(LONGEST_PHRASE)
+            .max(written.split_whitespace().count());
+        self.by_letters.insert(letters.clone(), place);
+        self.by_sound
+            .entry(sound_of(&letters))
+            .or_default()
+            .push(place);
+        self.names.push(Name {
+            written,
+            letters,
+            is_own,
+        });
+        Some(place)
+    }
+
+    /// The name these chunks are, all of them together.
+    fn find(&self, said: &[Chunk], starts_sentence: bool) -> Option<Found<'a>> {
+        let (first, last) = (said.first()?, said.last()?);
+        // A name goes over no punctuation.
+        let is_one_piece = said.iter().all(|chunk| !chunk.word.is_empty())
+            && said[..said.len() - 1].iter().all(|c| c.tail().is_empty())
+            && said[1..].iter().all(|c| lead_of(&c.text).is_empty());
+        if !is_one_piece {
+            return None;
+        }
+        let mut words: Vec<&str> = said.iter().map(|chunk| chunk.word.as_str()).collect();
+        // "McDonald's" may be the name, and "Floti's" is one with an ending.
+        if let Some(&place) = self.by_letters.get(&joined(&words))
+            && self.is_met(place, said, &words, starts_sentence)
+        {
+            return Some(self.found(place, false));
+        }
+        let bare = last.word.strip_suffix("'s");
+        let has_ending = bare.is_some();
+        if let Some(bare) = bare {
+            words[said.len() - 1] = bare;
+        }
+        let letters = joined(&words);
+        let place = self
+            .by_letters
+            .get(&letters)
+            .copied()
+            .filter(|&place| has_ending && self.is_met(place, said, &words, starts_sentence))
+            .or_else(|| self.by_heard.get(&words.join(" ")).copied())
+            .or_else(|| {
+                let is_name = said.len() == 1 && !starts_sentence && first.is_capital();
+                self.closest(&words, &letters, is_name)
+            })?;
+        Some(self.found(place, has_ending))
+    }
+
+    fn found(&self, place: usize, has_ending: bool) -> Found<'a> {
+        Found {
+            name: self.names[place].written,
+            has_ending,
+        }
+    }
+
+    /// Whether the name with exactly the letters said is meant.
+    fn is_met(&self, place: usize, said: &[Chunk], words: &[&str], starts_sentence: bool) -> bool {
+        let name = &self.names[place];
+        if name.is_own {
+            return true;
+        }
+        let written = || name.written.split_whitespace();
+        if said.len() <= written().count() {
+            // A name in small letters leaves a sentence its capital.
+            return name.written.contains(char::is_uppercase)
+                || !written().map(word_of).eq(words.iter().copied());
+        }
+        // Said in more pieces than it has.
+        let all = |is: fn(&Chunk) -> bool| said.iter().all(is);
+        all(|chunk| !is_small(&chunk.word))
+            && (!all(|chunk| is_ordinary(&chunk.word))
+                || (!starts_sentence && all(Chunk::is_capital)))
+    }
+
+    /// The name closest to what was said, among those that sound like it.
+    /// `is_name` says that the model took the word for a name.
+    fn closest(&self, words: &[&str], letters: &str, is_name: bool) -> Option<usize> {
+        let length = letters.chars().count();
+        if words.len() > LONGEST_PHRASE
+            || length < SHORTEST_GUESS
+            || !letters.chars().all(char::is_alphabetic)
+        {
+            return None;
+        }
+        let is_plain = words.iter().all(|word| is_ordinary(word));
+        if is_plain && !is_name {
+            return None;
+        }
+        self.by_sound
+            .get(&sound_of(letters))?
+            .iter()
+            .filter_map(|&place| {
+                let name = &self.names[place];
+                let own_length = name.letters.chars().count();
+                let allowed = if name.is_own {
+                    match own_length {
+                        ..SHORTEST_GUESS => return None,
+                        SHORTEST_GUESS => 1,
+                        5..=8 => 2,
+                        _ => 3,
+                    }
+                } else if is_plain
+                    || words.len() > 1
+                    || length.min(own_length) < SHORTEST_KNOWN_GUESS
+                {
+                    return None;
+                } else if own_length <= 8 {
+                    1
+                } else {
+                    2
+                };
+                // The lengths alone say so of most.
+                if length.abs_diff(own_length) > allowed {
+                    return None;
+                }
+                let off = distance(letters, &name.letters);
+                ((1..=allowed).contains(&off) && !is_closer_without_an_end(words, name, off))
+                    .then_some((off, place))
+            })
+            .min()
+            .map(|(_, place)| place)
+    }
+}
+
+impl Found<'_> {
+    /// Writes the name with the punctuation and the ending of what was said.
+    fn push_to(&self, text: &mut String, said: &[Chunk]) {
+        let (Some(first), Some(last)) = (said.first(), said.last()) else {
+            return;
+        };
+        // Of ".env" the point is the name's.
+        let lead = lead_of(&first.text);
+        text.push_str(lead.strip_suffix(lead_of(self.name)).unwrap_or(lead));
+        text.push_str(self.name);
+        let tail = last.tail();
+        if self.has_ending {
+            let word = &last.text[..last.text.len() - tail.len()];
+            let ending = word.char_indices().rev().nth(1).map_or(0, |(at, _)| at);
+            text.push_str(&word[ending..]);
+        }
+        text.push_str(tail.strip_prefix(tail_of(self.name)).unwrap_or(tail));
+    }
+}
+
+/// The names worth looking for in one that Floti knows.
+fn names_in(known: &str) -> Vec<&str> {
+    let known = known.trim();
+    let words: Vec<&str> = known.split_whitespace().collect();
+    let is_plain = |word: &str| is_ordinary(&word_of(word));
+    if words.iter().all(|word| is_plain(word)) {
+        return Vec::new();
+    }
+    let is_title = words.len() > LONGEST_PHRASE
+        || words
+            .iter()
+            .skip(1)
+            .any(|word| is_plain(word) && word.starts_with(char::is_lowercase));
+    if !is_title {
+        return if known.chars().nth(1).is_some() {
+            vec![known]
+        } else {
+            Vec::new()
+        };
+    }
+    words
+        .into_iter()
+        .map(|word| word.trim_matches(is_punctuation))
+        .filter(|word| {
+            word.chars().nth(1).is_some() && word.contains(char::is_uppercase) && !is_plain(word)
+        })
+        .collect()
+}
+
+/// Whether the same name is met as well without the first or the last word:
+/// "codex a" is "codex" and an "a" that has to stay.
+fn is_closer_without_an_end(words: &[&str], name: &Name, off: usize) -> bool {
+    words.len() > 1
+        && [&words[1..], &words[..words.len() - 1]]
+            .into_iter()
+            .any(|fewer| distance(&joined(fewer), &name.letters) <= off)
+}
+
+fn joined(words: &[&str]) -> String {
+    words.iter().flat_map(|word| letters(word)).collect()
+}
+
+/// What a name is compared by, in lower case: "Tail-Scale" and "tailscale" are
+/// the same, "she'll" and "shell" or "C++" and "C" are not.
+fn letters_of(text: &str) -> String {
+    letters(&word_of(text)).collect()
+}
+
+fn letters(word: &str) -> impl Iterator<Item = char> {
+    word.chars()
+        .filter(|&c| c.is_alphanumeric() || matches!(c, '\'' | '+' | '#'))
+}
+
+/// How many letters to add, drop, change or swap to get from one to the other.
+fn distance(a: &str, b: &str) -> usize {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let mut before_that = vec![0; b.len() + 1];
+    let mut previous: Vec<usize> = (0..=b.len()).collect();
+    let mut row = vec![0; b.len() + 1];
+    for i in 1..=a.len() {
+        row[0] = i;
+        for j in 1..=b.len() {
+            let mut cost = (row[j - 1] + 1)
+                .min(previous[j] + 1)
+                .min(previous[j - 1] + usize::from(a[i - 1] != b[j - 1]));
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                cost = cost.min(before_that[j - 2] + 1);
+            }
+            row[j] = cost;
+        }
+        // The oldest row is written over next.
+        std::mem::swap(&mut before_that, &mut previous);
+        std::mem::swap(&mut previous, &mut row);
+    }
+    previous[b.len()]
+}
+
+/// The consonants as they sound, after an "a" for any vowel the word starts
+/// with.
+fn sound_of(letters: &str) -> String {
+    const SOUNDS: [(&str, &str); 11] = [
+        ("ph", "f"),
+        ("ck", "k"),
+        ("qu", "k"),
+        ("x", "ks"),
+        ("ce", "s"),
+        ("ci", "s"),
+        ("c", "k"),
+        ("q", "k"),
+        ("z", "s"),
+        ("dg", "j"),
+        ("gh", "g"),
+    ];
+    let mut spelled = letters.replace('\'', "");
+    for (from, to) in SOUNDS {
+        if spelled.contains(from) {
+            spelled = spelled.replace(from, to);
+        }
+    }
+    let mut sound = String::with_capacity(spelled.len());
+    if spelled.starts_with(['a', 'e', 'i', 'o', 'u', 'y']) {
+        sound.push('a');
+    }
+    for char in spelled.chars() {
+        if !matches!(char, 'a' | 'e' | 'i' | 'o' | 'u' | 'y' | 'h' | 'w') && !sound.ends_with(char)
+        {
+            sound.push(char);
+        }
+    }
+    sound
+}

@@ -31,3 +31,7 @@ crates/host/src/server/features/artifacts/shipped/** text eol=lf
 
 # Floti's Pi extension is embedded with include_str! and written as it is.
 crates/host/src/agent/pi/extension/** text eol=lf
+
+# The list of ordinary words is embedded with include_str! and searched by its
+# bytes, a line at a time.
+crates/speech-text/src/ordinary-words.txt text eol=lf

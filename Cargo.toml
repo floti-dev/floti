@@ -63,6 +63,7 @@ floti-protocol = { path = "crates/floti-protocol" }
 floti-push-open = { path = "crates/push-open" }
 floti-route = { path = "crates/route" }
 floti-screen-resize = { path = "crates/screen-resize" }
+floti-speech-text = { path = "crates/speech-text" }
 getrandom = "0.4"
 # The agent tools listener's HTTP: HTTP/1.1 only, on loopback, with no TLS.
 http = "1"

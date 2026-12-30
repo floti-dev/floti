@@ -453,6 +453,12 @@ function bundledFaces() {
   return [{ pkg: { name: 'Geist and Geist Mono', version: 'typefaces', license: 'OFL-1.1' }, texts: [{ text, how: null }] }]
 }
 
+/** What floti holds that is no crate: the ordinary English words of `crates/speech-text`, with SCOWL's copyright file. */
+function bundledWords() {
+  const text = normalizeText(readFileSync(join(VENDORED_DIR, 'scowl.txt'), 'utf8'))
+  return [{ pkg: { name: 'SCOWL', version: '2020.12.07', license: 'word list, under the notices of its copyright file' }, texts: [{ text, how: null }] }]
+}
+
 /** floti's notices, from `cargo metadata` output. Throws naming every crate with no notice. */
 export function flotiNotices({ metadata = cargoMetadata(), vendoredDir = VENDORED_DIR, apacheText = repositoryApacheText() } = {}) {
   const { resolved, missing } = resolveNotices(crateClosure(metadata), { vendoredDir, apacheText })
@@ -460,10 +466,10 @@ export function flotiNotices({ metadata = cargoMetadata(), vendoredDir = VENDORE
   return renderNotices({
     title: FLOTI_TITLE,
     intro: [
-      "floti, Floti's host program, is built from the Rust crates listed below.",
-      'Each license text appears once, after the list of crates it covers.'
+      "floti, Floti's host program, is built from the Rust crates and the word list below.",
+      'Each license text appears once, after the list of what it covers.'
     ].join('\n'),
-    resolved
+    resolved: [...resolved, ...bundledWords()]
   })
 }
 
