@@ -321,7 +321,7 @@ async fn deleting_waits_for_the_engine_to_exit_and_nobody_waits_for_the_deleting
             .speech
             .start(ClientId(2), SoundEncoding::Pcm16)
             .map(|_| ());
-        assert_eq!(refused.unwrap_err(), "Voice typing is off.");
+        assert_eq!(refused.unwrap_err(), "Dictation is off.");
         assert!(world.file().exists());
         assert!(!removing.is_finished());
         drop(engine);

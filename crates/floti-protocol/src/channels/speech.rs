@@ -155,6 +155,7 @@ pub enum SoundEncoding {
     /// its first, as in `pcm16`; the index into IMA's 89 steps, 0 to 88; and 1
     /// where the last code is there only to fill its byte, or 0. The codes
     /// follow, one of 4 bits for each sample, the lower half of a byte first.
+    /// Added in 4.46.
     ImaAdpcm,
 }
 

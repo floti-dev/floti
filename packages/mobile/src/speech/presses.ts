@@ -9,12 +9,12 @@ interface PressesDeps {
   readonly box: string
   /** Asks the user for the microphone, where they have not said. Answers whether it may be used. */
   readonly ask: () => Promise<boolean>
-  /** Speech to text is off there, and the user pressed the microphone. */
+  /** Dictation is off there, and the user pressed the microphone. */
   readonly onOffer: () => void
 }
 
 /**
- * What a press of a box's microphone does: talks, offers to turn speech to text
+ * What a press of a box's microphone does: talks, offers to turn dictation
  * on, or asks for the phone's microphone, which the first press that would
  * listen does and nothing before it.
  */

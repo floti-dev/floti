@@ -2,8 +2,8 @@
 
 use floti_protocol::bytes::Bytes;
 use floti_protocol::channels::speech::{
-    SoundEncoding, SoundForm, SpeechPart, SpeechSoundRequest, SpeechStanding, SpeechStartRequest,
-    SpeechState, SpeechText, SpeechTurnOffRequest,
+    SoundForm, SpeechPart, SpeechSoundRequest, SpeechStanding, SpeechStartRequest, SpeechState,
+    SpeechText, SpeechTurnOffRequest,
 };
 use floti_protocol::channels::workspace::{HostSettingsPatch, SpeechWord};
 use floti_protocol::record::{Change, differences, records, records_dir};
@@ -91,10 +91,6 @@ fn how_voice_typing_stands_has_the_shape_clients_build_against() {
         })
         .unwrap(),
         json!({ "form": { "encoding": "pcm16", "rate": 16000, "channels": 1 } })
-    );
-    assert_eq!(
-        serde_json::to_value(SoundEncoding::ImaAdpcm).unwrap(),
-        json!("imaAdpcm")
     );
     let off: SpeechTurnOffRequest = serde_json::from_value(json!({ "part": "speech" })).unwrap();
     assert!(!off.remove, "what was downloaded stays unless it is said");

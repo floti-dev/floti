@@ -308,8 +308,8 @@ describe('what is said', () => {
 
   it.each([
     ['the microphone cannot be opened', (does: ReturnType<typeof world>['does']) => (does.open = () => Promise.reject(new Error('There is no microphone.'))), 'There is no microphone.'],
-    ['the host refuses the sound', (does: ReturnType<typeof world>['does']) => (does.sound = () => Promise.reject(new Error('Voice typing is off.'))), 'Voice typing is off.'],
-    ['the engine stops', (does: ReturnType<typeof world>['does']) => (does.finish = () => Promise.reject(new Error('Voice typing stopped working on that recording. Try again.'))), 'Voice typing stopped working on that recording. Try again.'],
+    ['the host refuses the sound', (does: ReturnType<typeof world>['does']) => (does.sound = () => Promise.reject(new Error('Dictation is off.'))), 'Dictation is off.'],
+    ['the engine stops', (does: ReturnType<typeof world>['does']) => (does.finish = () => Promise.reject(new Error('Dictation stopped working on that recording. Try again.'))), 'Dictation stopped working on that recording. Try again.'],
     ['nothing was heard', (does: ReturnType<typeof world>['does']) => (does.finish = () => Promise.resolve(' ')), 'Nothing was heard.']
   ])('is not there when %s, which is said where it would have gone', async (_what, breaks, text) => {
     const { talking, does, chat, hear, says } = world()

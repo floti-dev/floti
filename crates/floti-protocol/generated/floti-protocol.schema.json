@@ -14639,7 +14639,7 @@
         },
         {
           "const": "imaAdpcm",
-          "description": "IMA ADPCM, a quarter of the size, for a client that is far away. Each\npiece can be read by itself. It begins with 4 bytes: the sample before\nits first, as in `pcm16`; the index into IMA's 89 steps, 0 to 88; and 1\nwhere the last code is there only to fill its byte, or 0. The codes\nfollow, one of 4 bits for each sample, the lower half of a byte first.",
+          "description": "IMA ADPCM, a quarter of the size, for a client that is far away. Each\npiece can be read by itself. It begins with 4 bytes: the sample before\nits first, as in `pcm16`; the index into IMA's 89 steps, 0 to 88; and 1\nwhere the last code is there only to fill its byte, or 0. The codes\nfollow, one of 4 bits for each sample, the lower half of a byte first.\nAdded in 4.46.",
           "type": "string"
         }
       ]
@@ -19582,5 +19582,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.45"
+  "x-protocolVersion": "4.46"
 }

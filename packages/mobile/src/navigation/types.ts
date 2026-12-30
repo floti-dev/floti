@@ -91,7 +91,7 @@ export type RootParams = {
   EditHost: { hostId: HostId }
   /** Asks before a host is removed, in a sheet. */
   RemoveHost: { hostId: HostId }
-  /** Offers speech to text on a host that has it off, in a sheet over its session. */
+  /** Offers dictation on a host that has it off, in a sheet over its session. */
   Speech: { hostId: HostId }
   /** Asks before a host this phone reaches in no other way is reached from anywhere no more, in a sheet. */
   RouteOff: { hostId: HostId }

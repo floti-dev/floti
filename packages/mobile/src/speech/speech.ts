@@ -7,9 +7,9 @@ import { type HostRuntime, RequestFailed } from '../runtime/types'
 
 const LOST = 'The connection was lost. Say it again.'
 
-/** Speech to text on a host, for a phone: the sound goes there at a quarter of its size. */
+/** Dictation on a host, for a phone: the sound goes there at a quarter of its size. */
 export class PhoneSpeech implements TalkingTo {
-  /** Null on a host that has none, which one before 4.45 is. While the host is away it is as it last was. */
+  /** Null on a host that has none, which one before 4.46 is. While the host is away it is as it last was. */
   readonly state = new Cell<SpeechState | null>(null)
   readonly #host: HostRuntime
   #followers = 0
@@ -22,13 +22,21 @@ export class PhoneSpeech implements TalkingTo {
   /** Follows how it stands, for as long as anybody does. Answers how to stop. */
   readonly follow = (): (() => void) => {
     if (this.#followers++ === 0) {
-      const hear = (state: SpeechState) => this.state.set(state)
+      const hear = (state: SpeechState) => this.state.set(this.#takesSound() ? state : null)
       const following = this.#host.subscribe('speech:status', null, { snapshot: hear, event: hear, refused: () => this.state.set(null) })
       this.#stop = () => following.unsubscribe()
     }
     return () => {
       if (--this.#followers === 0) this.#stop()
     }
+  }
+
+  /** Whether the host reads the phone's sound, which one from protocol 4.46 does. */
+  #takesSound(): boolean {
+    const now = this.#host.state.get()
+    if (now.state !== 'online') return false
+    const { major, minor } = now.welcome.protocol
+    return major > 4 || (major === 4 && minor >= 46)
   }
 
   readonly turnOn = async (): Promise<void> => {

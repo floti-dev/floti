@@ -63,7 +63,7 @@ interface TalkInto {
   cursor: () => DraftPlace | null
   /** Whether the user is looking at it. */
   showing: boolean
-  /** Speech to text is off there, and the user pressed the microphone. */
+  /** Dictation is off there, and the user pressed the microphone. */
   onOffer: () => void
 }
 

@@ -62,7 +62,7 @@ it('listens to nothing where the user says no, and says so until that is changed
   expect(doing()).toBe('listening')
 })
 
-it('offers speech to text where it is off, and asks for no microphone', () => {
+it('offers dictation where it is off, and asks for no microphone', () => {
   const { presses, ask, onOffer } = open({ kind: 'off' })
   presses.press()
   // The sheet comes once the finger is up.

@@ -12,7 +12,7 @@ import type { HostRuntime } from '../runtime/types'
 import { talkingOf } from '../speech/useTalk'
 import { space } from '../theme'
 
-/** Offers to turn speech to text on, which its host downloads once. */
+/** Offers to turn dictation on, which its host downloads once. */
 export function SpeechSheet({ navigation, route }: PageProps<'Speech'>) {
   const host = useHost(route.params.hostId)
   return host ? <Offer host={host} onGone={() => navigation.goBack()} /> : null
@@ -34,7 +34,7 @@ function Offer({ host, onGone }: { host: HostRuntime; onGone: () => void }) {
       .finally(() => setAsking(false))
   }
   return (
-    <Sheet title="Speech to text">
+    <Sheet title="Dictation">
       <Facts facts={[isHere ? null : downloadSize(bytes), name && `Runs on ${name}`]} size="secondary" />
       {failure !== null && (
         <View style={{ gap: space.sm }}>

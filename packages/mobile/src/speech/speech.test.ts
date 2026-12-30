@@ -8,7 +8,7 @@ import { PhoneSpeech } from './speech'
 const READY: SpeechState = { speech: { standing: { kind: 'ready' }, bytes: 672, here: 672 }, cleanup: null }
 
 function open() {
-  const online = () => ({ state: 'online', welcome: {} })
+  const online = (minor = 46) => ({ state: 'online', welcome: { protocol: { major: 4, minor } } })
   const state = new Cell<object>(online())
   const asked: { channel: string; payload: Record<string, unknown> }[] = []
   const does = { request: (channel: string): Promise<unknown> => Promise.resolve(channel === 'speech:finish' ? { text: 'Load them.' } : { id: 4 }) }
@@ -24,12 +24,18 @@ function open() {
   return { speech: new PhoneSpeech(host), state, online, asked, does, listeners }
 }
 
-it('knows how speech to text stands on the host, and of none on one that is too old', () => {
-  const { speech, listeners } = open()
+it('knows how dictation stands on the host, and of none on one that is too old', () => {
+  const { speech, listeners, state, online } = open()
   const stops = [speech.follow(), speech.follow()]
   expect(listeners.size).toBe(1)
   const [listener] = listeners
   listener?.snapshot?.(READY)
+  expect(speech.state.get()).toBe(READY)
+  state.set(online(45))
+  listener?.snapshot?.(READY)
+  expect(speech.state.get()).toBeNull()
+  state.set(online(47))
+  listener?.event?.(READY)
   expect(speech.state.get()).toBe(READY)
   listener?.refused?.('unknown channel')
   expect(speech.state.get()).toBeNull()
@@ -67,8 +73,8 @@ it('goes on while the host only looks away, and says that the text is lost with 
   await settle()
   does.request = () => Promise.reject(new RequestFailed('offline', null, 'the connection ended'))
   await expect(cut.sound(new Int16Array(1))).rejects.toThrow('The connection was lost.')
-  does.request = () => Promise.reject(new RequestFailed('refused', 'refused', 'Voice typing is off.'))
-  await expect(speech.begin().finish()).rejects.toThrow('Voice typing is off.')
+  does.request = () => Promise.reject(new RequestFailed('refused', 'refused', 'Dictation is off.'))
+  await expect(speech.begin().finish()).rejects.toThrow('Dictation is off.')
   state.set({ state: 'offline' })
   await expect(speech.begin().finish()).rejects.toThrow('The connection was lost.')
   await settle()

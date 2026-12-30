@@ -678,8 +678,8 @@ On the phone (`packages/mobile/src/speech`) there is a `Talking` for each host,
 and the sound goes to the host of the session on show, as IMA ADPCM.
 
 - A session's message box is a place while its page is on show, and its words go
-  into the session's outbox, whatever became of the page. A host before 4.45
-  refuses `speech:status`, which is taken as `unavailable`.
+  into the session's outbox, whatever became of the page. A host before 4.46
+  cannot read the phone's sound, and there is no microphone in its boxes.
 - `modules/microphone` opens the microphone, in Kotlin (`AudioRecord`) and Swift
   (`AVAudioEngine`), and closes it by itself, on the system's word and with no
   JavaScript, as the app goes behind, the phone is locked or a call comes in.
