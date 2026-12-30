@@ -429,7 +429,11 @@ of theirs turns it on, writes down what is said to a client
 - **What is downloaded is checked.** Each file has its address, size and SHA-256
   in the host (`speech/pieces.rs`), comes over https, is hashed as it arrives
   and takes its name only once the hash is right. The engine among them is a
-  program that runs with the user's rights, as `floti` does.
+  program that runs with the user's rights, as `floti` does. What is in place
+  is hashed again only when an engine cannot load it.
+- **Only its own files are touched**, by the names in the list and in the record
+  beside them. The folder may be a link to another disk; a link in the place of
+  one of its files is unlinked, never read or written through.
 - **The microphone is for Floti's own page alone.** Main allows `media` by the
   address of the page that asks and only for sound by itself
   (`main/plugins/guards.ts`): a plugin's page, an artifact, a web page and any

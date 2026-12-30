@@ -9,8 +9,9 @@
 //! - The host starts the program with one argument, the folder that holds the
 //!   model's files, each under the name it was published with. The program
 //!   starts loading at once and reads its input meanwhile, so nothing the host
-//!   sends waits for the model. It says [`FromEngine::Loaded`] once it can
-//!   write down what it hears.
+//!   sends waits for the model. It goes on reading while it writes down what it
+//!   heard: one that reads nothing for a minute is ended. It says
+//!   [`FromEngine::Loaded`] once it can write down what it hears.
 //! - A text is [`ToEngine::Begin`], any number of [`ToEngine::Sound`], and
 //!   [`ToEngine::Finish`] or [`ToEngine::Cancel`]. One is begun at a time: the
 //!   host begins the next once this one is answered or cancelled.
@@ -18,7 +19,8 @@
 //!   [`FromEngine::Failed`]. A text in which nothing was said is an empty one,
 //!   not a failure. A cancel has no answer, and never follows a finish.
 //! - A program that cannot load its model says why with a
-//!   [`FromEngine::Failed`] that answers no finish, and exits.
+//!   [`FromEngine::Failed`] before any [`FromEngine::Loaded`], and exits. The
+//!   host then looks whether the files are damaged.
 //! - The end of its input ends the program, whatever it is doing.
 //!
 //! Neither the sound nor the text is kept anywhere. The host throws away what

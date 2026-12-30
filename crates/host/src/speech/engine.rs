@@ -10,9 +10,15 @@ use std::process::{ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use floti_speech_engine::{FromEngine, ToEngine};
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::mpsc::error::TrySendError;
+use tokio::sync::mpsc::{Receiver, Sender, channel};
 
 use crate::platform::process_tree::{self, Ending, ProcessTree};
+
+/// The most frames that wait for the engine to read them, and the most it said
+/// that wait to be heard. Each is [`floti_speech_engine::MOST_BYTES`] at most;
+/// sound beyond them waits in its text, and an engine that says more waits.
+const QUEUE: usize = 4;
 
 /// What can start an engine. The host's is [`Program`]; tests fake it.
 pub trait Engines: Send + Sync {
@@ -21,10 +27,18 @@ pub trait Engines: Send + Sync {
     fn start(&self) -> Running;
 }
 
+/// What an engine does.
+pub enum Next {
+    Said(FromEngine),
+    /// It takes another frame.
+    Room,
+    Exited,
+}
+
 /// A started engine. Dropped, it is ended.
 pub struct Running {
-    to: UnboundedSender<ToEngine>,
-    said: UnboundedReceiver<FromEngine>,
+    to: Sender<ToEngine>,
+    said: Receiver<FromEngine>,
     end: Option<Box<dyn FnOnce() + Send>>,
 }
 
@@ -32,8 +46,8 @@ impl Running {
     /// One that is sent what goes to `to`, answers on `said`, which closes
     /// once it has exited, and is ended with `end`.
     pub fn new(
-        to: UnboundedSender<ToEngine>,
-        said: UnboundedReceiver<FromEngine>,
+        to: Sender<ToEngine>,
+        said: Receiver<FromEngine>,
         end: impl FnOnce() + Send + 'static,
     ) -> Self {
         Self {
@@ -43,15 +57,23 @@ impl Running {
         }
     }
 
-    /// Sends `frame`. One that has exited is not told; what it says next, that
-    /// it is gone, is how that is heard of.
-    pub fn send(&self, frame: ToEngine) {
-        let _ = self.to.send(frame);
+    /// Sends `frame`, or gives it back when it has not read enough of what was
+    /// sent before, or reads no more.
+    pub fn send(&self, frame: ToEngine) -> Result<(), ToEngine> {
+        self.to.try_send(frame).map_err(|err| match err {
+            TrySendError::Full(frame) | TrySendError::Closed(frame) => frame,
+        })
     }
 
-    /// What it says next, or `None` once it has exited.
-    pub async fn said(&mut self) -> Option<FromEngine> {
-        self.said.recv().await
+    /// What happens next with it. With `waiting`, that it takes another frame
+    /// is told too. Nothing is lost when the answer is not waited for.
+    pub async fn next(&mut self, waiting: bool) -> Next {
+        // One that reads no more never has room, and is heard of by its exit.
+        let waiting = waiting && !self.to.is_closed();
+        tokio::select! {
+            said = self.said.recv() => said.map_or(Next::Exited, Next::Said),
+            Ok(_) = self.to.reserve(), if waiting => Next::Room,
+        }
     }
 
     /// Ends it, and answers once it has exited.
@@ -81,8 +103,8 @@ pub struct Program {
 
 impl Engines for Program {
     fn start(&self) -> Running {
-        let (to, orders) = unbounded_channel();
-        let (tell, said) = unbounded_channel();
+        let (to, orders) = channel(QUEUE);
+        let (tell, said) = channel(QUEUE);
         let process = Arc::new(Process::default());
         let ending = Arc::clone(&process);
         let program = self.program.clone();
@@ -90,7 +112,7 @@ impl Engines for Program {
         std::thread::spawn(move || {
             if let Err(err) = run(&program, orders, &tell, &process) {
                 log_line!("floti host: the speech engine could not be started: {err}");
-                let _ = tell.send(FromEngine::Failed(format!(
+                let _ = tell.blocking_send(FromEngine::Failed(format!(
                     "Voice typing could not be started: {err}."
                 )));
             }
@@ -135,8 +157,8 @@ impl Process {
 /// Runs the engine until it exits, on this thread.
 fn run(
     program: &Path,
-    orders: UnboundedReceiver<ToEngine>,
-    tell: &UnboundedSender<FromEngine>,
+    orders: Receiver<ToEngine>,
+    tell: &Sender<FromEngine>,
     process: &Process,
 ) -> std::io::Result<()> {
     let folder = program.parent().unwrap_or(program);
@@ -168,7 +190,7 @@ fn run(
         loop {
             match FromEngine::read(&mut output) {
                 Ok(Some(frame)) => {
-                    let _ = tell.send(frame);
+                    let _ = tell.blocking_send(frame);
                 }
                 Ok(None) => break,
                 Err(err) => {
@@ -190,7 +212,7 @@ fn run(
 
 /// Writes what goes to the engine until nobody sends any more, which closes
 /// its input, or it stops reading.
-fn write(mut orders: UnboundedReceiver<ToEngine>, input: ChildStdin) {
+fn write(mut orders: Receiver<ToEngine>, input: ChildStdin) {
     let mut input = BufWriter::new(input);
     while let Some(frame) = orders.blocking_recv() {
         if frame.write(&mut input).is_err() {
