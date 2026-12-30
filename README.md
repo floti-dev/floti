@@ -83,7 +83,7 @@ and GitHub build attestations.
 ### Android app
 
 Download the APK from
-[Floti for Android 0.2.0](https://github.com/floti-dev/floti/releases/tag/mobile-v0.2.0)
+[Floti for Android 0.3.0](https://github.com/floti-dev/floti/releases/tag/mobile-v0.3.0)
 on your phone and open it. Then, on your computer, open **Settings → Computers & phones →
 Add phone** and scan the code with the app.
 
