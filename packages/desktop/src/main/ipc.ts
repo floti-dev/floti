@@ -181,6 +181,8 @@ export interface IpcContext {
   mainLog: Pick<MainLog, 'path' | 'tail'>
   /** Called when the renderer reports it has mounted. */
   rendererReady: () => void
+  /** Whether the window says it holds text that is not saved. */
+  unsaved: (unsaved: boolean) => void
   /**
    * The guided first run's windows: the setup window handing over to the
    * shell, and Settings starting it again (`walkthrough:*`).
@@ -551,6 +553,7 @@ export function registerIpc(ctx: IpcContext): void {
 
   const sends: SendHandlers = {
     'renderer:ready': () => ctx.rendererReady(),
+    'window:unsaved': (unsaved) => ctx.unsaved(unsaved),
 
     // Bytes pass unread; the relay drops any not from the page that opened the connection.
     'hostLink:send': ({ connection, bytes }, event) => ctx.pageLinks.send(event.sender.id, connection, bytes),

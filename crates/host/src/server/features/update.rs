@@ -1,5 +1,5 @@
-//! `update:state`, `update:check` and `update:install`: the host's own
-//! updates, told to its clients.
+//! `update:state`, `update:check`, `update:install` and `update:appStays`: the
+//! host's own updates, told to its clients.
 //!
 //! - `update:state` carries what the host knows, whole on every change:
 //!   the floti it runs and the channel it follows, what the last check that
@@ -12,7 +12,9 @@
 //!   starts and ends, and answers each `update:check` once a check has
 //!   ended. Every other host says why on `update:state`
 //!   ([`UpdateUnavailable`]), answers `update:check` with that, checking
-//!   nothing, and refuses `update:install`. While an update runs, a check
+//!   nothing, and refuses `update:install`, unless a `floti update` or `floti
+//!   restart` runs already: every host follows that one, since the desktop app
+//!   hears from it that the app is to quit. While an update runs, a check
 //!   asked for is answered at once, and one the background check could not
 //!   make because of it is not told as a failure.
 //! - `update:install` starts `<floti> update --from-desktop` apart
@@ -23,7 +25,9 @@
 //!   the data folder ([`run_file`]), looking at it every [`FOLLOW_EVERY`]:
 //!   each step and the wait for the app, then how it ended. So a host that
 //!   starts while an update runs (relaunched, or after a crash) reports it
-//!   too, and an Update pressed meanwhile starts nothing. An update whose
+//!   too, and an Update pressed meanwhile starts nothing. The desktop app that
+//!   stays open for text that is not saved says so (`update:appStays`), and
+//!   the host keeps it beside the run file. An update whose
 //!   process ended with its run file still there failed; one the host
 //!   started that makes no run file within [`STARTUP_WAIT`] did not start.
 //! - A desktop refused as too old for this host's protocol cannot ask for
@@ -54,7 +58,8 @@ use std::time::Duration;
 use floti_protocol::Knowable;
 use floti_protocol::channel::{Later, Router};
 use floti_protocol::channels::update::{
-    UpdateCheckNow, UpdateInstall, UpdateProgress, UpdateState, UpdateStatus, UpdateUnavailable,
+    UpdateAppStays, UpdateCheckNow, UpdateInstall, UpdateProgress, UpdateState, UpdateStatus,
+    UpdateUnavailable,
 };
 use jiff::Timestamp;
 use tokio::sync::{mpsc, oneshot};
@@ -293,6 +298,10 @@ impl Feature for Updates {
             .handle_blocking::<UpdateInstall, _>(|()| {
                 let shared = Arc::clone(&self.shared);
                 move || shared.install()
+            })
+            .handle_blocking::<UpdateAppStays, _>(|()| {
+                let shared = Arc::clone(&self.shared);
+                move || shared.app_stays()
             });
     }
 }
@@ -386,6 +395,9 @@ impl Shared {
     /// already: that one is followed instead.
     fn start_update(self: &Arc<Self>, args: &[&str]) -> Result<(), String> {
         let mut state = lock(&self.state);
+        if state.installing.is_some() || self.adopt(&mut state) {
+            return Ok(());
+        }
         let Some(binary) = &self.binary else {
             return Err(refusal(
                 state
@@ -393,9 +405,6 @@ impl Shared {
                     .unwrap_or(UpdateUnavailable::NotStandalone),
             ));
         };
-        if state.installing.is_some() || self.adopt(&mut state) {
-            return Ok(());
-        }
         // Before the start, so an update that ends at once is still its.
         let since = Timestamp::now();
         (self.start)(binary, args).map_err(|err| {
@@ -415,6 +424,17 @@ impl Shared {
         drop(state);
         tokio::spawn(follow(Arc::clone(self), None, Some(since)));
         Ok(())
+    }
+
+    /// Tells the update that runs that the desktop app stays open.
+    fn app_stays(&self) -> Result<(), String> {
+        match run_file::look(&self.data) {
+            Look::Running(run) => run_file::keep_app_stays(&self.data, run.pid)
+                .map_err(|err| format!("floti update could not be told: {err}.")),
+            // It has ended meanwhile, and waits for nothing.
+            Look::Absent => Ok(()),
+            Look::Unreadable => Err("floti update could not be told.".to_owned()),
+        }
     }
 
     /// Follows the update the run file says runs, when its process is not

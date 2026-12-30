@@ -99,6 +99,14 @@ impl Drop for Opened {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_restart_keeps_the_session_and_the_terminal_and_opens_the_desktop_again() {
     let mut world = HostWorld::new();
+    // The floti the desktop app carries, as with only the app installed: one
+    // that floti update does not replace.
+    let carried = world
+        .dirs
+        .folder("the app's floti")
+        .join(world.standalone.file_name().unwrap());
+    std::fs::rename(&world.standalone, &carried).unwrap();
+    world.standalone = carried;
     // As the program opened from there is listed.
     let apps = resolved(&world.dirs.folder("apps dir"));
     Native.fake_install(&apps, "1.0.0");
@@ -142,7 +150,12 @@ async fn a_restart_keeps_the_session_and_the_terminal_and_opens_the_desktop_agai
     .await;
     let terminal_pid = terminal_pid.unwrap();
 
-    let restarting = tokio::spawn(run_floti(restart(&world, &apps, &[])));
+    // What the app opened again gets of a session's variables.
+    let told = program.with_extension("env");
+    std::fs::write(&told, "not opened yet").unwrap();
+    let mut command = restart(&world, &apps, &[]);
+    command.env(TOKEN_VAR, "a session's");
+    let restarting = tokio::spawn(run_floti(command));
     // The desktop app quits when its host tells it to, as for an update.
     client
         .state_on::<UpdateState>(
@@ -172,6 +185,10 @@ async fn a_restart_keeps_the_session_and_the_terminal_and_opens_the_desktop_agai
     if !said.contains("could not be opened") {
         until("the desktop app is open again", PATIENCE, || {
             !opened.pids().is_empty()
+        })
+        .await;
+        until("it was given no session's variables", PATIENCE, || {
+            std::fs::read_to_string(&told).is_ok_and(|names| names.is_empty())
         })
         .await;
     }
@@ -257,6 +274,39 @@ async fn where_the_keeper_cannot_be_taken_back_a_script_is_given_the_names_and_g
         offer.sessions.iter().map(|s| s.id).collect::<Vec<_>>(),
         [session]
     );
+    world.stop(client).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_keeper_left_by_a_crash_that_cannot_be_taken_back_is_asked_about_before_a_host_starts() {
+    let mut world = HostWorld::new();
+    let apps = world.dirs.folder("no apps");
+    let marker = world.dirs.data.join(TEST_KEEPER_LINK_VERSION);
+    std::fs::write(&marker, (KEEPER_LINK_VERSION + 1).to_string()).unwrap();
+    world.start_host_with(|command| of_the_test(command, &apps));
+    let mut client = world.client().await;
+    let folder = world.dirs.folder("a project");
+    let (_, pid) = world.session(&mut client, &folder).await;
+    let keeper = world.keeper_pid();
+    let name = client.request::<SessionList>(&()).await.unwrap()[0]
+        .name
+        .clone();
+    drop(client);
+    world.crash();
+    std::fs::remove_file(&marker).unwrap();
+
+    let output = run_floti(restart(&world, &apps, &[])).await;
+    assert_eq!(output.status.code(), Some(4), "{}", said(&output));
+    assert!(said(&output).contains(&name), "{}", said(&output));
+    assert!(alive(pid) && alive(keeper));
+
+    let output = run_floti(restart(&world, &apps, &["--end-sessions"])).await;
+    assert!(output.status.success(), "{}", said(&output));
+    until("the keeper and its session ended", PATIENCE, || {
+        !alive(pid) && !alive(keeper)
+    })
+    .await;
+    let client = world.client().await;
     world.stop(client).await;
 }
 

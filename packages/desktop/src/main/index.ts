@@ -612,9 +612,11 @@ function startApp(options: AppOptions = {}): void {
   })
   // The update this PC's host runs for Update replaces the app once it has
   // quit: main quits when the update says it waits for it, asking nothing and
-  // keeping every session, and the update opens the new app (update.ts).
+  // keeping every session, and the update opens the new app (update.ts). Text
+  // in the window that is not saved keeps it open.
+  let unsavedText = false
   desktopHost.link.onConnected((connection) => {
-    followHostUpdate(connection, () => quitGate.quitKeeping(), (line) => console.log(line))
+    followHostUpdate(connection, () => quitGate.quitKeeping(), () => unsavedText, (line) => console.log(line))
   })
   // The window carries its terminals, says what it shows and hears the host's
   // notifications over its own connection (`renderer/src/app/host/sessions.ts`).
@@ -905,7 +907,12 @@ function startApp(options: AppOptions = {}): void {
     sshHosts: readDesktopSshHosts,
     wslDistros: () => readDesktopWslDistros(() => services.settings.hosts, remoteHosts),
     forwards,
+    unsaved: (unsaved) => {
+      unsavedText = unsaved
+    },
     rendererReady: () => {
+      // A page that has just loaded holds none.
+      unsavedText = false
       pushTheme({ services, themes, plugins, panelWindows, window: () => win })
       // The window reads its settings and starts its first scan over its own
       // connection (`renderer/src/app/host/workspace.ts`).

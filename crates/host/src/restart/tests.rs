@@ -5,6 +5,7 @@ use floti_protocol::{KEEPER_LINK_VERSION, PROTOCOL_VERSION};
 
 use super::*;
 use crate::testkit::TestDirs;
+use crate::update::run_file::{self, Look};
 
 /// A computer whose host, desktop and user are what a test says, and what was
 /// done on it.
@@ -12,14 +13,23 @@ struct Fake {
     host: Option<RestartState>,
     /// The version of the host that comes back, or why none does.
     back: Result<&'static str, &'static str>,
-    held: Vec<String>,
+    held: Result<Vec<Ends>, &'static str>,
+    /// What holds from the second look on, where it differs.
+    held_later: Option<Vec<Ends>>,
+    looks: usize,
+    /// What a keeper left by a crash would end with.
+    left: Vec<Ends>,
     answer: Option<bool>,
     in_keeper: bool,
     desktop_open: bool,
     /// Whether the desktop quits once it is asked to.
     quits: bool,
+    /// Whether it says it stays open, for text that is not saved.
+    unsaved: bool,
     follows: Result<(), &'static str>,
     relaunch: Result<Stopped, &'static str>,
+    /// A lock another holds, and how often it is waited for.
+    lets_go: Option<(usize, RunLock)>,
     did: Vec<String>,
     data: PathBuf,
 }
@@ -29,13 +39,21 @@ impl Fake {
         Self {
             host: Some(state("1.0.0", Some(KEEPER_LINK_VERSION))),
             back: Ok("1.0.0"),
-            held: vec!["Exports".to_owned(), "Terminal in /work".to_owned()],
+            held: Ok(vec![
+                Ends::session(3, "Exports".to_owned()),
+                Ends::terminal(1, "/work"),
+            ]),
+            held_later: None,
+            looks: 0,
+            left: Vec::new(),
             answer: None,
             in_keeper: false,
             desktop_open: false,
             quits: true,
+            unsaved: false,
             follows: Ok(()),
             relaunch: Ok(Stopped::Relaunching),
+            lets_go: None,
             did: Vec::new(),
             data: data.to_path_buf(),
         }
@@ -66,8 +84,16 @@ impl World for Fake {
         Ok(self.host.clone())
     }
 
-    fn held(&mut self, _: &RestartState) -> Result<Vec<String>, String> {
-        Ok(self.held.clone())
+    fn held(&mut self, _: &RestartState) -> Result<Vec<Ends>, String> {
+        self.looks += 1;
+        match &self.held_later {
+            Some(later) if self.looks > 1 => Ok(later.clone()),
+            _ => self.held.clone().map_err(str::to_owned),
+        }
+    }
+
+    fn left(&mut self) -> Vec<Ends> {
+        self.left.clone()
     }
 
     fn confirm(&mut self, question: &str) -> Option<bool> {
@@ -79,8 +105,10 @@ impl World for Fake {
         self.in_keeper
     }
 
-    fn hand_over(&mut self) -> Result<(), String> {
-        self.did("hand over");
+    fn hand_over(&mut self, agreed: &Agreed) -> Result<(), String> {
+        let refused = RunLock::take(&self.data, 1, "", &|_| Knowable::Known(false));
+        assert!(refused.is_err(), "the restart apart waits for the lock");
+        self.did(&format!("hand over {}", agreed.args().join(" ")));
         Ok(())
     }
 
@@ -96,12 +124,21 @@ impl World for Fake {
         assert!(run.waiting_for_app);
         self.did("ask the desktop to quit");
         self.follows.map_err(str::to_owned)?;
+        if self.unsaved {
+            run_file::keep_app_stays(&self.data, run.pid).unwrap();
+        }
         self.desktop_open = !self.quits;
         Ok(())
     }
 
     fn open_desktop(&mut self, display: &[(String, String)]) -> Result<(), String> {
         assert_eq!(display, [("DISPLAY".to_owned(), ":1".to_owned())]);
+        let refused = RunLock::take(&self.data, 1, "", &|_| Knowable::Known(false));
+        assert!(
+            refused.is_err(),
+            "no other starts before the desktop is open"
+        );
+        assert_eq!(run_file::look(&self.data), Look::Absent, "it would quit");
         self.did("open the desktop");
         Ok(())
     }
@@ -126,7 +163,13 @@ impl World for Fake {
         Knowable::Known(true)
     }
 
-    fn pause(&mut self, _: Duration) {}
+    fn pause(&mut self, _: Duration) {
+        if let Some((looks, lock)) = self.lets_go.take()
+            && looks > 1
+        {
+            self.lets_go = Some((looks - 1, lock));
+        }
+    }
 }
 
 fn env(vars: &[(&str, &str)]) -> UserEnv {
@@ -156,15 +199,24 @@ fn ran(fake: &mut Fake, given: &[&str]) -> (u8, String) {
 fn it_takes_its_options_and_nothing_else() {
     assert_eq!(parse(&[]), Some(Options::default()));
     assert_eq!(
-        parse(&args(&[FOR_SESSION, "7", OF, "/data", END_SESSIONS])),
+        parse(&args(&[END_SESSIONS])),
         Some(Options {
             end_sessions: true,
-            for_session: Some(7),
+            ..Options::default()
+        })
+    );
+    // As a restart apart is given what the user agreed to.
+    let agreed = Agreed::Only(vec!["s3".into(), "t1".into()]);
+    assert_eq!(
+        parse(&apart_args(Path::new("/data"), &agreed)[1..]),
+        Some(Options {
+            apart: true,
+            agreed: vec!["s3".into(), "t1".into()],
             of: Some("/data".into()),
             ..Options::default()
         })
     );
-    for wrong in [&["now"][..], &[FOR_SESSION], &[FOR_SESSION, "x"], &[OF, ""]] {
+    for wrong in [&["now"][..], &["--for-session", "7"], &[AGREED], &[OF, ""]] {
         assert_eq!(parse(&args(wrong)), None, "{wrong:?}");
     }
 }
@@ -208,9 +260,11 @@ fn a_desktop_that_stays_open_is_said_to_and_not_opened_twice() {
     for (follows, says) in [
         (Err("it was not asked"), "stays open (it was not asked)"),
         (Ok(()), "did not quit, so it stays open"),
+        (Ok(()), "has text that is not saved, so it stays open"),
     ] {
         let dirs = TestDirs::new();
         let mut fake = Fake::new(&dirs.data);
+        fake.unsaved = says.contains("not saved");
         fake.desktop_open = true;
         fake.quits = false;
         fake.follows = follows;
@@ -249,7 +303,8 @@ fn a_host_that_does_not_come_back_is_an_error_and_the_desktop_opens_all_the_same
     let mut fake = Fake::new(&dirs.data);
     fake.desktop_open = true;
     fake.back = Err("nothing answers");
-    let (status, said) = ran(&mut fake, &[FOR_SESSION, "7"]);
+    leave_by(&dirs.data, Some(&By::Session(7)));
+    let (status, said) = ran(&mut fake, &[APART]);
     assert_eq!(status, 1);
     assert!(!said.contains("Floti restarted"), "{said}");
     assert_eq!(fake.did.last().unwrap(), "open the desktop");
@@ -282,9 +337,77 @@ fn where_sessions_would_end_it_names_them_and_only_a_yes_or_the_option_goes_on()
     }
     // Nothing runs in it: there is nothing to ask.
     let mut empty = fake();
-    empty.held.clear();
+    empty.held = Ok(Vec::new());
     assert_eq!(ran(&mut empty, &[]).0, 0);
     assert_eq!(empty.did, ["relaunch"]);
+}
+
+#[test]
+fn what_cannot_be_told_is_asked_about_as_if_it_would_end() {
+    let dirs = TestDirs::new();
+    let mut fake = Fake::new(&dirs.data).with_another_keeper();
+    fake.held = Err("the host did not answer");
+    let (status, said) = ran(&mut fake, &[]);
+    assert_eq!(status, WOULD_END_EXIT);
+    assert!(
+        said.contains("which it did not say (the host did not answer)"),
+        "{said}"
+    );
+    assert_eq!(fake.did, Vec::<String>::new());
+    // A yes to that is a yes to whatever it turns out to be.
+    fake.held_later = Some(vec![Ends::session(4, "Imports".to_owned())]);
+    fake.looks = 0;
+    fake.answer = Some(true);
+    assert_eq!(ran(&mut fake, &[]).0, 0);
+    // A keeper that runs within its host names no link: it ends with it.
+    let mut within = Fake::new(&dirs.data);
+    within.host = Some(state("1.0.0", None));
+    assert_eq!(ran(&mut within, &[]).0, WOULD_END_EXIT);
+}
+
+#[test]
+fn a_keeper_left_by_a_crash_is_asked_about_before_a_host_starts() {
+    let dirs = TestDirs::new();
+    let mut fake = Fake::new(&dirs.data);
+    fake.host = None;
+    fake.left = vec![Ends::cannot_tell("Something of the last host")];
+    let (status, said) = ran(&mut fake, &[]);
+    assert_eq!(status, WOULD_END_EXIT);
+    assert!(said.contains("\n  Something of the last host\n"), "{said}");
+    assert_eq!(fake.did, Vec::<String>::new());
+    assert_eq!(ran(&mut fake, &[END_SESSIONS]).0, 0);
+    assert_eq!(fake.did, ["start a host"]);
+}
+
+#[test]
+fn what_started_since_the_question_and_would_end_stops_the_restart() {
+    let dirs = TestDirs::new();
+    let started = Ends::session(4, "Imports".to_owned());
+    let fake = || {
+        let mut fake = Fake::new(&dirs.data).with_another_keeper();
+        fake.answer = Some(true);
+        fake.desktop_open = true;
+        fake
+    };
+    let mut gives_up = fake();
+    gives_up.held_later = Some(vec![Ends::session(3, "Exports".to_owned()), started]);
+    let (status, said) = ran(&mut gives_up, &[]);
+    assert_eq!(status, WOULD_END_EXIT);
+    assert!(said.contains("Imports"), "{said}");
+    assert!(said.contains(NOTHING_RESTARTED), "{said}");
+    assert_eq!(
+        gives_up.did,
+        ["ask the desktop to quit", "open the desktop"]
+    );
+    assert_eq!(run_file::ended(&dirs.data), None, "no update failed");
+    // One that ended by itself meanwhile is no reason to.
+    let mut goes_on = fake();
+    goes_on.held_later = Some(vec![Ends::terminal(1, "/work")]);
+    assert_eq!(ran(&mut goes_on, &[]).0, 0);
+    // Nor is anything, to whoever said to end whatever runs.
+    let mut whatever = fake();
+    whatever.held_later = gives_up.held_later;
+    assert_eq!(ran(&mut whatever, &[END_SESSIONS]).0, 0);
 }
 
 #[test]
@@ -304,7 +427,11 @@ fn a_restart_that_would_end_its_own_terminal_runs_apart_from_it() {
     let mut fake = Fake::new(&dirs.data).with_another_keeper();
     fake.in_keeper = true;
     assert_eq!(ran(&mut fake, &[END_SESSIONS]).0, 0);
-    assert_eq!(fake.did, ["hand over"]);
+    assert_eq!(fake.did, ["hand over --end-sessions"]);
+    fake.did.clear();
+    fake.answer = Some(true);
+    assert_eq!(ran(&mut fake, &[]).0, 0);
+    assert_eq!(fake.did, ["hand over --agreed s3,t1"]);
     fake.did.clear();
     assert_eq!(ran(&mut fake, &[END_SESSIONS, APART]).0, 0);
     assert_eq!(fake.did, ["relaunch"]);
@@ -313,6 +440,16 @@ fn a_restart_that_would_end_its_own_terminal_runs_apart_from_it() {
     carried.in_keeper = true;
     assert_eq!(ran(&mut carried, &[]).0, 0);
     assert_eq!(carried.did, ["relaunch"]);
+}
+
+#[test]
+fn a_restart_apart_waits_until_the_one_that_started_it_has_answered() {
+    let dirs = TestDirs::new();
+    let mut fake = Fake::new(&dirs.data);
+    let answering = RunLock::take(&dirs.data, 41, "", &|_| Knowable::Known(true)).unwrap();
+    fake.lets_go = Some((3, answering));
+    assert_eq!(ran(&mut fake, &[APART]).0, 0);
+    assert_eq!(fake.did, ["relaunch"]);
 }
 
 #[test]
@@ -334,8 +471,14 @@ fn who_restarted_floti_is_left_for_the_next_host_once() {
     assert_eq!(ran(&mut fake, &[]).0, 0);
     assert_eq!(take_by(&dirs.data), None, "a person's restart names nobody");
 
-    assert_eq!(ran(&mut fake, &[FOR_SESSION, "7"]).0, 0);
+    // What the host wrote before it started this one.
+    leave_by(&dirs.data, Some(&By::Session(7)));
+    assert_eq!(ran(&mut fake, &[APART]).0, 0);
     assert_eq!(take_by(&dirs.data), Some(By::Session(7)));
+    assert_eq!(take_by(&dirs.data), None);
+    // One that no host took is not told of a person's restart.
+    leave_by(&dirs.data, Some(&By::Session(7)));
+    assert_eq!(ran(&mut fake, &[]).0, 0);
     assert_eq!(take_by(&dirs.data), None);
 
     let shell = env(&[(TOKEN_VAR, "secret")]);
@@ -398,6 +541,30 @@ fn only_what_runs_under_this_hosts_keeper_ends_with_it() {
     let data = Path::new("/my data");
     assert!(in_the_keeper(&rows, 4, data));
     assert!(!in_the_keeper(&rows, 4, Path::new("/other")));
+    assert!(!in_the_keeper(&rows, 4, Path::new("/my")));
     assert!(!in_the_keeper(&rows, 5, data));
     assert!(!in_the_keeper(&rows, 6, data));
+}
+
+#[test]
+fn a_keeper_left_running_that_does_not_answer_may_hold_something() {
+    let dirs = TestDirs::new();
+    let folders = dirs.folders();
+    let keeper = |data: &Path| ProcessRow {
+        pid: 2,
+        parent_pid: 1,
+        name: "floti".to_owned(),
+        command_line: Some(format!("floti keeper \"{}\" /run", data.display())),
+    };
+    let cannot_tell = |rows| {
+        let ends = left_by_a_crash(&folders, rows);
+        ends.iter().any(|end| end.key == Ends::CANNOT_TELL)
+    };
+    assert!(cannot_tell(Ok(vec![keeper(&folders.data)])));
+    assert!(cannot_tell(Err(crate::Error::io(
+        "list the processes",
+        std::io::Error::other("refused")
+    ))));
+    assert!(!cannot_tell(Ok(vec![keeper(Path::new("/other"))])));
+    assert!(!cannot_tell(Ok(Vec::new())));
 }

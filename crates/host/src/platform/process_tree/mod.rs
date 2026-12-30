@@ -71,9 +71,10 @@ pub enum Outliving {
     InJob { ends_with_job: bool },
 }
 
-/// A host [`ProcessTree::start_detached`] started, and where it runs.
+/// A program started to outlive this process, as
+/// [`ProcessTree::start_detached`] starts a host, and where it runs.
 pub struct Detached {
-    /// The host's process, to tell whether it has exited.
+    /// Its process, to tell whether it has exited.
     pub process: Box<dyn Started>,
     /// Out of this process's Windows job, or in it.
     pub outliving: Outliving,
@@ -91,6 +92,20 @@ impl Detached {
                 ends_with_job: true
             }
         )
+    }
+}
+
+impl Detached {
+    /// The program, where it outlives this process. One that would not is
+    /// ended at once, before it starts anything of its own, and is an error
+    /// ([`ENDS_WITH_THIS_PROCESS`]).
+    pub fn lasting(mut self) -> std::io::Result<Box<dyn Started>> {
+        if self.outlives_this_process() {
+            Ok(self.process)
+        } else {
+            self.process.end();
+            Err(std::io::Error::other(ENDS_WITH_THIS_PROCESS))
+        }
     }
 }
 
@@ -288,6 +303,14 @@ pub trait ProcessTree {
         Ok(Outliving::Apart)
     }
 
+    /// Starts `program` with `args` apart, as [`ProcessTree::start_apart`]
+    /// does, or not at all: one that would end with this process is ended at
+    /// once and is an error ([`Detached::lasting`]). What `floti restart` runs
+    /// itself by where its own process ends with the host or the keeper.
+    fn start_lasting(&self, program: &std::path::Path, args: &[&str]) -> std::io::Result<()> {
+        self.start_apart(program, args).map(drop)
+    }
+
     /// Starts `program` with `args` in this process's place: what a host
     /// stopped to be relaunched on a new floti does last. On macOS and Linux
     /// this process's image is replaced (`exec`), so the new program keeps
@@ -307,13 +330,7 @@ pub trait ProcessTree {
         program: &std::path::Path,
         args: &[&str],
     ) -> std::io::Result<()> {
-        let mut detached = self.start_detached(program, args, &[])?;
-        if detached.outlives_this_process() {
-            Ok(())
-        } else {
-            detached.process.end();
-            Err(std::io::Error::other(ENDS_WITH_THIS_PROCESS))
-        }
+        self.start_detached(program, args, &[])?.lasting().map(drop)
     }
 }
 

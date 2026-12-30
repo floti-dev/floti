@@ -247,12 +247,13 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
 - `desktop_restart` restarts Floti as `floti restart` does, which it runs
   (`restart.rs`, `for_agent`; [PACKAGING.md](PACKAGING.md#floti-restart)). It
   asks first what would end. Where sessions would, it answers with their names
-  and restarts nothing until called with `endSessions`. Otherwise the restart
-  starts apart from the host, a second before it goes, so the call is answered.
+  and restarts nothing until called with `endSessions`. Otherwise the host
+  starts the restart apart and holds the lock the restart waits for until the
+  answer is out.
   The session runs on in the keeper, and the next host serves its tools at the
   same address with the same token. Who restarted Floti is left in the data
-  folder (`restarted-by.json`: a session number, or the SHA-256 of the token in
-  the shell the command ran in), and the next host tells the next window, in a
+  folder (`restarted-by.json`: the session number, by the host the tool called,
+  or the SHA-256 of the token in the shell the command ran in), and the next host tells the next window, in a
   toast. A session without agent tools has no token, so its restart is not
   named.
 - No answer holds a token, key or credential. The logs hold none by

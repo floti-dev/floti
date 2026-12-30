@@ -36,6 +36,13 @@ impl ProcessTable for Native {
         read_listening(Path::new(PROC)).map_err(|err| Error::io("list the listening sockets", err))
     }
 
+    fn is_mine(&self, pid: u32) -> bool {
+        use std::os::unix::fs::MetadataExt;
+        // SAFETY: geteuid only answers.
+        let me = unsafe { libc::geteuid() };
+        std::fs::metadata(Path::new(PROC).join(pid.to_string())).is_ok_and(|of| of.uid() == me)
+    }
+
     fn started_at_ms(&self, pid: u32) -> Option<u64> {
         let stat = std::fs::read_to_string(Path::new(PROC).join(pid.to_string()).join("stat"));
         // SAFETY: sysconf reads a limit.
@@ -233,6 +240,14 @@ mod tests {
 
     const STAT_PLAIN: &str = "733 (node) S 702 733 702 0 -1 4194560";
     const STAT_ODD: &str = "901 (tmux: server (1)) S 1 901 901 0 -1 4194624";
+
+    #[test]
+    fn the_first_process_is_only_roots() {
+        // SAFETY: geteuid only answers.
+        let root = unsafe { libc::geteuid() } == 0;
+        assert!(Native.is_mine(std::process::id()));
+        assert_eq!(Native.is_mine(1), root);
+    }
 
     #[test]
     fn a_stat_line_is_read_including_a_name_with_spaces_and_parentheses() {

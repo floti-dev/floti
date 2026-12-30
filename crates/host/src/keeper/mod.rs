@@ -44,6 +44,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -145,6 +146,9 @@ pub struct Keeper {
     /// The link version this host takes a keeper back by.
     link_version: u32,
     link: Mutex<Option<Arc<KeeperLink>>>,
+    /// The process id of a keeper that runs within this host, which ends with
+    /// it: 0 for none.
+    within: AtomicU32,
 }
 
 impl Keeper {
@@ -159,6 +163,7 @@ impl Keeper {
             endpoint: keeper_endpoint(&folders.runtime, &folders.data),
             link_version: keeper_link_version(&folders.data).unwrap_or(wire::UNNAMED_LINK_VERSION),
             link: Mutex::new(None),
+            within: AtomicU32::new(0),
         }
     }
 
@@ -217,12 +222,13 @@ impl Keeper {
             .map(|link| link.pid())
     }
 
-    /// The link version of the keeper this host is connected to, or none
-    /// while it is connected to none.
+    /// The link version of the keeper this host is connected to and would
+    /// leave to the next one, or none while there is none: a keeper that runs
+    /// within this host ends with it.
     pub fn running_link_version(&self) -> Option<u32> {
         lock(&self.link)
             .as_ref()
-            .filter(|link| !link.is_ended())
+            .filter(|link| !link.is_ended() && link.pid() != self.within.load(Ordering::SeqCst))
             .map(|link| link.link_version())
     }
 
@@ -277,9 +283,11 @@ impl Keeper {
                     .stdout(Stdio::piped())
                     .stderr(self.log_file());
                 process_tree::Native.prepare_root(&mut command);
-                command
+                let child = command
                     .spawn()
-                    .map_err(|err| Error::io("start the session keeper", err))?
+                    .map_err(|err| Error::io("start the session keeper", err))?;
+                self.within.store(child.id(), Ordering::SeqCst);
+                child
             }
         };
         let (said, saying) = mpsc::channel();
@@ -357,6 +365,35 @@ impl Drop for Keeper {
     fn drop(&mut self) {
         if let Some(link) = lock(&self.link).take() {
             link.detach();
+        }
+    }
+}
+
+/// The session keeper a host that crashed left running on `folders`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Left {
+    /// None answers.
+    None,
+    /// One the next host takes back with everything it holds.
+    Ours,
+    /// One of floti `version`, which speaks another link version: the next
+    /// host ends it with what it holds.
+    Other { version: String },
+}
+
+/// Which keeper is left on `folders`, changing nothing. Only while no host
+/// runs there: a keeper has one host at a time.
+pub fn left_keeper(folders: &Folders) -> Left {
+    let endpoint = keeper_endpoint(&folders.runtime, &folders.data);
+    let link_version = keeper_link_version(&folders.data).unwrap_or(wire::UNNAMED_LINK_VERSION);
+    match KeeperLink::connect(socket::Native, &endpoint, link_version) {
+        Err(_) => Left::None,
+        Ok((link, greeting)) => {
+            link.detach();
+            match greeting {
+                Greeting::Ours(_) => Left::Ours,
+                Greeting::Other { version, .. } => Left::Other { version },
+            }
         }
     }
 }

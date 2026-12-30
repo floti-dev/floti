@@ -59,6 +59,10 @@ pub const CLIENT_ONLY: &[Outside] = &[
         "the client's main process telling its window that the user is at it; the window tells each host on client:used",
     ),
     outside(
+        "window:unsaved",
+        "whether text typed in the client's window is not saved yet, which its main process looks at before it quits for floti update or floti restart",
+    ),
+    outside(
         "window:keysRest",
         "when the user last pressed a key in the client's windows, which only its main process sees",
     ),

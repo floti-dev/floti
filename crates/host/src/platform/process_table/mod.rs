@@ -108,6 +108,14 @@ pub trait ProcessTable: Send + Sync {
         None
     }
 
+    /// Whether process `pid` is this user's. On macOS and Linux every user's
+    /// processes are listed in full. On Windows another user's command line and
+    /// path are not, so a process found by its path is this user's.
+    fn is_mine(&self, pid: u32) -> bool {
+        let _ = pid;
+        true
+    }
+
     /// When process `pid` started, in milliseconds since the epoch, as near
     /// as the OS keeps it, or `None` once it has ended or where the OS will
     /// not say.

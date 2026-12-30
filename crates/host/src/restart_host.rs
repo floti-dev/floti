@@ -14,10 +14,10 @@ use floti_host::client::Connection;
 use floti_host::platform::folders::{self, Folders, UserEnv};
 use floti_host::platform::installs::{self, Installs};
 use floti_host::platform::process_table::{self, ProcessRow, ProcessTable};
-use floti_host::platform::process_tree::{self, Outliving, ProcessTree};
+use floti_host::platform::process_tree::{self, ProcessTree};
 use floti_host::platform::terminal_size::{Foreground, Native as NativeTerminal};
-use floti_host::restart::{self, APART, END_SESSIONS, OF, Options, Stopped, World};
-use floti_host::session::SESSION_ENV;
+use floti_host::restart::{self, Agreed, Ends, Options, Stopped, World};
+use floti_host::session::{self, SESSION_ENV};
 use floti_host::setup::desktop::can_ask;
 use floti_host::{connect, update};
 use floti_protocol::channel::{EventChannel, from_payload};
@@ -48,6 +48,8 @@ pub fn run(options: &Options) -> u8 {
         1
     };
     let env = UserEnv::from_process();
+    // SAFETY: this process has only its main thread yet.
+    unsafe { session::leave_session() };
     let folders = match folders::resolve(&env) {
         Ok(folders) => folders,
         Err(err) => return failed(err.to_string()),
@@ -89,12 +91,6 @@ struct ThisComputer<'a> {
     followed: Option<Connection>,
 }
 
-impl ThisComputer<'_> {
-    fn processes() -> Vec<ProcessRow> {
-        process_table::Native.processes().unwrap_or_default()
-    }
-}
-
 impl World for ThisComputer<'_> {
     fn ask(&mut self) -> Result<Option<RestartState>, String> {
         match self.runtime.block_on(answered(state_of(self.folders))) {
@@ -104,10 +100,14 @@ impl World for ThisComputer<'_> {
         }
     }
 
-    fn held(&mut self, host: &RestartState) -> Result<Vec<String>, String> {
+    fn held(&mut self, host: &RestartState) -> Result<Vec<Ends>, String> {
         self.runtime
             .block_on(answered(held_by(self.folders, host)))
             .map_err(why_of)
+    }
+
+    fn left(&mut self) -> Vec<Ends> {
+        restart::left_by_a_crash(self.folders, process_table::Native.processes())
     }
 
     fn confirm(&mut self, question: &str) -> Option<bool> {
@@ -132,30 +132,32 @@ impl World for ThisComputer<'_> {
     }
 
     fn in_keeper(&mut self) -> bool {
+        // One that cannot be told runs apart, which is right either way.
         self.env.var(SESSION_ENV).is_some()
-            || restart::in_the_keeper(&Self::processes(), std::process::id(), &self.folders.data)
+            || process_table::Native.processes().map_or(true, |rows| {
+                restart::in_the_keeper(&rows, std::process::id(), &self.folders.data)
+            })
     }
 
-    fn hand_over(&mut self) -> Result<(), String> {
+    fn hand_over(&mut self, agreed: &Agreed) -> Result<(), String> {
         let floti = std::env::current_exe()
             .map_err(|err| format!("could not tell where this floti is: {err}"))?;
-        let data = self.folders.data.to_string_lossy();
-        let started = process_tree::Native
-            .start_apart(&floti, &["restart", END_SESSIONS, APART, OF, &data])
-            .map_err(|err| format!("could not run {}: {err}", floti.display()))?;
-        match started {
-            Outliving::InJob {
-                ends_with_job: true,
-            } => Err(process_tree::ENDS_WITH_THIS_PROCESS.to_owned()),
-            _ => Ok(()),
-        }
+        let args = restart::apart_args(&self.folders.data, agreed);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        process_tree::Native
+            .start_lasting(&floti, &args)
+            .map_err(|err| format!("could not run {}: {err}.", floti.display()))
     }
 
     fn desktop(&mut self) -> Option<Vec<(String, String)>> {
         let app = installs::Native.desktop(self.env)?;
-        Self::processes()
-            .iter()
-            .find(|row| installs::Native.is_desktop_process(&app, row))
+        let rows: Vec<ProcessRow> = process_table::Native.processes().unwrap_or_default();
+        rows.iter()
+            // Another user of this computer may have the same app open.
+            .find(|row| {
+                installs::Native.is_desktop_process(&app, row)
+                    && process_table::Native.is_mine(row.pid)
+            })
             .map(|row| installs::Native.display_env(row.pid))
     }
 
@@ -271,9 +273,8 @@ async fn state_of(folders: &Folders) -> Result<RestartState, Outcome> {
     }
 }
 
-/// What each running session and open plain terminal of the host on `folders`
-/// is called.
-async fn held_by(folders: &Folders, host: &RestartState) -> Result<Vec<String>, Outcome> {
+/// Each running session and open plain terminal of the host on `folders`.
+async fn held_by(folders: &Folders, host: &RestartState) -> Result<Vec<Ends>, Outcome> {
     const TERMINALS: u64 = 1;
     let mut connection = as_new_device(folders).await?;
     greet(
@@ -285,10 +286,10 @@ async fn held_by(folders: &Folders, host: &RestartState) -> Result<Vec<String>, 
     )
     .await?;
     let sessions = request::<SessionList>(&mut connection, &()).await?;
-    let mut held: Vec<String> = sessions
+    let mut held: Vec<Ends> = sessions
         .iter()
         .filter(|session| session.status == SessionStatus::Running)
-        .map(called)
+        .map(|session| Ends::session(session.id, called(session)))
         .collect();
     send(
         &mut connection,
@@ -299,23 +300,27 @@ async fn held_by(folders: &Folders, host: &RestartState) -> Result<Vec<String>, 
         }),
     )
     .await?;
-    let terminals: Vec<PlainTerminal> = loop {
+    let terminals: Option<Vec<PlainTerminal>> = loop {
         match next(&mut connection).await? {
             Message::Snapshot(snapshot) if snapshot.subscription == TERMINALS => {
-                break from_payload(&snapshot.state).map_err(|err| {
+                break from_payload(&snapshot.state).map(Some).map_err(|err| {
                     Outcome::Failed(BridgeExit::Failed, format!("its terminals: {err}"))
                 })?;
             }
-            // A host that has no such list has terminals it cannot name.
-            Message::SubscriptionError(_) => break Vec::new(),
+            Message::SubscriptionError(_) => break None,
             _ => {}
         }
     };
-    held.extend(
-        terminals
-            .iter()
-            .map(|terminal| format!("Terminal in {}", terminal.folder)),
-    );
+    match terminals {
+        Some(terminals) => held.extend(
+            terminals
+                .iter()
+                .map(|terminal| Ends::terminal(terminal.id, &terminal.folder)),
+        ),
+        None => held.push(Ends::cannot_tell(
+            "Any plain terminal in it, which it did not say",
+        )),
+    }
     connection.close().await;
     Ok(held)
 }

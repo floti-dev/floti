@@ -1587,26 +1587,35 @@ without a stop, keeps each terminal's screen dimmed, and reconnects.
 
 `floti restart` (`crates/host/src/restart.rs`) restarts the host on this
 computer, and the desktop app where it is open, and ends no session: it is the
-handover above with nothing to download. It holds `floti update`'s run file, so
-it refuses while an update runs and an update refuses while it does. In order:
+handover above with nothing to download. It holds `floti update`'s lock and run
+file from its first look until the app is open again, so it refuses while an
+update runs and an update refuses while it does. In order:
 
-1. It asks the host what a restart means (`restartAsk`). Where the host's keeper
-   speaks another link version than this floti, it names the sessions and plain
-   terminals that would end and asks, with no as the default. In a script or a
-   session's shell there is nobody to ask: it prints the names, changes nothing
-   and exits 4. `--end-sessions` goes on. Where the command's own terminal would
-   end with them, it runs on apart from it.
-2. An open desktop app quits as it does for an update. One that does not quit
-   within a minute, or whose host is not floti installed on its own, which
-   cannot ask it, stays open and reconnects.
-3. The host relaunches on the floti at the path it was started from, so a newer
+1. It asks the host what a restart means (`restartAsk`). Where the next host
+   cannot take the session keeper back, because it speaks another link version
+   or runs within the host, the command names the sessions and plain terminals
+   that would end and asks, with no as the default. What it could not read it
+   names as such, and asks. In a script or a session's shell there is nobody to
+   ask: it prints the names, changes nothing and exits 4. `--end-sessions` goes
+   on. Where the command's own terminal would end with them, it runs on apart
+   from it.
+2. An open desktop app of this user's quits as it does for an update, whichever
+   floti its host runs. One with text that is not saved, one that does not quit
+   within a minute, and one whose host cannot ask it stay open and reconnect.
+3. It looks again. Where something would end that the user did not agree to, it
+   opens the app again, names it and exits 4 with nothing restarted.
+4. The host relaunches on the floti at the path it was started from, so a newer
    one put there since is what runs then.
-4. Once the new host answers, the app that quit is opened again. It is opened
+5. Once the new host answers, the app that quit is opened again. It is opened
    also when no host came back, which is an error (exit 1).
 
 With no host running it starts one and opens no app: as `floti connect` does,
 or else through the LaunchAgent or the user unit `floti setup` registered, or
-else detached from the login.
+else detached from the login. A host that crashed leaves its keeper running, so
+it looks for that one first and asks about it the same way.
+
+What it starts, and what `floti update` starts, gets none of the variables that
+mark a session's shell (`session/env.rs`, `leave_session`).
 
 It reaches the host its environment names. In a session it refuses where the
 session's launch folder is not in that host's data folder. An agent restarts
@@ -1782,17 +1791,20 @@ release from this PC's host, over the window's own connection
 - **Update** is `update:install`: the host starts `floti update
   --from-desktop` apart from itself, so it outlives the host and the app and
   holds nothing of the host's open. Every update keeps the run file
-  `update-run.json` in the data folder while it runs: made with
-  `create_new`, it is the lock that makes a second update (a terminal's, the
-  background check, another Update) refuse, and it holds the update's
-  process and its last line, marked while it waits for the app. When the
+  `update-run.json` in the data folder while it runs, with the update's
+  process and its last line, marked while it waits for the app. A second update
+  (a terminal's, the background check, another Update) refuses while
+  `update.lock` beside it is locked, which the OS lets go of with the process,
+  or while the run file names a process that may be alive. When the
   update ends it writes how in `update-ended.json` and removes the run file.
   The host follows the two every second and tells each step on
   `update:state`, and a host that starts while an update runs (relaunched,
   or after a crash) follows it too, so an Update pressed meanwhile starts
   nothing and Check now rests. When the run file says the update waits for
   the app, Floti's main process quits, asking nothing and keeping every
-  session on every host running (`followHostUpdate`, `quitKeeping`). The
+  session on every host running (`followHostUpdate`, `quitKeeping`). With text
+  in it that is not saved it stays open and says so to the host
+  (`update:appStays`), and the update says to save it and quit. The
   update asks the host to relaunch only once the app is replaced, then runs
   `floti install-self` from the new app's floti (its setup waits for the
   host to welcome it, which a host still on the old floti would refuse when

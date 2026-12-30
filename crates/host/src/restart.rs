@@ -3,27 +3,35 @@
 //! plain terminal runs on in the session keeper.
 //!
 //! It is the last part of `floti update` with nothing to fetch: it holds the
-//! same run file ([`RunLock`]), so the two never run at once and the desktop is
+//! same lock and run file ([`RunLock`]) from its first look at the host until
+//! the desktop is open again, so the two never run at once and the desktop is
 //! asked to quit the way an update asks it, and the host starts again in its
 //! own place ([`HostStopReason::Relaunch`]), on the floti installed now, which
 //! may be newer than the one that ran.
 //!
 //! - With no host running it starts one, as this OS starts it, and opens no
 //!   desktop.
-//! - A keeper that speaks another link version than this floti's ends with
-//!   what it holds once the host has restarted. The command names the sessions
-//!   and terminals that would end and asks first. Where nobody can be asked (a
-//!   script, an agent) it answers with the names, changes nothing and exits
-//!   [`WOULD_END_EXIT`]; `--end-sessions` goes on.
-//! - A desktop that does not quit, or whose host cannot ask it to, stays open:
-//!   it connects again by itself.
+//! - A keeper the next host cannot take back ends with what it holds: one that
+//!   speaks another link version than this floti's, whether its host runs or
+//!   left it by a crash, and one that runs within the host. The command names
+//!   the sessions and terminals that would end, and says so where it cannot
+//!   tell, and asks first. Where nobody can be asked (a script, an agent) it
+//!   answers with the names, changes nothing and exits [`WOULD_END_EXIT`];
+//!   `--end-sessions` goes on.
+//! - It looks again right before the host goes. Where something would end that
+//!   nobody agreed to, it opens the desktop again and restarts nothing.
+//! - A desktop with text that is not saved, one that does not quit, and one
+//!   whose host cannot ask it to stay open: they connect again by themselves.
 //! - The desktop that quit for it is opened again, also where the host did not
 //!   come back.
 //!
-//! An agent restarts Floti by the same command, or by `desktop_restart`, which
-//! runs it apart from the host with [`FOR_SESSION`]. Who restarted Floti is
-//! left in the data folder ([`By`]) for the host that starts, which tells the
-//! user's window ([`take_by`]).
+//! Where its own process would end with what it restarts, the restart runs
+//! apart ([`APART`]): the one that starts it holds the lock until its answer is
+//! out, and the restart waits for the lock. An agent restarts Floti by the same
+//! command, or by `desktop_restart`, for which the host starts one apart
+//! ([`for_agent`]). Who restarted Floti is left in the data folder ([`By`]) for
+//! the host that starts, which tells the user's window ([`take_by`]): by the
+//! host for a tool, by the token of the session it runs in for the command.
 //!
 //! It never guesses which host it reaches: [`belongs`] refuses where the
 //! folders this process resolves are not those of the host that asked, or of
@@ -41,14 +49,15 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::agent_cli::TOKEN_VAR;
-use crate::keeper::keeper_link_version;
-use crate::platform::folders::UserEnv;
+use crate::keeper::{self, Left, keeper_link_version};
+use crate::platform::folders::{Folders, UserEnv};
 use crate::platform::launcher::{self, ProgramLauncher};
 use crate::platform::process_table::ProcessRow;
-use crate::platform::process_tree::{self, ENDS_WITH_THIS_PROCESS, Outliving, ProcessTree};
+use crate::platform::process_tree::{self, ProcessTree};
 use crate::session::LAUNCH_DIR_ENV;
 use crate::sha256::hex_digest;
-use crate::update::run_file::{self, Look, RunLock};
+use crate::store;
+use crate::update::run_file::RunLock;
 use crate::update::{APP_POLL, UpdateError};
 
 /// The command, as an agent's allow rule names it.
@@ -58,11 +67,12 @@ pub(crate) const RESTART_COMMAND: &str = "floti restart";
 pub const END_SESSIONS: &str = "--end-sessions";
 /// Only says what a restart would end, for `desktop_restart`.
 pub const ASK: &str = "--ask";
-/// The number of the session whose agent called `desktop_restart`.
-pub const FOR_SESSION: &str = "--for-session";
+/// The keys ([`Ends::key`]) of what the user agreed to end, with commas.
+pub const AGREED: &str = "--agreed";
 /// The data folder of the host to restart: any other is refused.
 pub const OF: &str = "--of";
-/// Started by a `floti restart` that would end with the sessions.
+/// Started by a `floti restart` that would end with the sessions, or by the
+/// host for `desktop_restart`, once that has let go of the lock.
 pub const APART: &str = "--apart";
 
 /// The exit status where sessions would end and nobody could be asked.
@@ -74,25 +84,99 @@ const BY_FILE: &str = "restarted-by.json";
 /// How long the desktop app is waited for once it is asked to quit.
 const QUIT_WITHIN: Duration = Duration::from_secs(60);
 
-/// How long a restart nobody waits for holds off, so that the answer of the
-/// tool call that started it, or the line of the command that did, is out
-/// before the host goes.
-const ANSWER_LEAD: Duration = Duration::from_secs(1);
+/// How long a restart apart waits for the one that started it to let go of
+/// the lock, and how often it looks.
+const LET_GO_WITHIN: Duration = Duration::from_secs(30);
+const LET_GO_LOOK: Duration = Duration::from_millis(100);
 
 /// What follows `floti restart`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Options {
     pub end_sessions: bool,
     pub ask: bool,
-    pub for_session: Option<i64>,
+    pub agreed: Vec<String>,
     pub of: Option<PathBuf>,
     pub apart: bool,
 }
 
-impl Options {
-    /// Nobody waits for it, and it runs outside the session keeper.
-    fn on_its_own(&self) -> bool {
-        self.apart || self.for_session.is_some()
+/// Something a restart would end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ends {
+    /// Which it is: `s` or `t` and the number of a session or plain terminal,
+    /// or [`Ends::CANNOT_TELL`].
+    pub key: String,
+    /// What the user is told it is.
+    pub name: String,
+}
+
+impl Ends {
+    const CANNOT_TELL: &str = "unknown";
+
+    pub fn session(id: impl std::fmt::Display, name: String) -> Self {
+        Self {
+            key: format!("s{id}"),
+            name,
+        }
+    }
+
+    pub fn terminal(id: u64, folder: &str) -> Self {
+        Self {
+            key: format!("t{id}"),
+            name: format!("Terminal in {folder}"),
+        }
+    }
+
+    /// What may run and could not be told, said as `name`.
+    pub fn cannot_tell(name: impl Into<String>) -> Self {
+        Self {
+            key: Self::CANNOT_TELL.to_owned(),
+            name: name.into(),
+        }
+    }
+}
+
+/// What the user agreed to end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Agreed {
+    /// Whatever it is.
+    All,
+    /// What these keys name.
+    Only(Vec<String>),
+}
+
+impl Agreed {
+    fn of(options: &Options) -> Self {
+        if options.end_sessions {
+            Self::All
+        } else {
+            Self::Only(options.agreed.clone())
+        }
+    }
+
+    /// Who said yes to `ends`. A yes to what could not be told is one to
+    /// anything.
+    fn to(ends: &[Ends]) -> Self {
+        if ends.iter().any(|end| end.key == Ends::CANNOT_TELL) {
+            Self::All
+        } else {
+            Self::Only(ends.iter().map(|end| end.key.clone()).collect())
+        }
+    }
+
+    fn covers(&self, ends: &[Ends]) -> bool {
+        match self {
+            Self::All => true,
+            Self::Only(keys) => ends.iter().all(|end| keys.contains(&end.key)),
+        }
+    }
+
+    /// As a restart apart is given it.
+    fn args(&self) -> Vec<String> {
+        match self {
+            Self::All => vec![END_SESSIONS.to_owned()],
+            Self::Only(keys) if keys.is_empty() => Vec::new(),
+            Self::Only(keys) => vec![AGREED.to_owned(), keys.join(",")],
+        }
     }
 }
 
@@ -104,7 +188,9 @@ pub fn parse(args: &[String]) -> Option<Options> {
             END_SESSIONS => options.end_sessions = true,
             ASK => options.ask = true,
             APART => options.apart = true,
-            FOR_SESSION => options.for_session = Some(args.next()?.parse().ok()?),
+            AGREED => {
+                options.agreed = args.next()?.split(',').map(str::to_owned).collect();
+            }
             OF => {
                 options.of = Some(PathBuf::from(
                     args.next().filter(|folder| !folder.is_empty())?,
@@ -127,11 +213,19 @@ pub(crate) enum By {
     Token(String),
 }
 
-fn by(options: &Options, env: &UserEnv) -> Option<By> {
-    options.for_session.map(By::Session).or_else(|| {
-        let token = env.var(TOKEN_VAR)?.to_str()?;
-        Some(By::Token(hex_digest(token.as_bytes())))
-    })
+fn by(env: &UserEnv) -> Option<By> {
+    let token = env.var(TOKEN_VAR)?.to_str()?;
+    Some(By::Token(hex_digest(token.as_bytes())))
+}
+
+/// Leaves `by` in `data` for the host that starts, or that it was nobody's
+/// agent. It is only for the toast: a restart goes on without.
+fn leave_by(data: &Path, by: Option<&By>) {
+    let file = data.join(BY_FILE);
+    let _ = match by {
+        Some(by) => std::fs::write(file, serde_json::to_vec(by).unwrap_or_default()),
+        None => std::fs::remove_file(file),
+    };
 }
 
 /// Who restarted the host that is starting on `data`, once: the file is gone
@@ -171,14 +265,15 @@ pub fn belongs(options: &Options, env: &UserEnv, data: &Path) -> Result<(), Stri
 /// Restarts Floti for the agent of session `session` of the host on `data`,
 /// which runs this in the `floti` it starts everything with: asks it first
 /// what would end, then starts the restart apart from the host and answers
-/// while the host still runs. What the agent reads: that Floti is restarting,
-/// or why it is not. Blocking.
+/// while the host still runs. What the agent reads, and the lock, which the
+/// restart waits for: to be dropped once the agent has its answer. Or why
+/// Floti does not restart. Blocking.
 pub(crate) fn for_agent(
     floti: &Path,
     data: &Path,
     session: i64,
     end_sessions: bool,
-) -> Result<String, String> {
+) -> Result<(String, RunLock), String> {
     let of = data.to_string_lossy();
     let end: &[&str] = if end_sessions { &[END_SESSIONS] } else { &[] };
     let not_run = |err: std::io::Error| format!("Floti could not run {}: {err}.", floti.display());
@@ -200,45 +295,110 @@ pub(crate) fn for_agent(
         }
         _ => return Err(line(&asked.stderr)),
     }
-    let session = session.to_string();
-    let args = ["restart", FOR_SESSION, &session, OF, &of];
-    let started = process_tree::Native
-        .start_apart(floti, &[&args, end].concat())
-        .map_err(not_run)?;
-    match started {
-        Outliving::InJob {
-            ends_with_job: true,
-        } => Err(format!(
-            "Floti could not restart: {ENDS_WITH_THIS_PROCESS}."
-        )),
-        _ => Ok(RESTARTING.to_owned()),
+    let lock = RunLock::take(data, std::process::id(), RESTARTING_LINE, &|pid| {
+        process_tree::Native.is_alive(pid)
+    })
+    .map_err(refused)?;
+    leave_by(data, Some(&By::Session(session)));
+    let args = [&["restart", APART, OF, &of], end].concat();
+    if let Err(err) = process_tree::Native.start_lasting(floti, &args) {
+        leave_by(data, None);
+        return Err(not_run(err));
     }
+    Ok((RESTARTING.to_owned(), lock))
+}
+
+/// The arguments of the restart that runs apart for a `floti restart` on
+/// `data` whose user agreed to `agreed`.
+pub fn apart_args(data: &Path, agreed: &Agreed) -> Vec<String> {
+    let mut args = ["restart", APART, OF].map(str::to_owned).to_vec();
+    args.push(data.to_string_lossy().into_owned());
+    args.extend(agreed.args());
+    args
 }
 
 /// What `desktop_restart` answers once the restart is under way.
 const RESTARTING: &str = "Floti is restarting. Your session goes on. Its Floti tools stop answering for a few seconds, then work again.";
 
+/// What the run file says from the first look at the host.
+const RESTARTING_LINE: &str = "Restarting Floti.";
+
 /// Whether process `pid` runs in something the session keeper on `data` holds,
 /// by the processes above it in `rows`.
 pub fn in_the_keeper(rows: &[ProcessRow], pid: u32, data: &Path) -> bool {
-    let data = data.to_string_lossy();
     let mut at = pid;
     // No process is its own ancestor, so a chain is no longer than the table.
     for _ in 0..rows.len() {
         let Some(row) = rows.iter().find(|row| row.pid == at) else {
             return false;
         };
-        let keeper = row.pid != pid
-            && row
-                .command_line
-                .as_deref()
-                .is_some_and(|line| line.contains(" keeper ") && line.contains(&*data));
-        if keeper {
+        if row.pid != pid && is_keeper_of(row, data) {
             return true;
         }
         at = row.parent_pid;
     }
     false
+}
+
+/// Whether `row` is the session keeper of the host on `data`. The folder is one
+/// word of its command line, in quotes or between spaces, so another folder
+/// that starts the same is not taken for it.
+fn is_keeper_of(row: &ProcessRow, data: &Path) -> bool {
+    let data = data.to_string_lossy();
+    row.command_line.as_deref().is_some_and(|line| {
+        [format!(" keeper \"{data}\" "), format!(" keeper {data} ")]
+            .iter()
+            .any(|named| line.contains(named.as_str()))
+    })
+}
+
+/// What starting a host on `folders`, on which none runs, would end: what a
+/// session keeper holds that the last host left when it crashed, and that the
+/// next cannot take back. `rows` are the processes, for a keeper that does not
+/// answer.
+pub fn left_by_a_crash(folders: &Folders, rows: crate::Result<Vec<ProcessRow>>) -> Vec<Ends> {
+    match keeper::left_keeper(folders) {
+        Left::Ours => Vec::new(),
+        Left::Other { version } => {
+            let mut ends = left_running(&folders.data);
+            ends.push(Ends::cannot_tell(format!(
+                "Anything else that floti {version} left running"
+            )));
+            ends
+        }
+        Left::None => match rows {
+            Ok(rows) if rows.iter().any(|row| is_keeper_of(row, &folders.data)) => {
+                vec![Ends::cannot_tell(
+                    "What the last host left running, whose session keeper does not answer",
+                )]
+            }
+            Ok(_) => Vec::new(),
+            Err(err) => vec![Ends::cannot_tell(format!(
+                "What the last host may have left running ({err})"
+            ))],
+        },
+    }
+}
+
+/// The sessions the store in `data` says run, or none where it cannot be read:
+/// a floti of another version may have written it.
+fn left_running(data: &Path) -> Vec<Ends> {
+    let read = || -> Option<Vec<Ends>> {
+        let store = store::reader(&data.join(store::DB_FILE)).ok()?;
+        let mut rows = store
+            .prepare(
+                "SELECT id, coalesce(nullif(label, ''), nullif(title, ''), name)
+                 FROM sessions WHERE status = 'running' ORDER BY id",
+            )
+            .ok()?;
+        let named = rows
+            .query_map([], |row| {
+                Ok(Ends::session(row.get::<_, i64>(0)?, row.get(1)?))
+            })
+            .ok()?;
+        named.collect::<Result<_, _>>().ok()
+    };
+    read().unwrap_or_default()
 }
 
 /// What `host:stop` for a relaunch found.
@@ -254,14 +414,17 @@ pub enum Stopped {
 pub trait World {
     /// What the running host says of a restart, or `None` with none running.
     fn ask(&mut self) -> Result<Option<RestartState>, String>;
-    /// What each running session and plain terminal is called.
-    fn held(&mut self, host: &RestartState) -> Result<Vec<String>, String>;
+    /// Each running session and plain terminal of `host`.
+    fn held(&mut self, host: &RestartState) -> Result<Vec<Ends>, String>;
+    /// What starting a host would end while none runs ([`left_by_a_crash`]).
+    fn left(&mut self) -> Vec<Ends>;
     /// The user's yes or no to `question`, or `None` with nobody to ask.
     fn confirm(&mut self, question: &str) -> Option<bool>;
     /// Whether this process ends with the session keeper.
     fn in_keeper(&mut self) -> bool;
-    /// Runs the restart in a process that does not end with the keeper.
-    fn hand_over(&mut self) -> Result<(), String>;
+    /// Runs the restart in a process that does not end with the keeper, which
+    /// may end what the user agreed to.
+    fn hand_over(&mut self, agreed: &Agreed) -> Result<(), String>;
     /// The variables the desktop app installed here runs with, where it runs.
     fn desktop(&mut self) -> Option<Vec<(String, String)>>;
     /// Has the host follow the run file, by which it asks the desktop to quit.
@@ -290,7 +453,7 @@ pub fn run(
 ) -> u8 {
     let mut restart = Restart {
         options,
-        by: by(options, env),
+        by: by(env),
         data,
         world,
         out,
@@ -312,90 +475,124 @@ struct Restart<'a> {
     out: &'a mut dyn Write,
 }
 
+/// How the host was restarted.
+enum Went {
+    Back(RestartState),
+    /// Something would have ended that nobody agreed to.
+    GaveUp,
+}
+
 impl Restart<'_> {
     fn run(&mut self) -> Result<u8, String> {
-        let Some(host) = self.world.ask()? else {
-            if !self.options.ask {
-                self.world.start()?;
-                let now = self.world.back()?;
-                self.say(&format!(
-                    "No Floti host was running, so one was started: version {}.",
-                    now.host_version
-                ));
-            }
-            return Ok(0);
+        let went = match self.take() {
+            Ok(mut lock) => self.locked(&mut lock),
+            Err(why) if self.options.apart => Err(why),
+            // The file may be that of the restart that holds the lock.
+            Err(why) => return Err(why),
         };
-        let held = if host.keeper_link == keeper_link_version(self.data) {
-            Vec::new()
-        } else {
-            self.world.held(&host)?
-        };
-        if self.options.ask {
-            self.no_update_runs()?;
-            if held.is_empty() || self.options.end_sessions {
-                return Ok(0);
-            }
-            self.say(&would_end(&held));
-            return Ok(WOULD_END_EXIT);
+        if !self.options.ask && !matches!(went, Ok(0)) {
+            leave_by(self.data, None);
         }
-        if !held.is_empty() {
-            if !self.options.end_sessions {
-                self.say(&would_end(&held));
-                match self.world.confirm("Restart Floti? [y/N] ") {
-                    Some(true) => {}
-                    Some(false) => {
-                        self.say("Nothing was restarted.");
-                        return Ok(0);
-                    }
-                    None => {
-                        self.say(&format!(
-                            "Nothing was restarted. To restart anyway: {RESTART_COMMAND} {END_SESSIONS}"
-                        ));
-                        return Ok(WOULD_END_EXIT);
-                    }
-                }
-            }
-            if !self.options.on_its_own() && self.world.in_keeper() {
-                self.no_update_runs()?;
-                self.world.hand_over()?;
-                self.say("Floti is restarting. This terminal ends with it.");
-                return Ok(0);
-            }
-        }
-        if self.options.on_its_own() {
-            self.world.pause(ANSWER_LEAD);
-        }
-        self.restart(&host)?;
-        Ok(0)
+        went
     }
 
-    /// Restarts the running `host`, and the desktop app where it is open.
-    fn restart(&mut self, host: &RestartState) -> Result<(), String> {
-        let mut lock = {
-            let world = &*self.world;
-            RunLock::take(self.data, std::process::id(), "Restarting Floti.", &|pid| {
-                world.is_alive(pid)
+    /// The lock, which a restart apart waits for: the one that started it
+    /// lets go once its answer is out.
+    fn take(&mut self) -> Result<RunLock, String> {
+        let mut waited = Duration::ZERO;
+        loop {
+            let taken = {
+                let world = &*self.world;
+                RunLock::take(self.data, std::process::id(), RESTARTING_LINE, &|pid| {
+                    world.is_alive(pid)
+                })
+            };
+            match taken {
+                Err(UpdateError::AlreadyRunning { .. })
+                    if self.options.apart && waited < LET_GO_WITHIN =>
+                {
+                    self.world.pause(LET_GO_LOOK);
+                    waited += LET_GO_LOOK;
+                }
+                taken => return taken.map_err(refused),
+            }
+        }
+    }
+
+    fn locked(&mut self, lock: &mut RunLock) -> Result<u8, String> {
+        let (host, ends) = self.look()?;
+        let mut agreed = Agreed::of(self.options);
+        let covered = agreed.covers(&ends);
+        if self.options.ask {
+            if covered {
+                return Ok(0);
+            }
+            self.say(&would_end(&ends));
+            return Ok(WOULD_END_EXIT);
+        }
+        if !covered {
+            self.say(&would_end(&ends));
+            match self.world.confirm("Restart Floti? [y/N] ") {
+                Some(true) => agreed = Agreed::to(&ends),
+                Some(false) => {
+                    self.say(NOTHING_RESTARTED);
+                    return Ok(0);
+                }
+                None => {
+                    self.say(&format!(
+                        "{NOTHING_RESTARTED} To restart anyway: {RESTART_COMMAND} {END_SESSIONS}"
+                    ));
+                    return Ok(WOULD_END_EXIT);
+                }
+            }
+        }
+        if !ends.is_empty() && !self.options.apart && self.world.in_keeper() {
+            leave_by(self.data, self.by.as_ref());
+            self.world.hand_over(&agreed)?;
+            self.say("Floti is restarting. This terminal ends with it.");
+            return Ok(0);
+        }
+        self.restart(lock, host.as_ref(), &agreed)
+    }
+
+    /// The running host, if one runs, and what would end if it were restarted
+    /// or one started now.
+    fn look(&mut self) -> Result<(Option<RestartState>, Vec<Ends>), String> {
+        let Some(host) = self.world.ask()? else {
+            return Ok((None, self.world.left()));
+        };
+        let kept = host.keeper_link.is_some() && host.keeper_link == keeper_link_version(self.data);
+        let ends = if kept {
+            Vec::new()
+        } else {
+            self.world.held(&host).unwrap_or_else(|why| {
+                vec![Ends::cannot_tell(format!(
+                    "What runs in it, which it did not say ({why})"
+                ))]
             })
+        };
+        Ok((Some(host), ends))
+    }
+
+    /// Restarts the `host` that ran at the first look, and the desktop app
+    /// where it is open, or starts one where none ran.
+    fn restart(
+        &mut self,
+        lock: &mut RunLock,
+        host: Option<&RestartState>,
+        agreed: &Agreed,
+    ) -> Result<u8, String> {
+        let desktop = host.and_then(|_| self.world.desktop());
+        if let (Some(_), Some(host)) = (&desktop, host) {
+            self.quit_desktop(lock, host);
         }
-        .map_err(|err| match err {
-            UpdateError::AlreadyRunning { pid } => updating(pid),
-            other => other.to_string(),
-        })?;
-        let desktop = self.world.desktop();
-        if desktop.is_some() {
-            self.quit_desktop(&mut lock, host);
-        }
-        self.step(&mut lock, "Restarting Floti host.", false);
-        let back = self.relaunched(host);
-        match &back {
-            Ok(now) => lock.end(
+        let went = self.host_again(lock, agreed);
+        match &went {
+            Ok(Went::Back(now)) => lock.end(
                 Timestamp::now(),
                 Ok(&format!("Restarted Floti {}.", now.host_version)),
             ),
-            Err(_) => {
-                let _ = std::fs::remove_file(self.data.join(BY_FILE));
-                drop(lock);
-            }
+            _ => lock.leave(),
         }
         // Looked at again: one that quit after the wait for it was over is
         // opened too, and one that stayed open is not opened twice.
@@ -405,16 +602,18 @@ impl Restart<'_> {
                 self.say(&format!("Floti desktop could not be opened: {why}."));
             }
         }
-        let now = back?;
-        self.say(&if now.host_version == host.host_version {
-            format!("Floti restarted. Version {} is running.", now.host_version)
-        } else {
-            format!(
-                "Floti restarted. Version {} is running, where {} was.",
-                now.host_version, host.host_version
-            )
+        let now = match went? {
+            Went::Back(now) => now.host_version,
+            Went::GaveUp => return Ok(WOULD_END_EXIT),
+        };
+        self.say(&match host.map(|host| &host.host_version) {
+            None => format!("No Floti host was running, so one was started: version {now}."),
+            Some(was) if *was == now => format!("Floti restarted. Version {now} is running."),
+            Some(was) => {
+                format!("Floti restarted. Version {now} is running, where {was} was.")
+            }
         });
-        Ok(())
+        Ok(0)
     }
 
     /// Asks the desktop app to quit and waits until it has. One that stays
@@ -428,6 +627,10 @@ impl Restart<'_> {
         }
         let mut waited = Duration::ZERO;
         while self.world.desktop().is_some() {
+            if lock.app_stays() {
+                self.say("Floti desktop has text that is not saved, so it stays open.");
+                return;
+            }
             if waited >= QUIT_WITHIN {
                 self.say("Floti desktop did not quit, so it stays open.");
                 return;
@@ -437,28 +640,30 @@ impl Restart<'_> {
         }
     }
 
-    fn relaunched(&mut self, host: &RestartState) -> Result<RestartState, String> {
-        if let Some(by) = &self.by {
-            // Who it was is only for the toast: the restart goes on without.
-            let _ = std::fs::write(
-                self.data.join(BY_FILE),
-                serde_json::to_vec(by).unwrap_or_default(),
-            );
+    /// Restarts the host that runs now, or starts one, unless something would
+    /// end that `agreed` does not cover: sessions start while a question is
+    /// open and while the desktop quits.
+    fn host_again(&mut self, lock: &mut RunLock, agreed: &Agreed) -> Result<Went, String> {
+        let (host, ends) = self.look()?;
+        if !agreed.covers(&ends) {
+            self.say(&would_end(&ends));
+            self.say(NOTHING_RESTARTED);
+            return Ok(Went::GaveUp);
         }
-        if self.world.relaunch(host)? == Stopped::NoHost {
+        if !self.options.apart {
+            leave_by(self.data, self.by.as_ref());
+        }
+        let relaunched = match &host {
+            Some(host) => {
+                self.step(lock, "Restarting Floti host.", false);
+                self.world.relaunch(host)? == Stopped::Relaunching
+            }
+            None => false,
+        };
+        if !relaunched {
             self.world.start()?;
         }
-        self.world.back()
-    }
-
-    /// Refuses while `floti update`, or another restart, holds the run file.
-    fn no_update_runs(&self) -> Result<(), String> {
-        match run_file::look(self.data) {
-            Look::Running(run) if self.world.is_alive(run.pid) != Knowable::Known(false) => {
-                Err(updating(run.pid))
-            }
-            _ => Ok(()),
-        }
+        self.world.back().map(Went::Back)
     }
 
     fn step(&mut self, lock: &mut RunLock, line: &str, waiting_for_app: bool) {
@@ -471,16 +676,21 @@ impl Restart<'_> {
     }
 }
 
-fn updating(pid: u32) -> String {
-    format!(
-        "Floti is being updated or restarted already (process {pid}). Try again once that is done."
-    )
+const NOTHING_RESTARTED: &str = "Nothing was restarted.";
+
+/// Why a restart that could not take the lock does nothing, as a sentence.
+fn refused(err: UpdateError) -> String {
+    match err {
+        UpdateError::AlreadyRunning { .. } => format!("{err}. Try again once that is done."),
+        other => other.to_string(),
+    }
 }
 
-fn would_end(held: &[String]) -> String {
+fn would_end(ends: &[Ends]) -> String {
+    let names: Vec<&str> = ends.iter().map(|end| end.name.as_str()).collect();
     format!(
         "Restarting Floti ends what runs in it now:\n  {}\nFloti offers the sessions back afterwards.",
-        held.join("\n  ")
+        names.join("\n  ")
     )
 }
 

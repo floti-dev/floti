@@ -248,22 +248,37 @@ async fn a_development_run_says_why_answers_a_check_at_once_and_refuses_to_updat
 }
 
 #[tokio::test(start_paused = true)]
-async fn any_other_floti_is_named_as_not_installed_on_its_own_and_follows_nothing() {
-    let fx = fixture(None, false, |dirs| {
-        write_run(&dirs.data, UPDATE, "Downloading.", false)
-    });
-    fx.alive(UPDATE, true);
+async fn any_other_floti_is_named_as_not_installed_on_its_own_and_starts_no_update() {
+    let fx = fixture(None, false, |_| {});
     assert_eq!(
         fx.updates.state().unavailable,
         Some(UpdateUnavailable::NotStandalone)
     );
-    fx.updates.follow_running();
-    assert_eq!(fx.updates.state().installing, None);
     let refused = fx.updates.shared.install().unwrap_err();
     assert!(
         refused.contains("not run floti installed on its own"),
         "{refused}"
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn any_other_floti_asked_to_follow_a_restart_has_the_app_quit_or_hears_that_it_stays() {
+    let mut fx = fixture(None, false, |dirs| {
+        write_run(&dirs.data, UPDATE, WAITING, true)
+    });
+    fx.alive(UPDATE, true);
+    fx.updates.shared.install().unwrap();
+    assert_eq!(fx.starts(), 0);
+    assert_eq!(
+        progress(&fx.updates.state()),
+        Some((WAITING.to_owned(), true))
+    );
+    fx.updates.shared.app_stays().unwrap();
+    let kept = std::fs::read(fx.data().join("update-app-stays.json")).unwrap();
+    assert_eq!(kept, UPDATE.to_string().into_bytes());
+    write_ended(fx.data(), UPDATE, true, "Restarted Floti 3.6.0.");
+    fx.until_ended().await;
+    fx.updates.shared.app_stays().unwrap();
 }
 
 #[test]
@@ -432,14 +447,16 @@ async fn an_update_that_ended_before_its_run_file_was_seen_is_told_from_how_it_e
             data,
             UPDATE,
             false,
-            "another floti update is running (process 9). Nothing was updated.",
+            "Floti is being updated or restarted already (process 9). Nothing was updated.",
         )
     });
     fx.updates.shared.install().unwrap();
     let last = fx.until_ended().await;
     assert_eq!(
         last.install_failed,
-        Some("another floti update is running (process 9). Nothing was updated.".into())
+        Some(
+            "Floti is being updated or restarted already (process 9). Nothing was updated.".into()
+        )
     );
 }
 
@@ -533,7 +550,8 @@ async fn a_check_the_running_update_kept_off_is_not_told_as_a_failure() {
     fx.updates.teller()(Told::Checked {
         at: at(T0),
         checked: Checked::Failed {
-            why: "another floti update is running (process 7001). Nothing was updated.".into(),
+            why: "Floti is being updated or restarted already (process 7001). Nothing was updated."
+                .into(),
             soon: true,
         },
     });

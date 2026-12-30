@@ -14,6 +14,8 @@ import type * as P from '../shared/host/protocol'
  * and waits for the app to quit before it replaces it. Main hears that and
  * quits, asking nothing and leaving every session running
  * (`followHostUpdate`); the update opens the app again once it is replaced.
+ * `floti restart` asks the same way. An app with text in its window that is
+ * not saved stays open and tells the host so (`update:appStays`).
  */
 
 /** Where releases are published. Not a filesystem path and not a user's - the
@@ -30,20 +32,34 @@ export const RELEASES_DOWNLOAD = 'https://github.com/floti-dev/floti/releases/do
 
 /**
  * Follows `update:state` on `connection`, this PC's host's, and calls
- * `quit` once when a `floti update` there is waiting for this app to quit.
+ * `quit` once when a `floti update` or `floti restart` there is waiting for
+ * this app to quit, unless `unsaved` says that text would be lost by it: the
+ * host is told then that the app stays open, once for each time it is asked.
  * A state that already says so when the app connects quits it too: the
  * update replaces whichever copy runs, and opens the new one. Returns the
  * stop; a connection that ends stops it as well.
  */
 export function followHostUpdate(
-  connection: Pick<HostConnection, 'subscribe'>,
+  connection: Pick<HostConnection, 'subscribe' | 'request'>,
   quit: () => void,
+  unsaved: () => boolean,
   log: (line: string) => void
 ): () => void {
-  let quitAsked = false
+  let answered = false
   const hear = (state: P.UpdateState): void => {
-    if (quitAsked || state.installing?.waitingForApp !== true) return
-    quitAsked = true
+    if (state.installing?.waitingForApp !== true) {
+      answered = false
+      return
+    }
+    if (answered) return
+    answered = true
+    if (unsaved()) {
+      log('update: floti update is waiting for Floti to quit; staying open, for text that is not saved')
+      connection
+        .request('update:appStays', null)
+        .catch((error: unknown) => log(`update: this PC's host was not told that Floti stays open (${String(error)})`))
+      return
+    }
     log('update: floti update is waiting for Floti to quit; quitting, with every session left running')
     quit()
   }

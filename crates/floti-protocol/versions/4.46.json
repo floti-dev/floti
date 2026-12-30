@@ -2415,6 +2415,16 @@
         "$ref": "#/$defs/TemplateWriteResult"
       }
     },
+    "update:appStays": {
+      "capability": null,
+      "kind": "request",
+      "request": {
+        "type": "null"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
     "update:check": {
       "capability": null,
       "kind": "request",

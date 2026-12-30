@@ -55,7 +55,8 @@ use super::hosted::{AgentDid, Hosted, session_id};
 use super::session_tools::past_named;
 use crate::agent_config::normalize;
 use crate::agent_tools::{
-    CallToolResult, Caller, ContentBlock, JsonObject, Tool, ToolAnnotations, ToolFamily, ToolFuture,
+    CallToolResult, Caller, ContentBlock, Delivery, JsonObject, Tool, ToolAnnotations, ToolFamily,
+    ToolFuture,
 };
 use crate::host_log::{LOG_FILE, TAIL_MOST, hide_secrets, tail};
 use crate::platform::folders::Folders;
@@ -226,7 +227,14 @@ pub(crate) trait DesktopWorld: Send + Sync + 'static {
     /// Restarts Floti as `floti restart` does, for the agent of session `me`,
     /// and answers before the host goes, or says why it does not: what would
     /// end, unless `end_sessions`. Blocking.
-    fn restart(&self, me: u64, end_sessions: bool) -> Result<String, String>;
+    fn restart(&self, me: u64, end_sessions: bool) -> Result<Restarting, String>;
+}
+
+/// What the agent that restarts Floti reads, and what holds the restart until
+/// it has: dropped, the restart goes on.
+pub(crate) struct Restarting {
+    pub said: String,
+    pub until_answered: Box<dyn Send + Sync>,
 }
 
 /// What came of adding a plugin's folder.
@@ -457,7 +465,12 @@ impl DesktopTools {
     }
 
     /// `desktop_restart`: Floti restarted, once this has answered.
-    async fn restart(&self, session: u64, arguments: JsonObject) -> CallToolResult {
+    async fn restart(
+        &self,
+        session: u64,
+        arguments: JsonObject,
+        delivery: &Delivery,
+    ) -> CallToolResult {
         let end_sessions = match restart_arguments(&arguments) {
             Ok(end_sessions) => end_sessions,
             Err(refused) => return problem(&refused),
@@ -466,7 +479,13 @@ impl DesktopTools {
             return problem(STILL_STARTING);
         };
         match tokio::task::spawn_blocking(move || world.restart(session, end_sessions)).await {
-            Ok(Ok(said)) => CallToolResult::success(vec![ContentBlock::text(said)]),
+            Ok(Ok(Restarting {
+                said,
+                until_answered,
+            })) => {
+                delivery.on_delivered(move || drop(until_answered));
+                CallToolResult::success(vec![ContentBlock::text(said)])
+            }
             Ok(Err(refused)) => problem(&hide_secrets(&refused)),
             Err(_) => problem(STILL_STARTING),
         }
@@ -886,6 +905,16 @@ impl ToolFamily for DesktopTools {
     }
 
     fn call<'a>(&'a self, caller: Caller, name: &'a str, arguments: JsonObject) -> ToolFuture<'a> {
+        self.call_with(caller, name, arguments, Delivery::default())
+    }
+
+    fn call_with<'a>(
+        &'a self,
+        caller: Caller,
+        name: &'a str,
+        arguments: JsonObject,
+        delivery: Delivery,
+    ) -> ToolFuture<'a> {
         Box::pin(async move {
             let Some(session) = caller
                 .session
@@ -904,7 +933,7 @@ impl ToolFamily for DesktopTools {
                 DESKTOP_RETRY => self.retry(session, arguments).await,
                 DESKTOP_PLUGIN => self.plugin(session, arguments).await,
                 DESKTOP_PI => self.pi(session, arguments).await,
-                DESKTOP_RESTART => self.restart(session, arguments).await,
+                DESKTOP_RESTART => self.restart(session, arguments, &delivery).await,
                 other => problem(&format!("{} has no tool named {other}.", TABLE.name)),
             }
         })
@@ -1491,12 +1520,16 @@ impl DesktopWorld for HostDesktopWorld {
         Ok(answer)
     }
 
-    fn restart(&self, me: u64, end_sessions: bool) -> Result<String, String> {
+    fn restart(&self, me: u64, end_sessions: bool) -> Result<Restarting, String> {
         let (hosted, id, _) = self.caller(me)?;
         let floti = hosted
             .floti_program()
             .ok_or("Floti's host cannot tell where its own program is.")?;
-        restart::for_agent(&floti, &self.folders.data, id.0, end_sessions)
+        let (said, lock) = restart::for_agent(&floti, &self.folders.data, id.0, end_sessions)?;
+        Ok(Restarting {
+            said,
+            until_answered: Box::new(lock),
+        })
     }
 }
 
@@ -1516,6 +1549,8 @@ mod tests {
         known: Vec<(PathBuf, RootKind)>,
         /// The host is stopping: it has let go of its sessions.
         stopping: bool,
+        /// Held by a restart until its call is answered.
+        restart_holds: Arc<()>,
     }
 
     impl World {
@@ -1599,9 +1634,12 @@ mod tests {
             Err(format!("{asked:?} from Bearer {TOKEN}"))
         }
 
-        fn restart(&self, me: u64, end_sessions: bool) -> Result<String, String> {
+        fn restart(&self, me: u64, end_sessions: bool) -> Result<Restarting, String> {
             if end_sessions {
-                Ok(format!("restarting for {me}"))
+                Ok(Restarting {
+                    said: format!("restarting for {me}"),
+                    until_answered: Box::new(Arc::clone(&self.restart_holds)),
+                })
             } else {
                 Err("Exports would end".to_owned())
             }
@@ -1682,6 +1720,7 @@ mod tests {
             sessions: HashMap::from([(4, facts(&project, None, Some("laptop")))]),
             known: vec![(project.clone(), RootKind::Project)],
             stopping: false,
+            restart_holds: Arc::default(),
         };
         Fixture {
             world,
@@ -1946,9 +1985,12 @@ mod tests {
         let events = Arc::new(super::super::events::Events::new());
         let focus = Arc::new(std::sync::Mutex::new(Default::default()));
         let tools = DesktopTools::new(Arc::new(DesktopRelay::new(&events, focus, |_| None)));
-        tools.answer_from(Arc::new(fixture().world));
+        let world = fixture().world;
+        let holds = Arc::clone(&world.restart_holds);
+        tools.answer_from(Arc::new(world));
+        let delivery = Delivery::default();
         let asked = async |arguments: Value| {
-            let answer = tools.restart(4, object(arguments)).await;
+            let answer = tools.restart(4, object(arguments), &delivery).await;
             let text = answer.content[0].as_text().expect("a text").text.clone();
             (answer.is_error == Some(true), text)
         };
@@ -1957,6 +1999,10 @@ mod tests {
             asked(json!({ "endSessions": true })).await,
             (false, "restarting for 4".into())
         );
+        // The restart is let go only once the answer is out.
+        assert_eq!(Arc::strong_count(&holds), 3);
+        delivery.take().expect("something waits for the answer")();
+        assert_eq!(Arc::strong_count(&holds), 2);
         for wrong in [json!({ "endSessions": "yes" }), json!({ "force": true })] {
             let (failed, text) = asked(wrong.clone()).await;
             assert!(failed && text.contains("endSessions"), "{wrong}: {text}");
@@ -2418,6 +2464,7 @@ mod tests {
             ]),
             known: Vec::new(),
             stopping: false,
+            restart_holds: Arc::default(),
         };
         let called = |id: u64| caller_of(&world, id, world.session(id).unwrap().unwrap());
         assert_eq!(

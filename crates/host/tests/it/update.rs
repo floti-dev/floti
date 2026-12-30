@@ -435,6 +435,14 @@ impl HostWorld {
         .await;
     }
 
+    /// Kills the host alone, as a crash ends it.
+    pub(super) fn crash(&mut self) {
+        if let Some(mut child) = self.host.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
     /// Stops the host over `client`, which keeps it attached until then: a
     /// host a desktop started stops by itself once nothing runs and no
     /// client is attached.
@@ -459,10 +467,7 @@ impl HostWorld {
 
 impl Drop for HostWorld {
     fn drop(&mut self) {
-        if let Some(mut child) = self.host.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+        self.crash();
     }
 }
 
