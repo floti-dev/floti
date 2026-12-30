@@ -35,3 +35,6 @@ crates/host/src/agent/pi/extension/** text eol=lf
 # The list of ordinary words is embedded with include_str! and searched by its
 # bytes, a line at a time.
 crates/speech-text/src/ordinary-words.txt text eol=lf
+
+# Run by bash, on Windows too, where a checkout would turn it CRLF.
+crates/speech-engine/scripts/*.sh text eol=lf

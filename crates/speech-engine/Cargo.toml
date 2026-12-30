@@ -1,7 +1,9 @@
 [package]
 name = "floti-speech-engine"
+# The program's, which is released on its own as `speech-engine-v<version>`
+# (.github/workflows/speech-engine.yml).
 version = "0.1.0"
-description = "What the Floti host and the program that runs a speech model say to each other"
+description = "What the Floti host and the program that runs a speech model say to each other, and that program"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
@@ -9,3 +11,27 @@ publish.workspace = true
 [lib]
 name = "floti_speech_engine"
 path = "src/lib.rs"
+
+# The program. Only the `model` feature builds it, so the host, which uses the
+# library, never compiles, links or downloads a speech runtime.
+[[bin]]
+name = "floti-speech-engine"
+path = "src/main.rs"
+required-features = ["model"]
+test = false
+doc = false
+
+[features]
+# Build it as scripts/runtime.sh says: on its own, sherpa-onnx's build script downloads
+# its libraries without checking them.
+model = ["dep:floti-speech-text", "dep:libc", "dep:num_cpus", "dep:sherpa-onnx", "dep:windows-sys"]
+
+[dependencies]
+floti-speech-text = { workspace = true, optional = true }
+libc = { version = "0.2", optional = true }
+num_cpus = { version = "1", optional = true }
+# The version scripts/runtime.sh pins the libraries of, and third-party/ the licences.
+sherpa-onnx = { version = "=2.0.4", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, optional = true }

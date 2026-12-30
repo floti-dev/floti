@@ -1,0 +1,33 @@
+//! The speech engine: a program that has the speech model in it and writes
+//! down what the Floti host sends it. The library beside it says how the two
+//! talk; [`engine`] is all of it but the model.
+//!
+//! It is a program of its own, so the model's memory goes with it and a crash
+//! takes nothing else along. It opens no connection and writes no file, and
+//! what it prints on its standard error never says what was said.
+
+mod cores;
+mod engine;
+mod parakeet;
+
+use std::path::Path;
+
+use parakeet::Parakeet;
+
+fn main() {
+    let mut args = std::env::args_os().skip(1);
+    let (Some(model), None) = (args.next(), args.next()) else {
+        eprintln!("usage: floti-speech-engine <the folder of the model's files>");
+        std::process::exit(2);
+    };
+    let ended = engine::run(std::io::stdin(), std::io::stdout(), move || {
+        Parakeet::load(Path::new(&model))
+    });
+    if let Err(why) = &ended {
+        eprintln!("floti-speech-engine: {why}");
+    }
+    // Rust's own exit would first take the C++ side down under a thread that may
+    // still be using it.
+    // SAFETY: it takes any number and does not come back.
+    unsafe { libc::_exit(i32::from(ended.is_err())) }
+}

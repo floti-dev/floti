@@ -1,0 +1,65 @@
+use super::*;
+
+/// Answers what it is told to, one try after the other, and keeps what it was
+/// given.
+struct Says(Vec<Option<&'static str>>, Vec<Vec<f32>>);
+
+impl Model for Says {
+    fn hear(&mut self, sound: &[f32]) -> Option<String> {
+        self.1.push(sound.to_vec());
+        self.0.remove(0).map(str::to_owned)
+    }
+
+    fn common(&self, _: &str) -> bool {
+        false
+    }
+}
+
+#[test]
+fn a_long_sound_is_cut_in_the_middle_of_its_quietest_place() {
+    let mut sound = vec![5_000; PIECE + RATE];
+    // Quieter, but too early for a piece worth its while.
+    sound[5 * RATE..6 * RATE].fill(0);
+    // Too short to be a pause.
+    sound[22 * RATE..22 * RATE + PAUSE / 4].fill(0);
+    sound[25 * RATE..25 * RATE + PAUSE].fill(-40);
+    assert_eq!(cut(&sound), 25 * RATE + PAUSE / 2);
+}
+
+#[test]
+fn a_cut_leaves_a_piece_that_is_heard_at_once_however_loud_it_is() {
+    for sample in [0, i16::MIN, i16::MAX] {
+        let at = cut(&vec![sample; PIECE + 1]);
+        assert!((PIECE * 2 / 3..=PIECE).contains(&at), "{at}");
+    }
+    let mut sound = vec![9_000; PIECE + 1];
+    sound[PIECE - PAUSE..PIECE].fill(0);
+    assert_eq!(cut(&sound), PIECE - PAUSE / 2);
+}
+
+#[test]
+fn a_silent_sound_is_not_given_to_the_model() {
+    let mut model = Says(vec![], vec![]);
+    for silent in [vec![], vec![0; RATE], vec![327, -327, 12]] {
+        assert_eq!(hear(&mut model, &silent).as_deref(), Some(""));
+    }
+    assert!(model.1.is_empty());
+}
+
+#[test]
+fn an_empty_answer_is_asked_again_with_half_a_second_of_quiet_in_front() {
+    let mut model = Says(vec![Some(" "), Some("Yes.")], vec![]);
+    assert_eq!(hear(&mut model, &[16_384, -328]).as_deref(), Some("Yes."));
+    assert_eq!(model.1[0], [0.5, -328.0 / 32_768.0]);
+    let (quiet, sound) = model.1[1].split_at(RATE / 2);
+    assert!(quiet.iter().all(|&sample| sample == 0.0));
+    assert_eq!(sound, model.1[0]);
+}
+
+#[test]
+fn an_answer_and_a_failure_are_taken_as_they_are() {
+    let mut model = Says(vec![Some("Yes."), None], vec![]);
+    assert_eq!(hear(&mut model, &[9_000]).as_deref(), Some("Yes."));
+    assert_eq!(hear(&mut model, &[9_000]), None);
+    assert_eq!(model.1.len(), 2);
+}

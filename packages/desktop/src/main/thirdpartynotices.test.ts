@@ -6,6 +6,8 @@ import afterExtract, { ELECTRON_LICENSES, bundleResources } from '../../scripts/
 import {
   DESKTOP_TITLE,
   FLOTI_TITLE,
+  SHERPA_LIBRARIES,
+  SPEECH_ENGINE_TITLE,
   V8_LIBRARIES,
   copyrightHolders,
   crateClosure,
@@ -20,10 +22,13 @@ import {
   noticesHold,
   npmClosure,
   parseGitmodules,
+  pinnedArchive,
   renderNotices,
   repositoryHost,
   resolveNotices,
+  speechEngineNotices,
   v8VendoredName,
+  vendorSherpa,
   vendorV8,
   type CargoMetadata,
   type NoticePackage
@@ -301,8 +306,58 @@ describe('the notices', () => {
     expect(text).toContain('  SCOWL 2020.12.07 (')
     expect(text).toContain('  Parakeet TDT 0.6B v3 (CC-BY-4.0')
     expect(text).toContain('NVIDIA')
+    expect(text).toMatch(/ {2}sherpa-onnx \d+\.\d+\.\d+ \(Apache-2\.0, in the speech engine/)
+    expect(text).toContain('ONNX Runtime: LICENSE')
     expect(text).toContain('Copyright 2000-2018 by Kevin Atkinson')
     expect(text).not.toContain('\r')
+  })
+})
+
+describe('the speech engine’s notices', () => {
+  it('holds its crates and the libraries vendored for the version it links, and fails when they are missing', () => {
+    const root = tempDir('speech engine')
+    write(join(root, 'num_cpus', 'LICENSE'), 'num_cpus license')
+    write(join(root, 'sherpa-onnx-sys', 'README.md'), 'no license file')
+    const options = {
+      metadata: metadata(root, [
+        { name: 'floti-speech-engine', source: null, deps: [['num_cpus', [null]], ['sherpa-onnx-sys', [null]]] },
+        { name: 'num_cpus' },
+        { name: 'sherpa-onnx-sys', deps: [['tar', ['build']]] },
+        { name: 'tar' }
+      ]),
+      vendoredDir: join(root, 'third-party'),
+      apacheText: APACHE
+    }
+    expect(() => speechEngineNotices(options)).toThrow(/sherpa-onnx-1\.0\.0\.txt is missing: run node .* vendor-sherpa$/)
+    write(join(root, 'third-party', 'sherpa-onnx-1.0.0.txt'), 'what its libraries ask for')
+    const text = speechEngineNotices(options)
+    expect(text.startsWith(`${SPEECH_ENGINE_TITLE}\n`)).toBe(true)
+    expect(text).toContain('num_cpus license')
+    expect(text).toContain('what its libraries ask for')
+    expect(text).toContain('Copyright 2000-2018 by Kevin Atkinson')
+    expect(text).not.toContain('  tar 1.0.0')
+  })
+
+  it('reads the license files of sherpa-onnx, ONNX Runtime and each library at the version sherpa-onnx pins', async () => {
+    const raw = 'https://raw.githubusercontent.com'
+    const pins = new Map(SHERPA_LIBRARIES.map(({ cmake }) => [`${raw}/k2-fsa/sherpa-onnx/v9.9.9/cmake/${cmake}.cmake`, cmake]))
+    const get = async (url: string): Promise<string> => {
+      const cmake = pins.get(url)
+      if (cmake === 'eigen') return '  set(eigen_URL  "https://gitlab.com/libeigen/eigen/-/archive/5.0.1/eigen-5.0.1.tar.gz")'
+      if (cmake === 'kissfft') return 'set(kissfft_URL "https://github.com/org/kissfft/archive/c0ffee.zip")'
+      if (cmake !== undefined) return `# See https://github.com/org/other\nset(${cmake}_URL   "https://github.com/org/${cmake}/archive/refs/tags/v1.2.tar.gz")\nset(${cmake}_URL2 "x")`
+      if (url === `${raw}/k2-fsa/sherpa-onnx/v9.9.9/cmake/onnxruntime-linux-x86_64-static.cmake`) return 'set(onnxruntime_URL "https://github.com/x/onnxruntime-libs/releases/download/v1.28.2/a.zip")'
+      if (url.startsWith('https://api.github.com/')) return JSON.stringify([{ type: 'file', name: 'LICENSE' }, { type: 'file', name: 'README.md' }])
+      return `text of ${url}`
+    }
+    const text = await vendorSherpa('9.9.9', { get })
+    expect(text).toContain(`sherpa-onnx: LICENSE\nhttps://github.com/k2-fsa/sherpa-onnx at v9.9.9\n`)
+    expect(text).toContain(`text of ${raw}/microsoft/onnxruntime/v1.28.2/ThirdPartyNotices.txt`)
+    expect(text).toContain(`text of ${raw}/org/openfst/v1.2/LICENSE`)
+    expect(text).toContain(`text of ${raw}/org/kissfft/c0ffee/LICENSES/BSD-3-Clause`)
+    expect(text).toContain('text of https://gitlab.com/libeigen/eigen/-/raw/5.0.1/COPYING.MPL2')
+    for (const { name } of SHERPA_LIBRARIES) expect(text).toContain(`\n${name}: `)
+    expect(() => pinnedArchive('set(a_URL "https://example.com/a.tar.gz")')).toThrow('no archive of a repository')
   })
 })
 
