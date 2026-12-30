@@ -17,6 +17,7 @@ import {
   PLAIN_BACKEND,
   PINNED_PROJECTS_MAX,
   REACH_SSH_PORT,
+  SPEECH_WORDS,
   quitChoice,
   SESSION_VIEWS,
   TERMINAL_FONT_SIZE,
@@ -24,7 +25,8 @@ import {
   TRANSCRIPT_ARCHIVE_BYTES,
   type AppSettings,
   type NotifyLevel,
-  type SessionView
+  type SessionView,
+  type SpeechWord
 } from './types'
 
 /**
@@ -102,6 +104,8 @@ export type SettingValues =
   | { kind: 'sessionKey'; standard: string }
   /** A list of absolute paths, at most `most` of them, and each once where `unique` says so. */
   | { kind: 'folders'; most: number | null; unique: boolean }
+  /** Words voice typing writes the user's way, each a `SpeechWord`. */
+  | { kind: 'words' }
 
 /** Where a setting is kept: once on this device, or once for each host. */
 export type SettingScope = 'device' | 'host'
@@ -620,6 +624,23 @@ function build(): readonly SettingEntry[] {
       scope: 'host'
     }),
     plain({
+      key: 'speech',
+      label: 'Voice typing',
+      description:
+        'Writes down what you say, on this computer. Turning it on downloads the speech model once, about 670 MB. What you say stays on this computer and is never saved. Speech model: Parakeet by NVIDIA, CC BY 4.0.',
+      section: 'hosts',
+      values: { kind: 'boolean' },
+      scope: 'host'
+    }),
+    plain({
+      key: 'speechWords',
+      label: 'Your words',
+      description: 'Names and words voice typing should spell your way.',
+      section: 'hosts',
+      values: { kind: 'words' },
+      scope: 'host'
+    }),
+    plain({
       key: 'reachRelay',
       label: 'Relay',
       description: 'The https:// address of a relay you run. Leave it empty to use the public ones.',
@@ -702,6 +723,27 @@ export function settingHint(key: SettingKey, value?: unknown): string | undefine
   return entry.hint[String(value)] ?? entry.description
 }
 
+/** Whether `value` is a list of words voice typing can be given, as the host checks it. */
+export function isSpeechWords(value: unknown): value is SpeechWord[] {
+  const text = (part: unknown): boolean =>
+    typeof part === 'string' && part.trim() !== '' && [...part].length <= SPEECH_WORDS.letters
+  return (
+    Array.isArray(value) &&
+    value.length <= SPEECH_WORDS.most &&
+    value.every((entry: unknown) => {
+      if (typeof entry !== 'object' || entry === null) return false
+      const { word, heard, what } = entry as Record<string, unknown>
+      return (
+        text(word) &&
+        Array.isArray(heard) &&
+        heard.length <= SPEECH_WORDS.heard &&
+        heard.every(text) &&
+        (what === null || text(what))
+      )
+    })
+  )
+}
+
 /** A path absolute on Windows or on macOS and Linux: the host it is kept on may be either. */
 const ABSOLUTE = /^(?:[a-zA-Z]:[\\/]|[\\/])/
 
@@ -761,6 +803,8 @@ export function describeSettingValues(values: SettingValues): string {
       return `null for the standard key (${values.standard}), or Ctrl, Alt, Shift and Meta in that order and then the key by its place on a US keyboard, such as Ctrl+Shift+KeyB or Alt+ArrowDown, or a function key; none terminals need, such as Ctrl+KeyC`
     case 'folders':
       return `a list of ${values.most === null ? '' : `at most ${String(values.most)} `}absolute folder paths${values.unique ? ', each once' : ''}`
+    case 'words':
+      return `a list of at most ${String(SPEECH_WORDS.most)} words, each as {"word": "Trackr", "heard": ["tracker"], "what": null}: the word, what speech to text writes for it instead, and what it is or null, none over ${String(SPEECH_WORDS.letters)} letters`
   }
 }
 
@@ -823,6 +867,8 @@ export function settingValueProblem(values: SettingValues, value: unknown): stri
         }
         return true
       }
+      case 'words':
+        return isSpeechWords(value)
     }
   })()
   return fits ? null : `it takes ${describeSettingValues(values)}`
@@ -841,6 +887,9 @@ export function settingValueWords(values: SettingValues, value: unknown): string
     if (values.kind === 'font') return 'the default fonts'
     if (values.kind === 'program') return 'found by Floti'
     if (values.kind === 'key' || values.kind === 'sessionKey') return 'the standard key'
+  }
+  if (values.kind === 'words' && isSpeechWords(value)) {
+    return value.length === 0 ? 'none' : value.map((entry) => entry.word).join(', ')
   }
   if (Array.isArray(value)) return value.length === 0 ? 'none' : value.join(', ')
   if (values.kind === 'programs' && typeof value === 'object' && value !== null) {

@@ -15,6 +15,7 @@ compile_error!("the Floti host runs on Windows, macOS and Linux");
 
 pub mod command_shell;
 pub mod computer_name;
+pub mod downloads;
 pub mod file_holders;
 pub mod file_identity;
 pub mod folders;

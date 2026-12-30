@@ -86,6 +86,7 @@ fn config(dirs: &TestDirs, endpoint: &Endpoint) -> HostConfig {
             config_read_only: false,
             updates: None,
             tailscale: Default::default(),
+            speech: Default::default(),
         },
     }
 }

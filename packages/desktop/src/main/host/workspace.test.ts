@@ -37,6 +37,8 @@ const hostSettings = (patch: Partial<P.HostSettings> = {}): P.HostSettings => ({
   updateCheck: true,
   reachAnywhere: false,
   sharePages: false,
+  speech: false,
+  speechWords: [],
   reachSshPort: 22,
   reachRelay: '',
   pushRelay: 'https://push.floti.dev',

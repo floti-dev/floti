@@ -103,6 +103,7 @@ pub mod push;
 pub mod route;
 pub mod sessions;
 pub mod shares;
+pub mod speech;
 pub mod update;
 pub mod workspace;
 pub mod wsl;
@@ -126,6 +127,7 @@ pub fn declare(catalogue: &mut Catalogue) {
     update::declare(catalogue);
     route::declare(catalogue);
     shares::declare(catalogue);
+    speech::declare(catalogue);
     artifacts::declare(catalogue);
     panels::declare(catalogue);
     push::declare(catalogue);

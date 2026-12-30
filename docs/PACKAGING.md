@@ -1804,10 +1804,12 @@ traffic on and cannot read it. While a phone of yours has notifications on,
 the host sends each one to Floti's push relay, or to the one you set, which
 hands it to that phone's push service, Google's or Apple's. Both the relay
 and the push service see that a message was sent and when, and only the
-phone can read it.**
+phone can read it. Voice typing, which is off until you turn it on,
+downloads its speech model from Hugging Face and its engine from GitHub
+once, and then writes down what you say on that computer.**
 
 There is no telemetry, no crash reporting, no fonts and no CDN. With
-`updateCheck`, `reachAnywhere` and `sharePages` off and no phone's notifications on, nothing
+`updateCheck`, `reachAnywhere`, `sharePages` and `speech` off and no phone's notifications on, nothing
 asks anything by itself; the one remaining route is a person pressing Check now or Update, or running `floti update` or
 `floti add desktop`, so nothing leaves the machine unasked for.
 
@@ -1939,7 +1941,7 @@ plain text, each distinct text once after the list of packages it covers.
 
 | Where | What it holds |
 |---|---|
-| `floti-<version>-THIRD-PARTY-NOTICES.txt`, a release file | Every Rust crate floti links for a target the release carries floti for: `floti-host`'s normal dependencies, as `cargo metadata --filter-platform` resolves them for each target; and the word list `crates/speech-text` holds, with SCOWL's copyright file (`third-party/scowl.txt`). Written by `floti.yml` after the SHA-256 list, so `sums` still sees the five builds alone, and signed like every release file. |
+| `floti-<version>-THIRD-PARTY-NOTICES.txt`, a release file | Every Rust crate floti links for a target the release carries floti for: `floti-host`'s normal dependencies, as `cargo metadata --filter-platform` resolves them for each target; and the word list `crates/speech-text` holds, with SCOWL's copyright file (`third-party/scowl.txt`), and the speech model floti downloads when voice typing is turned on, with NVIDIA's credit (`third-party/parakeet.txt`). Written by `floti.yml` after the SHA-256 list, so `sums` still sees the five builds alone, and signed like every release file. |
 | `THIRD-PARTY-NOTICES.txt` in the desktop app's resources | Every npm package the app carries or bundles (the production dependencies of `packages/desktop`, through the workspace packages it bundles), then floti's notices whole, since the app carries floti. `stage-floti.mjs` writes it for every build; a release build must be handed the release's floti notices (`FLOTI_NOTICES`), and each desktop job checks the packaged copy holds them (`third-party-notices.mjs check`). |
 | `LICENSE.electron.txt`, `LICENSES.chromium.html` | Electron's license and Chromium's. On Windows and Linux electron-builder leaves them beside the app; on macOS it deletes them, so `scripts/after-extract.mjs` copies them into the bundle's `Contents/Resources` first. |
 | `node/LICENSE` beside floti | Node's, staged with the pinned Node runtime (`node-runtime.mjs`). |

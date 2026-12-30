@@ -21,9 +21,9 @@
 //!   [`FromEngine::Failed`] that answers no finish, and exits.
 //! - The end of its input ends the program, whatever it is doing.
 //!
-//! What the program writes on its standard error may be kept in the host's
-//! log. It never holds the sound or the text, and nor does the `Debug` of a
-//! frame.
+//! Neither the sound nor the text is kept anywhere. The host throws away what
+//! the program writes on its standard error, and the `Debug` of a frame says
+//! only how long they are.
 
 use std::fmt;
 use std::io::{self, Read, Write};

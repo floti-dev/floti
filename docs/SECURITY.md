@@ -412,6 +412,24 @@ rules of its own:
   same policy (`HEADERS`), on an opaque origin with no network, form or frame.
   Everything in the newest version's folder can be read by whoever has the link.
 
+## Voice typing
+
+A host whose **Voice typing** is on, which it is not until the user or an agent
+of theirs turns it on, writes down what is said to a client
+(`crates/host/src/speech`).
+
+- **What is said is kept nowhere.** The sound and the text are in the memory of
+  the host and of its engine, from the connection they come on to the one the
+  text goes back on. Neither is written to a disk or a log, and the types that
+  hold them print only their length. What the engine prints is thrown away.
+- **A recording is its connection's.** No other client can add to it, finish it
+  or cancel it, and it goes with the connection. It holds 10 minutes at most,
+  and one nobody finishes is thrown away after 11.
+- **What is downloaded is checked.** Each file has its address, size and SHA-256
+  in the host (`speech/pieces.rs`), comes over https, is hashed as it arrives
+  and takes its name only once the hash is right. The engine among them is a
+  program that runs with the user's rights, as `floti` does.
+
 ## Artifacts
 
 A page an agent publishes (`server/features/artifacts`) is untrusted: an agent

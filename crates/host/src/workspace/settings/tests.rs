@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use floti_protocol::BackendId;
-use floti_protocol::channels::workspace::{HostSettings, HostSettingsPatch};
+use floti_protocol::channels::workspace::{HostSettings, HostSettingsPatch, SpeechWord};
 
 use super::*;
 use crate::store::Store;
@@ -380,6 +380,57 @@ fn sharing_pages_is_off_until_turned_on() {
     world.told();
     world.raw("sharePages", "\"yes\"");
     assert_eq!(world.stored(), defaults());
+}
+
+#[test]
+fn voice_typing_is_off_until_turned_on_and_keeps_the_users_own_words() {
+    let world = World::new();
+    assert!(!world.stored().speech);
+    assert!(world.stored().speech_words.is_empty());
+    let words = vec![SpeechWord {
+        word: "Trackr".into(),
+        heard: vec!["tracker".into()],
+        what: None,
+    }];
+    let written = world
+        .service
+        .write(&HostSettingsPatch {
+            speech: Some(true),
+            speech_words: Some(words.clone()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(written.speech);
+    assert_eq!(written.speech_words, words);
+    assert_eq!(world.stored(), written, "a later read finds what was kept");
+    world.told();
+
+    let long = "x".repeat(SPEECH_WORD_LETTERS_MAX + 1);
+    for refused in [
+        vec![SpeechWord::default()],
+        vec![SpeechWord {
+            word: long.clone(),
+            ..SpeechWord::default()
+        }],
+        vec![SpeechWord {
+            word: "Trackr".into(),
+            heard: vec![" ".into()],
+            what: None,
+        }],
+        vec![SpeechWord {
+            word: "Trackr".into(),
+            heard: vec!["tracker".into(); SPEECH_WORD_HEARD_MAX + 1],
+            what: None,
+        }],
+        vec![words[0].clone(); SPEECH_WORDS_MAX + 1],
+    ] {
+        let patch = HostSettingsPatch {
+            speech_words: Some(refused),
+            ..Default::default()
+        };
+        assert!(world.service.write(&patch).is_err());
+    }
+    assert_eq!(world.stored(), written, "a refused list changes nothing");
 }
 
 #[test]

@@ -72,6 +72,8 @@
 //! - [`update`]: `floti update`, which replaces floti, then the desktop app,
 //!   with its channel's newest release once every download has passed its
 //!   signature and SHA-256 checks.
+//! - [`speech`]: voice typing, whose model it downloads and whose engine it
+//!   runs as a program of its own.
 //! - [`qr`]: the modules of a QR code, and one drawn in a terminal.
 //! - [`sha256`]: SHA-256, for config writes and update downloads.
 
@@ -120,6 +122,7 @@ pub mod session;
 pub mod setup;
 pub mod sha256;
 pub mod shown_command;
+pub mod speech;
 pub mod status;
 pub mod store;
 pub mod this_computer;

@@ -20,6 +20,7 @@
 //!   and the texts clients queue for it.
 //! - [`links`]: the pages of plugins a session and those below it are about
 //!   (`session:links`, `session:takeLink`).
+//! - [`speech`]: voice typing (`speech:*`): sound in, text out.
 //! - [`commands`]: what a session takes behind a `/` (`session:commands`).
 //! - [`forwards`]: connections to the loopback ports a session's own process
 //!   tree listens on (`sessions:port`).
@@ -90,6 +91,7 @@ mod resources;
 mod route;
 mod sessions;
 mod shares;
+mod speech;
 mod templates;
 mod terminals;
 mod update;
@@ -360,6 +362,7 @@ impl Features {
     pub fn new(hosted: Arc<Hosted>, folders: Folders, run: HostRun) -> crate::Result<Self> {
         let wsl_program = run.wsl.clone();
         let tailscale = run.tailscale.clone();
+        let speech_from = run.speech.clone();
         let data = folders.data.clone();
         let events = Arc::new(Events::new());
         let updates = Updates::new(
@@ -457,6 +460,18 @@ impl Features {
         let shares = Shares::serve(&context, handle.clone(), tailscale, &data, &artifacts)?;
         features.push(Box::new(shares.clone()));
         features.push(Box::new(panels::Panels::new(&context)?));
+        let names = speech::KnownNames {
+            hosted: Arc::downgrade(&context.hosted),
+            projects: projects.clone(),
+            plugins: plugin_registry.clone(),
+            links: Arc::clone(&links),
+        };
+        features.push(Box::new(speech::SpeechFeature::new(
+            &context,
+            &data,
+            &speech_from,
+            names,
+        )?));
         Ok(Self {
             features,
             events: context.events,

@@ -230,6 +230,12 @@ fn settings() -> HostSettings {
         notify_default: NotifyLevel::NeedsMe,
         notify_from_computer: true,
         share_pages: true,
+        speech: true,
+        speech_words: vec![SpeechWord {
+            word: "Trackr".into(),
+            heard: vec!["tracker".into()],
+            what: Some("where the work is written down".into()),
+        }],
     }
 }
 

@@ -111,6 +111,7 @@ impl World {
                 config_read_only,
                 updates: None,
                 tailscale: Default::default(),
+                speech: Default::default(),
             },
         )
         .unwrap();

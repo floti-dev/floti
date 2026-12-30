@@ -248,6 +248,8 @@ describe('desktop_set in the window', () => {
       restoreWithoutAsking: true,
       transcriptArchiveMaxBytes: 4_294_967_296,
       sharePages: true,
+      speech: true,
+      speechWords: [{ word: 'Trackr', heard: ['tracker'], what: null }],
       reachAnywhere: true,
       reachRelay: 'https://relay.example.com',
       reachSshPort: 2222,

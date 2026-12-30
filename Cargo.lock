@@ -1750,6 +1750,8 @@ dependencies = [
  "floti-protocol",
  "floti-route",
  "floti-screen-resize",
+ "floti-speech-engine",
+ "floti-speech-text",
  "getrandom 0.4.3",
  "html5ever",
  "http",

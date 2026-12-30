@@ -11,9 +11,12 @@
 //! that ends before the length its response announced is cut off, not done.
 
 use std::io;
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use reqwest::{Client, redirect};
+use reqwest::header::{CONTENT_RANGE, RANGE};
+use reqwest::{Client, StatusCode, redirect};
+use tokio::sync::Notify;
 use url::{Host, Url};
 
 /// Why a download did not finish.
@@ -55,6 +58,63 @@ pub trait Network {
         limit: u64,
         sink: &mut dyn FnMut(&[u8]) -> io::Result<()>,
     ) -> Result<(), FetchError>;
+}
+
+/// What can go on with a body it has part of. The host's is [`Https`]; tests
+/// fake it.
+pub trait Resume: Send + Sync {
+    /// Fetches `url` from byte `from`, handing each piece to `sink` with where
+    /// in the body it belongs: a server that cannot begin there sends the
+    /// whole body, from 0. A body past `limit` bytes is refused. Ends with an
+    /// error soon after `stop` is asked for.
+    fn get_from(
+        &self,
+        url: &Url,
+        from: u64,
+        limit: u64,
+        stop: &Stop,
+        sink: &mut dyn FnMut(u64, &[u8]) -> io::Result<()>,
+    ) -> Result<(), FetchError>;
+}
+
+/// Asks a download to stop, from another thread. For one download at a time.
+#[derive(Debug, Default)]
+pub struct Stop {
+    asked: Mutex<bool>,
+    /// Wakes a thread that waits, and a task that does.
+    changed: Condvar,
+    wake: Notify,
+}
+
+impl Stop {
+    pub fn ask(&self) {
+        *self.lock() = true;
+        self.changed.notify_all();
+        self.wake.notify_one();
+    }
+
+    pub fn is_asked(&self) -> bool {
+        *self.lock()
+    }
+
+    /// Waits until it is asked for, `most` long at most, and answers whether
+    /// it was.
+    pub fn is_asked_within(&self, most: Duration) -> bool {
+        let waited = self
+            .changed
+            .wait_timeout_while(self.lock(), most, |asked| !*asked);
+        *waited.unwrap_or_else(PoisonError::into_inner).0
+    }
+
+    fn lock(&self) -> MutexGuard<'_, bool> {
+        self.asked.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    async fn asked(&self) {
+        while !self.is_asked() {
+            self.wake.notified().await;
+        }
+    }
 }
 
 /// `url`'s whole body, up to `limit` bytes.
@@ -178,6 +238,79 @@ impl Https {
     }
 }
 
+impl Https {
+    fn client(&self, url: &Url) -> Result<&Client, FetchError> {
+        if !allowed_url(url) {
+            return Err(FetchError::Failed(format!("{url} is not an https address")));
+        }
+        Ok(if is_loopback(url) {
+            &self.loopback
+        } else {
+            &self.verified
+        })
+    }
+}
+
+/// Fetches `url` from byte `from`, as [`Resume::get_from`] says.
+async fn fetch(
+    client: &Client,
+    url: &Url,
+    from: u64,
+    limit: u64,
+    sink: &mut dyn FnMut(u64, &[u8]) -> io::Result<()>,
+) -> Result<(), FetchError> {
+    let mut request = client.get(url.clone());
+    if from > 0 {
+        request = request.header(RANGE, format!("bytes={from}-"));
+    }
+    let mut response = request
+        .send()
+        .await
+        .map_err(|err| FetchError::Failed(described(&err)))?;
+    let status = response.status();
+    if status == StatusCode::NOT_FOUND {
+        return Err(FetchError::NotFound);
+    }
+    if !status.is_success() {
+        return Err(FetchError::Status(status.as_u16()));
+    }
+    let mut at = 0;
+    if status == StatusCode::PARTIAL_CONTENT {
+        let range = response.headers().get(CONTENT_RANGE);
+        let begins = range
+            .and_then(|range| range.to_str().ok()?.strip_prefix("bytes "))
+            .and_then(|range| range.split('-').next()?.parse::<u64>().ok());
+        if begins != Some(from) {
+            return Err(FetchError::Failed(
+                "the server sent another part than it was asked for".to_owned(),
+            ));
+        }
+        at = from;
+    }
+    let whole = response.content_length().map(|length| at + length);
+    if whole.is_some_and(|whole| whole > limit) {
+        return Err(FetchError::TooLarge(limit));
+    }
+    while let Some(piece) = response
+        .chunk()
+        .await
+        .map_err(|err| FetchError::Cut(described(&err)))?
+    {
+        let end = at + piece.len() as u64;
+        if end > limit {
+            return Err(FetchError::TooLarge(limit));
+        }
+        sink(at, &piece).map_err(FetchError::Sink)?;
+        at = end;
+    }
+    match whole {
+        Some(whole) if at < whole => Err(FetchError::Cut(format!(
+            "{at} of its {whole} bytes arrived"
+        ))),
+        _ => Ok(()),
+    }
+}
+
 impl Network for Https {
     fn get(
         &self,
@@ -185,48 +318,27 @@ impl Network for Https {
         limit: u64,
         sink: &mut dyn FnMut(&[u8]) -> io::Result<()>,
     ) -> Result<(), FetchError> {
-        if !allowed_url(url) {
-            return Err(FetchError::Failed(format!("{url} is not an https address")));
-        }
-        let client = if is_loopback(url) {
-            &self.loopback
-        } else {
-            &self.verified
-        };
+        let client = self.client(url)?;
+        self.runtime
+            .block_on(fetch(client, url, 0, limit, &mut |_, piece| sink(piece)))
+    }
+}
+
+impl Resume for Https {
+    fn get_from(
+        &self,
+        url: &Url,
+        from: u64,
+        limit: u64,
+        stop: &Stop,
+        sink: &mut dyn FnMut(u64, &[u8]) -> io::Result<()>,
+    ) -> Result<(), FetchError> {
+        let client = self.client(url)?;
         self.runtime.block_on(async {
-            let mut response = client
-                .get(url.clone())
-                .send()
-                .await
-                .map_err(|err| FetchError::Failed(described(&err)))?;
-            let status = response.status();
-            if status.as_u16() == 404 {
-                return Err(FetchError::NotFound);
-            }
-            if !status.is_success() {
-                return Err(FetchError::Status(status.as_u16()));
-            }
-            let announced = response.content_length();
-            if announced.is_some_and(|length| length > limit) {
-                return Err(FetchError::TooLarge(limit));
-            }
-            let mut received: u64 = 0;
-            while let Some(piece) = response
-                .chunk()
-                .await
-                .map_err(|err| FetchError::Cut(described(&err)))?
-            {
-                received += piece.len() as u64;
-                if received > limit {
-                    return Err(FetchError::TooLarge(limit));
-                }
-                sink(&piece).map_err(FetchError::Sink)?;
-            }
-            match announced {
-                Some(length) if received < length => Err(FetchError::Cut(format!(
-                    "{received} of its {length} bytes arrived"
-                ))),
-                _ => Ok(()),
+            tokio::select! {
+                biased;
+                () = stop.asked() => Err(FetchError::Failed("it was stopped".to_owned())),
+                fetched = fetch(client, url, from, limit, sink) => fetched,
             }
         })
     }
@@ -250,6 +362,77 @@ mod tests {
             matches!(fetched, Err(FetchError::Failed(_) | FetchError::Cut(_))),
             "{fetched:?}"
         );
+        drop(held.join());
+    }
+
+    /// Answers one request with `answer`, and says what was asked.
+    fn serve_once(answer: &'static str) -> (Url, std::thread::JoinHandle<String>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = Url::parse(&format!("http://{}/model", listener.local_addr().unwrap())).unwrap();
+        let serving = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut asked = Vec::new();
+            let mut byte = [0];
+            while !asked.ends_with(b"\r\n\r\n") {
+                io::Read::read_exact(&mut stream, &mut byte).unwrap();
+                asked.push(byte[0]);
+            }
+            io::Write::write_all(&mut stream, answer.as_bytes()).unwrap();
+            String::from_utf8(asked).unwrap().to_lowercase()
+        });
+        (url, serving)
+    }
+
+    #[test]
+    fn a_body_is_gone_on_with_where_the_server_can_and_begun_again_where_it_cannot() {
+        let network = Https::new().unwrap();
+        let get = |answer, from, limit| {
+            let (url, serving) = serve_once(answer);
+            let mut pieces = Vec::new();
+            let fetched =
+                network.get_from(&url, from, limit, &Stop::default(), &mut |at, piece| {
+                    pieces.push((at, String::from_utf8(piece.to_vec()).unwrap()));
+                    Ok(())
+                });
+            (fetched, pieces, serving.join().unwrap())
+        };
+        const REST: &str = "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 4-7/8\r\nContent-Length: 4\r\nConnection: close\r\n\r\nrest";
+        let (fetched, pieces, asked) = get(REST, 4, 8);
+        fetched.unwrap();
+        assert_eq!(pieces, [(4, "rest".to_owned())]);
+        assert!(asked.contains("range: bytes=4-"), "{asked}");
+
+        const WHOLE: &str =
+            "HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\nthe rest";
+        let (fetched, pieces, _) = get(WHOLE, 4, 8);
+        fetched.unwrap();
+        assert_eq!(pieces, [(0, "the rest".to_owned())]);
+
+        let (fetched, pieces, _) = get(REST, 2, 8);
+        assert!(matches!(fetched, Err(FetchError::Failed(_))), "{fetched:?}");
+        assert!(pieces.is_empty(), "another part than was asked for");
+        let (fetched, ..) = get(REST, 4, 7);
+        assert!(
+            matches!(fetched, Err(FetchError::TooLarge(7))),
+            "{fetched:?}"
+        );
+    }
+
+    #[test]
+    fn a_download_that_hangs_ends_when_it_is_stopped() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+        let stop = std::sync::Arc::new(Stop::default());
+        let asking = std::sync::Arc::clone(&stop);
+        // Asked once it has connected, and never answered.
+        let held = std::thread::spawn(move || {
+            let connection = listener.accept();
+            asking.ask();
+            connection
+        });
+        let network = Https::new().unwrap();
+        let fetched = network.get_from(&url, 0, 9, &stop, &mut |_, _| Ok(()));
+        assert!(matches!(fetched, Err(FetchError::Failed(_))), "{fetched:?}");
         drop(held.join());
     }
 

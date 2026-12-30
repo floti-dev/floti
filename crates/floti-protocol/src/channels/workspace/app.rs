@@ -185,6 +185,29 @@ pub struct HostSettings {
     /// reads as off.
     #[serde(default)]
     pub share_pages: bool,
+    /// Whether the host writes down what is said to it (`speech:*`). Turning
+    /// it on downloads the speech model. A host before protocol 4.45 sends
+    /// none, which reads as off.
+    #[serde(default)]
+    pub speech: bool,
+    /// Words voice typing writes the user's way. A host before protocol 4.45
+    /// sends none.
+    #[serde(default)]
+    pub speech_words: Vec<SpeechWord>,
+}
+
+/// A word voice typing writes the user's way, such as a name.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SpeechWord {
+    pub word: String,
+    /// What the speech model writes for it, which is always replaced. What
+    /// only sounds like the word is found without it.
+    #[serde(default)]
+    pub heard: Vec<String>,
+    /// What it is, in a few words, or null.
+    #[serde(default)]
+    pub what: Option<String>,
 }
 
 /// What an agents setting reads as when nobody has set it, and when a host
@@ -351,6 +374,12 @@ pub struct HostSettingsPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub share_pages: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub speech: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub speech_words: Option<Vec<SpeechWord>>,
 }
 
 /// What setup found for each agent backend the host can run.

@@ -1,0 +1,14 @@
+Parakeet TDT 0.6B v3, a speech model
+Created by NVIDIA Corporation
+https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+
+Licensed under the Creative Commons Attribution 4.0 International License
+(CC BY 4.0): https://creativecommons.org/licenses/by/4.0/legalcode
+
+floti holds no part of it. When voice typing is turned on, floti downloads a
+modified version: the model converted to ONNX with its weights as 8-bit
+integers, as published at
+https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8
+
+The model is offered as it is, without warranties of any kind, as section 5 of
+the license says. NVIDIA does not endorse Floti or its use of the model.
