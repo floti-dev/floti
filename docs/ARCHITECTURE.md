@@ -652,8 +652,11 @@ own computer, over `speech:*` (`server/features/speech.rs`).
   its prompts for a minute, so that is done after the download, before the part
   is ready, and again when the user's own words change. It is not started
   where less memory is free than the model takes, with the speech model's share
-  while that is not loaded, or where that cannot be told, or on a processor it is not
-  built for (`cleanup/processor.rs`), and `SpeechPart.note` says so.
+  while that is not loaded, or where that cannot be told, and `SpeechPart.note`
+  says so, also as it is turned on. On a processor it is not built for
+  (`cleanup/processor.rs`), and on a computer with less than 10 GB of memory,
+  it is `unavailable`: nothing is downloaded, and files that are there go when
+  Speech dictation's are removed.
 - What to ask the model and which answers to believe is `crates/speech-cleanup`'s.
   Where a phrase such as "scratch that" is heard, the model says how the sentence
   ends up, and the edit that comes closest is made on the words that were said,

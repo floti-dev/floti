@@ -41,6 +41,15 @@ impl SpeechFrom {
         self.of(CLEANUP_ENGINES, CLEANUP_MODEL)
     }
 
+    /// How much memory a computer needs in all for the cleanup's pieces.
+    /// Those a test brings are small and need none.
+    pub fn cleanup_memory_needed(&self) -> u64 {
+        match self {
+            Self::Published => CLEANUP_NEEDS,
+            Self::Nowhere | Self::Pieces(_) => 0,
+        }
+    }
+
     fn of(&self, engines: &[Published], model: &[Published]) -> Option<Vec<Piece>> {
         let (os, arch) = (std::env::consts::OS, std::env::consts::ARCH);
         match self {
@@ -233,6 +242,10 @@ const CLEANUP_ENGINES: &[Published] = &[
         "aa25266316e47c377dbb7ea2faa6da07e918aac88e8b9a3e148fa7176a0f52d6"
     ),
 ];
+
+/// With less memory in all than this a computer has no room for the model
+/// beside what else runs. One sold with 8 GB is under it, one with 16 GB over.
+const CLEANUP_NEEDS: u64 = 10_000_000_000;
 
 /// Gemma 4 E2B by Google, Apache-2.0, as llama.cpp's authors publish it.
 const CLEANUP_MODEL: &[Published] = &[Published {

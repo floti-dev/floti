@@ -74,9 +74,14 @@ struct World {
 impl World {
     /// One that is on, and needs nothing downloaded.
     fn new() -> Self {
+        Self::on_with(true)
+    }
+
+    /// The same, on a computer that has room for it or not.
+    fn on_with(room_at_first: bool) -> Self {
         let dirs = TestDirs::new();
         let (started, engines) = unbounded_channel();
-        let has_room = Arc::new(AtomicBool::new(true));
+        let has_room = Arc::new(AtomicBool::new(room_at_first));
         let room = Arc::clone(&has_room);
         let told = Arc::new(Shut::new(Vec::new()));
         let tell = Arc::clone(&told);
@@ -88,11 +93,14 @@ impl World {
             files: Files::new(folder),
             networks: Box::new(|| unreachable!("nothing is downloaded")),
             pauses: &[],
-            note: None,
+            unfit: None,
             tell: Box::new(move |part| tell.lock().unwrap().push(part.clone())),
         };
         let cleaning = Cleaning::make(made, |reports| {
-            let has_room = Box::new(move || room.load(Ordering::SeqCst));
+            let has_room: HasRoom = Box::new(move || {
+                let free = if room.load(Ordering::SeqCst) { 2 } else { 0 };
+                fits(Some(free), 1)
+            });
             Cleaner::new(
                 Arc::new(Stage(started)),
                 has_room,
@@ -192,6 +200,22 @@ async fn a_computer_short_of_memory_starts_none_and_says_so_until_there_is_room(
     let cleaning = world.cleans();
     world.engine().await.answers(MEANT).await;
     assert_eq!(text_of(cleaning).await.as_deref(), Some(MEANT));
+    assert_eq!(world.cleaning.state().note, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn turned_on_where_memory_is_short_it_says_so_before_anybody_talks() {
+    let mut world = World::on_with(false);
+    let part = world.cleaning.state();
+    assert_eq!(part.standing, SpeechStanding::Ready);
+    assert_eq!(part.note.as_deref(), Some(SHORT_OF_MEMORY));
+    assert_eq!(*world.told.lock().unwrap(), [part]);
+    assert!(world.engines.try_recv().is_err());
+
+    // Turned on again with room, it says nothing.
+    (world.turn)(false);
+    world.has_room.store(true, Ordering::SeqCst);
+    (world.turn)(true);
     assert_eq!(world.cleaning.state().note, None);
 }
 
@@ -411,7 +435,28 @@ async fn one_that_dies_at_a_text_costs_that_text_alone() {
 fn the_model_fits_where_four_gigabytes_are_free() {
     let more = takes(2_841_481_184);
     assert!((3_900_000_000..4_100_000_000).contains(&more));
-    assert!(fits(Some(more), more));
-    assert!(!fits(Some(more - 1), more));
-    assert!(!fits(None, more), "it cannot be told");
+    assert!(fits(Some(more), more).is_ok());
+    assert!(fits(Some(more - 1), more).is_err());
+    assert!(fits(None, more).is_err(), "it cannot be told");
+}
+
+#[test]
+fn a_refusal_is_told_with_what_is_needed_and_what_is_free() {
+    let short = fits(Some(2_100_000_000), 5_470_000_000).unwrap_err();
+    assert_eq!(
+        short.to_string(),
+        "5470 MB of memory are needed and 2100 MB are free"
+    );
+    assert_eq!(
+        fits(None, 3_000_000).unwrap_err().to_string(),
+        "3 MB of memory are needed and how much is free cannot be told"
+    );
+}
+
+#[test]
+fn a_computer_sold_with_8_gb_is_too_small_and_one_with_16_is_not() {
+    let needed = SpeechFrom::Published.cleanup_memory_needed();
+    assert_eq!(too_small(Some(8 << 30), needed), Some(TOO_SMALL));
+    assert_eq!(too_small(Some(15_400_000_000), needed), None);
+    assert_eq!(too_small(None, needed), None, "it cannot be told");
 }

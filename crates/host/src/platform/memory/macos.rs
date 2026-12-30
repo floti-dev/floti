@@ -1,5 +1,6 @@
-//! Free memory on macOS: the pages nobody uses, and those the system would
-//! take back first.
+//! Memory on macOS. Free are the pages nobody uses, those that hold a file and
+//! those a program said may go. What it calls inactive holds programs' own
+//! memory too, and is not counted.
 
 use std::mem::MaybeUninit;
 
@@ -10,6 +11,24 @@ use super::Memory;
 pub struct Native;
 
 impl Memory for Native {
+    fn total(&self) -> Option<u64> {
+        let mut total = 0u64;
+        let mut size = size_of_val(&total);
+        // SAFETY: the name ends in a zero, `total` is a valid place for the
+        // answer and `size` says how large it is.
+        let answered = unsafe {
+            let place = (&raw mut total).cast();
+            libc::sysctlbyname(
+                c"hw.memsize".as_ptr(),
+                place,
+                &mut size,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        (answered == 0).then_some(total)
+    }
+
     // libc has these for good and names another crate for new ones.
     #[allow(deprecated)]
     fn free(&self) -> Option<u64> {
@@ -25,7 +44,12 @@ impl Memory for Native {
         };
         // SAFETY: it only answers a number.
         let page = u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok()?;
-        let pages = u64::from(found.free_count) + u64::from(found.inactive_count);
+        // The free pages have those read ahead from files among them, which
+        // are counted as a file's.
+        let unused = found.free_count.saturating_sub(found.speculative_count);
+        let pages = u64::from(unused)
+            + u64::from(found.external_page_count)
+            + u64::from(found.purgeable_count);
         (answered == libc::KERN_SUCCESS).then_some(pages * page)
     }
 }
