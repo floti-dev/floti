@@ -45,7 +45,7 @@ it('sends a text’s sound and has it written down, on the connection it began o
   const piece = new Int16Array([513])
   await text.sound(piece)
   await reach.reconnect(new FakeConnection())
-  await expect(text.finish()).resolves.toBe('Load them.')
+  await expect(text.finish()).resolves.toEqual({ heard: 'load them', text: 'Load them.' })
   expect(connection.sent.slice(-3)).toEqual([
     { channel: 'speech:start', payload: { form: { encoding: 'pcm16', rate: 16_000, channels: 1 } } },
     { channel: 'speech:sound', payload: { id: 4, sound: new Uint8Array([1, 2]) } },

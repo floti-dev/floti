@@ -490,7 +490,7 @@ the same look.
 - **Microphone** (`TalkMic`, `TalkWave`): an icon button. While Floti listens it
   has the main fill, as Send has none then, and the wave stands before it: a cross that throws
   away what was said, the bars, as loud as the voice, and the time. After that the
-  bars rest and it says Writing until the words are there. While speech to text
+  bars rest and it says Writing until the words are there. While the model
   downloads, a ring round the microphone shows how far it is. What it has to say, the
   offer to download with its size or what went wrong, is a `popup` 300 wide at the
   microphone. Trouble leaves the keyboard where it was and goes with the next
