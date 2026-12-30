@@ -87,9 +87,9 @@ export function useTalk({ host, box, outbox, cursor, showing, onOffer }: TalkInt
     if (!isOffered || !showing) return
     return talking.add(box, {
       mark: () => null,
-      say: (words) => {
+      say: (words, _mark, original) => {
         const { outbox, cursor } = latest.current
-        outbox.say(words, cursor() ?? undefined)
+        outbox.say(words, cursor() ?? undefined, original)
         return null
       },
       // The keyboard stays as it is: whoever talks may want the room.

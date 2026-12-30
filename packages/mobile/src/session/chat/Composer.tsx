@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Keyboard, Linking, Pressable, ScrollView, TextInput, type TextInputInstance, View } from 'react-native'
+import { Keyboard, Linking, Pressable, ScrollView, Text as NativeText, TextInput, type TextInputInstance, View } from 'react-native'
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
 import Animated, { Easing, FadeInDown, FadeOutDown, useAnimatedStyle } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -31,7 +31,9 @@ import { Answering, stateOf } from '../../../../core/src/chat/answering'
 import { type Command, commandIn, commandTyped, matching, readCommands } from '../../../../core/src/chat/commands'
 import type { Outbox } from '../../../../core/src/chat/outbox'
 import type { DraftPlace } from '../../../../core/src/chat/spoken'
+import { type Stretch, USE_OTHER } from '../../../../core/src/speech/improved'
 import { PromptCard } from './PromptCard'
+import { piecesOf } from './marked'
 import { Returns } from './returns'
 import { offersStop, Stop } from '../../../../core/src/chat/stop'
 import { contextFacts, modelName } from '../../../../core/src/chat/using'
@@ -67,7 +69,7 @@ export function Composer({ host, sessionId, session, name, agent, outbox, takesP
   const styles = useStyles()
   const navigation = useAppNavigation()
   const to = name === null ? 'Message' : `Message ${name}`
-  const { draft, pictures, trouble, back } = useStore(outbox.view)
+  const { draft, pictures, trouble, back, improved } = useStore(outbox.view)
   const input = useRef<TextInputInstance>(null)
   const typed = commandTyped(draft)
   // Any command, as what is sent decides whether its terminal is shown.
@@ -158,6 +160,11 @@ export function Composer({ host, sessionId, session, name, agent, outbox, takesP
             </Text>
           )}
           {talk?.trouble && <Trouble trouble={talk.trouble} onAgain={talk.turnOn} />}
+          {improved && !talks && (
+            <View style={styles.improved}>
+              <Button small label={USE_OTHER[improved.shows]} onPress={() => outbox.swap()} />
+            </View>
+          )}
           {pictures.length > 0 && <Attached pictures={pictures} onRemove={(key) => outbox.detach(key)} />}
           <View style={[styles.box, (writing || talks) && styles.writing, talks && styles.talking]}>
             {!talks && (
@@ -203,7 +210,8 @@ export function Composer({ host, sessionId, session, name, agent, outbox, takesP
                 ref={input}
                 multiline
                 autoFocus={onClose !== undefined}
-                value={draft}
+                // Text inside it takes the place of its value.
+                value={improved ? undefined : draft}
                 onChangeText={(text) => {
                   outbox.write(text)
                   talk?.presses.away()
@@ -219,7 +227,9 @@ export function Composer({ host, sessionId, session, name, agent, outbox, takesP
                 selectionHandleColor={styles.caret.color}
                 selectionColor={styles.selected.color}
                 style={[styles.input, (talks || (!onClose && draft !== '' && !takesPictures)) && styles.first]}
-              />
+              >
+                {improved && <Marked draft={draft} marks={improved.marks} />}
+              </TextInput>
             </View>
             {talks && <TalkWave talk={talk} />}
             {stops && (
@@ -244,6 +254,16 @@ export function Composer({ host, sessionId, session, name, agent, outbox, takesP
       </View>
     </OnSheet>
   )
+}
+
+/** The draft with `marks` underlined, for inside its box. */
+function Marked({ draft, marks }: { draft: string; marks: readonly Stretch[] }) {
+  const styles = useStyles()
+  return piecesOf(draft, marks).map(({ start, text, isMarked }) => (
+    <NativeText key={start} style={isMarked && styles.marked}>
+      {text}
+    </NativeText>
+  ))
 }
 
 /** Why nothing was written down, and what may put it right. */
@@ -413,6 +433,8 @@ const useStyles = makeStyles(({ colors, fills }) => ({
     paddingBottom: space.sm
   },
   trouble: { marginHorizontal: space.xs },
+  improved: { flexDirection: 'row' },
+  marked: { textDecorationLine: 'underline', textDecorationStyle: 'dotted', textDecorationColor: colors.fgMuted },
   talkTrouble: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginLeft: space.xs },
   talkTroubleText: { flex: 1, minWidth: 0 },
   box: {
