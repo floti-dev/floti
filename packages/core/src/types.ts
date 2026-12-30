@@ -1898,7 +1898,7 @@ export interface AppSettings {
   previousSessionKey: string | null
   /** The key that is held to talk, as `speechKey.ts` writes it. Null for this OS's standard one. */
   speechKey: string | null
-  /** The microphone voice typing listens with, by the name the system gives it. Null for the system's own choice, which also stands in for one that is gone. */
+  /** The microphone Dictation listens with, by the name the system gives it. Null for the system's own choice, which also stands in for one that is gone. */
   speechMicrophone: string | null
 
   /**
@@ -1962,7 +1962,13 @@ export interface AppSettings {
    * nothing for it. The host keeps it, and the words.
    */
   speech: boolean
-  /** Words voice typing writes the user's way. */
+  /**
+   * Whether what was written down is improved by a language model on this host.
+   * It has a download of its own, and is used only with `speech` on. The host
+   * keeps it.
+   */
+  speechCleanup: boolean
+  /** Words Dictation writes the user's way. */
   speechWords: SpeechWord[]
   /** The port of that computer's own SSH server, the one place such a connection ends. */
   reachSshPort: number
@@ -2322,6 +2328,7 @@ export const HOST_SETTING_KEYS = [
   'reachAnywhere',
   'sharePages',
   'speech',
+  'speechCleanup',
   'speechWords',
   'reachSshPort',
   'reachRelay',
@@ -2330,12 +2337,12 @@ export const HOST_SETTING_KEYS = [
   'notifyFromComputer'
 ] as const satisfies ReadonlyArray<keyof AppSettings>
 
-/** A word voice typing writes the user's way, such as a name. */
+/** A word Dictation writes the user's way, such as a name. */
 export interface SpeechWord {
   word: string
-  /** What the speech model writes for it, which is always replaced. */
+  /** What it sounds like: what the speech model writes for it, which is always replaced. */
   heard: string[]
-  /** What it is, in a few words, or null. */
+  /** Its meaning, in a few words, or null. Read only while what is said is improved. */
   what: string | null
 }
 
@@ -2414,6 +2421,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   reachAnywhere: false,
   sharePages: false,
   speech: false,
+  speechCleanup: false,
   speechWords: [],
   reachSshPort: REACH_SSH_PORT.default,
   reachRelay: '',

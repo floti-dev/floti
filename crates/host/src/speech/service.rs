@@ -249,6 +249,7 @@ impl Inner {
                 standing: now.standing.clone(),
                 bytes: self.pieces.iter().flatten().map(|piece| piece.bytes).sum(),
                 here: now.here,
+                note: None,
             },
             cleanup: None,
         }

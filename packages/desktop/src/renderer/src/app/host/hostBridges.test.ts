@@ -40,6 +40,7 @@ const HOST_SETTINGS: P.HostSettings = {
   reachAnywhere: false,
   sharePages: false,
   speech: false,
+  speechCleanup: false,
   speechWords: [],
   reachSshPort: 22,
   reachRelay: '',

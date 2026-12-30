@@ -2880,6 +2880,11 @@ sharePages: boolean,
  */
 speech: boolean, 
 /**
+ * Whether it cleans that up with a language model, which turning it on
+ * downloads. A host before protocol 4.46 sends none, which reads as off.
+ */
+speechCleanup: boolean, 
+/**
  * Words voice typing writes the user's way. A host before protocol 4.45
  * sends none.
  */
@@ -2893,7 +2898,7 @@ export type HostSettingsPatch = { scanRoots?: Array<string>, pinnedProjects?: Ar
 /**
  * Replaces the whole map.
  */
-backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, artifacts?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, defaultBackend?: BackendId, reachAnywhere?: boolean, reachSshPort?: number, reachRelay?: string, pushRelay?: string, notifyDefault?: NotifyLevel, notifyFromComputer?: boolean, sharePages?: boolean, speech?: boolean, speechWords?: Array<SpeechWord>, };
+backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, artifacts?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, defaultBackend?: BackendId, reachAnywhere?: boolean, reachSshPort?: number, reachRelay?: string, pushRelay?: string, notifyDefault?: NotifyLevel, notifyFromComputer?: boolean, sharePages?: boolean, speech?: boolean, speechCleanup?: boolean, speechWords?: Array<SpeechWord>, };
 
 /**
  * Why the host is being stopped, which decides what its sessions become.
@@ -5848,7 +5853,13 @@ bytes: number,
 /**
  * How many of them are on the host's disk, on or off.
  */
-here: number, };
+here: number, 
+/**
+ * What there is to know beside its standing, as a sentence: why it is not
+ * available, or why it did nothing for the last text. A host before
+ * protocol 4.46 sends none.
+ */
+note?: string, };
 
 /**
  * A part of voice typing that is turned on by itself.
@@ -5882,11 +5893,13 @@ cleanup: SpeechPart | null, };
  */
 export type SpeechText = { 
 /**
- * As the speech model wrote it.
+ * What was said, with the user's own words and the names Floti knows. A
+ * host before protocol 4.46 sends what the speech model wrote.
  */
 heard: string, 
 /**
- * As the user would have typed it: the one to use.
+ * As the user would have typed it: the one to use. The same as `heard`
+ * where the cleanup is off or did nothing.
  */
 text: string, };
 

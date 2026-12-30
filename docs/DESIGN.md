@@ -496,6 +496,17 @@ the same look.
   microphone. Trouble leaves the keyboard where it was and goes with the next
   key. Words that went nowhere stay with Copy and a cross, and are a toast with
   Copy once the popup closes. Where the computer cannot listen there is no microphone.
+- **Use original** (`UseOther`): a quiet button over the message box, at its left, or
+  in a terminal's header before the microphone, once Improved dictation changed what
+  was said. It puts the text back as it was said and then reads Use improved. In the
+  message box what differs has a dotted line under it in `fg-muted` (`Underlined`),
+  in either text. Both go as the text is edited or sent. A text that was not
+  changed has neither.
+- **Turning on what has a download** (`TurnOnDialog`, `TurnOffDialog`): the size is in
+  the line under the switch, and how far the download is while it runs. Turning it on
+  asks first, with the size, Download and Cancel, unless it is here already. Turning it
+  off asks whether to remove what is here, with the space that frees: Remove or Keep.
+  Closing the dialog changes nothing.
 - **Stepper**: − and + buttons either side of
   a tabular mono readout. For a small bounded integer someone nudges while
   watching the result - a terminal's point size, not a scrollback of 25,000.

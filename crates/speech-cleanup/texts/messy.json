@@ -1,0 +1,142 @@
+[
+ {
+  "kind": "messy",
+  "said": "So can you, um, can you open the log and like tell me what the last error was?",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "Make a task in tracker for the broken search and set it to high.",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "I want a tracker for my expenses, just a simple table.",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "We could use a queue, or no, scratch that, just call it directly, it's fine.",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "Okay so first pull the latest changes, then, uh, run the tests, and if they pass then like deploy it to staging.",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "The colors is off on the second page and I think the, the font too, I mean it looks smaller than on the first one.",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "Can you check with codecs why the bill is so slow?",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "I don't want you to delete anything. Like just tell me what you would delete and then I'll, I'll decide.",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "So the thing is, when I, when I log in on my phone it works, but on the laptop it like hangs for, I don't know, ten seconds and then it says that the session expired. And I didn't change anything, I mean I updated the browser yesterday but that's it. So I don't know if it's the browser or if it's us. Could you maybe look at the server log around nine this morning, no, around ten, and see if there's anything? And if it's the browser then we don't need to do anything, I just wanna know.",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "I have been playing with the new editor for a bit and overall I like it, the only thing is that it, it kind of loses my place when I switch files. Like I go to another file and I come back and it's at the top again. And also the, what's it called, the mini map, I don't need that, so either turn it off or give me a setting. And then one more thing, the shortcut for search, on my keyboard it's in a really weird spot, so I'd like to be able to change that. But the first one is the most important one, the other two can wait.",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "So I was thinking, um, can we, can we make the sidebar like collapsible, and like remember if it was open or not?",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "Create a task in tracker for the upload bug and, uh, put it under the same epic as the other one.",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "The test are failing since yesterday and I don't know why, can you look into it and like fix whatever it is?",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "I need a habit tracker for my phone, nothing fancy, just like a list with check marks.",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "Don't touch the config, or actually you can touch the config, just don't touch the lock file.",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "So there's three things. The logo is too big, the footer is, is missing on the about page, and the links in the menu don't work on mobile.",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "Push it to get hub and then open a pool request, but like don't merge it yet.",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "Ask codecs to review the diff and then, I don't know, maybe have anti gravity look at it too.",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "Could we, hmm, I guess what I'm asking is, is there a way to see which sessions is still running without opening each one?",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "Set the limit to 50, no, 15 requests per minute, and like log it when somebody goes over.",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "It's kind of working but it's not really what I wanted, like the animation is way too slow and it, it jumps at the end.",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "What do you think, should we go with the first option or, or is the second one safer?",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "Okay so I looked at the page again and like the loading is still really slow, I counted, it takes like four seconds until I see anything. And I know we said we would cash the images, but I don't think it's the images, because when I turn them off it's, it's still slow. So can you measure what takes the time before you change anything? And then like tell me the top three things, and what you would do about each one, and roughly how long it would take. Don't start with the fix yet, I wanna decide that together.",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "For the release I want you to do the following. First update the change log, and like keep it short, nobody reads the long ones. Then bump the version to 2.4, no wait, 2.5, because 2.4 is already out. Then build it for Windows and Mac, and test the installer on both. Oh and before that, make sure that the, that the tests are green. And when everything is done send me the links, and don't publish it before I said okay.",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "So here's what happened. I was on the train and I, I wanted to answer a question from one of the agents, and I typed like a really long answer, and then the connection dropped and the whole thing was gone. Which is, I mean, it's happened to me twice now this week. And I think the problem is that we only save the draft when you, when you leave the field, not while you type. So what I want is that it saves every couple of seconds, or no, every time I stop typing for a second, that's better. And it should keep the draft for each session separately, not like one draft for everything. And if the message couldn't be sent then it should say so, and like have a button to try again. I don't care that much how it looks, just please never lose what I typed.",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "I'm not sure about the new menu. Like it looks nice, but I never find anything, and it's not that I'm not used to it, I've been using it for two weeks now. The old one had everything in one list and I, I kinda miss that. So don't revert it, that's not what I'm saying, but maybe we can like bring back the list for the things you use the most, and leave the rest where it is. And no icons without text please, I never know what they mean.",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "I'd like to reach my home computer from the laptop, and we have tail scale on both, so that part should be fine. What I don't know is how to, like, start a session from there. Do I need to leave floaty open on the big one, or does it run without it? And if I close the laptop, does the session just keep going or does it stop? Can you write that up in the almanac, like one page, with the steps, so I can find it again when I'm traveling? And, uh, check that the steps actually work before you write them down.",
+  "right": []
+ },
+ {
+  "kind": "messy",
+  "said": "The search is, it's weird. If I type one word it finds it, if I type two words it finds nothing, even if both words are right there in the title. And, like, upper case and lower case shouldn't matter, but I think they do. So is that a bug, or did somebody build it like that on purpose? Because if it's on purpose then I'd like to know why. Otherwise just fix it, and add a test for it, with two words, and one with an umlaut or something, because last time that one broke too.",
+  "right": []
+ }
+]

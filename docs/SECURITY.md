@@ -120,7 +120,7 @@ together. The agent tools listener's token and origin rules are in
   `certificate-error` handler. Downloads are refused and handed to the system
   browser. Every permission is denied but clipboard writing and fullscreen,
   and those only to a web page that has the keyboard; the microphone never
-  ([Voice typing](#voice-typing)). Only the
+  ([Dictation](#dictation)). Only the
   address bar searches, on Enter, with the engine in `browserSearch` (`off`
   refuses); nothing is sent while typing. Its suggestions are ranked in main
   from the history in `desktop.db` (`browser_history`), which records only the
@@ -413,9 +413,9 @@ rules of its own:
   same policy (`HEADERS`), on an opaque origin with no network, form or frame.
   Everything in the newest version's folder can be read by whoever has the link.
 
-## Voice typing
+## Dictation
 
-A host whose **Voice typing** is on, which it is not until the user or an agent
+A host whose **Dictation** is on, which it is not until the user or an agent
 of theirs turns it on, writes down what is said to a client
 (`crates/host/src/speech`).
 

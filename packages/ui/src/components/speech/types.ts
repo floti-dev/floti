@@ -8,7 +8,7 @@ export interface TalkActs {
   /** The microphone was pressed from the keyboard, which has no length. */
   onToggle: () => void
   onDiscard: () => void
-  /** Turns speech to text on, or tries again what failed. */
+  /** Turns Dictation on, or tries again what failed. */
   onTurnOn: () => void
   /** What stands at the microphone was put away. */
   onAway: () => void
@@ -21,7 +21,7 @@ export interface TalkActs {
 export interface TalkView {
   readonly doing: 'rest' | 'listening' | 'writing'
   readonly heard: Store<TalkHeard>
-  /** How much of speech to text is here, while it is downloaded. */
+  /** How much of Dictation is here, while it is downloaded. */
   readonly download: { readonly here: number; readonly bytes: number } | null
   readonly says: TalkSays | null
   readonly acts: TalkActs

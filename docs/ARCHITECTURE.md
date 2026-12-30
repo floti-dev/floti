@@ -591,7 +591,7 @@ while the host's `sharePages` setting is on. The rules are in
 - `shares:state` has them in `artifacts`, apart from the servers in `shares`, so
   a client that does not know them reads the rest as it did.
 
-## Voice typing
+## Dictation
 
 `crates/host/src/speech` turns what is said to a client into text on the host's
 own computer, over `speech:*` (`server/features/speech.rs`).
@@ -604,7 +604,7 @@ own computer, over `speech:*` (`server/features/speech.rs`).
   `<name>.<hash>.part`, goes on where it broke off, and is renamed into place
   once its SHA-256 is right; `pieces.json` lists what is in place. It asks for
   the room on the disk first. When an engine ends before it has loaded the
-  model, the files are hashed, once until voice typing is turned off and on
+  model, the files are hashed, once until Dictation is turned off and on
   again, and a damaged one is downloaded again. Turned off, it stops, and what
   came stays unless `speech:turnOff` says to remove it.
 - The engine is a program of its own, so its memory (up to 1.6 GB) goes with it
@@ -625,7 +625,7 @@ own computer, over `speech:*` (`server/features/speech.rs`).
   most, and one that reads nothing for a minute is ended. It is at one at a
   time; another client's waits in the host's memory.
 - What the engine heard goes through `floti_speech_text::tidy` with the user's
-  own words (`speechWords`) and the names of the running sessions, the projects,
+  custom words (`speechWords`) and the names of the running sessions, the projects,
   the plugins, the files open in panels and the pages plugins linked.
 
 - A client says in `speech:start` how its sound is written: as samples, or at a
@@ -652,6 +652,15 @@ the whole app.
   nothing when another run is in it, or its session waits on a question that was
   not there then. Words that go nowhere are kept in the window's memory, in the
   notice at the microphone and then in a toast, until the user copies or closes it.
+- Where Improved dictation changed the text, `speech:finish` answers both, as
+  `heard` and `text`, and `packages/core/src/speech/improved.ts` tells what
+  differs. A session's outbox holds a draft with each of the two until the draft
+  is changed or sent (`Outbox.swap`). A terminal has the last text taken out
+  again with a Backspace for each letter and the other pasted. It offers that
+  until something else is typed there, a question comes up or the agent gets to
+  work, and only for texts of one line and 500 letters at most: programs show a
+  longer paste as one mark, so a Backspace for each letter would take what stood
+  before it.
 - The sound goes to the host of the computer the desktop runs on
   (`host/speech.ts`), wherever the session is. While that host says
   `unavailable`, or is away, there is no microphone anywhere.
@@ -1334,7 +1343,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   `panelKeys:heard`. A key an agent sends is never one of them. The list of keys is drawn in the window
   and, over a web page, in the menu layer, which hands the keyboard back for it
   as it does for the suggestions. The key to talk is recorded the same way, may
-  be a modifier alone, and is never one of these ("Voice typing").
+  be a modifier alone, and is never one of these ("Dictation").
 - The console is closed until it is asked for: nothing is drawn under the page,
   no row and no count. The More menu's Console item and Ctrl+Shift+J
   (Cmd+Option+J on macOS) open and close it, as the `console` command in

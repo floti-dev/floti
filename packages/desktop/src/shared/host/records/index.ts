@@ -372,6 +372,8 @@ export function settingsWithHost(own: AppSettings, host: P.HostSettings | null):
     sharePages: host.sharePages ?? false,
     // Nor one older than 4.45 of these.
     speech: host.speech ?? false,
+    // Nor one older than 4.46 of this.
+    speechCleanup: host.speechCleanup ?? false,
     speechWords: host.speechWords ?? [],
     reachSshPort: host.reachSshPort,
     reachRelay: host.reachRelay,
@@ -457,6 +459,7 @@ export function splitSettingsPatch(patch: Partial<AppSettings>): {
   if (patch.reachAnywhere !== undefined) kept.reachAnywhere = patch.reachAnywhere
   if (patch.sharePages !== undefined) kept.sharePages = patch.sharePages
   if (patch.speech !== undefined) kept.speech = patch.speech
+  if (patch.speechCleanup !== undefined) kept.speechCleanup = patch.speechCleanup
   if (patch.speechWords !== undefined) kept.speechWords = patch.speechWords
   if (patch.reachSshPort !== undefined) kept.reachSshPort = patch.reachSshPort
   if (patch.reachRelay !== undefined) kept.reachRelay = patch.reachRelay

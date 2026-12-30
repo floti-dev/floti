@@ -299,6 +299,7 @@ describe('settings', () => {
       reachAnywhere: true,
       sharePages: true,
       speech: true,
+      speechCleanup: true,
       speechWords: [{ word: 'Trackr', heard: ['tracker'], what: null }],
       reachSshPort: 2222,
       reachRelay: 'https://relay.example',
@@ -1111,6 +1112,11 @@ describe('settings validation', () => {
       bad: ['true', 1, null, {}]
     },
     {
+      key: 'speechCleanup',
+      good: [true, false],
+      bad: ['true', 1, null, {}]
+    },
+    {
       key: 'speechWords',
       good: [[], [{ word: 'Trackr', heard: ['tracker'], what: null }]],
       bad: [null, 'Trackr', ['Trackr'], [{ word: '', heard: [], what: null }], [{ word: 'Trackr', heard: 'tracker', what: null }]]
@@ -1452,6 +1458,7 @@ describe('settings validation', () => {
       reachAnywhere: true,
       sharePages: true,
       speech: true,
+      speechCleanup: true,
       speechWords: [{ word: 'Trackr', heard: ['tracker'], what: null }],
       reachSshPort: 2222,
       reachRelay: 'https://relay.example',
@@ -1525,6 +1532,7 @@ const DEFAULT_SETTINGS_SHAPE = (dir: string): typeof DEFAULT_SETTINGS => ({
   reachAnywhere: true,
   sharePages: true,
   speech: true,
+  speechCleanup: true,
   speechWords: [{ word: 'Trackr', heard: ['tracker'], what: null }],
   reachSshPort: 2222,
   reachRelay: 'https://relay.example',

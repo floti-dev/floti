@@ -24,7 +24,7 @@ it('knows how it stands while the host is there', async () => {
   expect(speech.state.get()).toBeNull()
 })
 
-it('has none on a host that knows no speech to text', async () => {
+it('has none on a host that knows no Dictation', async () => {
   const { connection, speech } = await open()
   connection.snapshot('speech:status', READY)
   connection.subscriptions.get('speech:status')?.error?.({ message: 'no such channel' } as never)
@@ -34,9 +34,14 @@ it('has none on a host that knows no speech to text', async () => {
 it('turns it on and off', async () => {
   const { connection, speech } = await open()
   await speech.turnOn()
-  await speech.turnOff(true)
-  expect(connection.payloads('speech:turnOn')).toEqual([{ part: 'speech' }])
-  expect(connection.payloads('speech:turnOff')).toEqual([{ part: 'speech', remove: true }])
+  await speech.turnOn('cleanup')
+  await speech.turnOff('cleanup', false)
+  await speech.turnOff('speech', true)
+  expect(connection.payloads('speech:turnOn')).toEqual([{ part: 'speech' }, { part: 'cleanup' }])
+  expect(connection.payloads('speech:turnOff')).toEqual([
+    { part: 'cleanup', remove: false },
+    { part: 'speech', remove: true }
+  ])
 })
 
 it('sends a text’s sound and has it written down, on the connection it began on', async () => {

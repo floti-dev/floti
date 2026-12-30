@@ -6,7 +6,7 @@ import { WindowTalking } from './windowTalking'
 it('writes down what was said when the window that shows it is hidden, and goes on for another window', () => {
   const state = new Cell<SpeechState | null>({ speech: { standing: { kind: 'ready' }, bytes: 1, here: 1 }, cleanup: null })
   const talking = new WindowTalking({
-    speech: { state, turnOn: vi.fn(), begin: () => ({ sound: () => Promise.resolve(), finish: () => Promise.resolve('Yes.'), cancel: vi.fn() }) },
+    speech: { state, turnOn: vi.fn(), begin: () => ({ sound: () => Promise.resolve(), finish: () => Promise.resolve({ heard: 'Yes.', text: 'Yes.' }), cancel: vi.fn() }) },
     open: () => Promise.resolve({ close: () => Promise.resolve() }),
     lost: vi.fn(),
     copy: vi.fn(),

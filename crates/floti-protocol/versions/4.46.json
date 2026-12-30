@@ -8703,6 +8703,10 @@
           "default": false,
           "type": "boolean"
         },
+        "speechCleanup": {
+          "default": false,
+          "type": "boolean"
+        },
         "speechWords": {
           "default": [],
           "items": {
@@ -8915,6 +8919,12 @@
           ]
         },
         "speech": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "speechCleanup": {
           "type": [
             "boolean",
             "null"
@@ -15916,6 +15926,12 @@
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "standing": {
           "$ref": "#/$defs/SpeechStanding"

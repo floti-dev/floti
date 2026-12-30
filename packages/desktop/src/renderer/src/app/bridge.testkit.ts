@@ -289,12 +289,12 @@ export const updates: Updates = {
   install: () => Promise.resolve({ ok: false, message: 'No host in this test.' })
 }
 
-/** A host with no speech to text, unless a test says otherwise. */
+/** A host with no Dictation, unless a test says otherwise. */
 export const hostSpeech: HostSpeech = {
   state: new Cell(null),
   turnOn: () => Promise.reject(new Error('No host in this test.')),
   turnOff: () => Promise.reject(new Error('No host in this test.')),
-  begin: () => ({ sound: () => Promise.resolve(), finish: () => Promise.resolve(''), cancel: () => undefined })
+  begin: () => ({ sound: () => Promise.resolve(), finish: () => Promise.resolve({ heard: '', text: '' }), cancel: () => undefined })
 }
 
 /** The window's own connection to this PC's host: none in these tests. */
