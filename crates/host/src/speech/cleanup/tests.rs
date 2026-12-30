@@ -130,7 +130,7 @@ impl World {
         self.dirs.data.join(CLEANUP_FOLDER).join(READ_FOLDER)
     }
 
-    fn cleans(&self) -> JoinHandle<Option<Cleaned>> {
+    fn cleans(&self) -> JoinHandle<Result<Cleaned, &'static str>> {
         let cleaner = self.cleaner();
         tokio::spawn(async move { cleaner.clean(SAID, &[]).await })
     }
@@ -143,8 +143,8 @@ impl World {
     }
 }
 
-async fn text_of(cleaning: JoinHandle<Option<Cleaned>>) -> Option<String> {
-    cleaning.await.unwrap().map(|cleaned| cleaned.text)
+async fn text_of(cleaning: JoinHandle<Result<Cleaned, &'static str>>) -> Option<String> {
+    cleaning.await.unwrap().ok().map(|cleaned| cleaned.text)
 }
 
 #[tokio::test(start_paused = true)]
@@ -173,7 +173,7 @@ async fn it_goes_once_there_was_no_text_for_five_minutes_and_comes_again() {
     tokio::time::sleep(IDLE - Duration::from_secs(1)).await;
     let cleaning = world.cleans();
     engine.answers(MEANT).await;
-    cleaning.await.unwrap();
+    cleaning.await.unwrap().unwrap();
     tokio::time::sleep(IDLE - Duration::from_secs(1)).await;
     assert!(!engine.was_ended(), "a text begins the wait anew");
     tokio::time::sleep(Duration::from_secs(2)).await;
@@ -189,7 +189,7 @@ async fn it_goes_once_there_was_no_text_for_five_minutes_and_comes_again() {
 async fn a_computer_short_of_memory_starts_none_and_says_so_until_there_is_room() {
     let mut world = World::new();
     world.has_room.store(false, Ordering::SeqCst);
-    assert_eq!(text_of(world.cleans()).await, None);
+    assert_eq!(world.cleans().await.unwrap(), Err(NOT_STARTED));
     assert!(world.engines.try_recv().is_err());
     let part = world.cleaning.state();
     assert_eq!(part.note.as_deref(), Some(SHORT_OF_MEMORY));
@@ -226,7 +226,7 @@ async fn a_text_that_takes_too_long_is_given_up_and_the_next_is_not_kept_from() 
     let cleaning = world.cleans();
     let mut engine = world.engine().await;
     let first = engine.asked().await;
-    assert_eq!(text_of(cleaning).await, None);
+    assert_eq!(cleaning.await.unwrap(), Err(TOO_LATE));
     assert_eq!(begun.elapsed().as_secs(), 4);
     assert_eq!(engine.heard.recv().await, Some(ToEngine::Stop(first)));
 
@@ -251,7 +251,7 @@ async fn an_engine_that_says_nothing_any_more_is_ended() {
     let mut world = World::new();
     let first = world.cleans();
     let engine = world.engine().await;
-    first.await.unwrap();
+    first.await.unwrap().unwrap_err();
     let begun = Instant::now();
     while !engine.was_ended() {
         assert_eq!(text_of(world.cleans()).await, None);
@@ -295,7 +295,7 @@ async fn whatever_waited_while_it_was_turned_off_starts_nothing() {
     let waited = world.cleaner();
     (world.turn)(false);
     waited.wake(Vec::new());
-    assert!(waited.clean(SAID, &[]).await.is_none());
+    assert_eq!(waited.clean(SAID, &[]).await, Err(TURNED_OFF));
     tokio::time::sleep(IDLE).await;
     assert!(world.engines.try_recv().is_err());
     assert!(!world.read().exists());
@@ -303,7 +303,7 @@ async fn whatever_waited_while_it_was_turned_off_starts_nothing() {
     // Nor once it is on again, which is another time.
     (world.turn)(true);
     waited.wake(Vec::new());
-    assert!(waited.clean(SAID, &[]).await.is_none());
+    assert_eq!(waited.clean(SAID, &[]).await, Err(TURNED_OFF));
     tokio::time::sleep(IDLE).await;
     assert!(world.engines.try_recv().is_err());
 }

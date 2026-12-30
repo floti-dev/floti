@@ -258,7 +258,11 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   system has no checker for the language.
 - What is said for Speech dictation (`crates/host/src/speech`) is never kept: no
   sound and no text of it is written to a disk or a log, put in an error or
-  printed by `Debug`. What it downloads is pinned by size and SHA-256.
+  printed by `Debug`. The one exception is `speech/samples.rs`: only while the
+  user has made the folder `speech-samples` in the host's data folder by hand,
+  each dictation's sound, its texts and what they were written with are kept in
+  it. Floti never makes that folder and sends nothing of it anywhere. What
+  Speech dictation downloads is pinned by size and SHA-256.
 - The push relay (`crates/host/src/push`) is contacted only while a phone is
   registered for notifications, and gets only the phone's push address and a
   message sealed for that phone (`floti_protocol::push`). No push address,

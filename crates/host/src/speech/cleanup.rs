@@ -49,6 +49,11 @@ const NO_FOLDER: &str =
 
 const PREPARING: &str = "Getting ready, which can take a minute.";
 
+/// Why nothing came of a text.
+const NOT_STARTED: &str = "it could not be started";
+const TURNED_OFF: &str = "it was turned off";
+const TOO_LATE: &str = "it took too long";
+
 /// Cleaning this up takes both prompts.
 const FIRST_TEXT: &str = "Open the first page, I mean the second, and wait.";
 
@@ -363,15 +368,15 @@ impl Ready {
         });
     }
 
-    /// What was meant with `said`, or `None` when that cannot be told in time.
-    pub async fn clean(&self, said: &str, own: &[OwnWord]) -> Option<Cleaned> {
+    /// What was meant with `said`, or why that cannot be told in time.
+    pub async fn clean(&self, said: &str, own: &[OwnWord]) -> Result<Cleaned, &'static str> {
         let Self { shared, count } = self;
         let mut ended = shared.ended.subscribe();
         let cleanup = Cleanup::new(own);
         let work = async {
             let mut held = shared.hold().await;
             if !shared.start(&mut held, *count, &cleanup, Refusal::Logged) {
-                return None;
+                return Err(NOT_STARTED);
             }
             let mut asked = Asked {
                 shared,
@@ -381,17 +386,17 @@ impl Ready {
             if let Some(held) = &mut *held {
                 held.used = Instant::now();
             }
-            Some(cleaned)
+            Ok(cleaned)
         };
         tokio::select! {
             biased;
-            _ = ended.wait_for(|now| now != count) => None,
+            _ = ended.wait_for(|now| now != count) => Err(TURNED_OFF),
             done = timeout(limit(said), work) => {
                 if done.is_err() {
                     let shared = Arc::clone(shared);
                     self.shared.runtime.spawn(async move { shared.too_late().await });
                 }
-                done.ok().flatten()
+                done.unwrap_or(Err(TOO_LATE))
             }
         }
     }

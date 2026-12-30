@@ -4,13 +4,15 @@
 //! of its own. This tells how both stand, and writes a text the way the user
 //! would have typed it, with the names Floti knows ([`KnownNames`]) and the
 //! user's own words. Where the cleanup is on it has the last word, and where it
-//! has none to say the text stands as it was.
+//! has none to say the text stands as it was. Where the user has their dictations
+//! kept, what became of this one goes to [`Samples`].
 
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::Instant;
 
-use floti_protocol::channel::Router;
+use floti_protocol::channel::{Later, Router};
 use floti_protocol::channels::panels::{KeptPanels, PanelShows};
 use floti_protocol::channels::speech::{
     SoundForm, SpeechCancel, SpeechFinish, SpeechPart, SpeechPartName, SpeechSound, SpeechStart,
@@ -27,7 +29,9 @@ use crate::server::hosted::{Hosted, label_of, off_runtime};
 use crate::session::ClientId;
 use crate::speech::SpeechFrom;
 use crate::speech::cleanup::{Cleaning, Ready};
+use crate::speech::samples::{Finishing, Improved, Sample, Samples, Took};
 use crate::speech::service::{Speech, Tell};
+use crate::speech::talks::Said;
 use crate::workspace::settings::SettingsService;
 
 pub(crate) struct SpeechFeature {
@@ -36,6 +40,7 @@ pub(crate) struct SpeechFeature {
     cleaning: Option<Arc<Cleaning>>,
     workspace: Arc<WorkspaceContext>,
     names: Arc<KnownNames>,
+    samples: Arc<Samples>,
     /// Turning it on and off, in the order it was asked for.
     turned: Ordered,
 }
@@ -170,6 +175,11 @@ impl SpeechFeature {
             cleaning,
             workspace: Arc::clone(&context.workspace),
             names: Arc::new(names),
+            samples: Arc::new(Samples::new(
+                data,
+                from.speech.pieces(),
+                from.cleanup.cleanup_pieces(),
+            )),
             turned: Ordered::default(),
         })
     }
@@ -237,15 +247,68 @@ impl Written {
         tidy(said, &Names { own, known })
     }
 
-    /// What was meant with `heard`, or it where the cleanup says nothing.
-    async fn cleaned(&self, heard: &str, cleaner: Option<Ready>) -> String {
-        let cleaner = cleaner.filter(|_| is_for_cleanup(heard));
-        let cleaned = match cleaner {
-            Some(cleaner) => cleaner.clean(heard, &self.own).await,
-            None => None,
+    /// What was meant with `heard`, or it where the cleanup says nothing, and
+    /// how that came about.
+    async fn cleaned(&self, heard: &str, cleaner: Option<Ready>) -> (String, Improved) {
+        let (asked, cleaned) = match cleaner {
+            Some(cleaner) if is_for_cleanup(heard) => (true, cleaner.clean(heard, &self.own).await),
+            Some(_) => (false, Err("too short, or not English")),
+            None => (false, Err("it is off, or not ready")),
         };
-        cleaned.map_or_else(|| heard.to_owned(), |cleaned| cleaned.text)
+        let improved = Improved {
+            asked,
+            turned_down: cleaned.as_ref().ok().and_then(|done| done.turned_down),
+            left_alone: cleaned.as_ref().err().copied(),
+        };
+        let text = cleaned.map_or_else(|_| heard.to_owned(), |cleaned| cleaned.text);
+        (text, improved)
     }
+}
+
+/// The answer to a text that is finished, which is `said` once the engine wrote
+/// it. `with` reads what it is written with, and `finishing` keeps it where it is
+/// to be kept.
+async fn answered(
+    said: Later<Said>,
+    with: impl FnOnce() -> Written + Send + 'static,
+    cleaner: Option<Ready>,
+    finishing: Option<Finishing>,
+) -> Result<SpeechText, String> {
+    let finished = Instant::now();
+    let Said {
+        text: said,
+        recording,
+    } = said.await?;
+    let written_down = Instant::now();
+    // The names and the words are on the disk.
+    let (written, said, heard) = off_runtime(move || {
+        let written = with();
+        let heard = written.plain(&said);
+        Ok((written, said, heard))
+    })
+    .await?;
+    let tidied = Instant::now();
+    let (text, improved) = written.cleaned(&heard, cleaner).await;
+    if let (Some(recording), Some(finishing)) = (recording, finishing) {
+        let id = finishing.id();
+        // The answer does not wait for it.
+        finishing.keep(Sample {
+            id,
+            recording,
+            said,
+            heard: heard.clone(),
+            text: text.clone(),
+            improved,
+            took: Took {
+                speech: written_down - finished,
+                rules: tidied - written_down,
+                cleanup: tidied.elapsed(),
+            },
+            words: written.own,
+            names: written.known,
+        });
+    }
+    Ok(SpeechText { heard, text })
 }
 
 impl Feature for SpeechFeature {
@@ -308,44 +371,44 @@ impl Feature for SpeechFeature {
                 if request.form != taken {
                     return Err("This computer takes sound at 16 kHz with one channel.".to_owned());
                 }
-                let begun = self.speech.start(client, encoding)?;
+                let recording = self.samples.recording(encoding);
+                let kept = recording.is_some().then(|| Arc::clone(&self.samples));
+                let begun = self.speech.start(client, encoding, recording)?;
                 self.wake_cleaner();
                 Ok(Box::pin(async move {
-                    begun.await.map(|id| SpeechStarted { id })
+                    let id = begun.await?;
+                    // Before the client knows the id, and so can cancel it.
+                    if let Some(samples) = kept {
+                        samples.begun(client, id);
+                    }
+                    Ok(SpeechStarted { id })
                 }))
             })
             .handle_later::<SpeechSound>(move |request| {
                 Ok(Box::pin(talks.sound(client, request.id, request.sound.0)))
             })
             .handle_later::<SpeechFinish>(move |request| {
-                let heard = talks.finish(client, request.id);
+                let said = talks.finish(client, request.id);
+                let finishing = self.samples.finishing(client, request.id);
                 let cleaner = self.cleaner();
                 let names = Arc::clone(&self.names);
                 let workspace = Arc::clone(&self.workspace);
-                Ok(Box::pin(async move {
-                    let said = heard.await?;
-                    // The names and the words are on the disk.
-                    let (written, heard) = off_runtime(move || {
-                        let written = Written {
-                            own: own_words(&workspace.settings),
-                            known: names.all(),
-                        };
-                        let heard = written.plain(&said);
-                        Ok((written, heard))
-                    })
-                    .await?;
-                    let text = written.cleaned(&heard, cleaner).await;
-                    Ok(SpeechText { heard, text })
-                }))
+                let with = move || Written {
+                    own: own_words(&workspace.settings),
+                    known: names.all(),
+                };
+                Ok(Box::pin(answered(said, with, cleaner, finishing)))
             })
             .handle_later::<SpeechCancel>(move |request| {
                 talks.cancel(client, request.id);
+                self.samples.cancel(client, request.id);
                 Ok(Box::pin(async { Ok(()) }))
             });
     }
 
     fn client_left(&self, client: ClientId) {
         self.speech.talks().left(client);
+        self.samples.left(client);
     }
 }
 
@@ -354,6 +417,48 @@ mod tests {
     use floti_protocol::channels::panels::{KeptPanel, OwnerPanels, PanelOwner};
 
     use super::*;
+    use crate::speech::samples::tests::{names_in, on_a_slow_disk, recording};
+    use crate::testkit::{TestDirs, eventually};
+
+    /// The answer to "hello" from a client whose dictation `samples` keeps.
+    async fn answer_to_hello(samples: &Arc<Samples>, id: u64) -> Result<SpeechText, String> {
+        let client = ClientId(1);
+        samples.begun(client, id);
+        let said = Said {
+            text: "um hello".into(),
+            recording: Some(recording()),
+        };
+        let with = || Written {
+            own: Vec::new(),
+            known: Vec::new(),
+        };
+        let finishing = samples.finishing(client, id);
+        assert!(finishing.is_some());
+        answered(Box::pin(async { Ok(said) }), with, None, finishing).await
+    }
+
+    #[tokio::test]
+    async fn a_client_gets_its_text_whatever_the_disk_for_the_samples_does() {
+        let dirs = TestDirs::new();
+        let (samples, disk) = on_a_slow_disk(&dirs);
+        let samples = Arc::new(samples);
+        // The disk has not answered, and does not until the client has its text:
+        // it would give up waiting for the test otherwise, and leave no files.
+        assert_eq!(answer_to_hello(&samples, 1).await.unwrap().text, "hello");
+        assert!(names_in(&dirs).is_empty());
+        disk.send(Ok(())).unwrap();
+        disk.send(Ok(())).unwrap();
+        eventually("both files are there", || {
+            let names = names_in(&dirs);
+            let is_whole = |name: &String| !name.starts_with('.');
+            (names.len() == 2 && names.iter().all(is_whole)).then_some(())
+        })
+        .await;
+
+        disk.send(Err(std::io::ErrorKind::StorageFull.into()))
+            .unwrap();
+        assert_eq!(answer_to_hello(&samples, 2).await.unwrap().text, "hello");
+    }
 
     #[test]
     fn a_text_is_written_with_the_users_words_and_the_names_floti_knows() {

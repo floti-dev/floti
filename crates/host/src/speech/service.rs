@@ -18,6 +18,7 @@ use std::time::Duration;
 use super::download::{Ended, Files, Means};
 use super::engine::{Engines, Program};
 use super::pieces::Piece;
+use super::samples::Recording;
 use super::talks::{TURNED_OFF, Talks};
 use crate::platform::downloads;
 use crate::session::ClientId;
@@ -227,13 +228,19 @@ impl Speech {
         })
     }
 
-    /// Begins a text of `client`'s, whose sound comes in `encoding`.
-    pub fn start(&self, client: ClientId, encoding: SoundEncoding) -> Result<Later<u64>, String> {
+    /// Begins a text of `client`'s, whose sound comes in `encoding` and is
+    /// copied to `recording`, if there is one.
+    pub fn start(
+        &self,
+        client: ClientId,
+        encoding: SoundEncoding,
+        recording: Option<Recording>,
+    ) -> Result<Later<u64>, String> {
         // Held until the talk is begun: whoever turns it off meanwhile ends
         // that talk too.
         let now = lock(&self.0.now);
         self.0.ready(&now)?;
-        Ok(self.0.uses.start(client, encoding))
+        Ok(self.0.uses.start(client, encoding, recording))
     }
 
     /// How much memory its engine is still to take, whenever that is asked:

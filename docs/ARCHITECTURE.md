@@ -668,6 +668,17 @@ own computer, over `speech:*` (`server/features/speech.rs`).
 - What the engine heard goes through `floti_speech_text::tidy` with the user's
   custom words (`speechWords`) and the names of the running sessions, the projects,
   the plugins, the files open in panels and the pages plugins linked.
+- `samples.rs` keeps dictations, only while the user has made the folder
+  `speech-samples` in the data folder by hand, which Floti never does. Whether it
+  is there is asked as a dictation begins, and only then its sound is copied.
+  Writing its two files is started as the answer is handed back, and nobody waits
+  for them: `<time>-<id>.wav`, the sound as the engine got it, and then
+  `<time>-<id>.json`, with what the engine wrote, that after the rules, what was
+  answered, what Improved dictation did, how long each part took, and the words,
+  names and versions it was written with. One that was cancelled,
+  lost or empty leaves nothing, but one finished just as its client goes may
+  still be kept. No file is ever replaced, and at 5 GB no more are kept. Floti
+  sends them nowhere.
 
 - A client says in `speech:start` how its sound is written: as samples, or at a
   quarter of their size as IMA ADPCM, which the host turns back into samples
