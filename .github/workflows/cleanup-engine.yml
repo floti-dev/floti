@@ -18,7 +18,7 @@ name: Cleanup engine
 # (crates/host/src/speech/pieces.rs).
 on:
   push:
-    branches: [main, agent/cleanup]
+    branches: [main]
     paths:
       - "crates/cleanup-engine/**"
       - "crates/speech-engine/src/cores.rs"
@@ -50,7 +50,7 @@ env:
 
 jobs:
   lint:
-    if: github.event_name != 'workflow_dispatch' && github.ref != 'refs/heads/agent/cleanup'
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -63,7 +63,7 @@ jobs:
           cargo clippy -p floti-cleanup-engine --all-targets --features model --locked --config settings/cargo.toml --target "$target" -- -D warnings
 
   build:
-    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/agent/cleanup'
+    if: github.event_name == 'workflow_dispatch'
     name: build (${{ matrix.system }})
     strategy:
       fail-fast: false
