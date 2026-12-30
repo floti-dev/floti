@@ -1607,7 +1607,8 @@ update runs and an update refuses while it does. In order:
 4. The host relaunches on the floti at the path it was started from, so a newer
    one put there since is what runs then.
 5. Once the new host answers, the app that quit is opened again. It is opened
-   also when no host came back, which is an error (exit 1).
+   also when no host came back within a minute, or the data folder has gone,
+   which is an error (exit 1).
 
 With no host running it starts one and opens no app: as `floti connect` does,
 or else through the LaunchAgent or the user unit `floti setup` registered, or

@@ -11,8 +11,8 @@ use crate::update::run_file::{self, Look};
 /// done on it.
 struct Fake {
     host: Option<RestartState>,
-    /// The version of the host that comes back, or why none does.
-    back: Result<&'static str, &'static str>,
+    /// The version of the host that comes back, if one does.
+    back: Option<&'static str>,
     held: Result<Vec<Ends>, &'static str>,
     /// What holds from the second look on, where it differs.
     held_later: Option<Vec<Ends>>,
@@ -30,6 +30,11 @@ struct Fake {
     relaunch: Result<Stopped, &'static str>,
     /// A lock another holds, and how often it is waited for.
     lets_go: Option<(usize, RunLock)>,
+    /// Whether the data folder is removed at the first pause.
+    folder_goes: bool,
+    /// How long the host takes to answer, or not to.
+    ask_takes: Duration,
+    now: Duration,
     did: Vec<String>,
     data: PathBuf,
 }
@@ -38,7 +43,7 @@ impl Fake {
     fn new(data: &Path) -> Self {
         Self {
             host: Some(state("1.0.0", Some(KEEPER_LINK_VERSION))),
-            back: Ok("1.0.0"),
+            back: Some("1.0.0"),
             held: Ok(vec![
                 Ends::session(3, "Exports".to_owned()),
                 Ends::terminal(1, "/work"),
@@ -54,6 +59,9 @@ impl Fake {
             follows: Ok(()),
             relaunch: Ok(Stopped::Relaunching),
             lets_go: None,
+            folder_goes: false,
+            ask_takes: Duration::ZERO,
+            now: Duration::ZERO,
             did: Vec::new(),
             data: data.to_path_buf(),
         }
@@ -68,6 +76,13 @@ impl Fake {
     fn did(&mut self, what: &str) {
         self.did.push(what.to_owned());
     }
+
+    /// The host that ran is gone, and the one that comes back answers.
+    fn comes_back(&mut self) {
+        self.host = self
+            .back
+            .map(|version| state(version, Some(KEEPER_LINK_VERSION)));
+    }
 }
 
 fn state(version: &str, keeper_link: Option<u32>) -> RestartState {
@@ -81,6 +96,7 @@ fn state(version: &str, keeper_link: Option<u32>) -> RestartState {
 
 impl World for Fake {
     fn ask(&mut self) -> Result<Option<RestartState>, String> {
+        self.now += self.ask_takes;
         Ok(self.host.clone())
     }
 
@@ -145,25 +161,37 @@ impl World for Fake {
 
     fn relaunch(&mut self, _: &RestartState) -> Result<Stopped, String> {
         self.did("relaunch");
+        match self.relaunch {
+            Ok(Stopped::Relaunching) => self.comes_back(),
+            Ok(Stopped::NoHost) => self.host = None,
+            Err(_) => {}
+        }
         self.relaunch.map_err(str::to_owned)
     }
 
     fn start(&mut self) -> Result<(), String> {
         self.did("start a host");
+        self.comes_back();
         Ok(())
     }
 
-    fn back(&mut self) -> Result<RestartState, String> {
-        self.back
-            .map(|version| state(version, Some(KEEPER_LINK_VERSION)))
-            .map_err(str::to_owned)
+    fn logs(&self) -> &Path {
+        Path::new("/logs")
     }
 
     fn is_alive(&self, _: u32) -> Knowable<bool> {
         Knowable::Known(true)
     }
 
-    fn pause(&mut self, _: Duration) {
+    fn now(&self) -> Duration {
+        self.now
+    }
+
+    fn pause(&mut self, wait: Duration) {
+        self.now += wait;
+        if std::mem::take(&mut self.folder_goes) {
+            std::fs::remove_dir_all(&self.data).expect("remove the data folder");
+        }
         if let Some((looks, lock)) = self.lets_go.take()
             && looks > 1
         {
@@ -226,7 +254,7 @@ fn the_open_desktop_quits_before_the_host_restarts_and_opens_after() {
     let dirs = TestDirs::new();
     let mut fake = Fake::new(&dirs.data);
     fake.desktop_open = true;
-    fake.back = Ok("1.1.0");
+    fake.back = Some("1.1.0");
     let (status, said) = ran(&mut fake, &[]);
     assert_eq!(status, 0);
     assert_eq!(
@@ -302,7 +330,7 @@ fn a_host_that_does_not_come_back_is_an_error_and_the_desktop_opens_all_the_same
     let dirs = TestDirs::new();
     let mut fake = Fake::new(&dirs.data);
     fake.desktop_open = true;
-    fake.back = Err("nothing answers");
+    fake.back = None;
     leave_by(&dirs.data, Some(&By::Session(7)));
     let (status, said) = ran(&mut fake, &[APART]);
     assert_eq!(status, 1);
@@ -450,6 +478,66 @@ fn a_restart_apart_waits_until_the_one_that_started_it_has_answered() {
     fake.lets_go = Some((3, answering));
     assert_eq!(ran(&mut fake, &[APART]).0, 0);
     assert_eq!(fake.did, ["relaunch"]);
+}
+
+#[test]
+fn a_lock_that_is_not_let_go_ends_the_restart_apart() {
+    let dirs = TestDirs::new();
+    let mut fake = Fake::new(&dirs.data);
+    let held = RunLock::take(&dirs.data, 41, "", &|_| Knowable::Known(true)).unwrap();
+    fake.lets_go = Some((usize::MAX, held));
+    assert_eq!(ran(&mut fake, &[APART]).0, 1);
+    assert_eq!(fake.did, Vec::<String>::new());
+    assert_eq!(fake.now, LET_GO_WITHIN);
+}
+
+#[test]
+fn a_host_that_never_answers_again_is_waited_for_a_minute_however_long_each_look_takes() {
+    let dirs = TestDirs::new();
+    for ask_takes in [Duration::ZERO, Duration::from_secs(15)] {
+        let mut fake = Fake::new(&dirs.data);
+        fake.back = None;
+        fake.ask_takes = ask_takes;
+        assert_eq!(ran(&mut fake, &[APART]).0, 1);
+        // It is asked twice before it is restarted.
+        let waited = fake.now - 2 * ask_takes;
+        assert!(waited >= BACK_WITHIN, "{waited:?}");
+        assert!(waited <= BACK_WITHIN + ask_takes + BACK_LOOK, "{waited:?}");
+    }
+}
+
+#[test]
+fn a_restart_whose_data_folder_goes_ends_at_once_and_does_not_make_it_again() {
+    // While it waits for the lock.
+    let dirs = TestDirs::new();
+    let mut fake = Fake::new(&dirs.data);
+    let held = RunLock::take(&dirs.data, 41, "", &|_| Knowable::Known(true)).unwrap();
+    fake.lets_go = Some((usize::MAX, held));
+    fake.folder_goes = true;
+    assert_eq!(ran(&mut fake, &[APART]).0, 1);
+    assert_eq!(fake.did, Vec::<String>::new());
+    assert_eq!(fake.now, LET_GO_LOOK);
+    assert!(!dirs.data.exists());
+
+    // While it waits for the host.
+    let dirs = TestDirs::new();
+    let mut fake = Fake::new(&dirs.data);
+    fake.back = None;
+    fake.folder_goes = true;
+    assert_eq!(ran(&mut fake, &[APART]).0, 1);
+    assert_eq!(fake.did, ["relaunch"]);
+    assert_eq!(fake.now, BACK_LOOK);
+    assert!(!dirs.data.exists());
+
+    // While the desktop quits: no host is started on it.
+    let dirs = TestDirs::new();
+    let mut fake = Fake::new(&dirs.data);
+    fake.desktop_open = true;
+    fake.quits = false;
+    fake.folder_goes = true;
+    assert_eq!(ran(&mut fake, &[APART]).0, 1);
+    assert_eq!(fake.did, ["ask the desktop to quit"]);
+    assert!(!dirs.data.exists());
 }
 
 #[test]

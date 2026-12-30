@@ -25,7 +25,8 @@ use crate::common::{Served, Server, Signer};
 use floti_host::fake_agent;
 use floti_host::keeper::TEST_KEEPER_LINK_VERSION;
 use floti_host::platform::installs::{DESKTOP_DIR_VAR, FakeDesktop, Native};
-use floti_host::platform::process_tree::{Native as NativeTree, ProcessTree};
+use floti_host::platform::process_table::{self, ProcessTable};
+use floti_host::platform::process_tree::{Ending, Native as NativeTree, ProcessTree};
 use floti_host::platform::standalone::{self, Standalone};
 use floti_host::sha256::hex_digest;
 use floti_host::store::Store;
@@ -465,9 +466,52 @@ impl HostWorld {
     }
 }
 
+impl HostWorld {
+    /// Each process of this test's that runs: its id and command line. All a
+    /// test here starts, and all that starts in turn, is a program in the
+    /// test's folder or is given one by name.
+    pub(super) fn running(&self) -> Vec<(u32, String)> {
+        // Its name alone, which is the test's own: the path before it can be
+        // spelled in more than one way.
+        let root = self.dirs.root().file_name().unwrap().to_string_lossy();
+        process_table::Native
+            .processes()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|row| Some((row.pid, row.command_line?)))
+            .filter(|(pid, line)| *pid != std::process::id() && line.contains(&*root))
+            .collect()
+    }
+}
+
+/// Nothing of the test's outlives it. What a test that failed left is ended;
+/// one that did not fail has stopped its host, so all of it ends by itself,
+/// and what does not is ended and fails the test.
 impl Drop for HostWorld {
     fn drop(&mut self) {
+        const LOOK_AGAIN: Duration = Duration::from_millis(20);
         self.crash();
+        let failed = std::thread::panicking();
+        let mut left = self.running();
+        let deadline = Instant::now() + PATIENCE;
+        while !failed && !left.is_empty() && Instant::now() < deadline {
+            std::thread::sleep(LOOK_AGAIN);
+            left = self.running();
+        }
+        let stayed = left.clone();
+        // Until a look finds none: one may start another as it is ended.
+        let deadline = Instant::now() + PATIENCE;
+        while !left.is_empty() && Instant::now() < deadline {
+            for (pid, _) in &left {
+                let _ = NativeTree.end_tree(*pid, Ending::Forced);
+            }
+            std::thread::sleep(LOOK_AGAIN);
+            left = self.running();
+        }
+        assert!(
+            failed || stayed.is_empty(),
+            "the test left these running: {stayed:#?}"
+        );
     }
 }
 
