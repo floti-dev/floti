@@ -1,7 +1,8 @@
 //! The host's own updates: `update:state`, what the host's check last found
 //! and what an update it runs has reached; `update:check`, a check now; and
 //! `update:install`, which runs `floti update` on the host's computer, the
-//! desktop app's step included.
+//! desktop app's step included; and `update:appStays`, the desktop app's word
+//! that it does not quit for it.
 //!
 //! The host is the one that contacts the release: it reads the signed
 //! manifest at most once a day while its `updateCheck` setting is on, and
@@ -14,7 +15,9 @@
 //! session keeper, and the app is replaced once it has quit. A desktop on
 //! that computer quits by itself when the update says it is waiting for it
 //! (`UpdateProgress::waiting_for_app`), keeping its sessions running, and
-//! the update opens it again once it is replaced.
+//! the update opens it again once it is replaced. One with text in it that is
+//! not saved stays open and says so. `floti restart` asks the app to quit the
+//! same way.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -26,7 +29,8 @@ pub fn declare(catalogue: &mut Catalogue) {
     catalogue
         .event::<UpdateStatus>()
         .request::<UpdateCheckNow>()
-        .request::<UpdateInstall>();
+        .request::<UpdateInstall>()
+        .request::<UpdateAppStays>();
 }
 
 event_channel! {
@@ -52,6 +56,14 @@ request_channel! {
     /// the host started still runs; refused with why when the host never
     /// updates ([`UpdateState::unavailable`]) or it could not be started.
     UpdateInstall = "update:install", () => ()
+}
+
+request_channel! {
+    /// The desktop app on the host's computer, asked to quit
+    /// ([`UpdateProgress::waiting_for_app`]), stays open: it has text that is
+    /// not saved. `floti restart` then goes on without it, and `floti update`
+    /// says to save the text and quit. Changes nothing where neither runs.
+    UpdateAppStays = "update:appStays", () => ()
 }
 
 /// What the host knows about updates now.

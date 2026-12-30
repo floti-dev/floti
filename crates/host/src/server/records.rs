@@ -1090,6 +1090,23 @@ pub(crate) fn kept_agent_tools(store: &Store, id: SessionId) -> Result<Option<Ke
     Ok(json.and_then(|json| serde_json::from_str(&json).ok()))
 }
 
+/// The session whose agent tools' token has the SHA-256 `token_sha256`, the
+/// newest where rows share one.
+pub(crate) fn session_of_token(store: &Store, token_sha256: &str) -> Result<Option<SessionId>> {
+    store
+        .connection()
+        .query_row(
+            "SELECT id FROM sessions
+             WHERE json_valid(agent_tools)
+               AND json_extract(agent_tools, '$.tokenSha256') = ?1 COLLATE NOCASE
+             ORDER BY id DESC LIMIT 1",
+            [token_sha256],
+            |row| row.get(0).map(SessionId),
+        )
+        .optional()
+        .map_err(sql("find a session by its agent tools"))
+}
+
 /// The conversation session `id` is in now, as far as its row knows.
 pub(crate) fn current_conversation(store: &Store, id: SessionId) -> Result<Option<String>> {
     store

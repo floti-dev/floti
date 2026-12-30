@@ -153,6 +153,7 @@ describe('settings over IPC', () => {
       ownData: {} as never,
       mainLog: {} as never,
       rendererReady: () => undefined,
+      unsaved: () => undefined,
       walkthrough
     })
   })

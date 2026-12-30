@@ -7,7 +7,7 @@ import type { DesktopCall, DesktopToolResult } from './host/desktopTools'
 
 /**
  * What a session's agent did for the user, to a session, a profile, a plugin,
- * a workspace, an artifact or Pi's configuration. The host did it and says so here (`agent_did`,
+ * a workspace, an artifact, Pi's configuration or Floti itself. The host did it and says so here (`agent_did`,
  * hosted/children/own.rs), at once or when the next window opens, and the
  * window shows a toast that leads to it or undoes it. No tool of that name is
  * listed to an agent.
@@ -27,6 +27,7 @@ type AgentDid =
   | { did: 'workspaceMade'; path: string }
   | { did: 'artifactDeleted'; artifact: string; title: string }
   | { did: 'piChanged'; what: string; undo: number | null }
+  | { did: 'restarted' }
 
 export interface AgentDidWindow {
   /** What the window calls a session. */
@@ -142,6 +143,7 @@ function read(given: unknown): AgentDid | null {
       before: typeof told.before === 'string' ? told.before : null
     }
   const { did, session, name, path } = told
+  if (did === 'restarted') return { did }
   if (typeof name === 'string') {
     if (typeof session === 'number') {
       if (did === 'renamedRunning') return { did, session, name, before: textOrNull(told.before) }
@@ -270,6 +272,9 @@ export function showAgentDid(call: DesktopCall, window: AgentDidWindow): Promise
       window.raise(`${who} changed Pi`, did.what, undo === null ? null : () => window.undoPi(call.host, undo))
       break
     }
+    case 'restarted':
+      window.raise(`${who} restarted Floti`, null, null)
+      break
     case 'workspaceMade':
       window.raise(`${who} made a workspace`, did.path, () => leadTo(() => window.openProject(call.host, did.path)), undefined, 'Show')
       break

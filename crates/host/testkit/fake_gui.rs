@@ -8,6 +8,10 @@
 //! default), then exits 0, or exits 0 sooner once the test process that owns
 //! it is gone, as the fake agent does (`owner.rs`).
 //!
+//! Where a file named as it is, with the extension `env`, stands beside it, it
+//! writes there the names of the variables it has that begin with
+//! `FLOTI_AGENT_` or `FLOTI_SESSION`: none, where nothing passed a session's on.
+//!
 //! With `--console-of=<pid>` it only says whether process `pid` has a
 //! console, hidden or not, by asking Windows to attach it to that console
 //! (`AttachConsole`), which only a program with no console of its own may
@@ -53,10 +57,24 @@ fn main() {
     {
         std::process::exit(console_of(pid));
     }
+    if let Ok(told) = std::env::current_exe().map(|exe| exe.with_extension("env"))
+        && told.is_file()
+    {
+        let names: String = std::env::vars_os()
+            .map(|(name, _)| name.to_string_lossy().into_owned())
+            .filter(|name| name.starts_with("FLOTI_AGENT_") || name.starts_with("FLOTI_SESSION"))
+            .map(|name| format!("{name}\n"))
+            .collect();
+        let _ = std::fs::write(told, names);
+    }
     let watched = std::env::var_os(LOG_VAR)
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
-        .or_else(|| std::env::current_dir().ok());
+        .or_else(|| std::env::current_dir().ok())
+        .filter(|folder| owner::find_owner(folder).is_some())
+        // macOS's `open` hands on neither the folder nor the variables of the
+        // test, but the program it opens is in the test's folders.
+        .or_else(|| std::env::current_exe().ok());
     if let Some(folder) = watched {
         owner::exit_when_owner_is_gone(&folder, |pid| {
             Native.is_alive(pid) != Knowable::Known(false)

@@ -6962,6 +6962,7 @@ export interface RequestChannels {
   "template:preview": { request: TemplatePreviewRequest; response: TemplatePreview; capability: null };
   "template:rename": { request: RenameTemplateRequest; response: TemplateWriteResult; capability: null };
   "template:substitute": { request: TemplateFileRequest; response: TemplateWriteResult; capability: null };
+  "update:appStays": { request: null; response: null; capability: null };
   "update:check": { request: null; response: UpdateState; capability: null };
   "update:install": { request: null; response: null; capability: null };
   "usage:read": { request: null; response: Array<UsageSnapshot>; capability: null };
@@ -7251,6 +7252,7 @@ export const CHANNELS = [
   { name: "template:preview", kind: "request", capability: null },
   { name: "template:rename", kind: "request", capability: null },
   { name: "template:substitute", kind: "request", capability: null },
+  { name: "update:appStays", kind: "request", capability: null },
   { name: "update:check", kind: "request", capability: null },
   { name: "update:install", kind: "request", capability: null },
   { name: "update:state", kind: "event", capability: null },
@@ -7278,6 +7280,7 @@ export const CLIENT_ONLY: readonly OutsideEntry[] = [
   { channels: "themes:*", reason: "theme files the client's window draws with" },
   { channels: "power:resumed", reason: "the client's own computer woke or unlocked its screen, and its window draws its terminals again" },
   { channels: "window:used", reason: "the client's main process telling its window that the user is at it; the window tells each host on client:used" },
+  { channels: "window:unsaved", reason: "whether text typed in the client's window is not saved yet, which its main process looks at before it quits for floti update or floti restart" },
   { channels: "window:keysRest", reason: "when the user last pressed a key in the client's windows, which only its main process sees" },
   { channels: "panelKeys:*", reason: "the key for the panels and the ones after it, which the client's main process takes before what has the keyboard in its window sees them" },
   { channels: "speechKey:*", reason: "the key that is held to talk, which the client's main process hears the same way" },

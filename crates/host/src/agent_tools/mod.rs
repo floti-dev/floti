@@ -247,7 +247,7 @@ pub struct Delivery {
 }
 
 /// What runs once a reply is delivered.
-type Hook = Box<dyn FnOnce() + Send + Sync>;
+pub(crate) type Hook = Box<dyn FnOnce() + Send + Sync>;
 
 impl Delivery {
     /// The delivery of a call the listener runs as an MCP task.
@@ -274,7 +274,7 @@ impl Delivery {
     }
 
     /// What was set, taken out: the listener's.
-    fn take(&self) -> Option<Hook> {
+    pub(crate) fn take(&self) -> Option<Hook> {
         self.hook
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

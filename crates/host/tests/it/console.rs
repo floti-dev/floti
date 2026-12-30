@@ -22,13 +22,16 @@
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use floti_host::agent_cli::TOKEN_VAR;
 use floti_host::platform::folders::{
     CONFIG_DIR_VAR, DATA_DIR_VAR, LOG_DIR_VAR, RUNTIME_DIR_VAR, UserEnv,
 };
+use floti_host::platform::installs::DESKTOP_DIR_VAR;
 use floti_host::platform::process_tree::{Native as NativeTree, ProcessTree};
 use floti_host::platform::socket::Endpoint;
 use floti_host::platform::startup::{LOGIN_TEST_VAR, at_desktop};
 use floti_host::server::LOCK_FILE;
+use floti_host::session::{LAUNCH_DIR_ENV, SESSION_ENV};
 use floti_host::testkit::{PATIENCE, TestClient, TestDirs, record_test_host};
 use floti_protocol::channels::host::{HostStop, HostStopReason, HostStopRequest};
 
@@ -225,6 +228,34 @@ async fn a_relaunched_host_has_no_console() {
     drop(TestClient::connect(&host.endpoint, &[]).await);
 
     assert_eq!(console_of(relaunched), Console::None, "{}", dirs.host_log());
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_host_floti_restart_started_or_relaunched_has_no_console() {
+    if !consoles_here() {
+        return;
+    }
+    let dirs = TestDirs::new();
+    let host = HostOnTestFolders::new(&dirs);
+    // With none running it starts one; with one running it relaunches it.
+    for hosts in [1, 2] {
+        let mut restart = floti(&dirs, &["restart"]);
+        restart
+            .env(LOGIN_TEST_VAR, "plain")
+            .env(DESKTOP_DIR_VAR, dirs.folder("no apps"))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        for name in [SESSION_ENV, LAUNCH_DIR_ENV, TOKEN_VAR] {
+            restart.env_remove(name);
+        }
+        let mut restart = restart.spawn().expect("run floti restart");
+        assert_eq!(exited(&mut restart, "floti restart").await, Some(0));
+        let started = started_hosts(&dirs);
+        assert_eq!(started.len(), hosts, "{}", dirs.host_log());
+        let running = started[hosts - 1];
+        assert_eq!(console_of(running), Console::None, "{}", dirs.host_log());
+    }
     host.stop().await;
 }
 

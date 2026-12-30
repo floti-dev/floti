@@ -123,6 +123,8 @@ type in shows nothing.
 running through it. Turn that off in **Settings → Updates**, or update by hand
 with `floti update`, which updates the desktop app too.
 
+`floti restart` restarts Floti, and your sessions keep running through that too.
+
 ## Privacy
 
 There's no telemetry, no crash reporting and no account.

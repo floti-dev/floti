@@ -587,12 +587,16 @@ fn add_holds_the_run_file_while_it_runs_and_leaves_no_ended_record() {
     let mut world = World::new();
     world.publish(&Published::new(RUNNING));
     // A run file a process that has ended left is taken over.
-    std::mem::forget(
-        RunLock::take(&world.dirs.data, 4242, "Starting floti update.", &|_| {
-            Knowable::Known(true)
-        })
-        .unwrap(),
-    );
+    let left = run_file::RunRecord {
+        pid: 41,
+        line: "Downloading.".into(),
+        waiting_for_app: false,
+    };
+    std::fs::write(
+        world.dirs.data.join(run_file::RUN_FILE),
+        serde_json::to_vec(&left).unwrap(),
+    )
+    .unwrap();
     world.other_alive = Knowable::Known(false);
     let carried = world.dirs.folder("app resources").join("floti");
     std::fs::write(&carried, b"the app's floti").unwrap();

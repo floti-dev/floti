@@ -54,7 +54,7 @@ use floti_protocol::channels::sessions::SessionList;
 use floti_protocol::channels::update::UpdateInstall;
 use floti_protocol::message::{ClientInfo, ClientKind, Hello, Request};
 use floti_protocol::noise::KeyPair;
-use floti_protocol::{Message, PROTOCOL_VERSION};
+use floti_protocol::{Capability, Message, PROTOCOL_VERSION, ProtocolVersion};
 
 /// `--ask`'s status when the host runs no session: nothing would end, so
 /// there is nothing to ask.
@@ -62,7 +62,7 @@ pub const NOTHING_TO_END_EXIT: u8 = 7;
 
 /// How long `--stop` waits for the host to exit once it has agreed to stop:
 /// it ends every session's process tree first.
-const HOST_EXIT_DEADLINE: Duration = Duration::from_secs(60);
+pub(crate) const HOST_EXIT_DEADLINE: Duration = Duration::from_secs(60);
 
 /// How long `floti update` waits for the host to answer what it asks: a host
 /// that hangs must not hold the update.
@@ -195,7 +195,7 @@ pub fn relaunch_host() -> HostRelaunch {
     relaunched(ask_host(async |folders| {
         let mut connection = as_host(folders).await?;
         let asked = async {
-            welcomed(&mut connection).await?;
+            welcomed(&mut connection, PROTOCOL_VERSION).await?;
             stop_host(&mut connection, HostStopReason::Relaunch).await
         }
         .await;
@@ -211,33 +211,44 @@ pub fn relaunch_host() -> HostRelaunch {
 /// client with a key made for the one run, as `floti phone` is.
 pub fn follow_in_host() -> Result<(), String> {
     ask_host(async |folders| {
-        let failed = |why: String| Outcome::Failed(BridgeExit::Failed, why);
-        let host = host_public_key(&folders.data)
-            .map_err(|err| failed(err.to_string()))?
-            .ok_or_else(|| failed("no host has run on this computer".to_owned()))?;
-        let device = KeyPair::generate().map_err(|err| failed(err.to_string()))?;
-        let mut connection = client::connect(&local_endpoint(folders), &device, &host)
-            .await
-            .map_err(|err| failed(err.to_string()))?;
-        let asked = async {
-            connection
-                .say_hello("floti update", ClientKind::Tui)
-                .await
-                .map_err(|err| failed(err.to_string()))?;
-            connection
-                .request::<UpdateInstall>(1, &())
-                .await
-                .map_err(|err| failed(err.to_string()))?
-                .map_err(|refused| failed(refused.message))
-        }
-        .await;
+        let mut connection = as_new_device(folders).await?;
+        let asked = follow(&mut connection, PROTOCOL_VERSION, "floti update").await;
         connection.close().await;
         asked
     })
-    .map_err(|failed| match failed {
+    .map_err(why_of)
+}
+
+/// Why an ask of the host failed, as a clause.
+pub(crate) fn why_of(failed: Outcome) -> String {
+    match failed {
         Outcome::Failed(_, why) => why.trim_end_matches('.').to_owned(),
         other => format!("the host answered {other:?}"),
-    })
+    }
+}
+
+/// A connection to the host on this computer with a device key made for it
+/// alone. No host running is [`BridgeExit::Unreachable`].
+pub(crate) async fn as_new_device(folders: &Folders) -> Result<Connection, Outcome> {
+    let failed = |why: String| Outcome::Failed(BridgeExit::Failed, why);
+    let host = host_public_key(&folders.data)
+        .map_err(|err| failed(err.to_string()))?
+        .ok_or_else(no_host)?;
+    let device = KeyPair::generate().map_err(|err| failed(err.to_string()))?;
+    client::connect(&local_endpoint(folders), &device, &host)
+        .await
+        .map_err(not_connected)
+}
+
+/// Has the host on `connection`, which speaks `protocol`, follow the run file
+/// this process holds, as the client `name`.
+pub(crate) async fn follow(
+    connection: &mut Connection,
+    protocol: ProtocolVersion,
+    name: &str,
+) -> Result<(), Outcome> {
+    greet(connection, protocol, name, ClientKind::Tui, &[]).await?;
+    request::<UpdateInstall>(connection, &()).await
 }
 
 /// What `ask` ends with, given this computer's folders, within
@@ -256,7 +267,9 @@ fn ask_host<T>(ask: impl AsyncFnOnce(&Folders) -> Result<T, Outcome>) -> Result<
 
 /// What `asked` ends with, or that the host did not answer, once
 /// [`HOST_ANSWER_DEADLINE`] has passed.
-async fn answered<T>(asked: impl Future<Output = Result<T, Outcome>>) -> Result<T, Outcome> {
+pub(crate) async fn answered<T>(
+    asked: impl Future<Output = Result<T, Outcome>>,
+) -> Result<T, Outcome> {
     tokio::time::timeout(HOST_ANSWER_DEADLINE, asked)
         .await
         .unwrap_or_else(|_| {
@@ -329,28 +342,31 @@ async fn as_client(folders: &Folders, client_folder: &Path) -> Result<Connection
 /// A connection to the host on this computer as the host itself, proving the
 /// key in its key file, which only its own user can read. The key is held in
 /// this process only, and never printed.
-async fn as_host(folders: &Folders) -> Result<Connection, Outcome> {
-    let no_host = || {
-        Outcome::Failed(
-            BridgeExit::Unreachable,
-            "no host is running on this computer.".to_owned(),
-        )
-    };
+pub(crate) async fn as_host(folders: &Folders) -> Result<Connection, Outcome> {
     let host = read_key_pair(&folders.data.join(HOST_KEY_FILE))
         .map_err(|err| Outcome::Failed(BridgeExit::Failed, err.to_string()))?
         .ok_or_else(no_host)?;
-    match client::connect(&local_endpoint(folders), &host, &host.public()).await {
-        Ok(connection) => Ok(connection),
-        Err(ClientError::Unreachable { .. }) => Err(no_host()),
-        Err(err) => Err(Outcome::Failed(
-            BridgeExit::of_connect(&err),
-            err.to_string(),
-        )),
+    client::connect(&local_endpoint(folders), &host, &host.public())
+        .await
+        .map_err(not_connected)
+}
+
+fn no_host() -> Outcome {
+    Outcome::Failed(
+        BridgeExit::Unreachable,
+        "no host is running on this computer.".to_owned(),
+    )
+}
+
+fn not_connected(err: ClientError) -> Outcome {
+    match err {
+        ClientError::Unreachable { .. } => no_host(),
+        err => Outcome::Failed(BridgeExit::of_connect(&err), err.to_string()),
     }
 }
 
 async fn count_running(connection: &mut Connection) -> Result<usize, Outcome> {
-    welcomed(connection).await?;
+    welcomed(connection, PROTOCOL_VERSION).await?;
     let sessions = request::<SessionList>(connection, &()).await?;
     Ok(sessions
         .iter()
@@ -362,13 +378,13 @@ async fn count_running(connection: &mut Connection) -> Result<usize, Outcome> {
 /// before it answers has taken the request too: it answers, then closes
 /// every connection.
 async fn stop_for_update(connection: &mut Connection) -> Result<Outcome, Outcome> {
-    welcomed(connection).await?;
+    welcomed(connection, PROTOCOL_VERSION).await?;
     stop_host(connection, HostStopReason::Update).await
 }
 
 /// Asks the host, welcomed already, to stop for `reason`. A host that closes
 /// the connection before it answers has taken the request too.
-async fn stop_host(
+pub(crate) async fn stop_host(
     connection: &mut Connection,
     reason: HostStopReason,
 ) -> Result<Outcome, Outcome> {
@@ -428,17 +444,42 @@ pub fn stop_for_uninstall() -> UninstallHostStop {
     }
 }
 
-async fn welcomed(connection: &mut Connection) -> Result<(), Outcome> {
+pub(crate) async fn welcomed(
+    connection: &mut Connection,
+    protocol: ProtocolVersion,
+) -> Result<(), Outcome> {
+    greet(
+        connection,
+        protocol,
+        "Floti installer",
+        ClientKind::Desktop,
+        &[],
+    )
+    .await
+}
+
+/// Says hello as `name` in `protocol`, which is the host's own where that may
+/// be older than this floti's, and is welcomed.
+pub(crate) async fn greet(
+    connection: &mut Connection,
+    protocol: ProtocolVersion,
+    name: &str,
+    kind: ClientKind,
+    capabilities: &[Capability],
+) -> Result<(), Outcome> {
     send(
         connection,
         &Message::Hello(Hello {
-            protocol: PROTOCOL_VERSION,
+            protocol,
             client: ClientInfo {
-                name: "Floti installer".to_owned(),
-                kind: ClientKind::Desktop,
+                name: name.to_owned(),
+                kind,
                 device_name: None,
             },
-            capabilities: Vec::new(),
+            capabilities: capabilities
+                .iter()
+                .map(|capability| capability.name().to_owned())
+                .collect(),
         }),
     )
     .await?;
@@ -453,7 +494,7 @@ async fn welcomed(connection: &mut Connection) -> Result<(), Outcome> {
 }
 
 /// The one request this connection makes, answered.
-async fn request<C: RequestChannel>(
+pub(crate) async fn request<C: RequestChannel>(
     connection: &mut Connection,
     request: &C::Request,
 ) -> Result<C::Response, Outcome> {
@@ -491,12 +532,12 @@ async fn request<C: RequestChannel>(
     }
 }
 
-async fn send(connection: &mut Connection, message: &Message) -> Result<(), Outcome> {
+pub(crate) async fn send(connection: &mut Connection, message: &Message) -> Result<(), Outcome> {
     connection.send(message).await.map_err(|err| ended_by(&err))
 }
 
 /// The host's next message; its closing the connection is a failure.
-async fn next(connection: &mut Connection) -> Result<Message, Outcome> {
+pub(crate) async fn next(connection: &mut Connection) -> Result<Message, Outcome> {
     match connection.next().await {
         Ok(Some(message)) => Ok(message),
         Ok(None) => Err(host_closed()),
@@ -518,7 +559,7 @@ fn host_closed() -> Outcome {
     )
 }
 
-fn kind_of(message: &Message) -> &'static str {
+pub(crate) fn kind_of(message: &Message) -> &'static str {
     match message {
         Message::Response(_) => "a response",
         Message::Error(_) => "an error",

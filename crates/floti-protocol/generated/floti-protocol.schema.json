@@ -19492,6 +19492,17 @@
     {
       "capability": null,
       "kind": "request",
+      "name": "update:appStays",
+      "request": {
+        "type": "null"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
       "name": "update:check",
       "request": {
         "type": "null"

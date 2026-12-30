@@ -116,6 +116,7 @@ pub mod plugins;
 pub mod push;
 pub mod qr;
 pub mod resources;
+pub mod restart;
 pub mod route;
 pub mod server;
 pub mod session;

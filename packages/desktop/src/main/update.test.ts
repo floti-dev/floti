@@ -21,7 +21,7 @@ const step = (line: string, waitingForApp: boolean): P.UpdateState => ({
   installing: { line, waitingForApp }
 })
 
-function follow(host: FakeConnection): { quits: () => number; logged: string[]; stop: () => void } {
+function follow(host: FakeConnection, unsaved: () => boolean = () => false): { quits: () => number; logged: string[]; stop: () => void } {
   let quits = 0
   const logged: string[] = []
   const stop = followHostUpdate(
@@ -29,6 +29,7 @@ function follow(host: FakeConnection): { quits: () => number; logged: string[]; 
     () => {
       quits += 1
     },
+    unsaved,
     (line) => logged.push(line)
   )
   return { quits: () => quits, logged, stop }
@@ -56,6 +57,22 @@ describe('quitting for an update this PC’s host runs', () => {
     const { quits } = follow(host)
     host.snapshot('update:state', step('Waiting for Floti to quit.', true))
     expect(quits()).toBe(1)
+  })
+
+  it('stays open while text is not saved, and says so to the host each time it is asked', () => {
+    let unsaved = true
+    const host = new FakeConnection().answer('update:appStays', () => null)
+    const { quits } = follow(host, () => unsaved)
+    host.snapshot('update:state', step('Waiting for Floti to quit.', true))
+    // Saved since: only another update or restart asks again.
+    unsaved = false
+    host.push('update:state', step('Floti has text that is not saved, so it stays open.', true))
+    expect(quits()).toBe(0)
+    expect(host.payloads('update:appStays')).toEqual([null])
+    host.push('update:state', IDLE)
+    host.push('update:state', step('Waiting for Floti to quit.', true))
+    expect(quits()).toBe(1)
+    expect(host.payloads('update:appStays')).toEqual([null])
   })
 
   it('never quits for a check, a failed update or a host that does not update', () => {

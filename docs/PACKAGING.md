@@ -142,10 +142,10 @@ its own:
 | `floti-<version>-linux-x64` | Linux on x64, statically linked: it needs no C library of the computer's own. |
 | `floti-<version>-linux-arm64` | Linux on arm64, statically linked. |
 | `floti-<version>-SHA256SUMS` | The SHA-256 of each of the five, in `sha256sum` format; `sha256sum --check` reads it. |
-| `floti-<version>-THIRD-PARTY-NOTICES.txt` | The license texts of the Rust crates the five link (see [Third-party notices](#third-party-notices)). |
+| `floti-<version>-THIRD-PARTY-NOTICES.txt` | The license texts of the Rust crates the five link, and of the glibc in the two for Linux (see [Third-party notices](#third-party-notices)). |
 
 `.github/workflows/floti.yml` builds them, each on its own native runner
-(`windows-latest`, `windows-11-arm`, `macos-latest`, `ubuntu-latest`,
+(`windows-latest`, `windows-11-arm`, `macos-latest`, `ubuntu-24.04`,
 `ubuntu-24.04-arm`): from `release.yml` on every push to `main`, on every pull
 request that touches the host, its build or the workflows, and by hand with
 `gh workflow run floti.yml --ref <branch>`. A Windows preview builds the two
@@ -1583,6 +1583,45 @@ it holds, and those sessions come back through the restore offer in
 their panels, as after any keeper that was lost. A client sees the connection end
 without a stop, keeps each terminal's screen dimmed, and reconnects.
 
+## floti restart
+
+`floti restart` (`crates/host/src/restart.rs`) restarts the host on this
+computer, and the desktop app where it is open, and ends no session: it is the
+handover above with nothing to download. It holds `floti update`'s lock and run
+file from its first look until the app is open again, so it refuses while an
+update runs and an update refuses while it does. In order:
+
+1. It asks the host what a restart means (`restartAsk`). Where the next host
+   cannot take the session keeper back, because it speaks another link version
+   or runs within the host, the command names the sessions and plain terminals
+   that would end and asks, with no as the default. What it could not read it
+   names as such, and asks. In a script or a session's shell there is nobody to
+   ask: it prints the names, changes nothing and exits 4. `--end-sessions` goes
+   on. Where the command's own terminal would end with them, it runs on apart
+   from it.
+2. An open desktop app of this user's quits as it does for an update, whichever
+   floti its host runs. One with text that is not saved, one that does not quit
+   within a minute, and one whose host cannot ask it stay open and reconnect.
+3. It looks again. Where something would end that the user did not agree to, it
+   opens the app again, names it and exits 4 with nothing restarted.
+4. The host relaunches on the floti at the path it was started from, so a newer
+   one put there since is what runs then.
+5. Once the new host answers, the app that quit is opened again. It is opened
+   also when no host came back, which is an error (exit 1).
+
+With no host running it starts one and opens no app: as `floti connect` does,
+or else through the LaunchAgent or the user unit `floti setup` registered, or
+else detached from the login. A host that crashed leaves its keeper running, so
+it looks for that one first and asks about it the same way.
+
+What it starts, and what `floti update` starts, gets none of the variables that
+mark a session's shell (`session/env.rs`, `leave_session`).
+
+It reaches the host its environment names. In a session it refuses where the
+session's launch folder is not in that host's data folder. An agent restarts
+Floti by the command or by `desktop_restart`
+([AGENT-TOOLS.md](AGENT-TOOLS.md)), and the next window says which session did.
+
 ## floti uninstall
 
 `floti uninstall` (`crates/host/src/uninstall.rs`) takes off the computer
@@ -1752,17 +1791,20 @@ release from this PC's host, over the window's own connection
 - **Update** is `update:install`: the host starts `floti update
   --from-desktop` apart from itself, so it outlives the host and the app and
   holds nothing of the host's open. Every update keeps the run file
-  `update-run.json` in the data folder while it runs: made with
-  `create_new`, it is the lock that makes a second update (a terminal's, the
-  background check, another Update) refuse, and it holds the update's
-  process and its last line, marked while it waits for the app. When the
+  `update-run.json` in the data folder while it runs, with the update's
+  process and its last line, marked while it waits for the app. A second update
+  (a terminal's, the background check, another Update) refuses while
+  `update.lock` beside it is locked, which the OS lets go of with the process,
+  or while the run file names a process that may be alive. When the
   update ends it writes how in `update-ended.json` and removes the run file.
   The host follows the two every second and tells each step on
   `update:state`, and a host that starts while an update runs (relaunched,
   or after a crash) follows it too, so an Update pressed meanwhile starts
   nothing and Check now rests. When the run file says the update waits for
   the app, Floti's main process quits, asking nothing and keeping every
-  session on every host running (`followHostUpdate`, `quitKeeping`). The
+  session on every host running (`followHostUpdate`, `quitKeeping`). With text
+  in it that is not saved it stays open and says so to the host
+  (`update:appStays`), and the update says to save it and quit. The
   update asks the host to relaunch only once the app is replaced, then runs
   `floti install-self` from the new app's floti (its setup waits for the
   host to welcome it, which a host still on the old floti would refuse when
@@ -1961,7 +2003,7 @@ plain text, each distinct text once after the list of packages it covers.
 
 | Where | What it holds |
 |---|---|
-| `floti-<version>-THIRD-PARTY-NOTICES.txt`, a release file | Every Rust crate floti links for a target the release carries floti for: `floti-host`'s normal dependencies, as `cargo metadata --filter-platform` resolves them for each target; and the word list `crates/speech-text` holds, with SCOWL's copyright file (`third-party/scowl.txt`), and the speech model floti downloads when Speech dictation is turned on, with NVIDIA's credit (`third-party/parakeet.txt`), and the libraries in the speech engine it downloads then too (`third-party/sherpa-onnx-<version>.txt`). Written by `floti.yml` after the SHA-256 list, so `sums` still sees the five builds alone, and signed like every release file. |
+| `floti-<version>-THIRD-PARTY-NOTICES.txt`, a release file | Every Rust crate floti links for a target the release carries floti for: `floti-host`'s normal dependencies, as `cargo metadata --filter-platform` resolves them for each target; and the glibc in the programs for Linux (`third-party/glibc-<version>.txt`); and the word list `crates/speech-text` holds, with SCOWL's copyright file (`third-party/scowl.txt`), and the speech model floti downloads when Speech dictation is turned on, with NVIDIA's credit (`third-party/parakeet.txt`), and the libraries in the speech engine it downloads then too (`third-party/sherpa-onnx-<version>.txt`). Written by `floti.yml` after the SHA-256 list, so `sums` still sees the five builds alone, and signed like every release file. |
 | `floti-speech-engine-<version>-THIRD-PARTY-NOTICES.txt`, in the speech engine's own release | Every Rust crate that program links, and the libraries of sherpa-onnx, and for Linux GCC's C++ library and libgcc (`third-party/gcc-runtime.txt`). Written by `speech-engine.yml`. |
 | `THIRD-PARTY-NOTICES.txt` in the desktop app's resources | Every npm package the app carries or bundles (the production dependencies of `packages/desktop`, through the workspace packages it bundles), then floti's notices whole, since the app carries floti. `stage-floti.mjs` writes it for every build; a release build must be handed the release's floti notices (`FLOTI_NOTICES`), and each desktop job checks the packaged copy holds them (`third-party-notices.mjs check`). |
 | `LICENSE.electron.txt`, `LICENSES.chromium.html` | Electron's license and Chromium's. On Windows and Linux electron-builder leaves them beside the app; on macOS it deletes them, so `scripts/after-extract.mjs` copies them into the bundle's `Contents/Resources` first. |
@@ -1995,6 +2037,36 @@ A package that ships none gets, in order:
 A package none of these covers fails the command, naming it, before it
 reaches a release: `floti.yml` runs on every push to `main` and every pull
 request that touches the crates, and by hand on a branch.
+
+### Another glibc in floti for Linux
+
+floti for Linux holds glibc, which is under the LGPL: whoever has the program
+may put another version of the library in it. `third-party/glibc-<version>.txt`
+has its license files, written by hand from glibc's tag. `GLIBC_VERSION` in
+`third-party-notices.mjs` names the version, and `floti.yml` refuses to build
+on a runner with another, so a newer Ubuntu there is the change that brings
+the new file.
+
+To build a release again with another glibc, take the source at its tag. The
+compiler links the glibc of the system it runs on, so on a distribution that
+has the one you want, with git, rustup and a C compiler:
+
+```sh
+git clone --depth 1 --branch v<version> https://github.com/floti-dev/floti
+cd floti
+RUSTFLAGS="-C target-feature=+crt-static" \
+  cargo build --release --locked -p floti-host --bin floti --target x86_64-unknown-linux-gnu
+```
+
+On arm64 the target is `aarch64-unknown-linux-gnu`. For a glibc you built
+yourself, installed in `/opt/glibc`, add its folder to the flags:
+
+```sh
+RUSTFLAGS="-C target-feature=+crt-static -C link-arg=-B/opt/glibc/lib"
+```
+
+The program is `target/<target>/release/floti`. Put it in place of the
+installed one.
 
 ## License
 

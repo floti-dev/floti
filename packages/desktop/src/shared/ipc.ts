@@ -2288,6 +2288,11 @@ export type ResolvedTheme = 'light' | 'dark'
 export interface IpcSends {
   /** The renderer has mounted and can receive events. */
   'renderer:ready': void
+  /**
+   * Whether the window holds text that is not saved, each time that changes. Main does not quit for `floti update` or
+   * `floti restart` while it does (`main/update.ts`).
+   */
+  'window:unsaved': boolean
 
   /** Terminal surface. High frequency, so one-way by design - a promise per
    * keystroke would put an IPC round trip in the echo path Spike C measured. */
@@ -2932,6 +2937,7 @@ export const REQUEST_CHANNELS = Object.keys({
 
 export const SEND_CHANNELS = Object.keys({
   'renderer:ready': true,
+  'window:unsaved': true,
   'pty:input': true,
   'pty:resize': true,
   'term:created': true,

@@ -165,8 +165,9 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   `crates/host/src/keeper`), so a host that crashes takes no session with it.
   Floti never stops the host on its own, except to restart an older local
   host onto a floti that speaks its protocol, whose keeper carries the
-  sessions over. What quitting, stopping and reconnecting end is in
-  [ARCHITECTURE.md](docs/ARCHITECTURE.md).
+  sessions over. `floti restart` does the same when asked, and names what
+  would end before it ends anything. What quitting, stopping and reconnecting
+  end is in [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - Nothing Floti runs in the background shows a window. On Windows nothing
   starts the host at sign-in; every host start goes through
   `process_tree::start_detached` (no console), and every console program the
@@ -330,7 +331,8 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   and add and remove plugins and profiles. It acts through what the user's own
   click calls, and a toast names it and undoes it (`agent_did`), shown by the
   next window where none is open. No stop key is pressed into a permission
-  prompt, and no agent answers one, stops the host, disconnects a device, adds
+  prompt, and no agent answers one, stops the host (it may restart it, with
+  `floti restart` or `desktop_restart`), disconnects a device, adds
   or removes a phone or clears the browser's cookies.
 - A session an agent starts or resumes for the user (`agents_start` with
   `standalone`, `sessions_resume`) is the user's: no parent, reached only by

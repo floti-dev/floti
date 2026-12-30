@@ -1,6 +1,7 @@
 //! Protocol 4.46 has the host clean up what was said: a setting, and a note
 //! beside how a part of voice typing stands. A client may also send its sound
-//! at a quarter of its size.
+//! at a quarter of its size, and the desktop app can say that it stays open when
+//! an update or a restart asks it to quit.
 
 use floti_protocol::channels::speech::{
     SoundEncoding, SoundForm, SpeechPart, SpeechStanding, SpeechStartRequest,
@@ -15,7 +16,7 @@ const V4_45: ProtocolVersion = ProtocolVersion::new(4, 45);
 const V4_46: ProtocolVersion = ProtocolVersion::new(4, 46);
 
 #[test]
-fn protocol_4_46_changes_the_settings_how_a_part_stands_and_how_a_sound_is_written() {
+fn protocol_4_46_changes_the_settings_and_the_speech_and_adds_the_app_that_stays() {
     assert!(PROTOCOL_VERSION >= V4_46);
     assert_eq!(negotiate(V4_46, V4_45), Ok(V4_45));
     let records = records(&records_dir()).unwrap();
@@ -24,11 +25,18 @@ fn protocol_4_46_changes_the_settings_how_a_part_stands_and_how_a_sound_is_writt
         .position(|(version, _)| *version == V4_46)
         .expect("4.46 has a record");
     let differences = differences(&records[at - 1].1, &records[at].1).unwrap();
-    assert!(differences.iter().all(|each| each.change != Change::Added));
-    let mut names: Vec<_> = differences.iter().map(|each| each.name.as_str()).collect();
-    names.sort_unstable();
+    let named = |added: bool| {
+        let mut names: Vec<_> = differences
+            .iter()
+            .filter(|each| (each.change == Change::Added) == added)
+            .map(|each| each.name.as_str())
+            .collect();
+        names.sort_unstable();
+        names
+    };
+    assert_eq!(named(true), ["update:appStays"]);
     assert_eq!(
-        names,
+        named(false),
         [
             "HostSettings",
             "HostSettingsPatch",
