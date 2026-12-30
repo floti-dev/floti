@@ -122,6 +122,8 @@ export class Talking<P extends TalkPlace = TalkPlace> {
   readonly heard = new Cell<TalkHeard>(NOTHING_HEARD)
   readonly #places = new Map<string, P>()
   readonly #changed = new Set<() => void>()
+  /** What went wrong at a place that could not be seen, until it can. */
+  readonly #unseen = new Map<string, TalkSays>()
   readonly #deps: TalkingDeps
   #run: Run<P> | null = null
 
@@ -160,6 +162,7 @@ export class Talking<P extends TalkPlace = TalkPlace> {
   add(key: string, place: P): () => void {
     this.#places.set(key, place)
     this.#tell()
+    this.#sayUnseen(key)
     return () => {
       if (this.#places.get(key) !== place) return
       this.#places.delete(key)
@@ -305,6 +308,15 @@ export class Talking<P extends TalkPlace = TalkPlace> {
   #say(place: string | null, says: TalkSays): void {
     if (place !== null && this.#places.has(place)) this.#set({ place, doing: 'rest', says })
     else if (says.what === 'lost') this.#deps.lost(says.words)
+    else if (place !== null) this.#unseen.set(place, says)
+  }
+
+  /** Says what went wrong at `place` while it could not be seen, unless something else stands there by now. */
+  #sayUnseen(place: string): void {
+    const says = this.#unseen.get(place)
+    if (says === undefined || this.#run !== null || this.now.get().says !== null) return
+    this.#unseen.delete(place)
+    this.#set({ place, doing: 'rest', says })
   }
 
   /** What a press does where nothing can listen yet. */
@@ -337,6 +349,7 @@ export class Talking<P extends TalkPlace = TalkPlace> {
       stopShow: () => undefined
     }
     this.#run = run
+    this.#unseen.delete(place)
     this.heard.set(NOTHING_HEARD)
     if (by === 'button') this.#show(run)
     else {

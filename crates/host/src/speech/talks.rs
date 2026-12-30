@@ -35,6 +35,10 @@ pub const IDLE: Duration = Duration::from_secs(5 * 60);
 /// The bytes a second of [`Form::SPEECH`] takes.
 const BYTES_A_SECOND: usize = 2 * 16_000;
 
+/// Sound that waits for the engine is kept in pieces of this size where it
+/// came in smaller ones, each of which would cost more to keep than it holds.
+const HELD_PIECE: usize = BYTES_A_SECOND / 2;
+
 /// The most bytes of sound in one text.
 const SOUND_MAX: usize = SPEECH_SECONDS_MAX as usize * BYTES_A_SECOND;
 
@@ -366,7 +370,11 @@ impl Work {
             return Err(TOO_LONG.to_owned());
         }
         talk.bytes += sound.len();
-        talk.held.push_back(sound);
+        match talk.held.back_mut() {
+            _ if sound.is_empty() => {}
+            Some(last) if last.len() + sound.len() <= HELD_PIECE => last.extend(sound),
+            _ => talk.held.push_back(sound),
+        }
         Ok(())
     }
 

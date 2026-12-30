@@ -19,9 +19,15 @@ private const val BYTES_A_SECOND = 2 * RATE
 /** A tenth of a second. */
 private const val PIECE = BYTES_A_SECOND / 10
 
-/** The microphone while it is open. Its sound is in memory, until it is taken. */
+/** Five seconds. With as much untaken, whoever took it is gone. */
+private const val MOST_PIECES = 50
+
+/**
+ * The microphone while it is open. Its sound is in memory, until it is taken.
+ * It closes by itself once nobody takes it any more.
+ */
 internal class Listening(context: Context) {
-  private val pieces = Channel<ByteArray>(Channel.UNLIMITED)
+  private val pieces = Channel<ByteArray>(MOST_PIECES)
   private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
   /**
@@ -39,18 +45,32 @@ internal class Listening(context: Context) {
     .build()
   private val recorder = open()
 
-  @Volatile private var isOver = false
+  /** Only under the recorder's lock, as are its start, stop and release. */
+  private var isOver = false
 
   init {
     // It is refused during a call.
     val isGiven = audio.requestAudioFocus(quiet) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-    if (isGiven) runCatching { recorder.startRecording() }
-    if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-      recorder.release()
-      audio.abandonAudioFocusRequest(quiet)
+    if (!isGiven || !start()) {
+      release()
       throw NotOpened()
     }
     thread(name = "floti-microphone") { hear() }
+  }
+
+  /** Whether it listens now. The sound may have been taken away before it began. */
+  private fun start(): Boolean = synchronized(recorder) {
+    if (!isOver) runCatching { recorder.startRecording() }
+    recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING
+  }
+
+  private fun release() {
+    synchronized(recorder) {
+      isOver = true
+      recorder.release()
+    }
+    audio.abandonAudioFocusRequest(quiet)
+    pieces.close()
   }
 
   /** The next piece, or null once it is over and all was taken. */
@@ -73,20 +93,19 @@ internal class Listening(context: Context) {
   private fun hear() {
     val piece = ByteArray(PIECE)
     var filled = 0
-    while (true) {
+    var isTaken = true
+    while (isTaken) {
       val read = recorder.read(piece, filled, PIECE - filled)
       if (read > 0) filled += read
       if (filled == PIECE || (read <= 0 && filled > 0)) {
-        pieces.trySend(piece.copyOf(filled))
+        isTaken = pieces.trySend(piece.copyOf(filled)).isSuccess
         filled = 0
       }
       // It was stopped, by the app or by the system.
       if (read <= 0) break
     }
     close()
-    synchronized(recorder) { recorder.release() }
-    audio.abandonAudioFocusRequest(quiet)
-    pieces.close()
+    release()
   }
 
   // The app asks for it before it opens this, and one that is refused is not initialized.

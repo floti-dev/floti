@@ -3,7 +3,8 @@ import { requireNativeModule } from 'expo'
 /**
  * The microphone. One listening is open at a time. It ends by itself, and at
  * once, as the app goes behind, the phone is locked, a call comes in, or the
- * system takes the microphone. The sound is in memory only.
+ * system takes the microphone, and once five seconds of sound were not taken.
+ * The sound is in memory only.
  */
 export interface NativeMicrophone {
   /** Opens it, once the user has allowed it. Answers the listening's number. */

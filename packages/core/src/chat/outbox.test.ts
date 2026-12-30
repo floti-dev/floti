@@ -97,6 +97,26 @@ describe('words said into the box', () => {
     expect(outbox.view.get().draft).toBe('Load them now')
   })
 
+  it('are changed by the user at once, as any other text', () => {
+    for (const [before, words, changed] of [
+      ['', 'Hello.', 'Hello'],
+      ['', 'Hello.', 'Hello!'],
+      ['Say', 'hello there.', 'Say hello there'],
+      ['Say', 'hello there.', 'Say hello ']
+    ] as const) {
+      const { outbox } = open()
+      outbox.write(before)
+      outbox.say(words)
+      outbox.write(changed)
+      expect(outbox.view.get().draft).toBe(changed)
+    }
+    // One key pressed in the empty box as they came.
+    const { outbox } = open()
+    outbox.say('Hello.')
+    outbox.write('H')
+    expect(outbox.view.get().draft).toBe('Hello.H')
+  })
+
   it('are swapped for the text as it was said, and back, until the box is changed or sent', () => {
     const { outbox } = open()
     outbox.write('Now ')

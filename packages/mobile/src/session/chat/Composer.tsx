@@ -30,8 +30,8 @@ import { type Strip, StripOver } from '../Strip'
 import { Answering, stateOf } from '../../../../core/src/chat/answering'
 import { type Command, commandIn, commandTyped, matching, readCommands } from '../../../../core/src/chat/commands'
 import type { Outbox } from '../../../../core/src/chat/outbox'
-import type { DraftPlace } from '../../../../core/src/chat/spoken'
 import { type Stretch, USE_OTHER } from '../../../../core/src/speech/improved'
+import { Cursor } from './cursor'
 import { PromptCard } from './PromptCard'
 import { piecesOf } from './marked'
 import { Returns } from './returns'
@@ -96,13 +96,12 @@ export function Composer({ host, sessionId, session, name, agent, outbox, takesP
     if (!Keyboard.isVisible()) input.current?.blur()
     input.current?.focus()
   }
-  /** Where the cursor is, or was last, in the box. */
-  const cursor = useRef<DraftPlace | null>(null)
+  const [cursor] = useState(() => new Cursor())
   const talk = useTalk({
     host,
     box: `${sessionId} ${onClose ? 'terminal' : 'chat'}`,
     outbox,
-    cursor: () => cursor.current,
+    cursor,
     showing,
     onOffer: () => {
       Keyboard.dismiss()
@@ -114,11 +113,11 @@ export function Composer({ host, sessionId, session, name, agent, outbox, takesP
   useLayoutEffect(() => {
     const caret = returns.caret(outbox, showing)
     if (caret === null) return
-    cursor.current = { start: caret, end: caret }
+    cursor.moved(outbox, { start: caret, end: caret })
     // Whoever talked reads the words first, with the keyboard as it was.
     if (!back?.spoken) startTyping()
     input.current?.setSelection(caret, caret)
-  }, [returns, outbox, back, showing])
+  }, [returns, cursor, outbox, back, showing])
   const choose = (name: string) => {
     outbox.write(`/${name} `)
     startTyping()
@@ -214,11 +213,12 @@ export function Composer({ host, sessionId, session, name, agent, outbox, takesP
                 value={improved ? undefined : draft}
                 onChangeText={(text) => {
                   outbox.write(text)
+                  cursor.typed(outbox)
                   talk?.presses.away()
                 }}
                 onSelectionChange={({ nativeEvent }) => {
                   // Without the keyboard it is not the user who moves it: a text that is put in leaves it behind.
-                  if (input.current?.isFocused()) cursor.current = nativeEvent.selection
+                  if (input.current?.isFocused()) cursor.moved(outbox, nativeEvent.selection)
                 }}
                 onFocus={() => setWriting(true)}
                 onBlur={() => setWriting(false)}

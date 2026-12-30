@@ -17,28 +17,27 @@ public final class MicrophoneModule: Module {
 
     OnAppEntersForeground { self.listenings.setBehind(false) }
 
-    OnDestroy { self.listenings.closeAll() }
+    // Also as the JavaScript is loaded again.
+    OnDestroy { self.listenings.end() }
   }
 }
 
-/** Each until all it heard was taken. */
+/**
+ * The one that listens, by its number, until all it heard was taken. One that
+ * is still being opened as all is to stop is closed as soon as it is open.
+ */
 private final class Listenings: @unchecked Sendable {
   private let lock = NSLock()
-  private var all: [Int: Listening] = [:]
+  private var listening: (number: Int, it: Listening)?
   private var last = 0
   private var isBehind = false
+  private var isEnded = false
 
   func open() throws -> Int {
-    closeAll()
-    let listening = try Listening()
-    lock.lock()
-    last += 1
-    all[last] = listening
-    let number = last
-    let isLate = isBehind
-    lock.unlock()
-    // The app went behind as it was opened.
-    if isLate { listening.close() }
+    let number = try begin()
+    // Not under the lock: whoever stops all does not wait for it.
+    let made = try Listening()
+    if !keep(made, as: number) { made.close() }
     return number
   }
 
@@ -54,27 +53,48 @@ private final class Listenings: @unchecked Sendable {
 
   func setBehind(_ behind: Bool) {
     lock.lock()
+    defer { lock.unlock() }
     isBehind = behind
-    lock.unlock()
-    if behind { closeAll() }
+    if behind { listening?.it.close() }
   }
 
-  func closeAll() {
+  /** Nobody is left to take what was heard. */
+  func end() {
     lock.lock()
-    let open = Array(all.values)
-    lock.unlock()
-    for each in open { each.close() }
+    defer { lock.unlock() }
+    isEnded = true
+    listening?.it.close()
+    listening = nil
+  }
+
+  private func begin() throws -> Int {
+    lock.lock()
+    defer { lock.unlock() }
+    if isEnded { throw NotOpened() }
+    listening?.it.close()
+    listening = nil
+    last += 1
+    return last
+  }
+
+  /** Whether it is still wanted. */
+  private func keep(_ made: Listening, as number: Int) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    if number != last || isEnded { return false }
+    listening = (number, made)
+    return !isBehind
   }
 
   private func find(_ number: Int) -> Listening? {
     lock.lock()
     defer { lock.unlock() }
-    return all[number]
+    return listening?.number == number ? listening?.it : nil
   }
 
   private func forget(_ number: Int) {
     lock.lock()
     defer { lock.unlock() }
-    all[number] = nil
+    if listening?.number == number { listening = nil }
   }
 }

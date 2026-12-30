@@ -312,6 +312,23 @@ describe('what is said', () => {
     expect(talking.isOn).toBe(false)
   })
 
+  it('says what went wrong once its place is seen again, until it is talked into', async () => {
+    const { talking, chat, does, place, remove } = world()
+    const terminal = place()
+    does.finish = () => Promise.reject(new Error('The connection was lost.'))
+    talking.toggle('chat')
+    remove()
+    await settle()
+    talking.add('terminal', terminal)
+    expect(talking.now.get().says).toBeNull()
+    const again = talking.add('chat', chat)
+    expect(talking.now.get()).toMatchObject({ place: 'chat', says: { what: 'trouble', text: 'The connection was lost.' } })
+    talking.away()
+    again()
+    talking.add('chat', chat)
+    expect(talking.now.get().says).toBeNull()
+  })
+
   it('is written down when the microphone is unplugged, and before it is more than the host takes', async () => {
     const { talking, chat, unplug, hear } = world()
     talking.toggle('chat')

@@ -26,8 +26,9 @@ function open(standing: Standing = { kind: 'ready' }) {
   talking.add('chat', { mark: () => null, say: (words) => (said.push(words), null), focus: () => {} })
   const ask = vi.fn(() => Promise.resolve(true))
   const onOffer = vi.fn()
-  const presses = new Presses({ speech: { state }, talking, box: 'chat', ask, onOffer })
-  return { presses, talking, ask, onOffer, said, doing: () => talking.now.get().doing }
+  const now = { connection: 1 }
+  const presses = new Presses({ speech: { state }, talking, box: 'chat', ask, connection: () => now.connection, onOffer })
+  return { presses, talking, ask, onOffer, said, now, doing: () => talking.now.get().doing }
 }
 
 it('asks for the microphone at the first press that would listen, and then listens until the next', async () => {
@@ -60,6 +61,30 @@ it('listens to nothing where the user says no, and says so until that is changed
   expect(presses.refused.get()).toBe(false)
   presses.press()
   expect(doing()).toBe('listening')
+})
+
+it('does not listen once a yes comes too late', async () => {
+  for (const goesOn of [
+    ({ presses }) => presses.press(),
+    ({ presses }) => presses.toggle(),
+    ({ presses }) => presses.away(),
+    ({ presses }) => presses.leave(),
+    ({ now }) => (now.connection = 2)
+  ] satisfies ((world: ReturnType<typeof open>) => unknown)[]) {
+    const world = open()
+    const { presses, ask, doing } = world
+    presses.press()
+    presses.release()
+    goesOn(world)
+    presses.release()
+    await settle()
+    expect(ask).toHaveBeenCalledOnce()
+    expect(doing()).toBe('rest')
+    // The next press need not ask.
+    presses.press()
+    expect(doing()).toBe('listening')
+    expect(ask).toHaveBeenCalledOnce()
+  }
 })
 
 it('offers dictation where it is off, and asks for no microphone', () => {

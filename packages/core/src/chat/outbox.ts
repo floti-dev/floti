@@ -288,8 +288,8 @@ export class Outbox implements ChannelListener<'session:messages'> {
     const [head, tail] = [before.slice(0, place.end), before.slice(place.end)]
     const typed = draft.slice(head.length, draft.length - tail.length)
     if (typed.trim() === '' || draft.length <= before.length || !draft.startsWith(head) || !draft.endsWith(tail)) return draft
-    // It has them already.
-    if (typed.trim().startsWith(words.trim())) return draft
+    // It has them already, whole or as the user changed them since.
+    if (startsAs(typed.trimStart(), words.trim())) return draft
     const { draft: whole, caret } = withWords(before, place, words)
     return `${whole.slice(0, caret)}${typed}${whole.slice(caret)}`
   }
@@ -766,6 +766,12 @@ export class Outbox implements ChannelListener<'session:messages'> {
       improved: this.#improved && { shows: this.#improved.shows, marks: this.#improved.drafts[this.#improved.shows].marks }
     })
   }
+}
+
+/** Whether `typed` begins as `words` do. One letter in common may be the first of something else. */
+function startsAs(typed: string, words: string): boolean {
+  const enough = Math.min(2, Math.max(1, words.length - 1))
+  return typed.slice(0, enough) === words.slice(0, enough)
 }
 
 const FULL = `A message can have ${MOST_PICTURES} pictures at most.`

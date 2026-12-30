@@ -692,9 +692,11 @@ and the sound goes to the host of the session on show, as IMA ADPCM.
 - `modules/microphone` opens the microphone, in Kotlin (`AudioRecord`) and Swift
   (`AVAudioEngine`), and closes it by itself, on the system's word and with no
   JavaScript, as the app goes behind, the phone is locked or a call comes in.
-  What was said until then is written down.
+  What was said until then is written down. It closes too as the JavaScript is
+  loaded again, and once five seconds of sound were not taken.
 - The first press that would listen asks for the phone's microphone
-  (`presses.ts`), and nothing before it does.
+  (`presses.ts`), and nothing before it does. A yes that comes once the user has
+  gone on to something else begins nothing.
 - The host holds a recording for its connection alone. While that is only silent
   the pieces wait in the phone's memory; once there is another, what was said is
   lost, and the box says so.

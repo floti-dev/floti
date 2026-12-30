@@ -213,11 +213,10 @@ async fn an_engine_that_reads_nothing_is_given_no_more_and_then_ended() {
         talks.sound(ME, id, vec![sound]).await.unwrap();
     }
     assert_eq!(engine.heard.len(), QUEUE, "the rest waits in the text");
-    // It reads on, and gets the rest in its order.
+    // It reads on, and gets the rest in its order, which is one piece by now.
     assert_eq!(engine.hears().await, ToEngine::Begin(Form::SPEECH));
-    for sound in 1..=5 {
-        assert_eq!(engine.hears().await, ToEngine::Sound(vec![sound]));
-    }
+    assert_eq!(engine.hears().await, ToEngine::Sound(vec![1]));
+    assert_eq!(engine.hears().await, ToEngine::Sound(vec![2, 3, 4, 5]));
 
     // Texts thrown away leave nothing behind for one that does not read.
     for _ in 0..10 {
@@ -316,6 +315,10 @@ async fn sound_that_comes_smaller_is_given_to_the_engine_as_samples() {
     assert_eq!(engine.hears().await, ToEngine::Sound(vec![0, 1, 0, 1]));
     let refused = talks.sound(ME, id, vec![0, 1]).await;
     assert_eq!(refused.unwrap_err(), NOT_READ);
+    // One with no samples in it is nothing to the engine.
+    talks.sound(ME, id, vec![0, 1, 0, 0]).await.unwrap();
+    talks.sound(ME, id, vec![0, 2, 0, 0, 0]).await.unwrap();
+    assert_eq!(engine.hears().await, ToEngine::Sound(vec![0, 2, 0, 2]));
     // What counts is how large it is for the engine.
     let too_big = vec![0; SPEECH_PIECE_MAX / 4 + 5];
     let refused = talks.sound(ME, id, too_big).await;

@@ -11,11 +11,26 @@ private let rate = 16_000.0
 /** A tenth of a second of 16-bit samples. */
 private let piece = 3_200
 
-/** The microphone while it is open. Its sound is in memory, until it is taken. */
+/** Five seconds. With as much untaken, whoever took it is gone. */
+private let mostPieces = 50
+
+/**
+ * All are started and stopped in one order, as they share the phone's audio
+ * session: what one lets go of late would be another's.
+ */
+private let order = DispatchQueue(label: "dev.floti.microphone")
+
+/**
+ * The microphone while it is open. Its sound is in memory, until it is taken.
+ * It closes by itself once nobody takes it any more.
+ */
 final class Listening: @unchecked Sendable {
   private let engine = AVAudioEngine()
   private let lock = NSLock()
+
+  // These only in `order`.
   private var watching: [NSObjectProtocol] = []
+  private var isStopped = false
 
   // Each of these only under the lock.
   private var pieces: [Data] = []
@@ -24,7 +39,13 @@ final class Listening: @unchecked Sendable {
   private var asker: CheckedContinuation<Data?, Never>?
 
   init() throws {
+    try order.sync { try start() }
+  }
+
+  private func start() throws {
     let session = AVAudioSession.sharedInstance()
+    // First, so that nothing that takes the microphone meanwhile is missed.
+    watchForOthers()
     do {
       // What else plays is quiet meanwhile. During a call it is refused.
       try session.setCategory(.record, mode: .default)
@@ -41,11 +62,18 @@ final class Listening: @unchecked Sendable {
       }
       engine.prepare()
       try engine.start()
+      watchForChange()
+      if isClosed { throw NotOpened() }
     } catch {
       stop()
       throw NotOpened()
     }
-    watch()
+  }
+
+  private var isClosed: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return isOver
   }
 
   /** The next piece, or nil once it is over and all was taken. */
@@ -77,11 +105,14 @@ final class Listening: @unchecked Sendable {
     let next = asked == nil || pieces.isEmpty ? nil : pieces.removeFirst()
     lock.unlock()
     asked?.resume(returning: next)
-    stop()
+    // One that is still being started is stopped after that.
+    order.async { self.stop() }
   }
 
-  /** Not under the lock: it waits for the last of the sound to be heard. */
+  /** In `order` and not under the lock: it waits for the last of the sound to be heard. */
   private func stop() {
+    if isStopped { return }
+    isStopped = true
     engine.inputNode.removeTap(onBus: 0)
     engine.stop()
     for each in watching { NotificationCenter.default.removeObserver(each) }
@@ -89,21 +120,28 @@ final class Listening: @unchecked Sendable {
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
   }
 
-  /** A call, Siri or an alarm takes the microphone, and so does what was plugged in or out. */
-  private func watch() {
+  /** A call, Siri or an alarm takes the microphone. */
+  private func watchForOthers() {
     let center = NotificationCenter.default
     watching = [
       center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] told in
         let kind = told.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
         if kind == AVAudioSession.InterruptionType.began.rawValue { self?.close() }
       },
-      center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
-        self?.close()
-      },
       center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
         self?.close()
       }
     ]
+  }
+
+  /** What is plugged in or out takes it too. Starting may be such a change itself, so this is watched once it runs. */
+  private func watchForChange() {
+    let center = NotificationCenter.default
+    watching.append(
+      center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+        self?.close()
+      }
+    )
   }
 
   private func hear(_ heard: AVAudioPCMBuffer, _ converter: AVAudioConverter) {
@@ -133,7 +171,9 @@ final class Listening: @unchecked Sendable {
       filling = Data(filling.dropFirst(piece))
     }
     guard let asked = asker, !pieces.isEmpty else {
+      let isLeft = pieces.count >= mostPieces
       lock.unlock()
+      if isLeft { close() }
       return
     }
     asker = nil

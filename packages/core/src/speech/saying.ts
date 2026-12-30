@@ -41,12 +41,13 @@ export function sayTo(on: Promise<AskSpeech>, { encoding, write }: SoundWriter):
   started.catch(() => undefined)
   let waiting: Int16Array[] = []
   let going: Promise<void> | null = null
+  let isCancelled = false
   const send = async (): Promise<void> => {
     const [ask, { id }] = await Promise.all([on, started])
     while (waiting.length > 0) {
       const next = joined(waiting)
       waiting = []
-      for (let from = 0; from < next.length; from += MOST_AT_ONCE) {
+      for (let from = 0; from < next.length && !isCancelled; from += MOST_AT_ONCE) {
         await ask('speech:sound', { id, sound: write(next.subarray(from, from + MOST_AT_ONCE)) })
       }
     }
@@ -54,6 +55,7 @@ export function sayTo(on: Promise<AskSpeech>, { encoding, write }: SoundWriter):
   }
   return {
     sound(piece) {
+      if (isCancelled) return Promise.resolve()
       waiting.push(piece)
       // One that failed stays failed: what comes after it has a hole before it.
       return (going ??= send())
@@ -63,6 +65,7 @@ export function sayTo(on: Promise<AskSpeech>, { encoding, write }: SoundWriter):
       return ask('speech:finish', { id })
     },
     cancel() {
+      isCancelled = true
       waiting = []
       // One that is over already is thrown away as well.
       void Promise.all([on, started]).then(([ask, { id }]) => ask('speech:cancel', { id })).catch(() => undefined)

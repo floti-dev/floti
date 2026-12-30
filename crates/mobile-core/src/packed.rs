@@ -6,24 +6,40 @@
 //! `null` there. So nothing in a payload can be taken for one, whoever wrote
 //! it.
 
+use std::fmt;
+
 use floti_protocol::Payload;
 use floti_protocol::channel::to_payload;
 
-/// A payload the app sends or is given.
-#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+/// A payload the app sends or is given. It may hold what the user said or
+/// wrote, so its `Debug` tells only how much there is.
+#[derive(Clone, Default, PartialEq, Eq, uniffi::Record)]
 pub struct Packed {
     pub json: String,
     /// Its byte strings. Most payloads have none.
     pub bytes: Vec<BytesAt>,
 }
 
-/// One byte string of a payload.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+/// One byte string of a payload, whose `Debug` does not show it.
+#[derive(Clone, PartialEq, Eq, uniffi::Record)]
 pub struct BytesAt {
     /// The way to it from the top: an object's key or an array's index at
     /// each step.
     pub path: Vec<String>,
     pub bytes: Vec<u8>,
+}
+
+impl fmt::Debug for Packed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { json, bytes } = self;
+        write!(f, "Packed({} of JSON, {bytes:?})", json.len())
+    }
+}
+
+impl fmt::Debug for BytesAt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "BytesAt({})", self.bytes.len())
+    }
 }
 
 impl Packed {
@@ -135,6 +151,15 @@ mod tests {
             }
         );
         assert_eq!(packed.into_payload(), Ok(payload));
+    }
+
+    #[test]
+    fn what_a_payload_holds_is_not_in_its_debug() {
+        let packed = Packed {
+            json: r#"{"text":"load them"}"#.to_owned(),
+            bytes: vec![bytes_at(&["my sound"], &[211, 212])],
+        };
+        assert_eq!(format!("{packed:?}"), "Packed(20 of JSON, [BytesAt(2)])");
     }
 
     #[test]

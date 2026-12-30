@@ -2,11 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AppState } from 'react-native'
 import type { Store } from '../../../core/src/chat/host'
 import type { Outbox } from '../../../core/src/chat/outbox'
-import type { DraftPlace } from '../../../core/src/chat/spoken'
 import { type TalkHeard, Talking } from '../../../core/src/speech/talking'
 import { useStore } from '../hosts'
 import { askForMicrophone, mayUseMicrophone, openPhoneMicrophone } from '../native/microphone'
 import type { HostRuntime } from '../runtime/types'
+import type { Cursor } from '../session/chat/cursor'
 import { clock } from '../session/clock'
 import { Presses } from './presses'
 import { PhoneSpeech } from './speech'
@@ -59,8 +59,7 @@ interface TalkInto {
   /** Which box it is, among those of the host. It stays the same. */
   box: string
   outbox: Outbox
-  /** Where the cursor is in it, or null where it never was. */
-  cursor: () => DraftPlace | null
+  cursor: Cursor
   /** Whether the user is looking at it. */
   showing: boolean
   /** Dictation is off there, and the user pressed the microphone. */
@@ -79,25 +78,32 @@ export function useTalk({ host, box, outbox, cursor, showing, onOffer }: TalkInt
   const standing = state?.speech.standing.kind ?? 'unavailable'
   const isOffered = standing !== 'unavailable'
 
-  const latest = useRef({ outbox, cursor, onOffer })
+  const latest = useRef({ onOffer })
   useLayoutEffect(() => {
-    latest.current = { outbox, cursor, onOffer }
+    latest.current = { onOffer }
   })
   useLayoutEffect(() => {
     if (!isOffered || !showing) return
     return talking.add(box, {
       mark: () => null,
+      // Into this session's, whichever is on show by then.
       say: (words, _mark, original) => {
-        const { outbox, cursor } = latest.current
-        outbox.say(words, cursor() ?? undefined, original)
+        outbox.say(words, cursor.in(outbox), original)
         return null
       },
       // The keyboard stays as it is: whoever talks may want the room.
       focus: () => {}
     })
-  }, [talking, box, isOffered, showing])
+  }, [talking, box, outbox, cursor, isOffered, showing])
 
-  const [presses] = useState(() => new Presses({ speech, talking, box, ask: askForMicrophone, onOffer: () => latest.current.onOffer() }))
+  const [presses] = useState(() => {
+    const connection = () => {
+      const now = host.state.get()
+      return now.state === 'online' ? now.welcome : null
+    }
+    return new Presses({ speech, talking, box, ask: askForMicrophone, connection, onOffer: () => latest.current.onOffer() })
+  })
+  useEffect(() => (showing ? presses.leave : undefined), [presses, showing])
   const isRefused = useStore(presses.refused)
   useEffect(() => {
     if (!isOffered) return
@@ -123,7 +129,10 @@ export function useTalk({ host, box, outbox, cursor, showing, onOffer }: TalkInt
     download: standing === 'downloading' ? (bytes === 0 ? 0 : here / bytes) : null,
     trouble,
     presses,
-    discard: () => talking.discard(),
+    discard: () => {
+      presses.leave()
+      talking.discard()
+    },
     turnOn: () => talking.turnOn()
   }
 }
