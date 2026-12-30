@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import type { WebContents } from 'electron'
 
 /**
@@ -28,7 +28,7 @@ vi.mock('electron', async () => ({
   }
 }))
 
-const { guardPluginFrames, installPluginPermissions, pluginNavigationAllowed, pluginOriginOf } = await import('./guards')
+const { guardPluginFrames, installPluginPermissions, isPageAt, pluginNavigationAllowed, pluginOriginOf } = await import('./guards')
 
 describe('pluginOriginOf', () => {
   it.each([
@@ -114,7 +114,7 @@ describe('the same plugin on two hosts', () => {
   })
 
   it('gives build-box’s plugin page the same one permission as This PC’s', () => {
-    installPluginPermissions()
+    installPluginPermissions({ isOwnPage: () => false, allowMicrophone: () => Promise.resolve(false) })
     const request = handlers.request!
     for (const origin of [ours, theirs]) {
       const answers: boolean[] = []
@@ -199,7 +199,9 @@ describe('guardPluginFrames', () => {
 })
 
 describe('installPluginPermissions', () => {
-  installPluginPermissions()
+  const page = 'http://localhost:5173/'
+  const allowMicrophone = vi.fn(() => Promise.resolve(true))
+  beforeAll(() => installPluginPermissions({ isOwnPage: (url) => isPageAt(page, url), allowMicrophone }))
 
   const request = (permission: string, requestingUrl: string): boolean => {
     let granted: boolean | null = null
@@ -230,6 +232,45 @@ describe('installPluginPermissions', () => {
     expect(
       handlers.check!(null, 'clipboard-sanitized-write', '', { requestingUrl: 'floti-plugin://sample/x.html', isMainFrame: false })
     ).toBe(true)
-    expect(handlers.check!(null, 'media', 'http://localhost:5173', { isMainFrame: true })).toBe(true)
+    expect(handlers.check!(null, 'notifications', 'http://localhost:5173', { isMainFrame: true })).toBe(true)
+  })
+
+  const media = (requestingUrl: string, mediaTypes?: string[]): Promise<boolean> =>
+    new Promise((resolve) => handlers.request!(null, 'media', resolve, { requestingUrl, ...(mediaTypes === undefined ? {} : { mediaTypes }), isMainFrame: true }))
+  const checked = (requestingUrl: string, mediaType?: string): boolean =>
+    handlers.check!(null, 'media', '', { requestingUrl, ...(mediaType === undefined ? {} : { mediaType }), isMainFrame: true })
+
+  it("gives Floti's own page the microphone, and never the camera", async () => {
+    expect(await media(`${page}?window=shell`, ['audio'])).toBe(true)
+    expect(checked(page, 'audio')).toBe(true)
+    for (const types of [['video'], ['audio', 'video'], [], undefined]) expect(await media(page, types), String(types)).toBe(false)
+    for (const type of ['video', 'unknown', undefined]) expect(checked(page, type), type).toBe(false)
+  })
+
+  it.each([
+    'floti-plugin://sample/a.html',
+    'floti-page://aab12/1/index.html',
+    'https://example.com/',
+    'http://localhost:3000/',
+    'http://localhost:5173/layer.html',
+    'about:blank',
+    'about:srcdoc',
+    'file:///C:/Users/someone/page.html',
+    ''
+  ])('refuses %s the microphone', async (url) => {
+    allowMicrophone.mockClear()
+    expect(await media(url, ['audio'])).toBe(false)
+    expect(checked(url, 'audio')).toBe(false)
+    expect(allowMicrophone).not.toHaveBeenCalled()
+  })
+
+  it('refuses a check that names only an origin on disk, which every file there shares', () => {
+    expect(isPageAt('file:///C:/Floti/index.html', 'file:///')).toBe(false)
+    expect(isPageAt('file:///C:/Floti/index.html', 'file:///C:/Floti/index.html?window=setup')).toBe(true)
+  })
+
+  it('refuses it where the system does', async () => {
+    allowMicrophone.mockResolvedValueOnce(false)
+    expect(await media(page, ['audio'])).toBe(false)
   })
 })

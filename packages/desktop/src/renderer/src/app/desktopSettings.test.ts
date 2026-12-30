@@ -281,6 +281,17 @@ describe('desktop_set in the window', () => {
     expect((await setSettings(set({ 'session.7.moreStarts': false }), w.window)).isError).toBe(true)
   })
 
+  it('refuses the panels’ key for talking, and the key to talk for the panels', async () => {
+    const w = windowWith({ speechKey: 'F9' })
+    for (const asked of [{ speechKey: 'Ctrl+Space' }, { speechKey: 'Ctrl+Shift+ArrowUp' }, { panelKey: 'F9' }]) {
+      const result = await setSettings(set(asked), w.window)
+      expect(result.isError, JSON.stringify(asked)).toBe(true)
+    }
+    expect(w.saves).toEqual([])
+    await setSettings(set({ speechKey: 'ShiftRight', speechMicrophone: 'Desk microphone' }), w.window)
+    expect(w.settingsOn(LOCAL_HOST_KEY)).toMatchObject({ speechKey: 'ShiftRight', speechMicrophone: 'Desk microphone' })
+  })
+
   it('refuses a value outside a setting’s values naming them, and a name that is not a setting', async () => {
     const w = windowWith()
     const result = await setSettings(

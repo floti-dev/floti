@@ -617,6 +617,32 @@ own computer, over `speech:*` (`server/features/speech.rs`).
   own words (`speechWords`) and the names of the running sessions, the projects,
   the plugins, the files open in panels and the pages plugins linked.
 
+On the desktop (`renderer/src/app/speech`) one `Talking` does the listening for
+the whole app, so there is one microphone and one text at a time.
+
+- A message box and a terminal each add themselves as a place (`useTalk`,
+  `TerminalTalk`), and the words go to the place the listening began at, wherever
+  the keyboard is by then. The box takes them at its cursor through its outbox;
+  a terminal as a paste (`term.paste`), whose line breaks become spaces where the
+  program has not asked for bracketed paste, so none of them runs a command. A
+  place that goes ends the listening, and what was said is written down there.
+- The sound goes to the host of the computer the desktop runs on
+  (`host/speech.ts`), wherever the session is. While that host says
+  `unavailable`, or is away, there is no microphone anywhere.
+- `microphone.ts` opens the microphone as listening begins and closes it as it
+  ends. An audio worklet makes pieces of 100 ms, 16 kHz, one channel and 16 bit.
+  The device setting `speechMicrophone` holds a microphone's name; one that is
+  gone gives way to the system's.
+- The key (`speechKey`, Right Ctrl, on macOS Right Option) is caught in main
+  (`main/speechKey.ts`), in the `before-input-event` of Floti's windows, and told
+  on `speechKey:did`. A modifier alone is never kept from the page. Another key,
+  a click or the wheel while it is down makes it a shortcut, and the listening is
+  thrown away; nothing shows for the first 150 ms. Held for 400 ms or longer it
+  listens until it is let go, shorter until the next press. A window that loses
+  the keyboard while the key is down ends the listening. The window tells main
+  where the key counts (`speechKey:now`): where a message box or a terminal has
+  the keyboard, or anywhere while Floti listens.
+
 ## Artifacts
 
 `crates/host/src/server/features/artifacts` keeps the pages agents made: a page
@@ -1260,7 +1286,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   that can be it is pressed, or Escape; what is down meanwhile is told on
   `panelKeys:heard`. A key an agent sends is never one of them. The list of keys is drawn in the window
   and, over a web page, in the menu layer, which hands the keyboard back for it
-  as it does for the suggestions.
+  as it does for the suggestions. The key to talk is recorded the same way, may
+  be a modifier alone, and is never one of these ("Voice typing").
 - The console is closed until it is asked for: nothing is drawn under the page,
   no row and no count. The More menu's Console item and Ctrl+Shift+J
   (Cmd+Option+J on macOS) open and close it, as the `console` command in

@@ -22,6 +22,8 @@ export type SettingsSectionId =
   | 'appearance'
   | 'terminal'
   | 'sessions'
+  /** Speech to text, where this computer runs it. */
+  | 'speech'
   | 'browser'
   | 'files'
   /** The hosts on other computers. */
@@ -67,6 +69,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: 'appearance', label: 'Appearance', group: 'desktop' },
   { id: 'terminal', label: 'Terminal', group: 'desktop' },
   { id: 'sessions', label: 'Sessions', group: 'desktop' },
+  { id: 'speech', label: 'Speech', group: 'desktop' },
   {
     id: 'browser',
     label: 'Browser',
@@ -115,6 +118,8 @@ export interface SettingsSectionsProps {
   plugins?: readonly SettingsPluginLink[] | undefined
   /** Whether the picked host has Pi, whose page is then listed under Programs. */
   pi?: boolean | undefined
+  /** Whether this computer runs speech to text, whose page is then listed. */
+  speech?: boolean | undefined
   /** The host the Floti host group shows; This PC when not given. */
   host?: SettingsHostPick | undefined
 }
@@ -132,6 +137,7 @@ export function SettingsSections({
   onSelect,
   plugins = [],
   pi = false,
+  speech = false,
   host = THIS_PC
 }: SettingsSectionsProps): JSX.Element {
   const ids = useId()
@@ -185,7 +191,9 @@ export function SettingsSections({
       </div>
     )
   }
-  const desktop = SETTINGS_SECTIONS.filter((section) => section.group === 'desktop')
+  const desktop = SETTINGS_SECTIONS.filter(
+    (section) => section.group === 'desktop' && (section.id !== 'speech' || speech || current === 'speech')
+  )
   const hosted = SETTINGS_SECTIONS.filter(
     (section) => section.group === 'host' && (section.id !== 'pi' || pi || current === 'pi')
   )

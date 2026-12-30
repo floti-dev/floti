@@ -119,7 +119,8 @@ together. The agent tools listener's token and origin rules are in
 - Self-signed certificates are accepted for loopback only, and there is no
   `certificate-error` handler. Downloads are refused and handed to the system
   browser. Every permission is denied but clipboard writing and fullscreen,
-  and those only to a web page that has the keyboard. Only the
+  and those only to a web page that has the keyboard; the microphone never
+  ([Voice typing](#voice-typing)). Only the
   address bar searches, on Enter, with the engine in `browserSearch` (`off`
   refuses); nothing is sent while typing. Its suggestions are ranked in main
   from the history in `desktop.db` (`browser_history`), which records only the
@@ -429,6 +430,16 @@ of theirs turns it on, writes down what is said to a client
   in the host (`speech/pieces.rs`), comes over https, is hashed as it arrives
   and takes its name only once the hash is right. The engine among them is a
   program that runs with the user's rights, as `floti` does.
+- **The microphone is for Floti's own page alone.** Main allows `media` by the
+  address of the page that asks and only for sound by itself
+  (`main/plugins/guards.ts`): a plugin's page, an artifact, a web page and any
+  frame are refused, and so is a camera from anybody. A panel in a window of its
+  own is drawn by Floti's page, which does the listening.
+- **It is open only while Floti listens.** It opens as the user holds the key or
+  presses the microphone and closes as that ends, and Floti shows that it listens
+  for as long as it does. The desktop sends the sound to the host of its own
+  computer alone, also when the session is on another one, and keeps none of it.
+  No agent tool starts it.
 
 ## Artifacts
 

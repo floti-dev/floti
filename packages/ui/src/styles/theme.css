@@ -521,7 +521,8 @@ select:focus-visible {
 [data-model-popup] [role='listbox']:focus-visible,
 [data-panel]:focus-visible,
 [data-details-body]:focus-visible,
-[data-artifact-sharing]:focus-visible {
+[data-artifact-sharing]:focus-visible,
+[data-talk-says]:focus-visible {
   outline: none;
 }
 

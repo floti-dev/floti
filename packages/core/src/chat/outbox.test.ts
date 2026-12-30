@@ -72,6 +72,18 @@ function open() {
 
 const lost = () => new RequestFailed('offline', null, 'the connection ended')
 
+describe('words said into the box', () => {
+  it('go in at the cursor and wait there, sent by nobody', () => {
+    const { outbox, asked } = open()
+    outbox.write('Load now')
+    outbox.say('them', { start: 4, end: 4 })
+    expect(outbox.view.get()).toMatchObject({ draft: 'Load them now', back: { caret: 9 } })
+    outbox.say('Then measure.')
+    expect(outbox.view.get()).toMatchObject({ draft: 'Load them now Then measure.', back: { caret: 27 } })
+    expect(asked).toEqual([])
+  })
+})
+
 describe('a text sent to a session', () => {
   it('shows at once, waits, and is sent, as one item throughout', async () => {
     const { outbox, asked, send, answer, items, shown } = open()

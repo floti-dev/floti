@@ -11,7 +11,8 @@ import {
   type SessionView
 } from '@floti/core/types'
 import { agentCliName, Chat, ChatIcon, ChatSideIcon, ConsoleIcon, HostLostBanner, ReportNote, type ChatProps, type PanelAction } from '@floti/ui'
-import { useSessionChat } from '../chat/useSessionChat'
+import { sessionChats, useSessionChat } from '../chat/useSessionChat'
+import { useTalk } from '../speech/useTalk'
 import { TerminalPane, type TerminalPaneProps } from '../TerminalPane'
 import { SessionCapsules, type SessionCapsulesProps } from './SessionCapsules'
 import { useSessionLinks } from './useSessionLinks'
@@ -142,6 +143,20 @@ function ChatView({
     boxRef: box
   })
 
+  const talk = useTalk(
+    `chat:${host}:${String(id)}`,
+    {
+      element: () => box.current,
+      say: (words) => {
+        const at = box.current
+        sessionChats.of(host, id).outbox.say(words, at === null ? undefined : { start: at.selectionStart, end: at.selectionEnd })
+        return true
+      },
+      focus: () => box.current?.focus({ preventScroll: true })
+    },
+    isRunning
+  )
+
   useEffect(() => {
     if (focused && isRunning) box.current?.focus({ preventScroll: true })
   }, [focused, isRunning])
@@ -150,7 +165,7 @@ function ChatView({
     <>
       {isRunning && hostLost !== undefined && <HostLostBanner {...hostLost} />}
       <div className="@container-size relative min-h-0 flex-1">
-        <Chat {...chat} />
+        <Chat {...chat} talk={talk} />
       </div>
     </>
   )

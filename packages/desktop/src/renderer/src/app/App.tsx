@@ -282,10 +282,14 @@ import {
   waitingTerminals,
 } from "./plainTerminals";
 import {
+  getShell,
   holdsShell,
   terminalShellKey,
 } from "./pterms";
-import { disposeTerminal, estimateGrid } from "./terminals";
+import { SpeechSettings } from "./speech/SpeechSettings";
+import { TerminalTalk } from "./speech/TerminalTalk";
+import { useSpeechSetup } from "./speech/useTalk";
+import { disposeTerminal, estimateGrid, getTerminal } from "./terminals";
 import { readable } from "./errors";
 import type { HostLost } from "./TerminalPane";
 import { PlainTerminalPane } from "./PlainTerminalPane";
@@ -1111,6 +1115,7 @@ export function App(): JSX.Element {
 
   const { writeSettings } = launcher;
   const sessionViews = useSessionViews(settings, writeSettings);
+  const isSpeechAvailable = useSpeechSetup(settings?.speechMicrophone ?? null);
   const { show: showSessionView, wentOn } = sessionViews;
   const chatSides = useChatSides();
   const locateShell = useCallback(() => {
@@ -5640,6 +5645,14 @@ export function App(): JSX.Element {
         />
       );
     }
+    if (settingsSection === "speech") {
+      return (
+        <SpeechSettings
+          settings={currentSettings}
+          onChange={writeSettings}
+        />
+      );
+    }
     if (settingsSection === "pi") {
       return (
         <PiPage
@@ -5955,7 +5968,9 @@ export function App(): JSX.Element {
           record: (setting, onHeard) => {
             const off = desktop.on("panelKeys:heard", onHeard);
             return desktop
-              .invoke("panelKeys:record", { arrows: setting !== "panelKey" })
+              .invoke("panelKeys:record", {
+                kind: setting === "panelKey" ? "panel" : "session",
+              })
               .finally(off);
           },
           onGiveUp: () => desktop.send("panelKeys:leave"),
@@ -6102,6 +6117,7 @@ export function App(): JSX.Element {
                   : "on",
             }))}
             onSelect={setSettingsSection}
+            speech={isSpeechAvailable}
             pi={hasPi(
               settingsHostLocal ? setup.agents : settingsAgentsOn.agents,
             )}
@@ -6552,11 +6568,27 @@ change(closePage)
             },
           },
           onRename: (label) => renameSession(host, ref.id, label),
+          talk: sessionViews.viewOf(host, record) === "terminal" && (
+            <TerminalTalk
+              key={id}
+              place={id}
+              terminal={() => getTerminal(ref.id, host)}
+              isLive={record.status === "running" && hostAway(host) === null}
+            />
+          ),
         };
       }
       case "terminal":
         return {
           subject,
+          talk: (
+            <TerminalTalk
+              key={paneId(ref)}
+              place={paneId(ref)}
+              terminal={() => getShell(terminalShellKey(ref.id), host)}
+              isLive={hostAway(host) === null}
+            />
+          ),
           body: (
             <PlainTerminalPane
               key={paneId(ref)}

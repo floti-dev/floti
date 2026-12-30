@@ -2,6 +2,7 @@ import type { SessionPrompt } from '@floti/core/chat'
 import type { Command, ContextFacts, ConversationView, Drawn, OutboxView, PageFinder, PictureOf, PromptState, Published, Revealing, Shown, StopStanding, Store } from '@floti/core/chat'
 import type { ChatPlace } from './place'
 import type { SideActs, SideHolds } from './side/sections'
+import type { TalkView } from '../speech/types'
 
 /** A picture as an address the page can draw. */
 export interface DrawnPicture extends Drawn {
@@ -121,6 +122,8 @@ export interface ChatProps {
         readonly onOffered: (offered: boolean) => void
       }
     | undefined
+  /** Talking in the message box. Absent where this computer cannot listen. */
+  talk?: TalkView | undefined
   /** The message box, for whoever gives it the keyboard. */
   boxRef?: React.Ref<HTMLTextAreaElement> | undefined
   /** The same object while its calls mean the same: every row is drawn with it. */

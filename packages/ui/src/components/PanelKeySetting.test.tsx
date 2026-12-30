@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import { PanelKeySetting, type KeySetting, type PressHeard } from './PanelKeySetting'
 
-function show(value: string | null = null, setting: KeySetting = 'panelKey') {
+function show(value: string | null = null, setting: KeySetting | 'speechKey' = 'panelKey') {
   let answer: (key: string | null) => void = () => undefined
   const did = { onChange: vi.fn(), onGiveUp: vi.fn(() => answer(null)) }
   let hear: (heard: PressHeard) => void = () => undefined
@@ -71,4 +71,14 @@ it('goes back to the default', async () => {
   const { onChange } = show('Ctrl+KeyB')
   await userEvent.click(screen.getByRole('button', { name: 'Reset' }))
   expect(onChange).toHaveBeenCalledWith(null)
+})
+
+it('takes a modifier alone for the key to talk, and names it as the keyboard does', async () => {
+  const { onChange, hear, press } = show(null, 'speechKey')
+  await userEvent.click(screen.getByRole('button', { name: 'Right Ctrl' }))
+  hear('Ctrl+', 'Ctrl+Space')
+  screen.getByText('Ctrl+Space can’t be used')
+  press('ShiftRight')
+  await screen.findByRole('button', { name: 'Right Ctrl' })
+  expect(onChange).toHaveBeenCalledExactlyOnceWith('ShiftRight')
 })

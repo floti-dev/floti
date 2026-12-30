@@ -4,6 +4,8 @@ import { cn } from '../../lib/cn'
 import { IconButton } from '../IconButton'
 import { AheadIcon, DocIcon, PictureIcon, SlashIcon, StopIcon } from '../icons'
 import { rowFill } from '../ListRow'
+import { TalkMic, TalkWave } from '../speech/Talk'
+import type { TalkView } from '../speech/types'
 import { useChatWorld } from './context'
 import { Attached } from './Pictures'
 
@@ -16,11 +18,12 @@ export interface MessageBoxProps extends Pick<OutboxView, 'draft' | 'pictures' |
   stop: StopStanding | null
   /** Send is the main button once there is something to send. */
   main: boolean
+  talk?: TalkView | undefined
   boxRef: RefObject<HTMLTextAreaElement | null>
 }
 
 /** Where the user writes to the session. */
-export function MessageBox({ to, draft, pictures, trouble, back, commands, takesPictures, live, stop, main, boxRef: box }: MessageBoxProps): JSX.Element {
+export function MessageBox({ to, draft, pictures, trouble, back, commands, takesPictures, live, stop, main, talk, boxRef: box }: MessageBoxProps): JSX.Element {
   const { actions } = useChatWorld()
   const listId = useId()
   const chooser = useRef<HTMLInputElement>(null)
@@ -30,7 +33,8 @@ export function MessageBox({ to, draft, pictures, trouble, back, commands, takes
   const found = typed === null || closed === draft ? [] : matching(commands, typed)
   const [picked, setPicked] = useState({ of: '', at: 0 })
   const at = picked.of === draft ? Math.min(picked.at, found.length - 1) : 0
-  const canSend = live && (draft.trim() !== '' || pictures.length > 0)
+  // What is being said is part of the message.
+  const canSend = live && (talk === undefined || talk.doing === 'rest') && (draft.trim() !== '' || pictures.length > 0)
 
   useLayoutEffect(() => {
     const text = box.current
@@ -144,11 +148,17 @@ export function MessageBox({ to, draft, pictures, trouble, back, commands, takes
           }}
           className="field-bare field-sizing-content max-h-[180px] min-h-8 flex-1 resize-none px-2 py-[5px] text-chat outline-none select-text"
         />
+        {talk !== undefined && <TalkWave talk={talk} size="md" />}
         {stop !== null && (
           // Beside Send, whose place never changes.
           <IconButton label="Stop" disabled={stop === 'held'} className="mr-1 text-danger hover:text-danger" onClick={actions.onStop}>
             <StopIcon width={16} height={16} />
           </IconButton>
+        )}
+        {talk !== undefined && (
+          <span className="mr-1 grid">
+            <TalkMic talk={talk} size="md" />
+          </span>
         )}
         <button
           type="button"

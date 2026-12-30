@@ -67,6 +67,10 @@ pub const CLIENT_ONLY: &[Outside] = &[
         "the key for the panels and the ones after it, which the client's main process takes before what has the keyboard in its window sees them",
     ),
     outside(
+        "speechKey:*",
+        "the key that is held to talk, which the client's main process hears the same way",
+    ),
+    outside(
         "panelWindow:*",
         "a panel in a window of its own on the client's screens, which the client's main process opens for its window",
     ),

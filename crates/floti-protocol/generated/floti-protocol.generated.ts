@@ -7266,6 +7266,7 @@ export const CLIENT_ONLY: readonly OutsideEntry[] = [
   { channels: "window:used", reason: "the client's main process telling its window that the user is at it; the window tells each host on client:used" },
   { channels: "window:keysRest", reason: "when the user last pressed a key in the client's windows, which only its main process sees" },
   { channels: "panelKeys:*", reason: "the key for the panels and the ones after it, which the client's main process takes before what has the keyboard in its window sees them" },
+  { channels: "speechKey:*", reason: "the key that is held to talk, which the client's main process hears the same way" },
   { channels: "panelWindow:*", reason: "a panel in a window of its own on the client's screens, which the client's main process opens for its window" },
   { channels: "textMenu:*", reason: "a right click on text in the client's own window: its main process hears what is misspelled and which commands apply, and does what the window's menu chose" },
   { channels: "plugins:theme", reason: "the theme plugin pages see is the theme of the window framing them" },

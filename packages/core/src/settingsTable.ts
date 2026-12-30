@@ -1,5 +1,6 @@
 import { BROWSER_SEARCH_ENGINES, browserSearchName, type BrowserSearch } from './browser/reach'
 import { DEFAULT_NEXT_SESSION_KEY, DEFAULT_PANEL_KEY, DEFAULT_PREVIOUS_SESSION_KEY, isPanelKey, isSessionKey, MAC_PANEL_KEY } from './panelKey'
+import { DEFAULT_SPEECH_KEY, isSpeechKey, MAC_SPEECH_KEY } from './speechKey'
 import { GREY_MESSAGES, THEME_ID_MAX_LENGTH, THEME_ID_PATTERN } from './theme/themes'
 import {
   AGENT_CHILDREN_PER_PARENT,
@@ -57,6 +58,7 @@ export type SettingSection =
   | 'appearance'
   | 'terminal'
   | 'sessions'
+  | 'speech'
   | 'files'
   | 'browser'
   | 'hosts'
@@ -102,6 +104,10 @@ export type SettingValues =
   | { kind: 'key' }
   /** As a key, and an arrow too. Null for `standard`. */
   | { kind: 'sessionKey'; standard: string }
+  /** As a key, and a modifier at the right alone, as `speechKey.ts` writes it. */
+  | { kind: 'speechKey' }
+  /** Null for the system's own, or a microphone's name. */
+  | { kind: 'microphone' }
   /** A list of absolute paths, at most `most` of them, and each once where `unique` says so. */
   | { kind: 'folders'; most: number | null; unique: boolean }
   /** Words voice typing writes the user's way, each a `SpeechWord`. */
@@ -625,18 +631,34 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'speech',
-      label: 'Voice typing',
+      label: 'Speech to text',
       description:
         'Writes down what you say, on this computer. Turning it on downloads the speech model once, about 670 MB. What you say stays on this computer and is never saved. Speech model: Parakeet by NVIDIA, CC BY 4.0.',
-      section: 'hosts',
+      section: 'speech',
       values: { kind: 'boolean' },
       scope: 'host'
     }),
     plain({
+      key: 'speechKey',
+      label: 'Key',
+      description: 'Hold it to talk, or press it once to start and once to stop. It cannot be the panel key.',
+      hint: 'Hold it to talk, or press it once to start and once to stop.',
+      section: 'speech',
+      values: { kind: 'speechKey' }
+    }),
+    plain({
+      key: 'speechMicrophone',
+      label: 'Microphone',
+      description: 'The microphone speech to text listens with. While it is not there, the system’s own is used.',
+      hint: null,
+      section: 'speech',
+      values: { kind: 'microphone' }
+    }),
+    plain({
       key: 'speechWords',
-      label: 'Your words',
-      description: 'Names and words voice typing should spell your way.',
-      section: 'hosts',
+      label: 'Own words',
+      description: 'Names and words speech to text should spell your way.',
+      section: 'speech',
       values: { kind: 'words' },
       scope: 'host'
     }),
@@ -723,6 +745,9 @@ export function settingHint(key: SettingKey, value?: unknown): string | undefine
   return entry.hint[String(value)] ?? entry.description
 }
 
+/** Whether `value` can be the name of a microphone. */
+export const isMicrophoneName = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '' && value.length <= 300
+
 /** Whether `value` is a list of words voice typing can be given, as the host checks it. */
 export function isSpeechWords(value: unknown): value is SpeechWord[] {
   const text = (part: unknown): boolean =>
@@ -801,6 +826,10 @@ export function describeSettingValues(values: SettingValues): string {
       return `null for the standard key (${DEFAULT_PANEL_KEY}, on a Mac ${MAC_PANEL_KEY}), or Ctrl, Alt, Shift and Meta in that order and then the key by its place on a US keyboard, such as Ctrl+Shift+KeyB, or a function key; no arrow, and none terminals need, such as Ctrl+KeyC`
     case 'sessionKey':
       return `null for the standard key (${values.standard}), or Ctrl, Alt, Shift and Meta in that order and then the key by its place on a US keyboard, such as Ctrl+Shift+KeyB or Alt+ArrowDown, or a function key; none terminals need, such as Ctrl+KeyC`
+    case 'speechKey':
+      return `null for the standard key (${DEFAULT_SPEECH_KEY}, on a Mac ${MAC_SPEECH_KEY}), one of ControlRight, AltRight, ShiftRight and MetaRight, or a key that can be the panel key and is not it, such as F9 or Ctrl+Shift+KeyB`
+    case 'microphone':
+      return 'null for the system’s own, or a microphone’s name as the system gives it'
     case 'folders':
       return `a list of ${values.most === null ? '' : `at most ${String(values.most)} `}absolute folder paths${values.unique ? ', each once' : ''}`
     case 'words':
@@ -856,6 +885,10 @@ export function settingValueProblem(values: SettingValues, value: unknown): stri
         return value === null || (typeof value === 'string' && isPanelKey(value))
       case 'sessionKey':
         return value === null || (typeof value === 'string' && isSessionKey(value))
+      case 'speechKey':
+        return value === null || (typeof value === 'string' && isSpeechKey(value))
+      case 'microphone':
+        return value === null || isMicrophoneName(value)
       case 'folders': {
         if (!Array.isArray(value)) return false
         if (values.most !== null && value.length > values.most) return false
@@ -886,7 +919,8 @@ export function settingValueWords(values: SettingValues, value: unknown): string
     if (values.kind === 'accent' || values.kind === 'message') return 'the theme’s own'
     if (values.kind === 'font') return 'the default fonts'
     if (values.kind === 'program') return 'found by Floti'
-    if (values.kind === 'key' || values.kind === 'sessionKey') return 'the standard key'
+    if (values.kind === 'key' || values.kind === 'sessionKey' || values.kind === 'speechKey') return 'the standard key'
+    if (values.kind === 'microphone') return 'the system’s own'
   }
   if (values.kind === 'words' && isSpeechWords(value)) {
     return value.length === 0 ? 'none' : value.map((entry) => entry.word).join(', ')

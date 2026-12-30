@@ -93,7 +93,8 @@ import type {
   WalkthroughStep,
   WslDistroList
 } from '@floti/core/types'
-import type { PanelKeyHeard, PanelKeysState, PanelKeysUsable } from './panelKeys'
+import type { KeyKind, PanelKeyHeard, PanelKeysState, PanelKeysUsable } from './panelKeys'
+import type { SpeechKeyNow, SpeechKeyTold } from './speechKey'
 import type { PanelDragAt, PanelWindowMoved, PanelWindowPlace } from './panelWindows'
 import type { TextMenuAct, TextMenuAsk } from './textMenu'
 
@@ -2071,10 +2072,10 @@ export interface IpcRequests {
   'browser:suggest': { request: { text: string }; response: BrowserSuggestions }
 
   /**
-   * The next key pressed that can be `panelKey`, or with `arrows` one of the keys that go to another session, or null once it is given up (`panelKeys:leave`, Escape). What is
+   * The next key pressed that can be the one of `kind`, or null once it is given up (`panelKeys:leave`, Escape). What is
    * pressed until then is told on `panelKeys:heard`.
    */
-  'panelKeys:record': { request: { arrows: boolean }; response: string | null }
+  'panelKeys:record': { request: { kind: KeyKind }; response: string | null }
   /**
    * A name to open a panel's window by, once, with `window.open('about:blank', name)`
    * (`main/panelWindows.ts`). Null for any page but Floti's window.
@@ -2376,6 +2377,8 @@ export interface IpcSends {
   'panelKeys:leave': void
   /** Whether there is a panel for the panels' keys to act on: while there is none, they go to whatever has the keyboard. */
   'panelKeys:usable': PanelKeysUsable
+  /** Where a press of the key to talk is Floti's, and whether Escape is (`main/speechKey.ts`). */
+  'speechKey:now': SpeechKeyNow
   /**
    * The panel is drawn in its window, which comes on screen, and to the front when it is there already.
    * Null brings Floti's own. A `quiet` one leaves the keyboard where it is.
@@ -2474,6 +2477,8 @@ export interface IpcEvents {
   'panelKeys:state': PanelKeysState
   /** What is down, or was just refused, while a new key for the panels is asked for. */
   'panelKeys:heard': PanelKeyHeard
+  /** What the key to talk does. */
+  'speechKey:did': SpeechKeyTold
   /** Somebody closed a panel's window. It goes once its panel is out of it (`panelWindow:close`), or after two seconds. */
   'panelWindow:closing': { name: string }
   /** A panel's window is gone. */
@@ -2950,6 +2955,7 @@ export const SEND_CHANNELS = Object.keys({
   'browser:focus': true,
   'panelKeys:leave': true,
   'panelKeys:usable': true,
+  'speechKey:now': true,
   'panelWindow:show': true,
   'panelWindow:close': true,
   'panelWindow:drag': true,
@@ -2985,6 +2991,7 @@ export const EVENT_CHANNELS = Object.keys({
   'window:used': true,
   'panelKeys:state': true,
   'panelKeys:heard': true,
+  'speechKey:did': true,
   'panelWindow:closing': true,
   'panelWindow:closed': true,
   'panelWindow:moved': true,

@@ -291,6 +291,8 @@ describe('settings', () => {
       panelKey: 'Ctrl+KeyB',
       nextSessionKey: 'Alt+ArrowDown',
       previousSessionKey: 'Alt+ArrowUp',
+      speechKey: 'F9',
+      speechMicrophone: 'Desk microphone',
       railHidden: ['profiles', 'artifacts'],
       transcriptArchiveMaxBytes: 256 * 1024 * 1024,
       updateCheck: false,
@@ -1047,6 +1049,16 @@ describe('settings validation', () => {
       bad: ['', 'ArrowDown', 'Ctrl+KeyC', 1]
     },
     {
+      key: 'speechKey',
+      good: [null, 'ControlRight', 'F9'],
+      bad: ['', 'ControlLeft', 'Ctrl+KeyC', 1]
+    },
+    {
+      key: 'speechMicrophone',
+      good: [null, 'Desk microphone'],
+      bad: ['', ' ', 1]
+    },
+    {
       // `settings` is the one destination that may never be hidden, so it is
       // refused here rather than trusted to the rail's menu.
       key: 'railHidden',
@@ -1432,6 +1444,8 @@ describe('settings validation', () => {
       panelKey: 'Ctrl+KeyB',
       nextSessionKey: 'Alt+ArrowDown',
       previousSessionKey: 'Alt+ArrowUp',
+      speechKey: 'F9',
+      speechMicrophone: 'Desk microphone',
       railHidden: ['artifacts'],
       transcriptArchiveMaxBytes: 512 * 1024 * 1024,
       updateCheck: true,
@@ -1503,6 +1517,8 @@ const DEFAULT_SETTINGS_SHAPE = (dir: string): typeof DEFAULT_SETTINGS => ({
   panelKey: 'Ctrl+KeyB',
   nextSessionKey: 'Alt+ArrowDown',
   previousSessionKey: 'Alt+ArrowUp',
+  speechKey: 'F9',
+  speechMicrophone: 'Desk microphone',
   railHidden: ['artifacts'],
   transcriptArchiveMaxBytes: 512 * 1024 * 1024,
   updateCheck: true,
