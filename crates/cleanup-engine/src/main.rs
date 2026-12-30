@@ -3,13 +3,14 @@
 //! two talk; [`engine`] is all of it but the model.
 //!
 //! It is a program of its own, so the model's memory goes with it and a crash
-//! takes nothing else along. It opens no connection and writes no file, and
-//! what it prints on its standard error never says what was in a prompt.
+//! takes nothing else along. It opens no connection, and writes no file but the
+//! beginnings of prompts it has read, where it is given a folder for them. What
+//! it prints on its standard error never says what was in a prompt.
 
 mod engine;
 mod gemma;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gemma::Gemma;
 
@@ -20,8 +21,8 @@ unsafe extern "C" {}
 
 fn main() {
     let mut args = std::env::args_os().skip(1);
-    let (Some(model), None) = (args.next(), args.next()) else {
-        eprintln!("usage: floti-cleanup-engine <the model's file>");
+    let (Some(model), folder, None) = (args.next(), args.next(), args.next()) else {
+        eprintln!("usage: floti-cleanup-engine <the model's file> [<a folder for what it read>]");
         std::process::exit(2);
     };
     // A panic's own message may quote the text it was at.
@@ -31,7 +32,7 @@ fn main() {
         }
     }));
     let ended = engine::run(std::io::stdin(), std::io::stdout(), move || {
-        Gemma::load(Path::new(&model))
+        Gemma::load(Path::new(&model), folder.map(PathBuf::from))
     });
     if let Err(why) = &ended {
         eprintln!("floti-cleanup-engine: {why}");

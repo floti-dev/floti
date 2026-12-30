@@ -119,10 +119,15 @@ impl Cleanup {
             most: most_tokens(&settled),
         };
         let written = guards::plain(&model.go_on(prompt).await.unwrap_or_default());
-        let fault = guards::fault(&settled, &written).or_else(|| {
-            corrections::brought_back(said, &settled, &written)
-                .then_some("brought back what was taken back")
-        });
+        let fault = guards::fault(&settled, &written)
+            .or_else(|| {
+                corrections::brought_back(said, &settled, &written)
+                    .then_some("brought back what was taken back")
+            })
+            .or_else(|| {
+                corrections::lost_before_cue(&settled, &written)
+                    .then_some("lost what was not taken back")
+            });
         Cleaned {
             text: if fault.is_none() { written } else { settled },
             turned_down: fault,

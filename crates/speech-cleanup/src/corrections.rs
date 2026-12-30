@@ -52,6 +52,19 @@ const MOST_REPLACED: usize = 8;
 const MOST_BETWEEN: usize = 12;
 /// The model may write one word in so many in its own way. They are not used.
 const REWORDED: (usize, usize) = (3, 10);
+/// But of the words after the cue, which are what counts, only so many may be
+/// missing from its sentence. More, and it means something else.
+const DROPPED: (usize, usize) = (2, 10);
+/// What begins with one of these takes the place of a part of a sentence, never
+/// of a whole one.
+const PARTS_BEGIN: &[&str] = &[
+    "about", "after", "at", "before", "by", "for", "from", "in", "into", "of", "on", "to", "under",
+    "until", "with", "without",
+];
+
+/// So many words at the least, of which less than one in so many is left, are
+/// lost and not only said shorter.
+const LOST: (usize, usize) = (6, 3);
 
 /// The places of its words in the text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,6 +122,26 @@ pub fn brought_back(said: &str, settled: &str, written: &str) -> bool {
     there.any(|word| !word.is_empty() && !stays.contains(&word) && now.contains(&word))
 }
 
+/// Whether the written text lacks what stands before a cue that is still
+/// there: the step found that nothing was taken back, or could not tell what.
+pub fn lost_before_cue(settled: &str, written: &str) -> bool {
+    let now: Vec<String> = written.split_whitespace().map(same).collect();
+    settled.split('\n').any(|line| {
+        let chunks: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
+        let mut at = 0;
+        while let Some(cue) = find_cue(&chunks, at) {
+            let (first, _) = window(&chunks, cue);
+            let before = same_words(chunks[first..cue.start].iter().map(String::as_str));
+            let left = before.iter().filter(|word| now.contains(word)).count();
+            if before.len() >= LOST.0 && left * LOST.1 < before.len() {
+                return true;
+            }
+            at = cue.end + 1;
+        }
+        false
+    })
+}
+
 fn has_pause(chunk: &str) -> bool {
     !tail_of(chunk).is_empty()
 }
@@ -121,8 +154,9 @@ fn cue_length(chunks: &[String], words: &[String], at: usize) -> usize {
     };
     let longest = PHRASES.iter().filter(is_here).map(|cue| cue.len()).max();
     if let Some(longest) = longest {
-        // "What I mean" takes nothing back.
-        let explains = words[at] == "i" && words[at - 1] == "what";
+        // "What I mean" and "by that I mean" take nothing back.
+        let explains =
+            words[at] == "i" && (words[at - 1] == "what" || at > 1 && words[at - 2] == "by");
         return if explains { 0 } else { longest };
     }
     let word = words[at].as_str();
@@ -306,6 +340,13 @@ fn edits(cue: Cue, length: usize) -> impl Iterator<Item = ((usize, usize), usize
     up_to_cue.chain(further_back)
 }
 
+/// Whether the edit leaves a part of a sentence where a whole one stood.
+fn leaves_a_part(part: &[String], cue: Cue, start: usize) -> bool {
+    let is_whole = start == 0 || ends_sentence(&part[start - 1]);
+    let (old, new) = (word_of(&part[start]), word_of(&part[cue.end]));
+    is_whole && old != new && PARTS_BEGIN.contains(&new.as_str())
+}
+
 /// The text with the edit that comes closest to the model's sentence, or `None`
 /// where nothing was taken back or no edit comes close.
 fn meant(answer: &str, chunks: &[String], cue: Cue, span: (usize, usize)) -> Option<Vec<String>> {
@@ -326,16 +367,34 @@ fn meant(answer: &str, chunks: &[String], cue: Cue, span: (usize, usize)) -> Opt
     if best == 0 {
         return None;
     }
+    let after = words(&part[here.end..]);
+    let mut left = wanted.clone();
+    let dropped = after.iter().filter(|word| {
+        let place = left.iter().position(|wrote| wrote == *word);
+        place.map(|place| left.swap_remove(place)).is_none()
+    });
+    if dropped.count() * DROPPED.1 > after.len() * DROPPED.0 {
+        return None;
+    }
     let mut chosen = None;
     for (taken, put) in edits(here, part.len()) {
+        let goes_further_back = taken.1 != here.start;
         let made = words(&edit(part, here, taken, put));
         if away_at_least(&wanted, &made) >= best {
             continue;
         }
         let away = away(&wanted, &made);
-        if away < best && away * REWORDED.1 <= made.len() * REWORDED.0 {
+        // One that moves words about is only made as the model wrote it.
+        let most = if goes_further_back {
+            0
+        } else {
+            made.len() * REWORDED.0
+        };
+        if away < best && away * REWORDED.1 <= most {
             best = away;
-            chosen = Some((taken, put));
+            // The next best after one that is not made means nothing.
+            let is_made = goes_further_back || !leaves_a_part(part, here, taken.0);
+            chosen = is_made.then_some((taken, put));
         }
     }
     let ((start, end), put) = chosen?;

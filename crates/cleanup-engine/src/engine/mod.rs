@@ -3,6 +3,8 @@
 
 #[path = "../draft.rs"]
 pub mod draft;
+#[path = "../read.rs"]
+pub mod read;
 
 use std::io::{self, Read, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};

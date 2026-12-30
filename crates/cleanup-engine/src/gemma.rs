@@ -2,7 +2,7 @@
 //! each time.
 
 use std::num::NonZeroU32;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use floti_cleanup_engine::{MOST_KEPT, Request};
 use floti_speech_engine::cores;
@@ -15,6 +15,7 @@ use llama_cpp_2::model::params::LlamaModelParams;
 use llama_cpp_2::token::LlamaToken;
 use llama_cpp_2::vocab::LlamaVocab;
 
+use crate::engine::read::Read;
 use crate::engine::{Model, STOPPED, draft};
 
 /// How many tokens a beginning has at the most.
@@ -39,6 +40,8 @@ pub struct Gemma {
     batch: LlamaBatch<'static>,
     /// The beginnings it has read, the one used last at the end.
     kept: Vec<Kept>,
+    /// Those it has read at any time, on the disk.
+    read: Option<Read>,
 }
 
 struct Kept {
@@ -48,7 +51,7 @@ struct Kept {
 }
 
 impl Gemma {
-    pub fn load(file: &Path) -> Result<Self, String> {
+    pub fn load(file: &Path, read: Option<PathBuf>) -> Result<Self, String> {
         if !file.is_file() {
             return Err("The language model is not there.".into());
         }
@@ -81,6 +84,7 @@ impl Gemma {
             vocabulary: model.vocab(),
             batch: LlamaBatch::new(AT_ONCE, 1),
             kept: Vec::new(),
+            read: read.map(Read::new),
         })
     }
 
@@ -121,6 +125,31 @@ impl Gemma {
         forgotten.map_err(|_| BROKE_OFF.into())
     }
 
+    /// Whether `sequence` is now the beginning, as it was read before.
+    fn is_on_disk(&mut self, sequence: i32, begins: &str, tokens: &[LlamaToken]) -> bool {
+        let Some(read) = &self.read else {
+            return false;
+        };
+        let file = read.file(begins);
+        file.is_file()
+            && self
+                .context
+                .state_seq_load_file(file, sequence, MOST_BEGINNING)
+                .is_ok_and(|(found, _)| found == tokens)
+    }
+
+    /// Saves reading it the next time. A disk that takes nothing costs only that.
+    fn put_on_disk(&self, sequence: i32, begins: &str, tokens: &[LlamaToken]) {
+        if let Some(read) = &self.read {
+            let kept = self.kept.iter().map(|kept| kept.begins.as_str());
+            read.keep(begins, kept, |file| {
+                self.context
+                    .state_seq_save_file(file, sequence, tokens)
+                    .is_ok()
+            });
+        }
+    }
+
     /// Has a beginning at hand, read before or now, as the last of `kept`.
     fn begin(&mut self, begins: &str, is_stopped: &dyn Fn() -> bool) -> Result<(), String> {
         if let Some(at) = self.kept.iter().position(|kept| kept.begins == begins) {
@@ -138,7 +167,15 @@ impl Gemma {
             1 + self.kept.len() as i32
         };
         self.forget(sequence, 0)?;
-        let read = self.read(sequence, 0, &tokens, false, is_stopped);
+        let read = if self.is_on_disk(sequence, begins, &tokens) {
+            Ok(())
+        } else {
+            self.forget(sequence, 0)?;
+            self.read(sequence, 0, &tokens, false, is_stopped)
+        };
+        if read.is_ok() {
+            self.put_on_disk(sequence, begins, &tokens);
+        }
         // One read in part is no beginning, but its sequence is taken again.
         self.kept.push(Kept {
             begins: if read.is_ok() {

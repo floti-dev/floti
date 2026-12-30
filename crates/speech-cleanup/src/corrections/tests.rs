@@ -38,6 +38,7 @@ fn cues_are_found_with_what_belongs_to_them() {
         ("Make it ten, actually twelve.", ""),
         ("There is no other place for it.", ""),
         ("I actually like it, and that's what I mean, really.", ""),
+        ("By that I mean the one with the hat.", ""),
         ("Sorry, I was late.", ""),
         ("I'm sorry about it.", ""),
         ("I would rather wait for it.", ""),
@@ -73,6 +74,48 @@ fn only_the_sentences_round_the_cue_are_asked_about() {
     let (text, asked) = settled(said, &["Close the second one."]);
     assert_eq!(text, "Open them all. Close the second one. Then tell me.");
     assert_eq!(asked, ["Close the first one, [no wait,] the second one."]);
+}
+
+#[test]
+fn an_edit_the_model_did_not_mean_is_not_made() {
+    for (said, answer) in [
+        // It dropped what was said after the cue.
+        (
+            "Give the wall a frame, actually no frame, just a hook.",
+            "Give the wall a hook.",
+        ),
+        // The first sentence would be gone for a part of one.
+        (
+            "I think they close every day, or rather for every lunch, so go early.",
+            "For every lunch, so go early.",
+        ),
+    ] {
+        let (text, asked) = settled(said, &[answer]);
+        assert_eq!(asked.len(), 1, "{said}");
+        assert_eq!(text, said);
+    }
+    // It undid another correction too: this one is, and that one waits.
+    let said = "Take the car, sorry, the bus, and get off at the bank, no, at the park.";
+    let (text, _) = settled(said, &["Take the bus, and get off at the park."]);
+    assert_eq!(
+        text,
+        "Take the car, sorry, the bus, and get off at the park."
+    );
+    let said = "On Monday, no, on Tuesday we meet.";
+    let (text, _) = settled(said, &["On Tuesday we meet."]);
+    assert_eq!(text, "On Tuesday we meet.");
+}
+
+#[test]
+fn what_stands_before_a_cue_that_is_still_there_may_not_go() {
+    let said = "They call me nearly each day, or rather each evening, so be quick.";
+    assert!(lost_before_cue(said, "Each evening, so be quick."));
+    assert!(!lost_before_cue(
+        said,
+        "They call me nearly each evening, so be quick."
+    ));
+    // A few words may be all that was taken back.
+    assert!(!lost_before_cue("Come at ten, no, eleven.", "Eleven."));
 }
 
 #[test]

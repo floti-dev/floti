@@ -1,13 +1,14 @@
 //! Cleans up texts with the real model and says what came out, to be read.
 //!
 //!   cargo run --release -p floti-speech-cleanup --example measure -- \
-//!     <the cleanup engine> <the model's file> [--least <right ones>] [--record <file>] <texts.json>...
+//!     <the cleanup engine> <the model's file> [--least <right ones>] [--record <file>] [--read <folder>] <texts.json>...
 //!
 //! Each list has texts with `kind`, `said` and the answers that are `right`. One
 //! that comes out as a listed answer counts, whatever its signs and capitals.
 //! Of every other one only a reader can tell, so it is printed. `--least` fails
 //! when fewer count than that. `--record` writes down every answer of the model,
-//! which is what the tests of this crate go by.
+//! which is what the tests of this crate go by. `--read` is the folder where the
+//! engine keeps the beginnings it has read.
 
 use std::io::BufReader;
 use std::process::{ChildStdin, ChildStdout, Command, Stdio};
@@ -77,11 +78,12 @@ fn limit(words: usize) -> Duration {
 fn main() {
     let mut args = std::env::args().skip(1);
     let (program, model) = (args.next().unwrap(), args.next().unwrap());
-    let (mut least, mut record, mut lists) = (0, None, Vec::new());
+    let (mut least, mut record, mut read, mut lists) = (0, None, None, Vec::new());
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--least" => least = args.next().unwrap().parse().unwrap(),
             "--record" => record = args.next(),
+            "--read" => read = args.next(),
             _ => lists.push(arg),
         }
     }
@@ -90,6 +92,7 @@ fn main() {
     let started = Instant::now();
     let mut child = Command::new(program)
         .arg(model)
+        .args(read)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
