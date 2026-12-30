@@ -32,7 +32,7 @@ function show(standing: Standing, here = 0, more: Partial<SpeechPageProps> = {})
   )
   return did
 }
-const toggle = (name = 'Dictation'): HTMLElement => screen.getByRole('switch', { name })
+const toggle = (name = 'Basic dictation'): HTMLElement => screen.getByRole('switch', { name })
 const press = (name: string): Promise<void> => userEvent.click(screen.getByRole('button', { name }))
 
 it('is off with its size, and asks before it downloads', async () => {
@@ -41,7 +41,7 @@ it('is off with its size, and asks before it downloads', async () => {
   expect(screen.queryByRole('region', { name: 'Custom words' })).toBeNull()
   expect(screen.queryByRole('switch', { name: 'Improved dictation' })).toBeNull()
   await userEvent.click(toggle())
-  within(screen.getByRole('dialog', { name: 'Turn on Dictation' })).getByText('This downloads the model (672 MB).')
+  within(screen.getByRole('dialog', { name: 'Turn on Basic dictation' })).getByText('This downloads the model (672 MB).')
   await press('Cancel')
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(onTurnOn).not.toHaveBeenCalled()
@@ -60,7 +60,7 @@ it('turns on without a question where its model is here', async () => {
 it('asks whether to remove what is here as it is turned off, with Improved dictation’s', async () => {
   const { onTurnOff } = show(READY, BYTES, { improved: improved(READY, IMPROVED) })
   await userEvent.click(toggle())
-  within(screen.getByRole('dialog', { name: 'Turn off Dictation' })).getByText('Remove the models too? That frees 3.5 GB.')
+  within(screen.getByRole('dialog', { name: 'Turn off Basic dictation' })).getByText('Remove the models too? That frees 3.5 GB.')
   await press('Close')
   await userEvent.click(toggle())
   await userEvent.keyboard('{Escape}')
@@ -156,6 +156,6 @@ it('shows no meaning without Improved dictation, and keeps those there are', asy
 
 it('says so where this computer cannot run it', () => {
   show({ kind: 'unavailable' })
-  screen.getByText('Dictation does not run on this PC.')
+  screen.getByText('Speech dictation does not run on this PC.')
   expect(screen.queryByRole('switch')).toBeNull()
 })

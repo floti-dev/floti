@@ -7,7 +7,7 @@ import type { WindowPlace } from './windowTalking'
 
 const useStore = <T>(store: Store<T>): T => useSyncExternalStore(store.subscribe, store.get)
 
-/** Keeps what `App` gives the talking as it is now, and says whether this computer runs Dictation. */
+/** Keeps what `App` gives the talking as it is now, and says whether this computer runs Speech dictation. */
 export function useSpeechSetup(now: Given): boolean {
   const state = useStore(hostSpeech.state)
   useLayoutEffect(() => {

@@ -163,7 +163,7 @@ describe('the key', () => {
     expect(doing()).toBe('listening')
   })
 
-  it('does nothing with nowhere to talk, or while Dictation is off', () => {
+  it('does nothing with nowhere to talk, or while Speech dictation is off', () => {
     const { talking, state, open, says } = world()
     talking.press('key', null)
     state.set(stands({ kind: 'off' }))
@@ -202,7 +202,7 @@ describe('the microphone', () => {
     expect(chat.said).toEqual(['Load them.'])
   })
 
-  it('offers Dictation while that is off, with its size, and turns it on', () => {
+  it('offers Speech dictation while that is off, with its size, and turns it on', () => {
     const { talking, state, turnOn, says } = world({ kind: 'off' })
     talking.press('button', 'chat')
     expect(says()).toEqual({ what: 'offer', bytes: 672 })
@@ -226,7 +226,7 @@ describe('the microphone', () => {
     expect(says()).toBeNull()
   })
 
-  it('says why Dictation is not there, and that it was not turned on', async () => {
+  it('says why Speech dictation is not there, and that it was not turned on', async () => {
     const { talking, turnOn, says } = world({ kind: 'failed', why: 'The disk is full.' })
     talking.press('button', 'chat')
     expect(says()).toEqual({ what: 'trouble', text: 'The disk is full.', canRetry: true })

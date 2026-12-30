@@ -831,7 +831,7 @@ export async function vendorSherpa(version, { get = fetchText } = {}) {
   const intro = [
     `The libraries of sherpa-onnx ${version}`,
     '',
-    'floti-speech-engine, which Floti downloads when Dictation is turned on, links',
+    'floti-speech-engine, which Floti downloads when Speech dictation is turned on, links',
     'the static libraries sherpa-onnx publishes. They hold ONNX Runtime and the',
     `libraries below, unchanged, at the versions sherpa-onnx's tag ${tag} names. Each`,
     "library's source code is at the address given with its license.",

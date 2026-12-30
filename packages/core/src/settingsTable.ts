@@ -110,7 +110,7 @@ export type SettingValues =
   | { kind: 'microphone' }
   /** A list of absolute paths, at most `most` of them, and each once where `unique` says so. */
   | { kind: 'folders'; most: number | null; unique: boolean }
-  /** Words Dictation writes the user's way, each a `SpeechWord`. */
+  /** Words Speech dictation writes the user's way, each a `SpeechWord`. */
   | { kind: 'words' }
 
 /** Where a setting is kept: once on this device, or once for each host. */
@@ -631,7 +631,7 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'speech',
-      label: 'Dictation',
+      label: 'Basic dictation',
       description:
         'Writes down what you say, on this computer. Turning it on downloads the speech model once, about 690 MB. What you say stays on this computer and is never saved. Speech model: Parakeet by NVIDIA, CC BY 4.0.',
       section: 'speech',
@@ -642,7 +642,7 @@ function build(): readonly SettingEntry[] {
       key: 'speechCleanup',
       label: 'Improved dictation',
       description:
-        'A language model on this computer turns what was said into what was meant: “Send it at three, no, four” becomes “Send it at four”. Better quality. Takes slightly longer and uses slightly more resources. Turning it on downloads the model once. Used only while Dictation is on. English only. Language model: Gemma 4 by Google, Apache 2.0.',
+        'A language model on this computer turns what was said into what was meant: “Send it at three, no, four” becomes “Send it at four”. Better quality. Takes slightly longer and uses slightly more resources. Turning it on downloads the model once. Used only while Basic dictation is on. English only. Language model: Gemma 4 by Google, Apache 2.0.',
       hint: 'Better quality. Takes slightly longer and uses slightly more resources.',
       section: 'speech',
       values: { kind: 'boolean' },
@@ -659,7 +659,7 @@ function build(): readonly SettingEntry[] {
     plain({
       key: 'speechMicrophone',
       label: 'Microphone',
-      description: 'The microphone Dictation listens with. While it is not there, the system’s own is used.',
+      description: 'The microphone Speech dictation listens with. While it is not there, the system’s own is used.',
       hint: null,
       section: 'speech',
       values: { kind: 'microphone' }
@@ -667,7 +667,7 @@ function build(): readonly SettingEntry[] {
     plain({
       key: 'speechWords',
       label: 'Custom words',
-      description: 'Names and words Dictation should spell your way. What a word sounds like is replaced by it. Its meaning is read by Improved dictation alone, to tell the word from an ordinary one that sounds the same.',
+      description: 'Names and words Speech dictation should spell your way. What a word sounds like is replaced by it. Its meaning is read by Improved dictation alone, to tell the word from an ordinary one that sounds the same.',
       section: 'speech',
       values: { kind: 'words' },
       scope: 'host'
@@ -758,7 +758,7 @@ export function settingHint(key: SettingKey, value?: unknown): string | undefine
 /** Whether `value` can be the name of a microphone. */
 export const isMicrophoneName = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '' && value.length <= 300
 
-/** Whether `value` is a list of words Dictation can be given, as the host checks it. */
+/** Whether `value` is a list of words Speech dictation can be given, as the host checks it. */
 export function isSpeechWords(value: unknown): value is SpeechWord[] {
   const text = (part: unknown): boolean =>
     typeof part === 'string' && part.trim() !== '' && [...part].length <= SPEECH_WORDS.letters

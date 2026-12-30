@@ -24,7 +24,7 @@ it('knows how it stands while the host is there', async () => {
   expect(speech.state.get()).toBeNull()
 })
 
-it('has none on a host that knows no Dictation', async () => {
+it('has none on a host that knows no Speech dictation', async () => {
   const { connection, speech } = await open()
   connection.snapshot('speech:status', READY)
   connection.subscriptions.get('speech:status')?.error?.({ message: 'no such channel' } as never)
