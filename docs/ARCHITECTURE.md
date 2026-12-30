@@ -512,7 +512,8 @@ publishing, port mapping or metrics. `crates/host/src/route` is the host's:
   along with QUIC's first packet. A host that was started again does not know the
   ticket, and is told the same once the handshake is through. While no connection
   uses the endpoint it is taken from its relays, so that after a minute it sends
-  nothing. If it leads nowhere within 500 ms, a new one is tried beside it.
+  nothing. If it leads nowhere within 500 ms, a new one is tried beside it. It is
+  let go when the host is removed or gets another door (`door_let_go`).
 - What must hold on both is in SECURITY.md.
 - A lost relay, another network and a computer that slept are iroh's to recover
   from; an endpoint that could not be opened is tried again every 15 s.

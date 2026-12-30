@@ -95,8 +95,6 @@ pub async fn serve(
         let stream = timeout_at(deadline, connection.accept_bi()).await;
         let (send, mut recv) = stream.ok()?.ok()?;
         match gate::caller(&mut recv, deadline).await {
-            // A code works once.
-            Caller::Phone(Some(_)) if recv.is_0rtt() => None,
             Caller::Phone(secret) => Some(Ok((send, recv, secret))),
             Caller::Stranger => Some(Err(HostWire::NOT_LET_IN)),
             Caller::Silent => None,

@@ -324,8 +324,9 @@ together. The agent tools listener's token and origin rules are in
   passes on is encrypted between the phone and the computer by iroh, and SSH is
   inside that.
 - An app that goes to a host's own door more than once does so with one iroh key
-  for each host, until the app is closed. So a relay can tell that those
-  connections are the same phone's. Each way for SSH has a key of its own.
+  for each host, until the app is closed or the host is removed. So a relay can
+  tell that those connections are the same phone's. Each way for SSH has a key of
+  its own.
 - With the public relays the host contacts all of them to find the nearest, and
   each sees the computer's address.
 - Connecting takes no secret. Whoever can send to the host's UDP port can
@@ -532,15 +533,20 @@ host show a code and scans it (`crates/host/src/phones`, the door in
   - Until something opens on the connection that only the holder of that key can
     have written, it counts as nobody: it is in no list of devices or phones,
     holds back no notification, is sent nothing beyond those answers, and has the
-    time, the room and the places of whoever has proven nothing.
-  - The host turns away a one-time key it has seen in the last 10 seconds. That
-    saves work, and nothing rests on it.
+    time, the room and the places of whoever has proven nothing. No more lists are
+    read for such messages at once than there are those places, also for
+    connections that have gone. A phone that is removed meanwhile is sent nothing
+    more.
+  - The host turns away a one-time key it has seen in the last 10 seconds, and
+    any new one while it remembers as many as it does at most. That saves work,
+    and nothing rests on it.
   - A thief of the host's private key can read the early messages they kept, as
     they are made for that key alone. They hold the phone's name and what its
     app speaks, and nothing secret. Everything after them has keys of its own.
   - A phone sends one only to the key it has pinned, once the host with that key
-    has said that it takes them. If it is refused, it says the same things one
-    after another.
+    has said that it takes them. If the host closes the connection for no reason,
+    or because it cannot read the message, the phone says the same things one after
+    another. Anything else the host has against it is told at once.
   - It may go along with QUIC's own first packet, before the two ends have
     finished that handshake. What comes so may be a copy too, so the host takes
     nothing else there: a code, or a first message with nothing early in it,

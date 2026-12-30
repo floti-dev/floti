@@ -247,12 +247,14 @@ export class OneHost implements HostRuntime {
     this.#terminals.startOver()
     this.#panels.startOver()
     this.#ports.letGoTerminals(this.id)
+    this.#letGoDoor(before)
   }
 
   /** Connects anew with another code. It is kept once the host has let the phone in. */
   renew(code: HostCode): void {
-    const { id, name } = this.host.get()
-    this.host.set({ id, name, door: code.door })
+    const before = this.host.get()
+    this.host.set({ id: before.id, name: before.name, door: code.door })
+    this.#letGoDoor(before)
     this.#code = code
     this.#connector.startOver()
     this.#terminals.startOver()
@@ -268,6 +270,12 @@ export class OneHost implements HostRuntime {
     this.#opening = null
     this.#connector.stop()
     this.#ports.letGoTerminals(this.id)
+    this.#letGoDoor(this.host.get())
+  }
+
+  /** What led to the door that `host` had is of no use any more. */
+  #letGoDoor(host: Host): void {
+    if (host.door) this.#ports.letGoDoor(host.door.endpoint)
   }
 
   /**
@@ -616,6 +624,7 @@ export class OneHost implements HostRuntime {
     const now = { endpoint: address.key, relays: address.relays }
     if (sameDoor(door, now)) return
     this.host.set({ id, name, door: now })
+    if (now.endpoint !== door.endpoint) this.#ports.letGoDoor(door.endpoint)
     this.owner.learned(this.saved)
   }
 

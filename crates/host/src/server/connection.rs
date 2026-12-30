@@ -109,7 +109,7 @@ use super::features::{
 use super::hosted::Hosted;
 use super::stopper::ReservedStop;
 use super::{CATALOGUE, Stopper, phone, unserved};
-use crate::phones::{Inside, NotLetIn, Phones, Secret};
+use crate::phones::{Inside, NotLetIn, Phones, Secret, Young};
 use crate::platform::socket::LocalStream;
 use crate::route::Entrance;
 use crate::session::{ClientId, SessionOutput};
@@ -206,7 +206,7 @@ pub(crate) struct Admitted {
     inside: Option<Inside>,
     /// What its first message asked for. It is not in before it has proven that
     /// the message was no copy.
-    early: Option<Early>,
+    early: Option<(Early, Young)>,
 }
 
 /// How a client reached the host.
@@ -231,23 +231,27 @@ pub(crate) struct AtDoor {
 }
 
 impl AtDoor {
-    /// Whether the early message of the phone with `key`, in a handshake with
-    /// the key `one_time`, is answered; if not, the phone is told why.
-    async fn answers_early(&self, key: PublicKey, one_time: [u8; KEY_LEN]) -> bool {
+    /// Has the early message of the phone with `key`, in a handshake with the
+    /// key `one_time`, answered as `client`'s, or tells the phone why not.
+    async fn answers_early(
+        &self,
+        key: PublicKey,
+        one_time: [u8; KEY_LEN],
+        client: ClientId,
+    ) -> Option<Young> {
         if self.entrance.room().is_none() {
             self.entrance.refuse(HostWire::FULL);
-            return false;
+            return None;
         }
         let phones = self.phones.clone();
-        let deciding =
-            tokio::task::spawn_blocking(move || phones.early(key, one_time, Instant::now()));
-        match deciding.await {
-            Ok(Ok(())) => true,
+        let deciding = move || phones.early(key, one_time, client, Instant::now());
+        match tokio::task::spawn_blocking(deciding).await {
+            Ok(Ok(young)) => Some(young),
             Ok(Err(refused)) => {
                 self.refuse(refused);
-                false
+                None
             }
-            Err(_) => false,
+            Err(_) => None,
         }
     }
 
@@ -257,22 +261,28 @@ impl AtDoor {
             NotLetIn::Unknown => self.entrance.refuse(HostWire::NOT_LET_IN),
             NotLetIn::CodeSpent => self.entrance.refuse(HostWire::CODE_SPENT),
             // Closed with no reason: it may try again.
-            NotLetIn::NotKept | NotLetIn::Again => {}
+            NotLetIn::NotKept | NotLetIn::NotEarly => {}
         }
     }
 
     /// Lets the phone that proved `key` in as `client`, or tells it why not.
     async fn admit(&mut self, key: PublicKey, client: ClientId) -> Option<Inside> {
+        let (phones, secret) = (self.phones.clone(), self.secret.take());
+        self.admit_by(move || phones.let_in(key, secret.as_ref(), client, jiff::Timestamp::now()))
+            .await
+    }
+
+    /// Lets in whom `decides` lets in, or tells them why not.
+    async fn admit_by(
+        &mut self,
+        decides: impl FnOnce() -> Result<Inside, NotLetIn> + Send + 'static,
+    ) -> Option<Inside> {
         // Before its code is spent.
         let Some(room) = self.entrance.room() else {
             self.entrance.refuse(HostWire::FULL);
             return None;
         };
-        let (phones, secret) = (self.phones.clone(), self.secret.take());
-        let deciding = tokio::task::spawn_blocking(move || {
-            phones.let_in(key, secret.as_ref(), client, jiff::Timestamp::now())
-        });
-        match deciding.await {
+        match tokio::task::spawn_blocking(decides).await {
             Ok(Ok(mut inside)) => {
                 self.entrance.open(room, inside.removed());
                 Some(inside)
@@ -435,24 +445,34 @@ pub(crate) async fn serve(
         return;
     }
     let mut later = JoinSet::new();
-    let (channels, name, events) = if let Some(Early { hello, asks }) = early {
+    let (channels, name, events) = if let Some((Early { hello, asks }, mut young)) = early {
         // Before anything is asked, so that nothing published since is missed.
         // It is no client's yet.
         let events = connection.features.events().observe();
-        let Some((mut channels, name)) = connection.greet(&identity, &hello).await else {
-            return;
-        };
-        connection.early(&mut channels, asks);
-        if !connection
-            .proves(&mut channels, &mut later, &mut shutdown)
-            .await
-        {
-            return;
-        }
+        connection.in_flight.hold(Some(young.reading()));
         let Some((door, client)) = door.as_mut() else {
             return;
         };
-        inside = door.admit(device, *client).await;
+        let answered = async {
+            let (mut channels, name) = connection.greet(&identity, &hello).await?;
+            connection.early(&mut channels, asks);
+            let proves = connection.proves(&mut channels, &mut later, &mut shutdown);
+            proves.await.then_some((channels, name))
+        };
+        let proven = tokio::select! {
+            // First: once it is removed nothing more is said.
+            biased;
+            () = young.removed() => {
+                door.refuse(NotLetIn::Unknown);
+                return;
+            }
+            proven = answered => proven,
+        };
+        let Some((channels, name)) = proven else {
+            return;
+        };
+        connection.in_flight.hold(None);
+        inside = door.admit_by(move || young.let_in()).await;
         if inside.is_none() {
             return;
         }
@@ -545,17 +565,18 @@ async fn admit(
                 let key = device.device_key();
                 let mut early = None;
                 let inside = match door.as_deref_mut() {
-                    Some((door, _)) if !device.early().is_empty() => {
-                        early = Early::read(device.early()).ok();
-                        let answers =
-                            early.is_some() && door.answers_early(key, device.one_time_key()).await;
-                        if !answers {
-                            return Err(Some(Refusal::NotLetIn));
-                        }
+                    Some((door, client)) if !device.early().is_empty() => {
+                        let refused = || Some(Refusal::NotLetIn);
+                        let asked = Early::read(device.early()).map_err(|_| refused())?;
+                        let young = door.answers_early(key, device.one_time_key(), *client);
+                        early = Some((asked, young.await.ok_or_else(refused)?));
                         None
                     }
-                    // To be let in at once, it would have to be no copy.
+                    // To be let in at once, by a code or the list, it would have to
+                    // be no copy.
                     Some((door, _)) if door.maybe_a_copy => {
+                        #[cfg(any(test, feature = "testkit"))]
+                        crate::testkit::copy_turned_away();
                         return Err(Some(Refusal::NotLetIn));
                     }
                     Some((door, client)) => {

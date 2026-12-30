@@ -46,6 +46,7 @@ use floti_protocol::channel::{Later, RequestChannel, Router};
 #[cfg(test)]
 use floti_protocol::{Message, channel::Routed};
 use tokio::runtime::Handle;
+use tokio::sync::OwnedSemaphorePermit;
 
 /// The work a blocking handler hands back for one request, run off the
 /// connection's task.
@@ -231,6 +232,14 @@ impl<K: Eq + Hash> Keyed<K> {
 #[derive(Default)]
 pub(crate) struct InFlight {
     running: Mutex<Vec<Arc<Finished>>>,
+    /// What each piece of work begun now holds until it has ended.
+    held: Mutex<Option<Arc<OwnedSemaphorePermit>>>,
+}
+
+/// One piece of a connection's work, dropped as it ends.
+struct Running {
+    _turn: Turn,
+    _held: Option<Arc<OwnedSemaphorePermit>>,
 }
 
 thread_local! {
@@ -266,13 +275,22 @@ impl InFlight {
         )
     }
 
-    /// One more piece of work running, finished when the turn is dropped.
-    fn begin(&self) -> Turn {
+    /// Has the work begun from now on hold `permit`, whether the connection is
+    /// still there or not.
+    pub(crate) fn hold(&self, permit: Option<Arc<OwnedSemaphorePermit>>) {
+        *lock(&self.held) = permit;
+    }
+
+    /// One more piece of work running, finished when the answer is dropped.
+    fn begin(&self) -> Running {
         let finished = Arc::new(Finished::default());
         let mut running = lock(&self.running);
         running.retain(|work| !work.is_done());
         running.push(Arc::clone(&finished));
-        Turn(finished)
+        Running {
+            _turn: Turn(finished),
+            _held: lock(&self.held).clone(),
+        }
     }
 }
 

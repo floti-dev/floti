@@ -1,5 +1,6 @@
 //! A host reached by its own door, by a phone that was added by a code.
 
+use floti_host::testkit::PATIENCE;
 use floti_mobile_core::{
     CloseReason, ConnectError, ConnectOptions, ConnectionState, Door, HostCode, Pins, Reach,
     read_code,
@@ -11,7 +12,8 @@ use floti_protocol::early::{EARLY_EVENTS, EARLY_REQUESTS, Early, EarlyAsk};
 use floti_protocol::message::{Hello, Response};
 use floti_protocol::noise::{KeyPair, PrivateKey, Responder, ResponderStep};
 use floti_protocol::{
-    Capability, FrameDecoder, HostIdentity, Message, PROTOCOL_VERSION, Payload, encode_frame,
+    Capability, FrameDecoder, HostIdentity, Message, PROTOCOL_VERSION, Payload, ProtocolVersion,
+    encode_frame,
 };
 use floti_route::testkit::Relay;
 use floti_route::{Connection as RouteConnection, Host, RecvStream, SendStream, bind_host};
@@ -274,12 +276,19 @@ async fn a_host_that_no_longer_takes_an_early_message_is_come_to_without_one() {
     let relay = Relay::start().await;
     let host = StandIn::at(&relay).await;
     let phone = Phone::new(1);
-    let (connection, _) = phone.connection_with(known_to(&phone, &host));
+    // It could not read it, or says nothing of why.
+    for code in [HostWire::OTHER_KEY, 0] {
+        comes_again(&phone, &host, code).await;
+    }
+    host.host.close().await;
+}
 
+async fn comes_again(phone: &Phone, host: &StandIn, code: u32) {
+    let (connection, _) = phone.connection_with(known_to(phone, host));
     let older = async {
         let (first, _send, mut recv) = host.comes().await;
         assert!(noise(&mut recv).await.len() > 2 + 96);
-        first.close(HostWire::OTHER_KEY.into(), b"");
+        first.close(code.into(), b"");
 
         let (second, mut send, mut recv) = host.comes().await;
         let first = noise(&mut recv).await;
@@ -303,5 +312,76 @@ async fn a_host_that_no_longer_takes_an_early_message_is_come_to_without_one() {
     let (_open, connected) = tokio::join!(older, connection.connect());
     assert!(!connected.unwrap().pins.takes_early);
     connection.close().await;
+}
+
+/// What a host has against a phone it says to the early message, and the phone
+/// tells it and does not come again.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_host_has_against_the_phone_is_told_at_the_first_try() {
+    let relay = Relay::start().await;
+    let host = StandIn::at(&relay).await;
+    let phone = Phone::new(1);
+    let connect = async || {
+        let (connection, _) = phone.connection_with(known_to(&phone, &host));
+        let connected = tokio::time::timeout(PATIENCE, connection.connect()).await;
+        connected.expect("it does not come again").err().unwrap()
+    };
+    let at = || "the computer".to_owned();
+
+    let removed = async {
+        let (connection, _send, mut recv) = host.comes().await;
+        noise(&mut recv).await;
+        connection.close(HostWire::NOT_LET_IN.into(), b"");
+    };
+    let ((), told) = tokio::join!(removed, connect());
+    assert_eq!(told, ConnectError::NotLetIn { at: at() });
+
+    let accepts = async || {
+        let (connection, send, mut recv) = host.comes().await;
+        let first = noise(&mut recv).await;
+        let responder = Responder::taking_early(&host.pair).unwrap();
+        let Ok(ResponderStep::Received { device, .. }) = responder.push(&first) else {
+            panic!("a first message");
+        };
+        let early = Early::read(device.early()).unwrap();
+        let (transport, answer) = device.accept().unwrap();
+        ((connection, recv), send, early.hello, transport, answer)
+    };
+    let another = async {
+        let (open, mut send, _, _, mut answer) = accepts().await;
+        *answer.last_mut().unwrap() ^= 1;
+        send.write_all(&answer).await.unwrap();
+        (open, send)
+    };
+    let (_open, told) = tokio::join!(another, connect());
+    let pinned = host.pair.public().fingerprint();
+    assert_eq!(
+        told,
+        ConnectError::HostKeyChanged {
+            at: at(),
+            pinned,
+            offered: None
+        }
+    );
+
+    let newer = async {
+        let (open, mut send, hello, mut transport, answer) = accepts().await;
+        let identity = HostIdentity {
+            protocol: ProtocolVersion::new(PROTOCOL_VERSION.major + 1, 0),
+            host_version: "9.0.0".to_owned(),
+            backends: Vec::new(),
+            computer: None,
+        };
+        let refused = encode_frame(&identity.answer(&hello).0).unwrap();
+        send.write_all(&answer).await.unwrap();
+        let refused = transport.seal(&refused).unwrap();
+        send.write_all(&refused).await.unwrap();
+        (open, send)
+    };
+    let (_open, told) = tokio::join!(newer, connect());
+    assert!(
+        matches!(told, ConnectError::VersionMismatch { .. }),
+        "{told:?}"
+    );
     host.host.close().await;
 }

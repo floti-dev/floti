@@ -761,6 +761,27 @@ impl Host {
         self.hosted.occupancy()
     }
 
+    /// What holds this host's store up, for as long as what it answers is there:
+    /// for a test of what happens while a read is under way.
+    #[cfg(any(test, feature = "testkit"))]
+    pub fn store_hold(&self) -> impl Fn() -> std::sync::mpsc::Sender<()> + Send + use<> {
+        let store = Arc::downgrade(&self.store);
+        move || {
+            let store = store.upgrade().expect("the host runs");
+            let (let_go, wait) = std::sync::mpsc::channel();
+            let (has, had) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _held = store
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let _ = has.send(());
+                let _ = wait.recv();
+            });
+            had.recv().expect("the store is held");
+            let_go
+        }
+    }
+
     /// A handle that asks this host to stop, for the OS's stop signals.
     pub fn stopper(&self) -> Stopper {
         self.stopper.clone()

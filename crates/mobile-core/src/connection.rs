@@ -1144,9 +1144,8 @@ struct Doorway<'a> {
 
 impl Doorway<'_> {
     /// Goes in and is welcomed. With `early`, `hello` and the first asks go in
-    /// the first message. The host may be an older one by now, which refuses
-    /// that, so whatever comes of it but a welcome says nothing: the phone
-    /// comes again and says one thing after the other.
+    /// the first message. Where the host does not take that, the phone comes again
+    /// and says one thing after the other.
     async fn go_in(
         &self,
         hello: Hello,
@@ -1157,18 +1156,23 @@ impl Doorway<'_> {
             let asks = router.ask_early();
             let hello = hello.clone();
             if let Some(early) = (Early { hello, asks }).write()
-                && let Ok((proven, welcome)) = self.early(&early).await
+                && let Some((proven, welcome)) = self.early(&early).await?
             {
                 return Ok((proven, welcome, router));
             }
         }
         let (stream, _) = self.reach(&[]).await?;
-        let mut proven = self.shake(stream, self.begin(&[])?).await?;
+        let shaken = self.shake(stream, self.begin(&[])?).await;
+        let mut proven = shaken.map_err(|unfinished| self.why(unfinished))?;
         let welcome = proven.say_hello(hello, self.steps, door::AT).await?;
         Ok((proven, welcome, Router::default()))
     }
 
-    async fn early(&self, early: &[u8]) -> Result<(Proven, Welcome), ConnectError> {
+    /// `None` where the host closed the connection before it answered, for no
+    /// reason or because it could not read the message: it may be an older one by
+    /// now, or not answer this one. Anything else it has against the phone it would
+    /// have however the phone comes.
+    async fn early(&self, early: &[u8]) -> Result<Option<(Proven, Welcome)>, ConnectError> {
         let (initiator, first) = self.begin(early)?;
         let (stream, said) = self.reach(&first).await?;
         let begun = if said {
@@ -1176,11 +1180,26 @@ impl Doorway<'_> {
         } else {
             self.begin(early)?
         };
-        let mut proven = self.shake(stream, begun).await?;
+        let mut proven = match self.shake(stream, begun).await {
+            Ok(proven) => proven,
+            Err(Unfinished::ClosedByHost | Unfinished::Unread) => return Ok(None),
+            Err(unfinished) => return Err(self.why(unfinished)),
+        };
         self.steps.begin(Step::Welcome);
         let (incoming, outgoing) = (&mut proven.incoming, &mut proven.outgoing);
         let welcome = say_it_is_here(incoming, outgoing, door::AT).await?;
-        Ok((proven, welcome))
+        Ok(Some((proven, welcome)))
+    }
+
+    /// Why the host was not come to.
+    fn why(&self, unfinished: Unfinished) -> ConnectError {
+        match unfinished {
+            Unfinished::Failed(error) => error,
+            Unfinished::NotProven | Unfinished::Unread => {
+                HostKey::Pinned(self.host).not_proven(None, door::AT)
+            }
+            Unfinished::ClosedByHost => closed_early(door::AT),
+        }
     }
 
     async fn reach(&self, first: &[u8]) -> Result<(RouteStream, bool), ConnectError> {
@@ -1203,7 +1222,7 @@ impl Doorway<'_> {
         &self,
         stream: RouteStream,
         begun: (Initiator, Vec<u8>),
-    ) -> Result<Proven, ConnectError> {
+    ) -> Result<Proven, Unfinished> {
         self.steps.begin(Step::Floti);
         by_door(stream, self.host, begun, self.heard).await
     }
@@ -1216,17 +1235,11 @@ async fn by_door(
     host: PublicKey,
     (initiator, first): (Initiator, Vec<u8>),
     heard: &Arc<Heard>,
-) -> Result<Proven, ConnectError> {
+) -> Result<Proven, Unfinished> {
     let (way, relay) = (stream.way(), stream.relay().cloned());
     let (output, input) = halves(stream, Arc::clone(heard));
-    let held = HostKey::Pinned(host);
     let through = (Output::Door(output), Input::Door(input));
-    let shaken = handshake(through, initiator, first, door::AT).await;
-    let (incoming, outgoing) = shaken.map_err(|unfinished| match unfinished {
-        Unfinished::Failed(error) => error,
-        Unfinished::NotProven => held.not_proven(None, door::AT),
-        Unfinished::ClosedByHost => closed_early(door::AT),
-    })?;
+    let (incoming, outgoing) = handshake(through, initiator, first, door::AT).await?;
     Ok(Proven {
         host,
         incoming,
@@ -1270,7 +1283,7 @@ async fn reach_host(
     match handshake(program, initiator, first, at).await {
         Ok((incoming, outgoing)) => Ok((host, incoming, outgoing)),
         Err(Unfinished::Failed(error)) => Err(error),
-        Err(Unfinished::NotProven) => {
+        Err(Unfinished::NotProven | Unfinished::Unread) => {
             let now = another_key(ssh, floti, &host, at).await;
             Err(host.not_proven(now, at))
         }

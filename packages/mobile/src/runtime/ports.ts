@@ -181,6 +181,8 @@ export interface Ports {
   readonly addKey: AddKey
   /** Has the core let go of the terminals it keeps of a host. */
   readonly letGoTerminals: (host: HostId) => void
+  /** Has the core let go of what it goes to a host’s own door from. */
+  readonly letGoDoor: (endpoint: string) => void
   /** Null on a phone that has none. */
   readonly push: PushSide | null
   readonly book: HostBook

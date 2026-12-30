@@ -549,6 +549,7 @@ test('a removed phone comes back to the same host with a new code', async () => 
   hosts.renew('laptop', code)
   expect(world.link.first.code).toBe(code)
   expect(world.link.host.door).toEqual(code.door)
+  expect(world.doorsLetGo).toEqual([CODE.door.endpoint])
   await world.link.succeed('Another name')
   expect(hosts.hosts.get()).toEqual([host])
   expect(world.book.get('laptop')?.host).toEqual({ id: 'laptop', name: 'Laptop', door: code.door })
@@ -570,6 +571,9 @@ test('the way to a host’s own door is kept when the setting goes off, and foll
   await sayRoute({ key: CODE.door.endpoint, secret: 'bb', relays: ['https://other.example'] })
   expect(kept()).toEqual({ endpoint: CODE.door.endpoint, relays: ['https://other.example'] })
   expect(JSON.stringify(world.book.get('laptop'))).not.toContain('"bb"')
+  expect(world.doorsLetGo).toEqual([])
+  await sayRoute({ key: 'cc'.repeat(32), secret: 'bb', relays: ['https://other.example'] })
+  expect(world.doorsLetGo).toEqual([CODE.door.endpoint])
   expect(world.links).toHaveLength(1)
 })
 
@@ -639,6 +643,17 @@ test('a removed host is closed and forgotten', async () => {
   expect(world.letGo).toEqual([HOST.id])
   expect(hosts.hosts.get()).toEqual([])
   expect([world.book.size, world.cache.size]).toEqual([0, 0])
+})
+
+test('what led to the door of a removed host is let go', async () => {
+  const world = new World()
+  byCode(world)
+  const { hosts } = await open(world)
+  await world.link.succeed()
+  expect(world.doorsLetGo).toEqual([])
+  await hosts.remove('laptop')
+  await settle()
+  expect(world.doorsLetGo).toEqual([CODE.door.endpoint])
 })
 
 const REGISTRATION: PushRegistration = { address: { kind: 'fcm', value: 'phone' }, key: new Uint8Array(32) }

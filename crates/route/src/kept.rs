@@ -32,10 +32,25 @@ pub fn network_changed() {
     NETWORK.send_modify(|times| *times += 1);
 }
 
-/// The endpoints that led to a host's door last, one for each host, for as long
-/// as this is there.
+/// The endpoints that led to a host's door last, one for each host, until the
+/// host is forgotten.
 #[derive(Default)]
-pub struct Kept(Mutex<HashMap<EndpointId, Arc<Open>>>);
+pub struct Kept(Mutex<Endpoints>);
+
+#[derive(Default)]
+struct Endpoints {
+    open: HashMap<EndpointId, Arc<Open>>,
+    /// How many times a host was forgotten.
+    forgotten: u64,
+}
+
+/// Going to a host, from before the first try to reach it. What it leads to is
+/// kept only if no host was forgotten since: it may have been this one.
+#[derive(Clone, Copy)]
+pub struct Visit<'a> {
+    kept: &'a Kept,
+    forgotten: u64,
+}
 
 impl Kept {
     /// One that has an endpoint for the host whose door proves `endpoint` which
@@ -47,32 +62,56 @@ impl Kept {
         let builder = builder(relays.clone(), transport(), Asks::Little);
         let used = InUse::bound(builder.clear_ip_transports(), relays).await;
         let kept = Self::default();
-        kept.keep(host, &used.expect("an endpoint"));
+        kept.visit().keep(host, &used.expect("an endpoint"));
         kept
     }
 
+    /// Begins to go to a host.
+    pub fn visit(&self) -> Visit<'_> {
+        Visit {
+            kept: self,
+            forgotten: self.lock().forgotten,
+        }
+    }
+
+    /// Lets go of the endpoint for the host whose door proves `endpoint`, with
+    /// its key and the host's tickets. It closes once no connection uses it.
+    pub fn forget(&self, endpoint: &[u8; 32]) {
+        let host = EndpointId::from_bytes(endpoint);
+        let mut kept = self.lock();
+        kept.forgotten += 1;
+        let gone = host.ok().and_then(|host| kept.open.remove(&host));
+        drop(kept);
+        drop(gone);
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Endpoints> {
+        lock(&self.0)
+    }
+}
+
+impl Visit<'_> {
     /// The one for `host`, unless it knows a relay that is not in `relays`,
     /// which the user's host has left.
     pub(crate) fn of(&self, host: &EndpointId, relays: &[RelayUrl]) -> Option<InUse> {
-        let mut kept = self.lock();
-        let open = kept.get(host)?;
+        let mut kept = self.kept.lock();
+        let open = kept.open.get(host)?;
         let known = lock(&open.known);
         if known.iter().all(|relay| relays.contains(relay)) {
             drop(known);
             return Some(InUse::of(Arc::clone(open)));
         }
         drop(known);
-        kept.remove(host);
+        kept.open.remove(host);
         None
     }
 
     /// Keeps the one `used` is of for `host`, in place of any other.
     pub(crate) fn keep(&self, host: EndpointId, used: &InUse) {
-        self.lock().insert(host, Arc::clone(&used.0));
-    }
-
-    fn lock(&self) -> MutexGuard<'_, HashMap<EndpointId, Arc<Open>>> {
-        lock(&self.0)
+        let mut kept = self.kept.lock();
+        if kept.forgotten == self.forgotten {
+            kept.open.insert(host, Arc::clone(&used.0));
+        }
     }
 }
 
@@ -207,9 +246,10 @@ mod tests {
         let host = iroh::SecretKey::from_bytes(&HOST).public();
         let kept = Kept::default();
         let used = InUse::bind(relays.clone()).await.unwrap();
-        kept.keep(host, &used);
+        let visit = kept.visit();
+        visit.keep(host, &used);
         let open = Arc::clone(&used.0);
-        let too = kept.of(&host, &relays).unwrap();
+        let too = visit.of(&host, &relays).unwrap();
         drop(used);
         open.rest().await;
         assert_eq!(*open.joined.lock().await, relays);
@@ -223,12 +263,34 @@ mod tests {
         left.expect("it leaves them");
         assert!(!open.endpoint.is_closed());
 
-        let again = kept.of(&host, &relays).unwrap();
+        let again = visit.of(&host, &relays).unwrap();
         again.join(&relays).await;
         assert_eq!(*open.joined.lock().await, relays);
         // The host has another relay now, and nobody contacts its old one.
         let others = relay_urls(&["http://127.0.0.1:10".to_owned()]).unwrap();
-        assert!(kept.of(&host, &others).is_none());
-        assert!(kept.of(&host, &relays).is_none());
+        assert!(visit.of(&host, &others).is_none());
+        assert!(visit.of(&host, &relays).is_none());
+    }
+
+    #[tokio::test]
+    async fn one_of_a_forgotten_host_closes_and_a_visit_from_before_keeps_none() {
+        let host = iroh::SecretKey::from_bytes(&HOST).public();
+        let kept = Kept::default();
+        let visit = kept.visit();
+        let used = InUse::bind(Vec::new()).await.unwrap();
+        visit.keep(host, &used);
+        let endpoint = used.endpoint().clone();
+        kept.forget(host.as_bytes());
+        assert!(!endpoint.is_closed(), "a connection goes over it");
+        // One that was on its way there meanwhile.
+        visit.keep(host, &used);
+        assert!(kept.visit().of(&host, &[]).is_none());
+        drop(used);
+        let closed = tokio::time::timeout(Duration::from_secs(60), endpoint.closed()).await;
+        closed.expect("it closes");
+
+        let used = InUse::bind(Vec::new()).await.unwrap();
+        kept.visit().keep(host, &used);
+        assert!(kept.visit().of(&host, &[]).is_some());
     }
 }

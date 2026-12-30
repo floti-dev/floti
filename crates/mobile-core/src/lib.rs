@@ -76,7 +76,7 @@ pub use connection::{
     ConnectOptions, Connected, Connection, Fingerprints, LastWay, Pins, Reach, Received, Stream,
     Subscription,
 };
-pub use door::{Door, HostCode, read_code};
+pub use door::{Door, HostCode, door_let_go, read_code};
 pub use error::{
     AddKeyError, CodeError, ConnectError, KeyError, ListenerError, OutOfDate, RequestError,
     SignError,

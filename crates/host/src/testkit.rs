@@ -74,6 +74,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use tokio::sync::watch;
+
 use floti_protocol::BackendId;
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::noise::{KeyPair, PublicKey};
@@ -397,6 +399,20 @@ impl HostThread {
             }
         }
     }
+}
+
+/// Counts what came to a host's door in QUIC's first packet, may have been a
+/// copy, and was turned away for it.
+static COPIES_TURNED_AWAY: LazyLock<watch::Sender<usize>> = LazyLock::new(|| watch::Sender::new(0));
+
+/// How many copies the hosts in this process have turned away, and as that
+/// changes: the phone's end hears nothing while the way back is held.
+pub fn copies_turned_away() -> watch::Receiver<usize> {
+    COPIES_TURNED_AWAY.subscribe()
+}
+
+pub(crate) fn copy_turned_away() {
+    COPIES_TURNED_AWAY.send_modify(|count| *count += 1);
 }
 
 impl RunningHost {

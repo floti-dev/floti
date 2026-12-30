@@ -76,6 +76,15 @@ impl Output {
         }
     }
 
+    /// Whether the host, which has not answered yet, closed the connection and
+    /// gave no reason, rather than the connection breaking.
+    fn turned_away(&self) -> bool {
+        match self {
+            Self::Program(_) => self.closed_by_host(),
+            Self::Door(output) => output.turned_away(),
+        }
+    }
+
     /// Whether the host closed the connection, which `floti connect` then ends
     /// well for, rather than the connection breaking.
     fn closed_by_host(&self) -> bool {
@@ -87,10 +96,10 @@ impl Output {
 
     /// Whether the host says that it could not read the first message. Over SSH
     /// it only closes.
-    fn holds_another_key(&self) -> bool {
+    fn could_not_read(&self) -> bool {
         match self {
             Self::Program(_) => false,
-            Self::Door(output) => output.holds_another_key(),
+            Self::Door(output) => output.could_not_read(),
         }
     }
 
@@ -164,8 +173,10 @@ pub enum Unfinished {
     /// key does, since it cannot read the first message, and so does one that
     /// is stopping or restarting: only its key tells them apart.
     ClosedByHost,
-    /// Its answer was not one the key it is held to could make, or it said that
-    /// it holds another.
+    /// It said that it could not read the first message. It holds another key,
+    /// or is older than what the message had in it.
+    Unread,
+    /// Its answer was not one the key it is held to could make.
     NotProven,
     Failed(ConnectError),
 }
@@ -209,10 +220,10 @@ pub async fn handshake(
     }
     loop {
         let Some(data) = output.next().await else {
-            return Err(if output.closed_by_host() {
+            return Err(if output.turned_away() {
                 Unfinished::ClosedByHost
-            } else if output.holds_another_key() {
-                Unfinished::NotProven
+            } else if output.could_not_read() {
+                Unfinished::Unread
             } else {
                 output.failure(at).into()
             });

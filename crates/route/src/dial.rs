@@ -11,7 +11,7 @@
 //! up nothing: the first packets go every way at once.
 //!
 //! A host the phone knows is dialled from the endpoint that led there last
-//! ([`Kept`]), which can take the phone's first bytes along in QUIC's own first
+//! ([`Kept`](crate::Kept)), which can take the phone's first bytes along in QUIC's own first
 //! packet. Anybody on the way can send that packet again, so nothing goes in it
 //! but what may come twice ([`dial_known`]).
 
@@ -33,7 +33,7 @@ use iroh::{EndpointAddr, EndpointId, RelayUrl, TransportAddr};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf};
 
 use crate::endpoint::{BadAddress, from_hex, host_id, public_relays, relay_urls};
-use crate::kept::{InUse, Kept};
+use crate::kept::{InUse, Visit};
 
 /// How long after a host has ended the stream it may take to say why.
 const REASON_WAIT: Duration = Duration::from_secs(2);
@@ -194,8 +194,8 @@ pub async fn dial_host(
 }
 
 /// Reaches the door of a host that knows this phone, as [`dial_host`] does with
-/// no code, from the endpoint in `kept` that led there last, and keeps the one
-/// that leads there now.
+/// no code, from the endpoint kept where `visit` is made that led there last, and
+/// keeps the one that leads there now.
 ///
 /// `first` is what the phone says first, or empty. It goes along with QUIC's
 /// first packet where the host gave a ticket for it, and it may be said there
@@ -206,7 +206,7 @@ pub async fn dial_known(
     endpoint: &[u8; 32],
     relays: &[String],
     first: &[u8],
-    kept: &Kept,
+    visit: Visit<'_>,
     trying: Trying<'_>,
 ) -> Result<(RouteStream, bool), DialError> {
     let opening = if first.is_empty() {
@@ -214,7 +214,7 @@ pub async fn dial_known(
     } else {
         [&[HostWire::KNOWN], first].concat()
     };
-    dial_opening(endpoint, relays, &opening, kept, trying).await
+    dial_opening(endpoint, relays, &opening, visit, trying).await
 }
 
 /// [`dial_known`], with all that goes along on the stream, from its first byte.
@@ -222,13 +222,13 @@ pub(crate) async fn dial_opening(
     endpoint: &[u8; 32],
     relays: &[String],
     opening: &[u8],
-    kept: &Kept,
+    visit: Visit<'_>,
     trying: Trying<'_>,
 ) -> Result<(RouteStream, bool), DialError> {
     let (host, relays) = door(endpoint, relays)?;
-    let from = kept.of(&host, &relays).map(|open| (open, opening));
+    let from = visit.of(&host, &relays).map(|open| (open, opening));
     let mut reached = reach(host, &relays, HostWire::PROTOCOL, trying, from).await?;
-    kept.keep(host, &reached.open);
+    visit.keep(host, &reached.open);
     match reached.said.take() {
         Some(streams) => Ok((reached.stream(streams), true)),
         None => Ok((reached.open(&[HostWire::KNOWN]).await?, false)),
@@ -520,15 +520,24 @@ impl Closing {
     /// while it is open, and when it ended any other way: the phone may try
     /// again.
     pub fn refusal(&self) -> Option<DoorRefusal> {
-        let ended = self.ended.get().cloned();
-        let reason = ended.unwrap_or_else(|| self.connection.close_reason());
-        match code_of(reason)? {
+        match self.code()? {
             HostWire::NOT_LET_IN => Some(DoorRefusal::NotLetIn),
             HostWire::CODE_SPENT => Some(DoorRefusal::CodeSpent),
             HostWire::FULL => Some(DoorRefusal::Full),
             HostWire::OTHER_KEY => Some(DoorRefusal::OtherKey),
             _ => None,
         }
+    }
+
+    /// Whether the host closed it, for whatever reason, rather than the way there
+    /// breaking.
+    pub fn by_host(&self) -> bool {
+        self.code().is_some()
+    }
+
+    fn code(&self) -> Option<u32> {
+        let ended = self.ended.get().cloned();
+        code_of(ended.unwrap_or_else(|| self.connection.close_reason()))
     }
 }
 
@@ -606,6 +615,7 @@ mod tests {
     use tokio::io::AsyncWriteExt;
 
     use super::*;
+    use crate::Kept;
     use iroh::endpoint::IncomingZeroRttConnection;
 
     use crate::endpoint::{Host, bind_host};
@@ -836,7 +846,7 @@ mod tests {
             }
             let phone = async {
                 let trying = Trying::default();
-                let dialled = dial_known(&endpoint, &relays, first, &kept, trying).await;
+                let dialled = dial_known(&endpoint, &relays, first, kept.visit(), trying).await;
                 let (mut stream, said) = dialled.map_err(|err| err.to_string()).unwrap();
                 if !said {
                     stream.write_all(first).await.unwrap();
@@ -858,7 +868,7 @@ mod tests {
     #[test]
     fn a_dial_leaves_a_small_stack_its_room() {
         let (kept, relays) = (Kept::default(), []);
-        let known = dial_known(&KEY, &relays, &[], &kept, Trying::default());
+        let known = dial_known(&KEY, &relays, &[], kept.visit(), Trying::default());
         let coded = dial_host(&KEY, &relays, Some(&SECRET), Trying::default());
         for size in [size_of_val(&known), size_of_val(&coded)] {
             assert!(size < 4 << 10, "{size} bytes");

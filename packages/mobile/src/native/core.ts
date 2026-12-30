@@ -35,7 +35,7 @@ import { deviceKey, KEY_COMMENT, publicPoint } from './keys'
 import { keyOf } from './terminals'
 import { buffer, pack, unpack } from '../runtime/packed'
 
-export { networkChanged, terminalsLetGo as letGoTerminals } from '../../modules/mobile-core/src'
+export { doorLetGo as letGoDoor, networkChanged, terminalsLetGo as letGoTerminals } from '../../modules/mobile-core/src'
 
 /** Calls `ring` once, `ms` from now, also while another app is over this one. Answers how to call it off. */
 export function after(ms: number, ring: () => void): () => void {

@@ -29,4 +29,4 @@ pub use dial::{
 };
 pub use endpoint::{BadAddress, Host, bind_host, public_relays, relay_problem, trust};
 pub use iroh::endpoint::{Connection, Incoming, IncomingZeroRttConnection, RecvStream, SendStream};
-pub use kept::{Kept, network_changed};
+pub use kept::{Kept, Visit, network_changed};

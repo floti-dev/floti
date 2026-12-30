@@ -115,7 +115,7 @@ pub async fn go_with(
     opening: &[u8],
     kept: &Kept,
 ) -> Result<(RouteStream, bool), DialError> {
-    dial_opening(endpoint, relays, opening, kept, Trying::default()).await
+    dial_opening(endpoint, relays, opening, kept.visit(), Trying::default()).await
 }
 
 /// Callers who know a host's public key, connect, and then say nothing.

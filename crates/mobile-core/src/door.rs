@@ -13,7 +13,8 @@ use std::sync::{Arc, LazyLock};
 use bytes::{Bytes, BytesMut};
 use floti_protocol::phone_code::{BadPhoneCode, CODE_SECRET_LEN, PhoneCode};
 use floti_route::{
-    Closing, DialError, DoorRefusal, Kept, LastTime, RouteStream, Trying, dial_host, dial_known,
+    Closing, DialError, DoorRefusal, Kept, LastTime, RouteStream, Trying, Visit, dial_host,
+    dial_known,
 };
 use serde::Deserialize;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf};
@@ -98,8 +99,8 @@ fn from_hex(text: &str) -> Option<[u8; 32]> {
     Some(bytes)
 }
 
-/// What the phone went to its hosts' doors from last, for as long as the app
-/// runs.
+/// What the phone went to its hosts' doors from last, until the app ends or a
+/// host goes ([`door_let_go`]).
 static KEPT: LazyLock<Kept> = LazyLock::new(Kept::default);
 
 /// A door to go to, checked.
@@ -107,6 +108,17 @@ pub struct DoorTarget {
     endpoint: [u8; 32],
     relays: Vec<String>,
     secret: Option<Zeroizing<[u8; CODE_SECRET_LEN]>>,
+    visit: Visit<'static>,
+}
+
+/// Lets go of what the phone goes to the door `endpoint` from: its host was
+/// removed, or has another door now. A connection to it that is still being made
+/// leaves nothing behind either.
+#[uniffi::export]
+pub fn door_let_go(endpoint: &str) {
+    if let Some(endpoint) = from_hex(endpoint) {
+        KEPT.forget(&endpoint);
+    }
 }
 
 impl DoorTarget {
@@ -123,6 +135,7 @@ impl DoorTarget {
             endpoint,
             relays: door.relays,
             secret: secret.transpose()?,
+            visit: KEPT.visit(),
         })
     }
 
@@ -158,7 +171,7 @@ impl DoorTarget {
                 } else {
                     &[]
                 };
-                dial_known(endpoint, relays, first, &KEPT, trying).await
+                dial_known(endpoint, relays, first, self.visit, trying).await
             };
             dialled.map_err(|error| match error {
                 DialError::BadAddress(_) => NotThrough::Never,
@@ -219,9 +232,16 @@ impl DoorOutput {
         self.finished && self.closing.refusal().is_none()
     }
 
+    /// Whether the host, which has not answered yet, turned the phone away
+    /// without a word against it.
+    pub fn turned_away(&self) -> bool {
+        self.closing.refusal().is_none() && (self.finished || self.closing.by_host())
+    }
+
     /// Whether the host ended it because it could not read the first message:
-    /// it holds another key than the one the message was made for.
-    pub fn holds_another_key(&self) -> bool {
+    /// it holds another key than the one the message was made for, or is older
+    /// than what the message had in it.
+    pub fn could_not_read(&self) -> bool {
         self.closing.refusal() == Some(DoorRefusal::OtherKey)
     }
 
