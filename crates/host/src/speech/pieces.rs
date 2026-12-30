@@ -52,10 +52,64 @@ struct Published {
     program: bool,
 }
 
-/// The engine for each kind of computer it is built for, with any library it
-/// needs beside it, from a GitHub release of its own. A computer with none
-/// here has no voice typing, and nothing is downloaded to it.
-const ENGINES: &[Published] = &[];
+macro_rules! engine {
+    ($os:literal, $arch:literal, $name:literal, $bytes:literal, $sha256:literal) => {
+        Published {
+            name: concat!("floti-speech-engine-0.1.0-", $name),
+            target: Some(($os, $arch)),
+            url: concat!(
+                "https://github.com/floti-dev/floti/releases/download/speech-engine-v0.1.0/",
+                "floti-speech-engine-0.1.0-",
+                $name
+            ),
+            bytes: $bytes,
+            sha256: $sha256,
+            program: true,
+        }
+    };
+}
+
+/// The engine for each kind of computer it is built for, from a GitHub release
+/// of its own (`.github/workflows/speech-engine.yml`), whose `SHA256SUMS` has
+/// these hashes. A computer with none here has no voice typing, and nothing is
+/// downloaded to it.
+const ENGINES: &[Published] = &[
+    engine!(
+        "windows",
+        "x86_64",
+        "windows-x64.exe",
+        20_482_048,
+        "bad70cadcca91d80005fdd4d70d38b2d7ceb2e5936cc6a389f4865a94eae09a2"
+    ),
+    engine!(
+        "windows",
+        "aarch64",
+        "windows-arm64.exe",
+        20_290_560,
+        "3083627a7c0e33e029af6ebc72f5e5e1e1332acc3055b7c569a6bbbcded484c5"
+    ),
+    engine!(
+        "macos",
+        "aarch64",
+        "macos-arm64",
+        19_919_568,
+        "f8680e6acd123dcfb6dfad8ab337be210e891aa46de91a9ce8019b957a7f5c1c"
+    ),
+    engine!(
+        "linux",
+        "x86_64",
+        "linux-x64",
+        32_446_120,
+        "d70f8558b8e2dab50db955f6f4e67edf58b6e31700c061c03601cedbc51ad4b2"
+    ),
+    engine!(
+        "linux",
+        "aarch64",
+        "linux-arm64",
+        29_253_912,
+        "d92aee11462c1dfca044d53f9bf26253dcb1d79af9e65b475f5164c3ffe3d2d9"
+    ),
+];
 
 macro_rules! model {
     ($name:literal, $bytes:literal, $sha256:literal) => {
@@ -143,6 +197,23 @@ mod tests {
     fn a_computer_with_no_engine_downloads_no_model() {
         assert!(published(&[ENGINE], "windows", "aarch64").is_none());
         assert!(SpeechFrom::Nowhere.pieces().is_none());
+    }
+
+    #[test]
+    fn every_system_floti_has_gets_one_engine() {
+        for (os, arch) in [
+            ("windows", "x86_64"),
+            ("windows", "aarch64"),
+            ("macos", "aarch64"),
+            ("linux", "x86_64"),
+            ("linux", "aarch64"),
+        ] {
+            let pieces = published(ENGINES, os, arch).unwrap();
+            let programs: Vec<_> = pieces.iter().filter(|piece| piece.program).collect();
+            assert_eq!(programs.len(), 1, "{os} {arch}");
+            assert_eq!(programs[0].name.ends_with(".exe"), os == "windows");
+        }
+        assert!(published(ENGINES, "macos", "x86_64").is_none());
     }
 
     #[test]
