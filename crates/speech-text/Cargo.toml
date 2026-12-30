@@ -1,0 +1,11 @@
+[package]
+name = "floti-speech-text"
+version = "0.1.0"
+description = "Turns what a speech model heard into what the user would have typed: no fillers, spoken signs written, names spelled right"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "floti_speech_text"
+path = "src/lib.rs"
