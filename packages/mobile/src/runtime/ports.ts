@@ -36,6 +36,8 @@ export interface KnownWay {
   readonly byRoute: boolean
   /** The relay it went through, and how long that took, in ms. */
   readonly relay?: { readonly url: string; readonly ms: number } | undefined
+  /** The computer's own addresses it was reached at with no relay, the newest first. Never logged or shown. */
+  readonly direct?: readonly string[] | undefined
 }
 
 /** A connection was not made. */
@@ -94,6 +96,8 @@ export interface Link {
   received(): number
   /** How long nothing has come from the host, in ms. */
   quiet(): number
+  /** The way there as it is now, for the next connection, or null before it is made. */
+  way(): KnownWay | null
   /** Whether a relay passes it on now, which changes under it. */
   relayed(): boolean
   /** Whether the host still answers, within `ms`. */

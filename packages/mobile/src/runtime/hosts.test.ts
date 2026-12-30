@@ -180,7 +180,8 @@ test('a connection found dead on resume leaves the sessions as they were when th
   hosts.phoneChanged({ ...world.phone, inFront: false })
   await world.clock.step(3_600_000)
   hosts.phoneChanged(world.phone)
-  await world.link.lose()
+  // Another is on its way beside it already.
+  await world.links[0]?.lose()
   expect(host.sessions.get()).toMatchObject({ current: false, asOf: START })
 })
 
@@ -406,7 +407,8 @@ test('the time for the first answers does not run while the app is behind', asyn
   expect(first?.closed).toBe(false)
   await world.clock.step(1)
   expect(first?.closed).toBe(true)
-  expect(world.links).toHaveLength(2)
+  // The one begun at once on coming back was given up as the first answered.
+  expect(world.links.map(({ closed }) => closed)).toEqual([true, true, false])
 })
 
 test('a session renamed on its host has its new name here', async () => {
@@ -569,6 +571,25 @@ test('the way to a host’s own door is kept when the setting goes off, and foll
   expect(kept()).toEqual({ endpoint: CODE.door.endpoint, relays: ['https://other.example'] })
   expect(JSON.stringify(world.book.get('laptop'))).not.toContain('"bb"')
   expect(world.links).toHaveLength(1)
+})
+
+test('the way a connection has found is kept as the app goes behind, for the next', async () => {
+  const world = new World()
+  byCode(world)
+  const { hosts } = await open(world)
+  await world.link.succeed()
+  await say(world.link, [])
+  const way = { byRoute: true, direct: ['192.168.1.20:52800'] }
+  world.link.goes = way
+  hosts.phoneChanged({ inFront: false, network: world.phone.network })
+  await settle()
+  expect(world.book.get('laptop')?.known?.way).toEqual(way)
+  await world.link.lose()
+  hosts.phoneChanged({ inFront: true, network: world.phone.network })
+  await settle()
+  expect(world.links).toHaveLength(2)
+  expect(world.link.known?.way).toEqual(way)
+  expect(world.logged.join()).not.toContain('192.168')
 })
 
 test('a new name keeps the connection and a new address makes another, held to the same keys', async () => {

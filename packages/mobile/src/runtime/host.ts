@@ -225,6 +225,7 @@ export class OneHost implements HostRuntime {
   phoneChanged(phone: Phone): void {
     if (phone.inFront !== this.#inFront) this.#used = phone.inFront
     this.#inFront = phone.inFront
+    this.#keepWay()
     this.#connector.phoneChanged(phone)
     this.#limit()
     this.#sayUsed()
@@ -581,6 +582,14 @@ export class OneHost implements HostRuntime {
       this.subscribe('panels:list', null, { snapshot: told, event: told, refused: () => panels.startOver() }),
       this.subscribe('groups:list', null, { snapshot: toldGroups, event: toldGroups, refused: () => panels.startOver() })
     )
+  }
+
+  /** Keeps the way there as it is now, which a connection finds only while it is open, before it is left. */
+  #keepWay(): void {
+    const [known, way] = [this.#known, this.#connector.link?.way()]
+    if (!known || !way || JSON.stringify(known.way) === JSON.stringify(way)) return
+    this.#known = { ...known, way }
+    this.owner.learned(this.saved)
   }
 
   /** Follows how the host is reached from anywhere, and keeps its address. */

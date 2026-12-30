@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use floti_protocol::channels::route::RouteAddress;
-use floti_route::{DialError, LastRelay, Trying, Way};
+use floti_route::{DialError, LastRelay, LastTime, Trying, Way};
 use russh::client::{self, AuthResult, Handle, KeyboardInteractiveAuthResponse};
 use russh::keys::agent::AgentIdentity;
 use russh::keys::ssh_key::Signature;
@@ -57,8 +57,8 @@ pub struct SshTarget {
     pub route: Option<RouteAddress>,
     /// That address led there last, so it is tried at once.
     pub route_first: bool,
-    /// The relay it went through then.
-    pub last_relay: Option<LastRelay>,
+    /// How it went by that address last.
+    pub last: LastTime,
 }
 
 impl SshTarget {
@@ -180,7 +180,7 @@ impl Reached {
         heard: &Arc<Heard>,
     ) -> Result<Self, Astray> {
         let trying = Trying {
-            last: target.last_relay.as_ref(),
+            last: Some(&target.last),
             heard: Some(&|| heard.note(0)),
         };
         let dialled = floti_route::dial(route, trying).await;

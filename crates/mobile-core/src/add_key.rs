@@ -5,6 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use floti_route::LastTime;
 use tokio::task::JoinSet;
 
 use crate::authorized_keys::{DONE, KeyLine, script};
@@ -85,7 +86,7 @@ async fn add(options: AddKeyOptions, password: Password, steps: &Steps) -> Resul
         user,
         route: None,
         route_first: false,
-        last_relay: None,
+        last: LastTime::default(),
     };
     let ssh =
         SshSession::open_with_password(&target, server_key, password, steps, &Heard::new()).await?;

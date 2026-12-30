@@ -5,6 +5,8 @@
 //! The core makes one connection and says how it ended; when to try again is
 //! the app's to decide, with another [`Connection`].
 
+use std::fmt;
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
@@ -15,7 +17,7 @@ use floti_protocol::channels::workspace::ReadAppInfo;
 use floti_protocol::message::Welcome;
 use floti_protocol::noise::{KEY_LEN, KeyPair, PrivateKey, PublicKey};
 use floti_protocol::{Message, Payload};
-use floti_route::{LastRelay, RouteStream, Way};
+use floti_route::{LastRelay, LastTime, RouteStream, Way};
 use floti_screen_resize::Console;
 use tokio::runtime::Runtime;
 use tokio::sync::Notify;
@@ -107,7 +109,7 @@ pub struct Fingerprints {
 
 /// The way that led to a host, for the app to keep and to give back at the
 /// next connection, which tries it first.
-#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Default, PartialEq, Eq, uniffi::Record)]
 pub struct LastWay {
     /// By the host's address from anywhere, or its own door.
     pub by_route: bool,
@@ -115,22 +117,60 @@ pub struct LastWay {
     pub relay: Option<String>,
     /// How long that relay took, in milliseconds.
     pub relay_ms: Option<u32>,
+    /// The computer's own addresses it was reached at without a relay, the
+    /// newest first. They say where it is: kept with what else the app keeps
+    /// of it, and never logged, shown or sent.
+    pub direct: Vec<String>,
+}
+
+/// How many of a computer's own addresses are kept: the networks the phone
+/// meets it on, and a port of before.
+const MOST_DIRECT: usize = 4;
+
+impl fmt::Debug for LastWay {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LastWay")
+            .field("by_route", &self.by_route)
+            .field("relay", &self.relay)
+            .field("relay_ms", &self.relay_ms)
+            .field("direct", &self.direct.len())
+            .finish()
+    }
 }
 
 impl LastWay {
-    fn of(by_route: bool, relay: Option<&LastRelay>) -> Self {
+    fn of(by_route: bool, relay: Option<&LastRelay>, direct: Vec<String>) -> Self {
         Self {
             by_route,
             relay: relay.map(|relay| relay.url.clone()),
             relay_ms: relay.map(|relay| millis(relay.took)),
+            direct,
         }
     }
 
-    fn last_relay(&self) -> Option<LastRelay> {
-        Some(LastRelay {
-            url: self.relay.clone()?,
+    /// This, with the addresses it goes to `now` before those of before.
+    fn going_to(mut self, now: &[SocketAddr]) -> Self {
+        let mut direct: Vec<_> = now.iter().map(ToString::to_string).collect();
+        for before in self.direct {
+            if !direct.contains(&before) {
+                direct.push(before);
+            }
+        }
+        direct.truncate(MOST_DIRECT);
+        self.direct = direct;
+        self
+    }
+
+    fn last_time(&self) -> LastTime {
+        let relay = self.relay.as_ref().map(|url| LastRelay {
+            url: url.clone(),
             took: Duration::from_millis(self.relay_ms.unwrap_or(0).into()),
-        })
+        });
+        let direct = self.direct.iter().filter_map(|at| at.parse().ok());
+        LastTime {
+            relay,
+            direct: direct.collect(),
+        }
     }
 }
 
@@ -347,7 +387,7 @@ struct Setup {
     device: KeyPair,
     device_name: Option<String>,
     capabilities: Vec<String>,
-    last_relay: Option<LastRelay>,
+    last: LastWay,
 }
 
 /// A [`Reach`], checked.
@@ -384,6 +424,8 @@ pub struct Connection {
     host_id: Option<String>,
     /// Which way it goes, for one that may go through a relay.
     way: OnceLock<Way>,
+    /// What it answered of its way as it was made.
+    made_by: OnceLock<LastWay>,
     at: String,
     /// Taken by the first [`connect`](Self::connect).
     setup: Mutex<Option<Result<Setup, ConnectError>>>,
@@ -474,6 +516,13 @@ impl Connection {
     /// through a relay goes on directly once a way is found, and back.
     pub fn is_relayed(&self) -> bool {
         self.way.get().is_some_and(Way::is_relayed)
+    }
+
+    /// The way there as it is now, for the next connection: the computer's own
+    /// addresses are found only while one is open. `None` before it is made.
+    pub fn way(&self) -> Option<LastWay> {
+        let now = self.way.get().map(Way::direct).unwrap_or_default();
+        Some(self.made_by.get()?.clone().going_to(&now))
     }
 
     /// How long each step of connecting took, or has until now.
@@ -632,6 +681,7 @@ impl Connection {
             me: Weak::clone(me),
             host_id: options.host_id.clone(),
             way: OnceLock::new(),
+            made_by: OnceLock::new(),
             at: options.reach.at().to_owned(),
             setup: Mutex::new(Some(Setup::from_options(options, signer, only_running))),
             shared: Arc::new(shared),
@@ -692,6 +742,7 @@ impl Connection {
         if let Some(way) = way {
             let _ = self.way.set(way);
         }
+        let _ = self.made_by.set(connected.way.clone());
         let shared = &self.shared;
         let reading = RUNTIME.spawn(read(incoming, Arc::clone(shared)));
         tasks.reading = Some(reading.abort_handle());
@@ -869,7 +920,7 @@ impl Setup {
                     user,
                     route: route.map(Into::into),
                     route_first: last.by_route,
-                    last_relay: last.last_relay(),
+                    last: last.last_time(),
                 },
                 key: ssh_public_key(&public_point).map_err(invalid)?,
                 signer,
@@ -890,7 +941,7 @@ impl Setup {
             device: device_key_pair(&Zeroizing::new(device_key))?,
             device_name,
             capabilities,
-            last_relay: last.last_relay(),
+            last,
         })
     }
 }
@@ -930,7 +981,7 @@ async fn open(
         device,
         device_name,
         capabilities,
-        last_relay,
+        last,
     } = setup;
     let Proven {
         host,
@@ -943,7 +994,7 @@ async fn open(
     } = match to {
         To::Ssh(login) => over_ssh(*login, &device, shared, steps, heard).await?,
         To::Door { door, host } => {
-            let reached = door.reach(last_relay.as_ref(), steps, heard).await?;
+            let reached = door.reach(&last.last_time(), steps, heard).await?;
             by_door(reached, host, &device, shared, steps, heard).await?
         }
     };
@@ -968,7 +1019,8 @@ async fn open(
         at,
         reason: err.to_string(),
     })?;
-    let last = LastWay::of(way.is_some(), relay.as_ref());
+    let now = way.as_ref().map(Way::direct).unwrap_or_default();
+    let last = LastWay::of(way.is_some(), relay.as_ref(), last.direct).going_to(&now);
     Ok(Open {
         ssh,
         way,
@@ -1295,6 +1347,21 @@ mod tests {
     fn silent() -> (Arc<Shared>, Receiver<ConnectionState>) {
         let (shared, told) = Shared::new(Phase::Ready(Box::default()));
         (Arc::new(shared), told)
+    }
+
+    #[test]
+    fn the_ways_a_computer_was_reached_at_are_kept_newest_first_and_never_shown() {
+        let at = |host: u8| SocketAddr::from(([192, 168, 1, host], 52_800));
+        let before = LastWay::of(true, None, vec![]).going_to(&[at(1), at(2), at(3)]);
+        let now = before.clone().going_to(&[at(4), at(2)]);
+        assert_eq!(now.last_time().direct, [at(4), at(2), at(1), at(3)]);
+        assert_eq!(now.clone().going_to(&[]), now);
+        let more = now.going_to(&[at(5)]);
+        assert_eq!(more.last_time().direct, [at(5), at(4), at(2), at(1)]);
+        assert!(!format!("{more:?}").contains("192"));
+        // What cannot be read is passed over.
+        let spoilt = LastWay::of(true, None, vec!["nowhere".to_owned()]);
+        assert!(spoilt.last_time().direct.is_empty());
     }
 
     #[tokio::test(start_paused = true)]

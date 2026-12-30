@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use bytes::{Bytes, BytesMut};
 use floti_protocol::phone_code::{BadPhoneCode, CODE_SECRET_LEN, PhoneCode};
-use floti_route::{Closing, DialError, DoorRefusal, LastRelay, RouteStream, Trying, dial_host};
+use floti_route::{Closing, DialError, DoorRefusal, LastTime, RouteStream, Trying, dial_host};
 use serde::Deserialize;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf};
 use tokio::sync::oneshot;
@@ -119,19 +119,19 @@ impl DoorTarget {
         })
     }
 
-    /// Goes there, through the relay that led there `last` first, and tries
+    /// Goes there, the ways that led there `last` first, and tries
     /// again until it is dropped: a host that is away says nothing. It has not
     /// let the phone in yet, which only its answer to the handshake says.
     pub async fn reach(
         &self,
-        last: Option<&LastRelay>,
+        last: &LastTime,
         steps: &Steps,
         heard: &Arc<Heard>,
     ) -> Result<RouteStream, ConnectError> {
         steps.begin(Step::Tcp);
         let dial = |heard: Arc<Heard>| async move {
             let trying = Trying {
-                last,
+                last: Some(last),
                 heard: Some(&|| heard.note(0)),
             };
             let secret = self.secret.as_deref();

@@ -28,7 +28,7 @@ import {
   wait
 } from '../../modules/mobile-core/src'
 import { sshKey } from '../../modules/ssh-key/src'
-import { type AddKey, type Dial, type FirstTime, type KnownHost, type Link, type LinkEvents, type LinkReader, NotConnected } from '../runtime/ports'
+import { type AddKey, type Dial, type FirstTime, type KnownHost, type KnownWay, type Link, type LinkEvents, type LinkReader, NotConnected } from '../runtime/ports'
 import type { StepTimes } from '../runtime/steps'
 import { type Host, type HostCode, type HostProblem, RequestFailed } from '../runtime/types'
 import { deviceKey, KEY_COMMENT, publicPoint } from './keys'
@@ -111,8 +111,16 @@ function listenerOf(events: LinkEvents): ConnectionListener {
 
 /** The way that led to a host last, as the core takes it. */
 function lastOf(known: KnownHost | null): LastWay {
-  const { byRoute = false, relay } = known?.way ?? {}
-  return { byRoute, relay: relay?.url, relayMs: relay?.ms }
+  const { byRoute = false, relay, direct = [] } = known?.way ?? {}
+  return { byRoute, relay: relay?.url, relayMs: relay?.ms, direct: [...direct] }
+}
+
+function wayOf({ byRoute, relay, relayMs, direct }: LastWay): KnownWay {
+  return {
+    byRoute,
+    ...(relay !== undefined && { relay: { url: relay, ms: relayMs ?? 0 } }),
+    ...(direct.length > 0 && { direct })
+  }
 }
 
 function madeOf({ pins, fingerprints, flotiPath, welcomeJson, way }: Connected): { welcome: Welcome; known: KnownHost } {
@@ -123,10 +131,7 @@ function madeOf({ pins, fingerprints, flotiPath, welcomeJson, way }: Connected):
       sshHostKey: pins.sshHostKey ?? null,
       flotiHostKey: pins.flotiHostKey ?? '',
       flotiPath: flotiPath ?? null,
-      way: {
-        byRoute: way.byRoute,
-        ...(way.relay !== undefined && { relay: { url: way.relay, ms: way.relayMs ?? 0 } })
-      },
+      way: wayOf(way),
       facts: {
         sshHostKey: fingerprints.sshHostKey ?? null,
         flotiHostKey: fingerprints.flotiHostKey,
@@ -261,6 +266,11 @@ class CoreLink implements Link {
 
   quiet(): number {
     return Number(this.#connection?.received().quietMs ?? 0)
+  }
+
+  way(): KnownWay | null {
+    const way = this.#connection?.way()
+    return way ? wayOf(way) : null
   }
 
   relayed(): boolean {
