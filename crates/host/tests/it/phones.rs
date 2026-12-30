@@ -633,6 +633,10 @@ async fn before_the_ways_handshake_is_through_only_an_early_message_is_answered(
         let mut talk = Talk::begun(stream, initiator).await;
         talk.say(&ask(1, HostPing::NAME)).await;
         assert!(matches!(talk.next().await, Message::Welcome(_)));
+        // The welcome may come before the handshake is through. The tickets come
+        // after it, and before the answer to what is said once it is.
+        let answer = talk.next().await;
+        assert!(matches!(answer, Message::Response(answer) if answer.id == 1));
         world.until_listed(&[("Pixel", true)]).await;
         drop(talk);
         world.until_listed(&[("Pixel", false)]).await;
