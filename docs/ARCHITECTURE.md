@@ -1719,8 +1719,9 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   extension's is answered in the terminal. A hook that is missing, fails,
   prints nothing it knows or takes 30 s is an ask, or a refusal in Don't ask.
   The record it leaves also names the session's file. The extension registers
-  Floti's tool families with `pi.registerMcpServer`, and answers Pi's question
-  about trusting a project for this session only: yes where nobody is at the
+  Floti's tool families with `pi.registerMcpServer`, for Pi's own search to find
+  ([AGENT-TOOLS.md](AGENT-TOOLS.md#how-the-tools-and-their-texts-reach-each-agent)),
+  and answers Pi's question about trusting a project for this session only: yes where nobody is at the
   terminal or nothing in `.pi` starts a program, else it is Pi's to ask. What
   only an extension can learn, the context's tokens and window and Pi's
   commands, it keeps in the launch folder's `pi.json`.

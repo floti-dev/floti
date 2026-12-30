@@ -12,7 +12,7 @@ use floti_protocol::channels::common::PermissionMode;
 use serde_json::Value;
 
 use super::*;
-use crate::agent::AgentInstructions;
+use crate::agent::{AgentInstructions, first_message};
 use crate::session::StatusReport;
 use crate::testkit::{FakePi, TestDirs, eventually};
 
@@ -523,6 +523,38 @@ fn pi_keeps_a_long_call_open_and_its_parents_are_told_a_wait_holds_up_the_turn()
         pi.waiting_guidance(),
         crate::agent::guidance::HOLDS_THE_TURN
     );
+}
+
+#[test]
+fn what_floti_adds_to_a_plain_session_is_within_its_budget() {
+    let dirs = TestDirs::new();
+    let session = first_message::plain_session();
+    let text = FakePi::install(&dirs)
+        .backend()
+        .floti_instructions(&session)
+        .expect("Floti's sections");
+    // 1,000 tokens, of which 210 are Pi's own words for these: its search tool,
+    // and what it writes round the servers and the skill. The rest have 4.3
+    // characters. Beside the sections Pi shows a line for each server, the skill, and
+    // the tools the extension registers to be given whole from the start.
+    let servers = first_message::servers(|name, line| format!("- {name}: {line}"));
+    let told = extension::families_env(&session.agent_tools);
+    let families: Value = serde_json::from_str(told[0].1.to_str().unwrap()).unwrap();
+    let direct: String = families
+        .as_object()
+        .unwrap()
+        .iter()
+        .flat_map(|(family, given)| {
+            given["direct"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(move |tool| (family, tool))
+        })
+        .map(|(family, tool)| first_message::definition(family, tool.as_str().unwrap()))
+        .collect();
+    assert!(!direct.is_empty(), "{families}");
+    first_message::within(3_440, &[&text, &servers, &direct, &first_message::skill()]);
 }
 
 #[test]

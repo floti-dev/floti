@@ -1026,8 +1026,10 @@ async fn s13_s2_the_server_names_itself_floti_sessions_negotiates_and_lists_toda
         assert_eq!(result["protocolVersion"], version, "{result}");
         assert_eq!(result["serverInfo"]["name"], "floti-sessions", "{result}");
         let instructions = result["instructions"].as_str().unwrap();
-        assert!(instructions.contains("read-only"), "{instructions}");
-        assert!(instructions.contains("sessions_list"), "{instructions}");
+        assert!(
+            instructions.starts_with("Title this session"),
+            "{instructions}"
+        );
         assert!(
             result["capabilities"].get("extensions").is_none(),
             "{result}"

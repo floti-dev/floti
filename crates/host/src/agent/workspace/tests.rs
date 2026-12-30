@@ -227,6 +227,16 @@ fn the_skill_index_lists_the_workspaces_skills_then_the_projects_each_once() {
     assert!(index.contains(&ship.display().to_string()), "{index}");
     assert!(index.find("`plan`") < index.find("`ship`"), "{index}");
 
+    // One alone is introduced in a sentence.
+    let layer = PortableLayer::read(&[], &project);
+    let alone = layer.skill_index().expect("an index");
+    let (said, entry) = alone.split_once("\n\n- `ship`: Ship it (").expect("it");
+    assert_eq!(
+        said,
+        "# Skills\n\nWhen a task matches this description, read the SKILL.md and follow it."
+    );
+    assert_eq!(entry.lines().count(), 1, "{alone}");
+
     let none = dirs.folder("no skills");
     assert_eq!(PortableLayer::read(&[], &none).skill_index(), None);
 }

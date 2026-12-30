@@ -11,6 +11,19 @@ use floti_protocol::{
 use super::*;
 use crate::testkit::TestDirs;
 
+#[test]
+fn a_server_is_summed_up_by_its_first_line_and_of_a_long_one_the_sentences_that_fit() {
+    assert_eq!(summary_of("What it is for.\n\nMore."), "What it is for.");
+    assert_eq!(summary_of("\n  "), "");
+    let sentence = format!("{}. ", "é".repeat(99));
+    let long = sentence.repeat(4);
+    assert_eq!(summary_of(&long), sentence.repeat(2).trim_end());
+    let words = "word ".repeat(80);
+    let summary = summary_of(&words);
+    assert!(summary.ends_with("word…"), "{summary}");
+    assert!(summary.chars().count() <= 250, "{summary}");
+}
+
 /// The smallest backend there is: it runs a program and declares nothing
 /// else.
 struct RunOnly {

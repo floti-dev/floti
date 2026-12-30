@@ -23,8 +23,9 @@
 // - A flag Pi does not have is refused: `Error: Unknown option: <it>`, exit 1.
 //
 // It loads each `-e` extension as Pi does, the TypeScript as it is, and gives
-// it Pi's API: `on`, `registerMcpServer` and `getCommands`, and of its editor and
-// its providers what `llama.ts` uses. So Floti's own
+// it Pi's API: `on`, `registerMcpServer`, `getCommands` and `getAllTools` (its
+// search alone, and not while the extensions load), and of its editor and its
+// providers what `llama.ts` uses. So Floti's own
 // extension runs here, and through it the real `floti hook pi`. Every run of
 // that hook is logged in `hooks` as `{ event, answer, runs }`, read from the
 // process the extension starts. A `hook-delay-ms` file makes each run take
@@ -42,7 +43,9 @@
 // A tool of a registered MCP server is `mcp__<server>__<tool>`, every
 // character but letters, digits and `_` turned into `_`. A tool with a
 // parameter name providers reject is not declared: it is reachable from
-// `codemode` alone, and the TUI says so.
+// `codemode` alone, and the TUI says so. A `deferred` tool cannot be called
+// until its search has found it, and never with `-builtin:tool-search` among
+// the `extensions` in settings.json: no extension is told of such a call.
 //
 // Its session file is Pi's JSONL, version 3, and is there from the first
 // message on. `--session-id` reopens the session of that id of this folder or
@@ -83,8 +86,8 @@
 //                line>` (bash) or `fetch <address>` (`web_fetch`, a tool some
 //                extension has given it). Logged in `actions` as
 //                `{ kind, target, answer, outcome, asked }`.
-//   /mcp <server> <tool> [json]  a tool of a registered server; logged in
-//                `mcpCalls`.
+//   /mcp <server> <tool> [json]  a tool of a registered server, searched for first
+//                where it is deferred; logged in `mcpCalls`.
 //   anything else  a prompt: a turn, recorded and answered
 
 import childProcess from 'node:child_process'
@@ -271,8 +274,10 @@ function signIn(provider) {
   writeFileSync(own('auth.json'), '{}')
 }
 
+const changedSettings = () => (holds('settings.json') ? JSON.parse(readFileSync(own('settings.json'), 'utf8')) : {})
+
 function changeSettings(change) {
-  const settings = holds('settings.json') ? JSON.parse(readFileSync(own('settings.json'), 'utf8')) : {}
+  const settings = changedSettings()
   change(settings)
   writeFileSync(own('settings.json'), JSON.stringify(settings, null, 2))
 }
@@ -711,6 +716,10 @@ async function hooksEnded() {
 
 let handlers = []
 let servers = {}
+/** The deferred tools its search has found. */
+let found = new Set()
+/** Whether its extensions are loading, when they may not ask for its tools. */
+let loading = false
 /** Whether nothing was answered since a compaction: how full it is is not known. */
 let compacted = false
 let aborting = new AbortController()
@@ -767,10 +776,15 @@ async function emit(event, fields = {}) {
   return said
 }
 
+/** Whether its own search is on. */
+const searches = () => !(changedSettings().extensions ?? []).includes('-builtin:tool-search')
+
 let loads = 0
 async function loadExtensions() {
   handlers = []
   servers = {}
+  found = new Set()
+  loading = true
   loads += 1
   for (const file of opts.extension ?? []) {
     if (file === BUILTIN_LLAMA) continue
@@ -780,18 +794,31 @@ async function loadExtensions() {
     await loaded.default({
       on: (event, handler) => void handlers.push([event, handler]),
       registerMcpServer(name, config) {
-        if (servers[name] !== undefined) throw new Error(`MCP server "${name}" is registered already`)
+        if (servers[name] !== undefined && servers[name].by !== path) {
+          throw new Error(`MCP server "${name}" is registered already`)
+        }
         // Pi reads the variables a header names, and refuses one that is not set.
         const header = String(config.headers?.Authorization ?? '').replace(/\$\{(\w+)\}/g, (_, variable) => {
           const value = process.env[variable]
           if (value === undefined) throw new Error(`${variable} is not set`)
           return value
         })
-        servers[name] = { url: config.url, bearer: header.replace(/^Bearer /, ''), exposure: config.exposure }
+        servers[name] = {
+          by: path,
+          url: config.url,
+          bearer: header.replace(/^Bearer /, ''),
+          exposure: config.exposure,
+          toolExposure: config.toolExposure ?? {}
+        }
       },
-      getCommands: commands
+      getCommands: commands,
+      getAllTools() {
+        if (loading) throw new Error('Action methods cannot be called during extension loading')
+        return searches() ? [{ name: 'tool_search', reachesTools: () => 'all' }] : []
+      }
     })
   }
+  loading = false
   log.mcpServers = Object.fromEntries(Object.entries(servers).map(([name, { url, bearer }]) => [name, { url, bearer }]))
   saveLog()
 }
@@ -1053,7 +1080,7 @@ function submit(line, key) {
  * One tool call as a turn: the extensions are asked first, and each may stop
  * it. `perform` carries it out, and `settled(result)` hears what came of it.
  */
-async function useTool({ line, toolName, input, entry, perform, settled }) {
+async function useTool({ line, toolName, input, entry, perform, settled, declared = async () => true }) {
   usingTool = true
   const began = turnBegan(line)
   const { signal } = aborting
@@ -1063,14 +1090,21 @@ async function useTool({ line, toolName, input, entry, perform, settled }) {
   }
   await began
   if (signal.aborted) return stopped()
+  const known = await declared()
+  if (signal.aborted) return stopped()
   const id = `call_${randomUUID()}`
   recordAnswer([{ type: 'toolCall', id, name: toolName, arguments: input }], 'toolUse')
   calling = entry
-  const blocked = (await emit('tool_call', { toolCallId: id, toolName, input })).find((said) => said?.block === true)
+  const blocked = known
+    ? (await emit('tool_call', { toolCallId: id, toolName, input })).find((said) => said?.block === true)
+    : undefined
   calling = null
   if (signal.aborted) return stopped()
   let result
-  if (blocked !== undefined) {
+  if (!known) {
+    entry.outcome = 'unknown'
+    result = { text: `Tool ${toolName} not found`, isError: true }
+  } else if (blocked !== undefined) {
     entry.outcome = entry.asked ? 'declined' : 'refused'
     result = { text: blocked.reason, isError: true }
   } else {
@@ -1184,7 +1218,8 @@ async function listTools() {
         problems.push(`${name}: failed: ${String(error?.message ?? error)}`)
         return
       }
-      const demoted = tools.filter((tool) => server.exposure === 'direct' && !isDeclarable(tool.inputSchema))
+      const direct = (tool) => (server.toolExposure[tool.name] ?? server.exposure) === 'direct'
+      const demoted = tools.filter((tool) => direct(tool) && !isDeclarable(tool.inputSchema))
       log.mcpTools[name] = tools.filter((tool) => !demoted.includes(tool)).map((tool) => toolNameOf(name, tool.name))
       if (demoted.length === 0) return
       log.codemodeOnly.push(...demoted.map((tool) => toolNameOf(name, tool.name)))
@@ -1196,6 +1231,20 @@ async function listTools() {
     ctx.ui.notify(`MCP servers need attention:\n${problems.map((line) => `  ${line}`).join('\n')}\nRun /mcp to fix.`)
   }
   saveLog()
+}
+
+/** Whether `tool` of the server `name` is declared to the model, which searches for it first where it is deferred. */
+async function declares(name, tool) {
+  const server = servers[name]
+  const toolName = toolNameOf(name, tool)
+  if (server === undefined || (server.toolExposure[tool] ?? server.exposure) !== 'deferred' || found.has(toolName)) return true
+  if (!searches()) return false
+  const call = { toolCallId: `call_${randomUUID()}`, toolName: 'tool_search', input: { query: tool } }
+  recordAnswer([{ type: 'toolCall', id: call.toolCallId, name: call.toolName, arguments: call.input }], 'toolUse')
+  const blocked = (await emit('tool_call', call)).find((said) => said?.block === true)
+  recordResult(call.toolCallId, call.toolName, blocked?.reason ?? `Loaded 1 tool: ${toolName}`, blocked !== undefined)
+  if (blocked === undefined) found.add(toolName)
+  return blocked === undefined
 }
 
 /** `/mcp <server> <tool> [json]`: a tool of a server an extension registered. */
@@ -1218,6 +1267,7 @@ function mcp(line, rest) {
     toolName,
     input,
     entry,
+    declared: () => declares(name, tool),
     async perform() {
       if (servers[name] === undefined) return { text: `Tool ${toolName} not found`, isError: true }
       if (log.codemodeOnly.includes(toolName)) {

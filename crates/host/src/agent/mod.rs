@@ -49,6 +49,8 @@ pub mod codex;
 pub mod commands;
 pub(crate) mod config_listing;
 pub mod edits;
+#[cfg(test)]
+pub(crate) mod first_message;
 pub mod guidance;
 pub mod hook;
 pub mod input;
@@ -305,16 +307,17 @@ pub trait AgentBackend: Send + Sync {
         true
     }
 
-    /// How the agent calls `tool` of the MCP server `server` with `arguments`,
-    /// as a sentence for Floti's instructions, or `None` for an agent whose
-    /// tools are simply called, the default.
-    fn tool_call_guidance(&self, _server: &str, _tool: &str, _arguments: &str) -> Option<String> {
+    /// How the agent calls a tool of an MCP server, as a sentence for Floti's
+    /// instructions, or `None` for an agent whose tools are simply called, the
+    /// default. The instructions then say what each server is for as well,
+    /// which such an agent is not shown.
+    fn tool_call_guidance(&self) -> Option<&'static str> {
         None
     }
 
     /// The instructions Floti adds on its own for `composition`: what a child
-    /// is told about its parent and the `floti agent` guide, or `None` when
-    /// it adds none. An adapter that takes instructions composes this beside
+    /// is told about its parent, the ask to title itself, the rules for
+    /// Floti's tools and the guide to agents, or `None` when it adds none. An adapter that takes instructions composes this beside
     /// the agent's body.
     fn floti_instructions(&self, composition: &Composition) -> Option<String> {
         guidance::floti_sections(
@@ -323,16 +326,7 @@ pub trait AgentBackend: Send + Sync {
                 waiting: self.waiting_guidance(),
                 messaging: self.messaging_guidance(),
                 shell_reaches_host: self.shell_reaches_host(),
-                title_call: self.tool_call_guidance(
-                    "`floti-sessions`",
-                    "`session_title`",
-                    "`{\"title\": \"<title>\"}`",
-                ),
-                agents_call: self.tool_call_guidance(
-                    "`floti-agents`",
-                    "the tool's name",
-                    "the tool's own",
-                ),
+                tool_call: self.tool_call_guidance(),
             },
         )
     }
@@ -1057,12 +1051,15 @@ pub struct Composition {
     /// so an adapter that takes none drops it and the launch still runs.
     pub child: Option<guidance::ChildInstructions>,
     /// Whether the session is given Floti's agents family, and so the guide to
-    /// `floti agent`, composed into its instructions the same way.
+    /// it, composed into its instructions the same way.
     pub agent_guide: bool,
     /// Whether the session is given the floti-sessions family, and so is asked
-    /// to title itself (`session_title`, `floti session title`), composed
-    /// into its instructions the same way.
+    /// to title itself (`session_title`) and told the rules for the sessions
+    /// beside it, composed into its instructions the same way.
     pub title_guide: bool,
+    /// Whether the session is given the floti-desktop family, and so the rules
+    /// for Floti itself, composed into its instructions the same way.
+    pub desktop_guide: bool,
     /// Whether the session is given the artifacts family, and so the skill
     /// Floti ships for it ([`shipped_skills`]).
     pub artifacts_skill: bool,
@@ -1114,6 +1111,9 @@ impl Composition {
 pub struct AgentToolServer {
     /// Its name as the agent lists it, such as `floti-browser`.
     pub name: String,
+    /// What it is for, in one line ([`summary_of`] its instructions), for an
+    /// agent that does not show the model those.
+    pub description: String,
     pub url: String,
     pub token: String,
     /// Its tools the session calls without asking, by the name the family
@@ -1124,6 +1124,26 @@ pub struct AgentToolServer {
     /// each one command named in full, such as `floti agent start`. Never a
     /// shorter prefix that would allow its siblings with it.
     pub allowed_commands: Vec<String>,
+}
+
+/// The most characters of a server's instructions [`summary_of`] keeps: about
+/// what Codex shows of them.
+const SUMMARY_CHARS: usize = 250;
+
+/// What a server is for, in one line: the first line of its `instructions`,
+/// and of a longer one the whole sentences that fit [`SUMMARY_CHARS`].
+pub fn summary_of(instructions: &str) -> String {
+    let line = instructions.trim_start().lines().next().unwrap_or_default();
+    let line = line.trim_end();
+    let Some((end, _)) = line.char_indices().nth(SUMMARY_CHARS) else {
+        return line.to_owned();
+    };
+    let kept = &line[..end];
+    if let Some(stop) = kept.rfind(". ") {
+        return kept[..=stop].to_owned();
+    }
+    let words = kept.rfind(' ').map_or(kept, |space| &kept[..space]);
+    format!("{words}…")
 }
 
 impl AgentToolServer {

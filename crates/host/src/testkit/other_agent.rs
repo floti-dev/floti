@@ -980,6 +980,7 @@ mod tests {
     fn server(name: &str) -> AgentToolServer {
         AgentToolServer {
             name: name.to_owned(),
+            description: String::new(),
             url: format!("http://127.0.0.1:41000/mcp/{name}"),
             token: "secret-token".to_owned(),
             allowed_tools: Vec::new(),

@@ -10,8 +10,8 @@ use floti_protocol::channels::sessions::EffortLevel;
 
 use super::*;
 use crate::agent::availability::{Availability, availability};
-use crate::agent::guidance;
 use crate::agent::{Composition, LaunchRequest};
+use crate::agent::{first_message, guidance};
 use crate::testkit::{FakeAntigravity, PATIENCE, TestDirs};
 
 fn levels(words: &[&str]) -> Vec<EffortLevel> {
@@ -343,17 +343,25 @@ fn its_instructions_name_no_floti_command_and_say_how_agy_calls_the_tools() {
     let dirs = TestDirs::new();
     let backend = FakeAntigravity::install(&dirs).backend();
     let text = backend
-        .floti_instructions(&Composition {
-            title_guide: true,
-            agent_guide: true,
-            ..Composition::default()
-        })
-        .expect("the title ask and the guide");
+        .floti_instructions(&first_message::plain_session())
+        .expect("Floti's sections");
     assert!(!text.contains("`floti "), "{text}");
-    for call in [
-        "call session_title. Here a tool is called through call_mcp_tool: ServerName `floti-sessions`, ToolName `session_title`, Arguments `{\"title\": \"<title>\"}`.",
-        "agents_run. Here a tool is called through call_mcp_tool: ServerName `floti-agents`, ToolName the tool's name, Arguments the tool's own.",
-    ] {
-        assert!(text.contains(call), "{text}");
+    assert!(
+        text.contains("Here a tool is called through call_mcp_tool: ServerName its server, ToolName its name, Arguments its own. The servers:"),
+        "{text}"
+    );
+    // It shows the names of the servers alone, so each is said to be for
+    // something.
+    for server in first_message::plain_session().agent_tools {
+        let line = format!("- `{}`: {}\n", server.name, server.description);
+        assert!(text.contains(&line), "{line} in {text}");
     }
+    // 1,000 tokens of 4.2 characters. Beside the sections it lists each server's folder with the names of its tools,
+    // and the skill.
+    let listed = [
+        first_message::servers(|name, _| format!("~/.gemini/antigravity-cli/mcp/{name}")),
+        first_message::tools(|_, tool| format!("{tool},")),
+    ]
+    .concat();
+    first_message::within(4_200, &[&text, &listed, &first_message::skill()]);
 }

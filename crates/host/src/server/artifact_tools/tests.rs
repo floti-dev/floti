@@ -135,12 +135,11 @@ fn id_of(answer: &str) -> String {
 }
 
 #[test]
-fn the_table_is_floti_artifacts_with_five_tools_a_launch_may_call_and_two_sentences() {
+fn the_table_is_floti_artifacts_with_five_tools_a_launch_may_call() {
     let fixture = fixture(true);
     let tools = &fixture.tools;
     assert_eq!(tools.name(), "floti-artifacts");
     assert_eq!(tools.route(), "/mcp/artifacts");
-    assert_eq!(tools.instructions().matches(". ").count(), 1);
     let listed: Vec<(String, bool)> = tools
         .tools()
         .iter()

@@ -1755,32 +1755,25 @@ mod tests {
                 DESKTOP_RESTART
             ]
         );
-        // The instructions name the diagnosis tools and their commands.
-        for said in [
-            DESKTOP_STATUS,
-            DESKTOP_LOG,
-            DESKTOP_PANELS,
-            DESKTOP_ARRANGE,
-            STATUS_COMMAND,
-            LOG_COMMAND,
-            PANELS_COMMAND,
-            ARRANGE_COMMAND,
-            DESKTOP_RESTART,
-            RESTART_COMMAND,
+        // Each tool names its command, but the two for panels, which the first
+        // names for them; that one says to show one view at a time too.
+        for (name, said) in [
+            (DESKTOP_OPEN, OPEN_COMMAND),
+            (DESKTOP_OPEN, "show things one at a time"),
+            (DESKTOP_SETTINGS, SETTINGS_COMMAND),
+            (DESKTOP_SET, SET_COMMAND),
+            (DESKTOP_STATUS, STATUS_COMMAND),
+            (DESKTOP_STATUS, "before you guess"),
+            (DESKTOP_LOG, LOG_COMMAND),
+            (DESKTOP_OPEN, PANELS_COMMAND),
+            (DESKTOP_OPEN, ARRANGE_COMMAND),
+            (DESKTOP_RETRY, RETRY_COMMAND),
+            (DESKTOP_RESTART, RESTART_COMMAND),
         ] {
-            assert!(TABLE.instructions.contains(said), "{said}");
+            let tool = TABLE.tools.iter().find(|tool| tool.name == name);
+            let told = &tool.expect("the tool").description;
+            assert!(told.contains(said), "{name}: {said} in {told}");
         }
-        // The instructions say what each view is for.
-        for view in [
-            "a file shows",
-            "Files is a panel",
-            "project's page",
-            "History",
-            "Settings",
-        ] {
-            assert!(TABLE.instructions.contains(view), "{view}");
-        }
-        assert!(TABLE.instructions.contains(OPEN_COMMAND));
         assert!(settings_sections().contains(&"agents"));
     }
 

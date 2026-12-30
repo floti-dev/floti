@@ -3,7 +3,7 @@
 //!
 //! A plugin whose background module runs in the host's engine, on,
 //! error-free and with its tools on, is served from its manifest with no
-//! client attached: the provenance line then the manifest's instructions,
+//! client attached: the manifest's instructions then the provenance line,
 //! and each tool's name, description, input schema and `readOnlyHint` as the
 //! manifest declares them. Each call goes to the module's handler through
 //! [`crate::plugins::Registry::call_tool`], naming the session (the id
@@ -91,15 +91,16 @@ fn tools_served(plugin: &PluginInfo) -> bool {
         && plugin.agent.as_ref().is_some_and(|agent| agent.enabled)
 }
 
-/// The words a session reads first about a plugin's server: where its tools
-/// come from, then the plugin's own instructions.
+/// What a session is told of a plugin's server: the plugin's own instructions,
+/// then where its tools come from. The plugin's come first, as some agents
+/// show only how a server's instructions begin.
 fn plugin_instructions(name: &str, instructions: Option<&str>) -> String {
     let provenance = format!(
         "These tools come from \"{name}\", a plugin the user added to Floti, the app hosting \
          this session. The plugin answers every call; Floti passes it on."
     );
     match instructions {
-        Some(own) => format!("{provenance}\n\n{own}"),
+        Some(own) => format!("{own}\n\n{provenance}"),
         None => provenance,
     }
 }

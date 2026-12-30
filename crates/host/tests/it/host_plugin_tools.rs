@@ -119,9 +119,9 @@ fn ledger_manifest() -> Value {
     })
 }
 
-const LEDGER_INSTRUCTIONS: &str = "These tools come from \"Ledger\", a plugin the user added to \
-     Floti, the app hosting this session. The plugin answers every call; Floti passes it \
-     on.\n\nThe user's ledger.";
+const LEDGER_INSTRUCTIONS: &str = "The user's ledger.\n\nThese tools come from \"Ledger\", a \
+     plugin the user added to Floti, the app hosting this session. The plugin answers every \
+     call; Floti passes it on.";
 
 // ---------------------------------------------------------------------------
 // A host whose sessions take agent tools

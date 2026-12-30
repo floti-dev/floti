@@ -2716,8 +2716,8 @@ pub async fn message_behind_a_slow_turn_end_hook<S: Subject>() {
 // A workspace's instructions and skills
 // ---------------------------------------------------------------------------
 
-/// The heading of the section Floti adds for a session given floti-sessions:
-/// the last part of what every launch is given.
+/// The heading of the first section Floti adds for a session given
+/// floti-sessions, after everything else a launch is given.
 const FLOTI_GUIDE: &str = "# This session's title";
 
 /// A session as [`BRIEFED`] in `project`, from a profile that composes

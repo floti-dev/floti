@@ -111,7 +111,7 @@ use tokio::task::JoinHandle;
 
 pub use rmcp::model::{CallToolResult, ContentBlock, JsonObject, Tool, ToolAnnotations};
 
-use crate::agent::AgentToolServer;
+use crate::agent::{AgentToolServer, summary_of};
 use crate::session::SessionId;
 use crate::{Error, Result};
 
@@ -512,6 +512,7 @@ impl AgentToolsListener {
             .into_iter()
             .map(|family| AgentToolServer {
                 name: family.name().to_owned(),
+                description: summary_of(family.instructions()),
                 url: format!("http://127.0.0.1:{port}{}", family.route()),
                 token: token.clone(),
                 allowed_tools: family.allowed_tools_in(scope),

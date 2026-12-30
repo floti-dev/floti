@@ -23,7 +23,8 @@ use serde_json::{Value, json};
 use super::*;
 use crate::agent::rules::{Action, Decision, Effect, LaunchRules, Shell};
 use crate::agent::{
-    AgentInstructions, BackendAnswers, Composition, ToolRules, ToolSupport, sweep_launch_folders,
+    AgentInstructions, BackendAnswers, Composition, ToolRules, ToolSupport, first_message,
+    sweep_launch_folders,
 };
 use crate::platform::links::is_link;
 use crate::platform::process_table::FixedStart;
@@ -310,6 +311,7 @@ fn succeeded(output: &Output) {
 fn server(name: &str, token: &str) -> AgentToolServer {
     AgentToolServer {
         name: name.to_owned(),
+        description: String::new(),
         url: format!("http://127.0.0.1:41000/mcp/{name}"),
         token: token.to_owned(),
         allowed_tools: Vec::new(),
@@ -2258,6 +2260,20 @@ fn the_shipped_lead_with_no_parent_is_composed_with_its_body_and_talks_to_its_us
         strings(&log, "disallowedTools")[..3],
         ["Edit", "Write", "NotebookEdit"]
     );
+}
+
+#[test]
+fn what_floti_adds_to_a_plain_session_is_within_its_budget() {
+    let text = World::new()
+        .backend
+        .floti_instructions(&first_message::plain_session())
+        .expect("Floti's sections");
+    // 1,400 tokens of 3.75 characters, as the names of tools are most of it.
+    // Beside the sections Claude Code lists each tool by name, and gives each server's
+    // instructions and the skill's description.
+    let names = first_message::tools(|server, tool| format!("mcp__{server}__{tool}"));
+    let servers = first_message::servers(|name, line| format!("## {name}\n{line}\n"));
+    first_message::within(5_250, &[&text, &names, &servers, &first_message::skill()]);
 }
 
 #[test]

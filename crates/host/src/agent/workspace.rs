@@ -555,7 +555,8 @@ fn without_agents_md_import(content: &str) -> String {
         .join("\n")
 }
 
-/// The skill index of `skills`, or `None` with none.
+/// The skill index of `skills`, or `None` with none. One skill alone, as a
+/// session has with only Floti's own, is introduced in a sentence.
 fn index_of(skills: Vec<SkillEntry>) -> Option<String> {
     if skills.is_empty() {
         return None;
@@ -571,10 +572,12 @@ fn index_of(skills: Vec<SkillEntry>) -> Option<String> {
             None => format!("- `{}` ({})", skill.name, skill.file.display()),
         })
         .collect();
-    Some(format!(
-        "# Skills\n\nEach skill below is a folder whose SKILL.md says how to do one kind of task. When a task matches a skill's description, read its SKILL.md and follow it; files it names are in its folder.\n\n{}\n",
-        lines.join("\n")
-    ))
+    let how = if skills.len() == 1 {
+        "When a task matches this description, read the SKILL.md and follow it."
+    } else {
+        "Each skill below is a folder whose SKILL.md says how to do one kind of task. When a task matches a skill's description, read its SKILL.md and follow it; files it names are in its folder."
+    };
+    Some(format!("# Skills\n\n{how}\n\n{}\n", lines.join("\n")))
 }
 
 /// The parts `projects` hold that a backend taking a workspace as `support`
