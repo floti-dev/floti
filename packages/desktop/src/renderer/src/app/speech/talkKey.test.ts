@@ -21,13 +21,15 @@ function world() {
     speech: { state, turnOn: () => Promise.resolve(), turnOff: () => Promise.resolve(), begin: () => ({ sound: () => Promise.resolve(), finish: () => Promise.resolve('Yes.'), cancel: vi.fn() }) },
     microphone: () => null,
     open: () => Promise.resolve({ close: () => Promise.resolve() }),
+    lost: () => undefined,
+    copy: () => Promise.resolve(true),
     now: () => 0,
     after: () => () => undefined
   })
   const box = document.body.appendChild(document.createElement('textarea'))
   const other = document.body.appendChild(document.createElement('input'))
   stop = followTalkKey(bridge, talking, state)
-  talking.add('chat', { element: () => box, say: () => true, focus: () => box.focus() })
+  talking.add('chat', { element: () => box, mark: () => null, say: () => null, focus: () => box.focus() })
   const told = async (): Promise<SpeechKeyNow> => {
     await Promise.resolve()
     return bridge.sent('speechKey:now').at(-1) as SpeechKeyNow
@@ -69,4 +71,18 @@ it('gives up what the key began when another key or another window took over', (
     bridge.emit('speechKey:did', { did })
     expect(talking.isOn).toBe(false)
   }
+})
+
+it('has what is said written down as its window is hidden, or the computer is left', () => {
+  const { talking, box } = world()
+  box.focus()
+  talking.toggle('chat')
+  bridge.emit('speechKey:did', { did: 'hidden', window: 'panel-1' })
+  expect(talking.now.get().doing).toBe('listening')
+  bridge.emit('speechKey:did', { did: 'hidden' })
+  expect(talking.now.get().doing).toBe('writing')
+  talking.discard()
+  talking.toggle('chat')
+  bridge.emit('speechKey:did', { did: 'away' })
+  expect(talking.now.get().doing).toBe('writing')
 })

@@ -434,14 +434,15 @@ of theirs turns it on, writes down what is said to a client
 - **Only its own files are touched**, by the names in the list and in the record
   beside them. The folder may be a link to another disk; a link in the place of
   one of its files is unlinked, never read or written through.
-- **The microphone is for Floti's own page alone.** Main allows `media` by the
-  address of the page that asks and only for sound by itself
-  (`main/plugins/guards.ts`): a plugin's page, an artifact, a web page and any
+- **The microphone is for Floti's own page alone.** Main allows `media` only to a
+  main frame whose address and origin are both that page's, and only for sound
+  by itself (`main/plugins/guards.ts`): a plugin's page, an artifact, a web page and any
   frame are refused, and so is a camera from anybody. A panel in a window of its
   own is drawn by Floti's page, which does the listening.
 - **It is open only while Floti listens.** It opens as the user holds the key or
   presses the microphone and closes as that ends, and Floti shows that it listens
-  for as long as it does. The desktop sends the sound to the host of its own
+  for as long as it does: it ends when the window that shows it is minimized or
+  hidden, and when the computer sleeps or is locked. The desktop sends the sound to the host of its own
   computer alone, also when the session is on another one, and keeps none of it.
   No agent tool starts it.
 

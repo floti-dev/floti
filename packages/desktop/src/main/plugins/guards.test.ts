@@ -28,7 +28,7 @@ vi.mock('electron', async () => ({
   }
 }))
 
-const { guardPluginFrames, installPluginPermissions, isPageAt, pluginNavigationAllowed, pluginOriginOf } = await import('./guards')
+const { guardPluginFrames, installPluginPermissions, isOriginOf, isPageAt, pluginNavigationAllowed, pluginOriginOf } = await import('./guards')
 
 describe('pluginOriginOf', () => {
   it.each([
@@ -114,7 +114,7 @@ describe('the same plugin on two hosts', () => {
   })
 
   it('gives build-box’s plugin page the same one permission as This PC’s', () => {
-    installPluginPermissions({ isOwnPage: () => false, allowMicrophone: () => Promise.resolve(false) })
+    installPluginPermissions({ ownPage: 'http://localhost:5173/', allowMicrophone: () => Promise.resolve(false) })
     const request = handlers.request!
     for (const origin of [ours, theirs]) {
       const answers: boolean[] = []
@@ -201,7 +201,7 @@ describe('guardPluginFrames', () => {
 describe('installPluginPermissions', () => {
   const page = 'http://localhost:5173/'
   const allowMicrophone = vi.fn(() => Promise.resolve(true))
-  beforeAll(() => installPluginPermissions({ isOwnPage: (url) => isPageAt(page, url), allowMicrophone }))
+  beforeAll(() => installPluginPermissions({ ownPage: page, allowMicrophone }))
 
   const request = (permission: string, requestingUrl: string): boolean => {
     let granted: boolean | null = null
@@ -235,10 +235,13 @@ describe('installPluginPermissions', () => {
     expect(handlers.check!(null, 'notifications', 'http://localhost:5173', { isMainFrame: true })).toBe(true)
   })
 
-  const media = (requestingUrl: string, mediaTypes?: string[]): Promise<boolean> =>
-    new Promise((resolve) => handlers.request!(null, 'media', resolve, { requestingUrl, ...(mediaTypes === undefined ? {} : { mediaTypes }), isMainFrame: true }))
-  const checked = (requestingUrl: string, mediaType?: string): boolean =>
-    handlers.check!(null, 'media', '', { requestingUrl, ...(mediaType === undefined ? {} : { mediaType }), isMainFrame: true })
+  type Asking = { isMainFrame?: boolean; securityOrigin?: string }
+  const media = (requestingUrl: string, mediaTypes?: string[], more: Asking = {}): Promise<boolean> =>
+    new Promise((resolve) =>
+      handlers.request!(null, 'media', resolve, { requestingUrl, securityOrigin: page, ...(mediaTypes === undefined ? {} : { mediaTypes }), isMainFrame: true, ...more })
+    )
+  const checked = (requestingUrl: string, mediaType?: string, origin = page, more: Asking & { embeddingOrigin?: string } = {}): boolean =>
+    handlers.check!(null, 'media', origin, { requestingUrl, ...(mediaType === undefined ? {} : { mediaType }), isMainFrame: true, ...more })
 
   it("gives Floti's own page the microphone, and never the camera", async () => {
     expect(await media(`${page}?window=shell`, ['audio'])).toBe(true)
@@ -262,6 +265,28 @@ describe('installPluginPermissions', () => {
     expect(await media(url, ['audio'])).toBe(false)
     expect(checked(url, 'audio')).toBe(false)
     expect(allowMicrophone).not.toHaveBeenCalled()
+  })
+
+  it('refuses a frame, whatever page is in it', async () => {
+    expect(await media(page, ['audio'], { isMainFrame: false })).toBe(false)
+    expect(checked(page, 'audio', page, { isMainFrame: false })).toBe(false)
+  })
+
+  it.each(['', 'null', 'https://example.com/', 'http://localhost:3000/', 'https://localhost:5173/', 'file:///'])('refuses its page’s address with the origin "%s"', async (origin) => {
+    expect(await media(page, ['audio'], { securityOrigin: origin })).toBe(false)
+    expect(checked(page, 'audio', origin)).toBe(false)
+    expect(checked(page, 'audio', page, { securityOrigin: origin })).toBe(false)
+    expect(checked(page, 'audio', page, { embeddingOrigin: origin })).toBe(false)
+  })
+
+  it('refuses a check with its origin and no address', () => {
+    expect(handlers.check!(null, 'media', 'http://localhost:5173', { isMainFrame: true, mediaType: 'audio' })).toBe(false)
+  })
+
+  it('knows the built page’s origin as Electron gives it, and nothing else', () => {
+    const built = 'file:///C:/Floti/index.html'
+    expect(isOriginOf(built, 'file:///')).toBe(true)
+    for (const origin of ['', 'null', 'http://localhost/', 'file://server/']) expect(isOriginOf(built, origin), origin).toBe(false)
   })
 
   it('refuses a check that names only an origin on disk, which every file there shares', () => {

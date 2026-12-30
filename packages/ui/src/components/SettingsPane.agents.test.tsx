@@ -77,7 +77,7 @@ function paneProps(overrides: Partial<SettingsPaneProps> = {}): SettingsPaneProp
     onRevealTemplates: vi.fn(),
     filesWrap: s.filesWrap,
     onFilesWrapChange: vi.fn(),
-    keys: { values: { panelKey: 'Ctrl+Space', nextSessionKey: null, previousSessionKey: null }, onChange: vi.fn(), record: vi.fn(() => Promise.resolve(null)), onGiveUp: vi.fn() },
+    keys: { values: { panelKey: 'Ctrl+Space', nextSessionKey: null, previousSessionKey: null, speechKey: null }, onChange: vi.fn(), record: vi.fn(() => Promise.resolve(null)), onGiveUp: vi.fn() },
     browserReach: s.browserReach,
     browserSearch: s.browserSearch,
     onBrowserSearchChange: vi.fn(),

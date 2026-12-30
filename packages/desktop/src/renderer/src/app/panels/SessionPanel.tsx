@@ -12,6 +12,7 @@ import {
 } from '@floti/core/types'
 import { agentCliName, Chat, ChatIcon, ChatSideIcon, ConsoleIcon, HostLostBanner, ReportNote, type ChatProps, type PanelAction } from '@floti/ui'
 import { sessionChats, useSessionChat } from '../chat/useSessionChat'
+import { given } from '../speech'
 import { useTalk } from '../speech/useTalk'
 import { TerminalPane, type TerminalPaneProps } from '../TerminalPane'
 import { SessionCapsules, type SessionCapsulesProps } from './SessionCapsules'
@@ -147,10 +148,12 @@ function ChatView({
     `chat:${host}:${String(id)}`,
     {
       element: () => box.current,
+      mark: () => null,
       say: (words) => {
+        if (given.sessionNow(host, id).run === null) return 'Not written. The session ended.'
         const at = box.current
         sessionChats.of(host, id).outbox.say(words, at === null ? undefined : { start: at.selectionStart, end: at.selectionEnd })
-        return true
+        return null
       },
       focus: () => box.current?.focus({ preventScroll: true })
     },

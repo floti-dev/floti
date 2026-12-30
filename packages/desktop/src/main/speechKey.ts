@@ -38,12 +38,18 @@ export interface SpeechKeyDeps {
 /** How long after the last one a repeat of a held key can come: the longest wait Windows can be set to is a second. */
 const REPEATS_WITHIN_MS = 1500
 
+const MODIFIERS = ['control', 'alt', 'shift', 'meta'] as const
+type Modifier = (typeof MODIFIERS)[number]
+const MODIFIER = /^(Control|Alt|Shift|Meta)(?:Left|Right)$/
+
 export function createSpeechKey({ speechKey, isTaken, isRecording, panelWindow, tell, now = Date.now }: SpeechKeyDeps): SpeechKey {
   let takes: SpeechKeyNow = { takesKey: [], isOn: false }
   /** The key while it is down and nothing else was pressed. */
   let held: { code: string; window: string | null } | null = null
-  /** The last press of it, which a held key repeats. */
+  /** The key pressed last, and when: held down, it repeats. */
   let last: { code: string; at: number } | null = null
+  /** The keys that are down, and when each was last heard. */
+  const down = new Map<string, number>()
   /** Keys taken on their way down, whose repeats and release are nobody else's either. */
   const taken = new Set<string>()
 
@@ -55,17 +61,35 @@ export function createSpeechKey({ speechKey, isTaken, isRecording, panelWindow, 
     say(did, window)
   }
 
+  /**
+   * Keeps which keys are down. A release can be lost, to a program that hooks
+   * the keyboard or, on macOS, to Command held with it: a modifier is up once a
+   * key comes without it, and any other key once it has not repeated for as
+   * long as a repeat can take.
+   */
+  const follow = (input: Input): void => {
+    for (const [code, at] of down) {
+      const modifier = MODIFIER.exec(code)?.[1]?.toLowerCase() as Modifier | undefined
+      if (modifier === undefined ? now() - at >= REPEATS_WITHIN_MS : !input[modifier]) down.delete(code)
+    }
+    if (input.type === 'keyDown') down.set(input.code, now())
+    else down.delete(input.code)
+  }
+
   /** Whether the press is of the key and of nothing with it. */
   const isKey = (input: Input, key: string): boolean => {
     if (!isLoneKey(key)) return panelKeyOf(input) === key
     if (input.code !== key) return false
     const own = key.replace('Right', '').toLowerCase()
-    return (['control', 'alt', 'shift', 'meta'] as const).every((modifier) => modifier === own || !input[modifier])
+    return MODIFIERS.every((modifier) => modifier === own || !input[modifier]) && [...down.keys()].every((code) => code === key)
   }
 
   return {
     press(contents, event, pressedKey) {
       const input = { ...pressedKey, code: placeOf(pressedKey) }
+      const isRepeat = input.isAutoRepeat && last?.code === input.code && now() - last.at < REPEATS_WITHIN_MS
+      follow(input)
+      if (input.type === 'keyDown') last = { code: input.code, at: now() }
       const take = (): true => {
         event.preventDefault()
         taken.add(input.code)
@@ -81,16 +105,11 @@ export function createSpeechKey({ speechKey, isTaken, isRecording, panelWindow, 
       if (input.type !== 'keyDown' || isRecording()) return false
 
       // A program that hooks the keyboard can keep a key's release from Windows, which then calls each new press a repeat.
-      const isRepeat = input.isAutoRepeat && last?.code === input.code && now() - last.at < REPEATS_WITHIN_MS
-      if (isRepeat) {
-        last = { code: input.code, at: now() }
-        return taken.has(input.code) ? take() : false
-      }
+      if (isRepeat) return taken.has(input.code) ? take() : false
       taken.delete(input.code)
       const window = panelWindow(contents)
 
       if (input.code === 'Escape' && (takes.isOn || held !== null)) {
-        last = { code: input.code, at: now() }
         held = null
         say('escape', window)
         return take()
@@ -102,7 +121,6 @@ export function createSpeechKey({ speechKey, isTaken, isRecording, panelWindow, 
         return false
       }
       if (!takes.takesKey.includes(window)) return false
-      last = { code: input.code, at: now() }
       if (held?.code === input.code) {
         // Its release never came: this press stands for it.
         end('up')
@@ -119,6 +137,7 @@ export function createSpeechKey({ speechKey, isTaken, isRecording, panelWindow, 
     pressed: () => end('other'),
     leave() {
       taken.clear()
+      down.clear()
       end('left')
     }
   }

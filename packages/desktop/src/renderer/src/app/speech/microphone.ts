@@ -18,53 +18,89 @@ export interface HeardFrom {
 
 /** How long the last of the sound is waited for, from a sound system that may have stopped. */
 const LAST_WITHIN_MS = 500
+/** A headset takes seconds to be ready. After this long nothing comes any more. */
+export const OPEN_WITHIN_MS = 10_000
+
+const NOT_OPENED = 'The microphone could not be opened. Another program may be using it.'
 
 /**
  * Opens the microphone called `name`, or the system's own for null or one that
  * is not there. It is always Floti's window that listens, whichever window the
  * words go to: a panel's own has no address, and is refused.
+ *
+ * `cancelled` turns it off at once, open or on its way, and one that takes too
+ * long is given up. The system may still answer after either: what it gives
+ * then is stopped as it comes.
  */
-export async function openMicrophone(name: string | null, { onPiece, onGone }: HeardFrom): Promise<Microphone> {
-  const stream = await streamOf(name)
-  const stop = (): void => {
-    for (const track of stream.getTracks()) track.stop()
-  }
+export async function openMicrophone(name: string | null, { onPiece, onGone }: HeardFrom, cancelled: AbortSignal): Promise<Microphone> {
+  const over = new AbortController()
+  const giveUp = (): void => over.abort(cancelled.reason)
+  if (cancelled.aborted) giveUp()
+  cancelled.addEventListener('abort', giveUp, { once: true })
+  const deadline = setTimeout(() => over.abort(new NoMicrophone(NOT_OPENED)), OPEN_WITHIN_MS)
+  let stream: MediaStream | null = null
   let context: AudioContext | null = null
+  const stop = (): void => {
+    for (const track of stream?.getTracks() ?? []) track.stop()
+    if (context !== null && context.state !== 'closed') void context.close().catch(() => undefined)
+  }
+  const ended = new Promise<never>((_resolve, reject) => {
+    const end = (): void => {
+      stop()
+      reject(over.signal.reason as Error)
+    }
+    if (over.signal.aborted) end()
+    else over.signal.addEventListener('abort', end, { once: true })
+  })
+  ended.catch(() => undefined)
+  const inTime = <T>(step: Promise<T>): Promise<T> => Promise.race([step, ended])
   try {
+    const sound = await inTime(
+      streamOf(name, over.signal).then((given) => {
+        stream = given
+        if (over.signal.aborted) stop()
+        return given
+      })
+    )
     context = new AudioContext({ sampleRate: 16_000 })
     const open = context
-    await open.audioWorklet.addModule(pieces)
+    await inTime(open.audioWorklet.addModule(pieces))
     const node = new AudioWorkletNode(open, 'floti-pieces', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' })
     let last: () => void = () => undefined
-    const ended = new Promise<void>((resolve) => (last = resolve))
+    const wasLast = new Promise<void>((resolve) => (last = resolve))
     node.port.onmessage = ({ data }: MessageEvent<{ sound: ArrayBuffer; isLast: boolean }>) => {
       if (data.sound.byteLength > 0) onPiece(new Int16Array(data.sound))
       if (data.isLast) last()
     }
-    stream.getAudioTracks()[0]?.addEventListener('ended', onGone)
-    open.createMediaStreamSource(stream).connect(node)
-    await open.resume()
+    sound.getAudioTracks()[0]?.addEventListener('ended', onGone)
+    open.createMediaStreamSource(sound).connect(node)
+    await inTime(open.resume())
     return {
       async close() {
         node.port.postMessage(null)
-        await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, LAST_WITHIN_MS))])
+        await Promise.race([wasLast, new Promise((resolve) => setTimeout(resolve, LAST_WITHIN_MS))])
+        cancelled.removeEventListener('abort', giveUp)
         stop()
-        await open.close()
       }
     }
   } catch (error) {
+    cancelled.removeEventListener('abort', giveUp)
     stop()
-    void context?.close()
     throw error
+  } finally {
+    clearTimeout(deadline)
   }
 }
 
 const FORM: MediaTrackConstraints = { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true }
 
-async function streamOf(name: string | null): Promise<MediaStream> {
+async function streamOf(name: string | null, over: AbortSignal): Promise<MediaStream> {
   const { mediaDevices } = navigator
-  const open = (deviceId?: string): Promise<MediaStream> =>
-    mediaDevices.getUserMedia({ audio: { ...FORM, ...(deviceId === undefined ? {} : { deviceId: { exact: deviceId } }) } })
+  const open = async (deviceId?: string): Promise<MediaStream> => {
+    // Given up already, it is not asked for at all.
+    over.throwIfAborted()
+    return mediaDevices.getUserMedia({ audio: { ...FORM, ...(deviceId === undefined ? {} : { deviceId: { exact: deviceId } }) } })
+  }
   try {
     const chosen = name === null ? undefined : (await inputs()).find(({ label }) => label === name)?.deviceId
     if (chosen === undefined) return await open()
@@ -80,7 +116,7 @@ const isNamed = (error: unknown, ...names: string[]): boolean => error instanceo
 /** Why the system gave none, and where that is changed. */
 export function whyNot(error: unknown): string {
   if (isNamed(error, 'NotFoundError')) return 'There is no microphone.'
-  if (!isNamed(error, 'NotAllowedError')) return 'The microphone could not be opened. Another program may be using it.'
+  if (!isNamed(error, 'NotAllowedError')) return NOT_OPENED
   switch (hostOs()) {
     case 'win32':
       return 'Windows does not let Floti use the microphone. Allow it in Windows Settings, under Privacy & security, Microphone.'

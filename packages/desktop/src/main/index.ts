@@ -54,7 +54,7 @@ import { guardArtifactFrames } from './artifacts/guards'
 import { followPresses } from './artifacts/presses'
 import { createPluginHost } from './plugins/host'
 import { registerHostPluginProtocol } from './plugins/protocol'
-import { guardPluginFrames, installPluginPermissions, isPageAt } from './plugins/guards'
+import { guardPluginFrames, installPluginPermissions } from './plugins/guards'
 // The plugin runtime: served to every plugin page under `/__floti/`, so no
 // plugin carries a copy of its own (see `main/plugins/protocol.ts`).
 import pluginBridge from '../renderer/plugin-runtime/bridge-entry.ts?script'
@@ -557,7 +557,7 @@ function startApp(options: AppOptions = {}): void {
   )
   const ownPage = process.env['ELECTRON_RENDERER_URL'] ?? pathToFileURL(join(__dirname, '../renderer/index.html')).href
   installPluginPermissions({
-    isOwnPage: (url) => isPageAt(ownPage, url),
+    ownPage,
     // Only macOS asks for each app, the first time.
     allowMicrophone: () => (process.platform === 'darwin' ? systemPreferences.askForMediaAccess('microphone') : Promise.resolve(true))
   })
@@ -781,6 +781,13 @@ function startApp(options: AppOptions = {}): void {
       panelKeys.leave('the window lost the keyboard')
       speechKey.leave()
     })
+    // One that another window covers still shows that Floti listens; these do not.
+    const unseen = (): void => {
+      const name = panelWindows.nameOf(webContents)
+      emit(win, 'speechKey:did', { did: 'hidden', ...(name === null ? {} : { window: name }) })
+    }
+    window.on('minimize', unseen)
+    window.on('hide', unseen)
   }
 
   /** Whether somebody is at one of these windows, which Floti's tells every host it reaches. */
@@ -1059,6 +1066,11 @@ function startApp(options: AppOptions = {}): void {
   const terminalsResumed = (): void => emit(win, 'power:resumed', null)
   powerMonitor.on('resume', terminalsResumed)
   powerMonitor.on('unlock-screen', terminalsResumed)
+
+  // Nobody is there to see that Floti listens.
+  const goneAway = (): void => emit(win, 'speechKey:did', { did: 'away' })
+  powerMonitor.on('suspend', goneAway)
+  powerMonitor.on('lock-screen', goneAway)
 
   /*
    * The host owns the sessions' lifetime and outlives the desktop. A deliberate quit tells it what becomes of what this device started,

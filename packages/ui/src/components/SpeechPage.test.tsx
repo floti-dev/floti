@@ -16,7 +16,7 @@ function show(standing: SpeechStands['standing'], here = 0, more: Partial<Speech
     <SpeechPage
       speech={{ standing, bytes: BYTES, here }}
       problem={null}
-      speechKey={{ value: 'ControlRight', onChange: vi.fn(), record: () => Promise.resolve(null), onGiveUp: vi.fn() }}
+      speechKey={{ value: 'ControlRight', taken: [], onChange: vi.fn(), record: () => Promise.resolve(null), onGiveUp: vi.fn() }}
       microphone={null}
       microphones={['Desk microphone', 'Headset']}
       words={WORDS}

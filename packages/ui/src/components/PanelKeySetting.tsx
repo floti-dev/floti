@@ -29,10 +29,19 @@ const standardKey = (setting: KeySetting | 'speechKey'): string => {
   }
 }
 
+/** Floti's keys, each as its setting has it: null for the standard one. */
+export type KeyValues = Readonly<Record<KeySetting | 'speechKey', string | null>>
+
+/** The keys that `setting` must not be: those of the others. */
+export const keysBeside = (setting: KeySetting | 'speechKey', values: KeyValues): string[] =>
+  ([...KEY_SETTINGS, 'speechKey'] as const).filter((each) => each !== setting).map((each) => values[each] ?? standardKey(each))
+
 export interface PanelKeySettingProps {
   setting: KeySetting | 'speechKey'
   /** Null for the standard key. */
   value: string | null
+  /** Floti's other keys that this one must not be. */
+  taken: readonly string[]
   onChange: (next: string | null) => void
   /** Resolves to the next key pressed that can be it, or to null once it is given up, and says what is pressed until then. */
   record: (onHeard: (heard: PressHeard) => void) => Promise<string | null>
@@ -41,13 +50,18 @@ export interface PanelKeySettingProps {
 }
 
 /** One of Floti's own keys, changed by pressing another. */
-export function PanelKeySetting({ setting, value, onChange, record, onGiveUp }: PanelKeySettingProps): JSX.Element {
+export function PanelKeySetting({ setting, value, taken, onChange, record, onGiveUp }: PanelKeySettingProps): JSX.Element {
   const standard = standardKey(setting)
   const now = value ?? standard
   const [isRecording, setIsRecording] = useState(false)
   const [held, setHeld] = useState('')
   /** The last key pressed that cannot be it. */
   const [refused, setRefused] = useState<string | null>(null)
+  // The standard key may be another of Floti's keys by now.
+  const reset = (): void => {
+    if (taken.includes(standard)) setRefused(standard)
+    else onChange(null)
+  }
   const view = useOwnWindow()
   const recording = useRef(false)
   const latest = useRef(onGiveUp)
@@ -78,6 +92,7 @@ export function PanelKeySetting({ setting, value, onChange, record, onGiveUp }: 
     if (recording.current) return onGiveUp()
     recording.current = true
     setIsRecording(true)
+    setRefused(null)
     setHeld('')
     record((heard) => {
       setHeld(heard.held)
@@ -97,7 +112,7 @@ export function PanelKeySetting({ setting, value, onChange, record, onGiveUp }: 
       <div className="flex items-center gap-2" aria-live="polite">
         {refused !== null && <span className="text-secondary text-fg-muted">{speechKeyLabel(refused, isMac())} can’t be used</span>}
         {value !== null && !isRecording && (
-          <Action data-settings-panel-key-reset onClick={() => onChange(null)}>
+          <Action data-settings-panel-key-reset onClick={reset}>
             Reset
           </Action>
         )}

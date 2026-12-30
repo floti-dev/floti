@@ -8,8 +8,10 @@ import type { HeardFrom, Microphone } from './microphone'
 export interface TalkPlace {
   /** What the keyboard is in when the words go here. */
   element: () => HTMLElement | null
-  /** Puts the words at the cursor. False where nothing took them. */
-  say: (words: string) => boolean
+  /** What it is as the talking begins, which `say` is given back to tell whether it is that still. */
+  mark: () => unknown
+  /** Puts the words at the cursor. Answers null, or why they were not. */
+  say: (words: string, mark: unknown) => string | null
   /** Gives it the keyboard. */
   focus: () => void
 }
@@ -25,7 +27,11 @@ export interface TalkingDeps {
   speech: HostSpeech
   /** The microphone chosen in Settings, by its name. */
   microphone: () => string | null
-  open: (name: string | null, from: HeardFrom) => Promise<Microphone>
+  open: (name: string | null, from: HeardFrom, cancelled: AbortSignal) => Promise<Microphone>
+  /** Keeps words that went nowhere, once no microphone says so any more. */
+  lost: (words: string) => void
+  /** Copies them for the user. False when they were not. */
+  copy: (words: string) => Promise<boolean>
   now: () => number
   /** Calls `then` after so long. Its answer stops that. */
   after: (ms: number, then: () => void) => () => void
@@ -50,6 +56,7 @@ type By = 'key' | 'button'
 interface Run {
   readonly place: string
   readonly to: TalkPlace
+  readonly mark: unknown
   readonly since: number
   /** What is held down for it, or null once it stays on by itself. */
   heldBy: By | null
@@ -57,6 +64,8 @@ interface Run {
   ending: boolean
   readonly text: SpokenText
   readonly microphone: Promise<Microphone>
+  /** Turns the microphone off at once, open or on its way. */
+  readonly turnOff: () => void
   /** The sound on its way to the host, in order. */
   sent: Promise<void>
   samples: number
@@ -83,7 +92,7 @@ export class Talking {
     this.#deps = deps
     deps.speech.state.subscribe(() => {
       const { says } = this.now.get()
-      if (says?.what === 'offer' && this.#standing() !== 'off') this.now.set(REST)
+      if (says?.what === 'offer' && this.#standing() !== 'off') this.#set(REST)
     })
   }
 
@@ -112,7 +121,7 @@ export class Talking {
       queueMicrotask(() => {
         if (this.#places.has(key)) return
         if (this.#run?.place === key) this.finish()
-        else if (this.now.get().place === key) this.now.set(REST)
+        else if (this.now.get().place === key) this.#set(REST)
       })
     }
   }
@@ -183,11 +192,19 @@ export class Talking {
     }
   }
 
+  /** A window shows nothing any more: what is talked into there ends, and is written down. */
+  hidden(view: Window | null): void {
+    const run = this.#run
+    if (run === null) return
+    const element = run.to.element()
+    if (element === null || element.ownerDocument.defaultView === view) this.finish()
+  }
+
   /** Throws away what was said. */
   discard(): void {
     const run = this.#end()
     if (run === null) return
-    this.now.set(REST)
+    this.#set(REST)
     run.text.cancel()
   }
 
@@ -196,14 +213,14 @@ export class Talking {
     const run = this.#run
     if (run === null || !this.isListening) return
     run.stopShow()
-    this.now.set({ place: run.place, doing: 'writing', says: null })
+    this.#set({ place: run.place, doing: 'writing', says: null })
     void this.#write(run).catch((error: unknown) => this.#fail(run, error))
   }
 
   /** Turns speech to text on, or tries again what failed. */
   turnOn(): void {
     const { place } = this.now.get()
-    this.now.set(REST)
+    this.#set(REST)
     this.#deps.speech.turnOn().catch((error: unknown) => {
       if (this.#run === null) this.#say(place, { what: 'trouble', text: readable(error), canRetry: true })
     })
@@ -211,7 +228,33 @@ export class Talking {
 
   /** Puts away what is said at a microphone. */
   readonly away = (): void => {
-    if (this.now.get().says !== null) this.now.set(REST)
+    if (this.now.get().says !== null) this.#set(REST)
+  }
+
+  /** Throws away the words that went nowhere. */
+  readonly drop = (): void => {
+    if (this.now.get().says?.what === 'lost') this.now.set(REST)
+  }
+
+  /** Copies them. */
+  readonly copy = (): void => {
+    const { says } = this.now.get()
+    if (says?.what !== 'lost') return
+    const failed = (): void => {
+      const { place, says: still } = this.now.get()
+      if (still === says) this.now.set({ place, doing: 'rest', says: { ...says, text: 'They could not be copied.' } })
+    }
+    this.#deps.copy(says.words).then((isCopied) => {
+      if (!isCopied) failed()
+      else if (this.now.get().says === says) this.drop()
+    }, failed)
+  }
+
+  /** What stands at a microphone makes way. Words that went nowhere are kept then. */
+  #set(next: TalkingNow): void {
+    const { says } = this.now.get()
+    this.now.set(next)
+    if (says?.what === 'lost') this.#deps.lost(says.words)
   }
 
   #standing(): string {
@@ -223,14 +266,15 @@ export class Talking {
   }
 
   #say(place: string | null, says: TalkSays): void {
-    if (place !== null && this.#places.has(place)) this.now.set({ place, doing: 'rest', says })
+    if (place !== null && this.#places.has(place)) this.#set({ place, doing: 'rest', says })
+    else if (says.what === 'lost') this.#deps.lost(says.words)
   }
 
   /** What a press does where nothing can listen yet. */
   #offer(place: string): void {
     const speech = this.#deps.speech.state.get()?.speech
     if (speech === undefined) return
-    if (this.now.get().says !== null && this.now.get().place === place) return this.now.set(REST)
+    if (this.now.get().says !== null && this.now.get().place === place) return this.#set(REST)
     if (speech.standing.kind === 'off') this.#say(place, { what: 'offer', bytes: speech.here >= speech.bytes ? null : speech.bytes })
     else if (speech.standing.kind === 'failed') this.#say(place, { what: 'trouble', text: speech.standing.why, canRetry: true })
   }
@@ -240,14 +284,17 @@ export class Talking {
     if (to === undefined) return
     const { speech, microphone, open, now, after } = this.#deps
     const text = speech.begin()
+    const microphoneOff = new AbortController()
     const run: Run = {
       place,
       to,
+      mark: to.mark(),
       since: now(),
       heldBy: by,
       ending: false,
       text,
-      microphone: open(microphone(), { onPiece: (piece) => this.#hear(run, piece), onGone: () => this.#run === run && this.finish() }),
+      microphone: open(microphone(), { onPiece: (piece) => this.#hear(run, piece), onGone: () => this.#run === run && this.finish() }, microphoneOff.signal),
+      turnOff: () => microphoneOff.abort(),
       sent: Promise.resolve(),
       samples: 0,
       stopShow: () => undefined
@@ -256,7 +303,7 @@ export class Talking {
     this.heard.set(NOTHING_HEARD)
     if (by === 'button') this.#show(run)
     else {
-      this.now.set(REST)
+      this.#set(REST)
       run.stopShow = after(SHOWN_AFTER_MS, () => this.#show(run))
     }
     this.#tell()
@@ -265,7 +312,7 @@ export class Talking {
 
   #show(run: Run): void {
     run.stopShow()
-    if (this.#run === run) this.now.set({ place: run.place, doing: 'listening', says: null })
+    if (this.#run === run) this.#set({ place: run.place, doing: 'listening', says: null })
   }
 
   #hear(run: Run, piece: Int16Array): void {
@@ -284,17 +331,18 @@ export class Talking {
     const words = (await run.text.finish()).trim()
     if (this.#run !== run) return
     this.#run = null
-    this.now.set(REST)
+    this.#set(REST)
     this.#tell()
-    if (words === '') this.#say(run.place, { what: 'trouble', text: 'Nothing was heard.', canRetry: false })
-    else if (!run.to.say(words)) this.#say(run.place, { what: 'trouble', text: 'The words had nowhere to go.', canRetry: false })
+    if (words === '') return this.#say(run.place, { what: 'trouble', text: 'Nothing was heard.', canRetry: false })
+    const why = run.to.say(words, run.mark)
+    if (why !== null) this.#say(run.place, { what: 'lost', text: why, words })
   }
 
   #fail(run: Run, error: unknown): void {
     if (this.#run !== run) return
     this.#end()
     run.text.cancel()
-    this.now.set(REST)
+    this.#set(REST)
     this.#say(run.place, { what: 'trouble', text: readable(error), canRetry: false })
   }
 
@@ -304,8 +352,7 @@ export class Talking {
     if (run === null) return null
     this.#run = null
     run.stopShow()
-    // One that never opened said so itself.
-    void run.microphone.then((microphone) => microphone.close()).catch(() => undefined)
+    run.turnOff()
     this.#tell()
     return run
   }

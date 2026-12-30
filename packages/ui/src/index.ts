@@ -27,6 +27,7 @@ export { Tooltip } from './components/Tooltip'
 export { EmptyState, type EmptyStateAction, type EmptyStateProps } from './components/EmptyState'
 export { CommandPalette, commandScore, type CommandPaletteProps, type PaletteCommand } from './components/CommandPalette'
 export { PluginIcon } from './components/PluginIcon'
+export { keysBeside } from './components/PanelKeySetting'
 export { SpeechPage, type SpeechPageProps, type SpeechStands } from './components/SpeechPage'
 export { PiPage, type PiPageProps } from './components/PiSettings'
 export {

@@ -1,18 +1,18 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import type { Store } from '@floti/core/chat'
 import type { TalkActs, TalkView } from '@floti/ui'
-import { chosen, talking } from '.'
+import { given, talking, type Given } from '.'
 import { hostSpeech } from '../bridge'
 import type { TalkPlace } from './talking'
 
 const useStore = <T>(store: Store<T>): T => useSyncExternalStore(store.subscribe, store.get)
 
-/** Keeps the chosen microphone for whatever listens, and says whether this computer runs speech to text. */
-export function useSpeechSetup(microphone: string | null): boolean {
+/** Keeps what `App` gives the talking as it is now, and says whether this computer runs speech to text. */
+export function useSpeechSetup(now: Given): boolean {
   const state = useStore(hostSpeech.state)
-  useEffect(() => {
-    chosen.microphone = microphone
-  }, [microphone])
+  useLayoutEffect(() => {
+    Object.assign(given, now)
+  })
   return state !== null && state.speech.standing.kind !== 'unavailable'
 }
 
@@ -35,7 +35,8 @@ export function useTalk(key: string, place: TalkPlace, can: boolean): TalkView |
     if (!isOffered) return undefined
     return talking.add(key, {
       element: () => latest.current.element(),
-      say: (words) => latest.current.say(words),
+      mark: () => latest.current.mark(),
+      say: (words, mark) => latest.current.say(words, mark),
       focus: () => latest.current.focus()
     })
   }, [key, isOffered])
@@ -47,7 +48,9 @@ export function useTalk(key: string, place: TalkPlace, can: boolean): TalkView |
       onToggle: () => talking.toggle(key),
       onDiscard: () => talking.discard(),
       onTurnOn: () => talking.turnOn(),
-      onAway: talking.away
+      onAway: talking.away,
+      onCopy: talking.copy,
+      onDrop: talking.drop
     }),
     [key]
   )

@@ -58,6 +58,7 @@ describe('the key to talk', () => {
     down('ControlRight')
     expect(down('Space', { control: true })).toBe(true)
     up('ControlRight')
+    up('Space')
     expect(did()).toEqual(['down', 'other'])
     down('ControlRight')
     speech.pressed()
@@ -70,6 +71,45 @@ describe('the key to talk', () => {
     down('ControlLeft', { control: true })
     down('ControlRight', { shift: true })
     expect(did()).toEqual([])
+  })
+
+  it('is no press of it while the one at the left, or any other key, is down', () => {
+    const { state, down, up, did } = world()
+    down('ControlLeft')
+    state.now += 5000
+    down('ControlRight')
+    up('ControlLeft', { control: true })
+    // Still held as the other goes up, it is no press of it either.
+    down('ControlRight', { isAutoRepeat: true })
+    up('ControlRight')
+    down('KeyA')
+    down('ControlRight')
+    up('ControlRight')
+    expect(did()).toEqual([])
+    up('KeyA')
+    down('ControlRight')
+    expect(did()).toEqual(['down'])
+  })
+
+  it('counts a key as up when its release was lost, or the window lost the keyboard', () => {
+    const { state, speech, down, up, did } = world()
+    // Another key says that no Ctrl is down.
+    down('ControlLeft')
+    down('KeyA')
+    up('KeyA')
+    down('ControlRight')
+    up('ControlRight')
+    expect(did()).toEqual(['down', 'up'])
+    // Held, it would have repeated by now.
+    down('KeyA')
+    state.now += 1500
+    down('ControlRight')
+    up('ControlRight')
+    expect(did()).toEqual(['down', 'up'])
+    down('ControlLeft')
+    speech.leave()
+    down('ControlRight')
+    expect(did()).toEqual(['down'])
   })
 
   it('ends with the keyboard leaving its window', () => {

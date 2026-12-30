@@ -1,11 +1,11 @@
 import { useEffect, useState, useSyncExternalStore, type JSX } from 'react'
 import type { AppSettings } from '@floti/core/types'
-import { SpeechPage } from '@floti/ui'
+import { keysBeside, SpeechPage } from '@floti/ui'
 import { desktop, hostSpeech } from '../bridge'
 import { microphoneNames } from './microphone'
 
 export interface SpeechSettingsProps {
-  settings: Pick<AppSettings, 'speechKey' | 'speechMicrophone' | 'speechWords'>
+  settings: Pick<AppSettings, 'speechKey' | 'panelKey' | 'nextSessionKey' | 'previousSessionKey' | 'speechMicrophone' | 'speechWords'>
   onChange: (patch: Partial<AppSettings>) => void
 }
 
@@ -25,6 +25,7 @@ export function SpeechSettings({ settings, onChange }: SpeechSettingsProps): JSX
       onTurnOff={(remove) => ask(hostSpeech.turnOff(remove))}
       speechKey={{
         value: settings.speechKey,
+        taken: keysBeside('speechKey', settings),
         onChange: (speechKey) => onChange({ speechKey }),
         record: (onHeard) => {
           const off = desktop.on('panelKeys:heard', onHeard)

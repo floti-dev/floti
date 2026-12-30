@@ -284,9 +284,11 @@ import {
 import {
   getShell,
   holdsShell,
+  shellNumber,
   terminalShellKey,
 } from "./pterms";
 import { SpeechSettings } from "./speech/SpeechSettings";
+import { copyWords, given as speechGiven } from "./speech";
 import { TerminalTalk } from "./speech/TerminalTalk";
 import { useSpeechSetup } from "./speech/useTalk";
 import { disposeTerminal, estimateGrid, getTerminal } from "./terminals";
@@ -1115,7 +1117,6 @@ export function App(): JSX.Element {
 
   const { writeSettings } = launcher;
   const sessionViews = useSessionViews(settings, writeSettings);
-  const isSpeechAvailable = useSpeechSetup(settings?.speechMicrophone ?? null);
   const { show: showSessionView, wentOn } = sessionViews;
   const chatSides = useChatSides();
   const locateShell = useCallback(() => {
@@ -4870,6 +4871,29 @@ export function App(): JSX.Element {
       : host === LOCAL_HOST_KEY
         ? sessionActivity.get(record.id)
         : hostWork.byHost.get(host)?.activity.get(record.id);
+
+  const isSpeechAvailable = useSpeechSetup({
+    microphone: settings?.speechMicrophone ?? null,
+    onLost: (words) =>
+      agentToasts.raise(
+        "Your words were not written",
+        null,
+        async () => {
+          const isCopied = await copyWords(words).catch(() => false);
+          return isCopied ? null : "They could not be copied.";
+        },
+        undefined,
+        "Copy",
+      ),
+    sessionNow: (host, id) => {
+      const record =
+        host === LOCAL_HOST_KEY ? sessionsById.get(id) : remoteSessionOf(host, id);
+      return record?.status !== "running"
+        ? { run: null, activity: undefined }
+        : { run: `${String(id)} ${String(record.startedAt)}`, activity: activityOf(host, record) };
+    },
+  });
+
   const nowOf = (host: string, record: SessionRecord): SessionNow => {
     const activity = activityOf(host, record);
     return {
@@ -6574,6 +6598,7 @@ change(closePage)
               place={id}
               terminal={() => getTerminal(ref.id, host)}
               isLive={record.status === "running" && hostAway(host) === null}
+              now={() => speechGiven.sessionNow(host, ref.id)}
             />
           ),
         };
@@ -6587,6 +6612,13 @@ change(closePage)
               place={paneId(ref)}
               terminal={() => getShell(terminalShellKey(ref.id), host)}
               isLive={hostAway(host) === null}
+              now={() => {
+                const shell = shellNumber(terminalShellKey(ref.id), host);
+                return {
+                  run: shell === null ? null : String(shell),
+                  activity: undefined,
+                };
+              }}
             />
           ),
           body: (

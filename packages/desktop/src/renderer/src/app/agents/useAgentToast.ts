@@ -2,8 +2,8 @@ import { useCallback, useRef, useState } from 'react'
 import { bridgeFor } from '../bridge'
 import { readable } from '../errors'
 
-/** What a toast's one button says: Undo, Resume for a session that was ended, or Show for what leads to what was done. */
-export type ToastAction = 'Undo' | 'Resume' | 'Show'
+/** What a toast's one button says: Undo, Resume for a session that was ended, Show for what leads to what was done, or Copy for words that went nowhere. */
+export type ToastAction = 'Undo' | 'Resume' | 'Show' | 'Copy'
 
 /** A change made without asking, with its Undo: null once Undo put it back, else why not. A null `undo` is no button. */
 export interface AgentToast {

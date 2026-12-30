@@ -35,15 +35,19 @@ function world(standing: Standing = { kind: 'ready' }) {
     from?.onPiece(new Int16Array([9]))
     return Promise.resolve()
   })
-  const open = vi.fn(async (_name: string | null, heardFrom: HeardFrom) => {
+  const open = vi.fn(async (_name: string | null, heardFrom: HeardFrom, _cancelled: AbortSignal) => {
     await does.open()
     from = heardFrom
     return { close }
   })
+  const lost: string[] = []
+  const copy = vi.fn(() => Promise.resolve(true))
   const talking = new Talking({
     speech,
     microphone: () => 'Desk microphone',
     open,
+    lost: (words) => lost.push(words),
+    copy,
     now: () => now,
     after: (ms, then) => {
       const mine = { at: now + ms, then }
@@ -56,7 +60,7 @@ function world(standing: Standing = { kind: 'ready' }) {
   const place = (): TalkPlace & { said: string[]; box: HTMLElement } => {
     const said: string[] = []
     const box = document.createElement('div')
-    return { said, box, element: () => box, say: (words) => (said.push(words), true), focus: vi.fn() }
+    return { said, box, element: () => box, mark: () => 'then', say: (words) => (said.push(words), null), focus: vi.fn() }
   }
   const chat = place()
   const remove = talking.add('chat', chat)
@@ -69,6 +73,8 @@ function world(standing: Standing = { kind: 'ready' }) {
     turnOn,
     open,
     close,
+    lost,
+    copy,
     chat,
     remove,
     place,
@@ -109,7 +115,7 @@ describe('the key', () => {
   })
 
   it('shows nothing and throws all away when it was for a shortcut', async () => {
-    const { talking, chat, cancel, close, pass, doing } = world()
+    const { talking, chat, cancel, open, pass, doing } = world()
     talking.press('key', 'chat')
     pass(SHOWN_AFTER_MS - 1)
     talking.otherKey()
@@ -117,7 +123,8 @@ describe('the key', () => {
     talking.release('key')
     await settle()
     expect(doing()).toBe('rest')
-    expect([cancel, close].map((each) => each.mock.calls.length)).toEqual([1, 1])
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(open.mock.calls[0]?.[2].aborted).toBe(true)
     expect(chat.said).toEqual([])
   })
 
@@ -254,6 +261,29 @@ describe('what is said', () => {
     expect(chat.said).toEqual([])
   })
 
+  it('is thrown away at once while the microphone is still on its way', () => {
+    const { talking, does, open, cancel, doing } = world()
+    does.open = () => new Promise(() => undefined)
+    talking.toggle('chat')
+    talking.finish()
+    talking.discard()
+    expect(open.mock.calls[0]?.[2].aborted).toBe(true)
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(doing()).toBe('rest')
+    talking.toggle('chat')
+    expect(open).toHaveBeenCalledTimes(2)
+  })
+
+  it('is written down when the window that shows it is hidden, and not for another window', async () => {
+    const { talking, chat, doing } = world()
+    talking.toggle('chat')
+    talking.hidden({} as Window)
+    expect(doing()).toBe('listening')
+    talking.hidden(window)
+    await settle()
+    expect(chat.said).toEqual(['Load them.'])
+  })
+
   it('is one at a time: nothing begins while it is written down', async () => {
     const { talking, open } = world()
     talking.toggle('chat')
@@ -313,5 +343,74 @@ describe('what is said', () => {
     // The next press begins anew.
     talking.away()
     expect(says()).toBeNull()
+  })
+})
+
+describe('words that find no place', () => {
+  function refused() {
+    const made = world()
+    const say = vi.fn<TalkPlace['say']>(() => 'Not typed. A question came up.')
+    made.chat.say = say
+    const talk = async (): Promise<void> => {
+      made.talking.toggle('chat')
+      made.talking.finish()
+      await settle()
+    }
+    return { ...made, say, talk }
+  }
+  const NOTICE = { what: 'lost', text: 'Not typed. A question came up.', words: 'Load them.' }
+
+  it('are told with why, and are copied when that is asked for', async () => {
+    const { talking, talk, say, says, copy, lost } = refused()
+    await talk()
+    // What the place was as the talking began goes with them.
+    expect(say).toHaveBeenCalledExactlyOnceWith('Load them.', 'then')
+    expect(says()).toEqual(NOTICE)
+    expect(copy).not.toHaveBeenCalled()
+    talking.copy()
+    await settle()
+    expect(copy).toHaveBeenCalledExactlyOnceWith('Load them.')
+    expect(says()).toBeNull()
+    expect(lost).toEqual([])
+  })
+
+  it('stay when they could not be copied', async () => {
+    const { talking, talk, says, copy } = refused()
+    await talk()
+    copy.mockResolvedValueOnce(false)
+    talking.copy()
+    await settle()
+    expect(says()).toEqual({ ...NOTICE, text: 'They could not be copied.' })
+    copy.mockRejectedValueOnce(new Error('gone'))
+    talking.copy()
+    await settle()
+    expect(says()).toMatchObject({ words: 'Load them.' })
+  })
+
+  it('are kept elsewhere when the notice goes any way but by the user’s own click', async () => {
+    const { talking, talk, remove, lost, says } = refused()
+    await talk()
+    talking.away()
+    expect(lost).toHaveLength(1)
+    await talk()
+    talking.toggle('chat')
+    expect(lost).toHaveLength(2)
+    talking.discard()
+    await talk()
+    remove()
+    await settle()
+    expect(lost).toHaveLength(3)
+    expect(says()).toBeNull()
+  })
+
+  it('are kept elsewhere at once when the place is gone, and nowhere once they are thrown away', async () => {
+    const { talking, talk, remove, lost } = refused()
+    await talk()
+    talking.drop()
+    expect(lost).toEqual([])
+    talking.toggle('chat')
+    remove()
+    await settle()
+    expect(lost).toEqual(['Load them.'])
   })
 })

@@ -10,7 +10,7 @@ const view = (more: Partial<TalkView> = {}): TalkView => ({
   heard: new Cell<TalkHeard>({ levels: [], seconds: 0 }),
   download: null,
   says: null,
-  acts: { onPress: vi.fn(), onRelease: vi.fn(), onToggle: vi.fn(), onDiscard: vi.fn(), onTurnOn: vi.fn(), onAway: vi.fn() },
+  acts: { onPress: vi.fn(), onRelease: vi.fn(), onToggle: vi.fn(), onDiscard: vi.fn(), onTurnOn: vi.fn(), onAway: vi.fn(), onCopy: vi.fn(), onDrop: vi.fn() },
   ...more
 })
 const both = (talk: TalkView) => (
@@ -103,4 +103,18 @@ it('says what went wrong without taking the keyboard, until the next key', async
   expect(talk.acts.onAway).toHaveBeenCalled()
   rerender(both(view({ says: { what: 'trouble', text: 'The disk is full.', canRetry: true } })))
   screen.getByRole('button', { name: 'Try again' })
+})
+
+it('keeps words that went nowhere through the next key, and copies them only on a click', async () => {
+  const talk = view({ says: { what: 'lost', text: 'Not typed. A question came up.', words: 'Load them.' } })
+  render(both(talk))
+  screen.getByLabelText('Message').focus()
+  await userEvent.keyboard('a')
+  expect(screen.getByRole('alert').textContent).toContain('Not typed. A question came up.')
+  expect([talk.acts.onAway, talk.acts.onCopy].some((each) => vi.mocked(each).mock.calls.length > 0)).toBe(false)
+  await userEvent.click(screen.getByRole('button', { name: 'Copy' }))
+  expect(talk.acts.onCopy).toHaveBeenCalledOnce()
+  expect(document.activeElement).toBe(screen.getByLabelText('Message'))
+  await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+  expect(talk.acts.onDrop).toHaveBeenCalledOnce()
 })

@@ -13,6 +13,8 @@ export type TalkSays =
   | { readonly what: 'offer'; readonly bytes: number | null }
   /** Why nothing was written, and whether it can be tried again there. */
   | { readonly what: 'trouble'; readonly text: string; readonly canRetry: boolean }
+  /** Why the words went nowhere, and the words, to copy. */
+  | { readonly what: 'lost'; readonly text: string; readonly words: string }
 
 export interface TalkActs {
   /** The microphone was pressed, and let go. */
@@ -25,6 +27,9 @@ export interface TalkActs {
   onTurnOn: () => void
   /** What stands at the microphone was put away. */
   onAway: () => void
+  /** The words that went nowhere are copied, or thrown away. */
+  onCopy: () => void
+  onDrop: () => void
 }
 
 /** Talking in one place: a message box, or a terminal's panel. */

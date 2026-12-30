@@ -94,8 +94,8 @@ export function guardPluginFrames(contents: WebContents, framesPlugins: (content
 }
 
 export interface PluginPermissionsDeps {
-  /** Whether a URL is the page Floti's window shows. */
-  isOwnPage: (url: string) => boolean
+  /** The address of the page Floti's window shows. */
+  ownPage: string
   /** Asks this OS for the microphone, where it asks the user once for each app. */
   allowMicrophone: () => Promise<boolean>
 }
@@ -105,6 +105,12 @@ export function isPageAt(page: string, url: string): boolean {
   if (!URL.canParse(url)) return false
   const [own, asked] = [new URL(page), new URL(url)]
   return asked.protocol === own.protocol && asked.host === own.host && asked.pathname === own.pathname
+}
+
+/** Whether `origin` is that of the page at `page`: `file:///` for one on disk, as Electron names it. */
+export function isOriginOf(page: string, origin: string): boolean {
+  const { protocol, host } = new URL(page)
+  return origin.replace(/\/$/, '') === `${protocol}//${host}`
 }
 
 /** The one permission a plugin page has: writing text to the clipboard, for its Copy buttons. */
@@ -120,29 +126,38 @@ const PLUGIN_PERMISSIONS = new Set(['clipboard-sanitized-write'])
  * geolocation, no opening of external URLs. An artifact's page gets nothing.
  *
  * The camera and the microphone are nobody's but one: Floti's own page may
- * listen, for voice typing. It is told by the page that asks, never by the web
- * contents, which plugins' and artifacts' frames share with it, and only for
- * sound alone.
+ * listen, for voice typing, and only for sound alone. It is told by the frame
+ * that asks, never by the web contents, which plugins' and artifacts' frames
+ * share with it: the main frame, whose address and every origin given with it
+ * are that page's.
  */
-export function installPluginPermissions({ isOwnPage, allowMicrophone }: PluginPermissionsDeps): void {
-  const mayListen = (url: string | undefined, kinds: readonly string[]): boolean =>
-    url !== undefined && isOwnPage(url) && kinds.length > 0 && kinds.every((kind) => kind === 'audio')
+export function installPluginPermissions({ ownPage, allowMicrophone }: PluginPermissionsDeps): void {
+  const mayListen = (asking: { isMainFrame: boolean; url: string | undefined; origins: readonly (string | undefined)[] }, kinds: readonly string[]): boolean =>
+    asking.isMainFrame &&
+    asking.url !== undefined &&
+    isPageAt(ownPage, asking.url) &&
+    asking.origins.every((origin) => origin === undefined || isOriginOf(ownPage, origin)) &&
+    kinds.length > 0 &&
+    kinds.every((kind) => kind === 'audio')
   const forPage = (url: string | undefined, permission: string): boolean | null => {
     if (artifactOriginOf(url) !== null) return false
     return pluginOriginOf(url) === null ? null : PLUGIN_PERMISSIONS.has(permission)
   }
   session.defaultSession.setPermissionRequestHandler((_contents, permission, callback, details) => {
     if (permission === 'media') {
-      const { requestingUrl, mediaTypes = [] } = details as MediaAccessPermissionRequest
-      if (!mayListen(requestingUrl, mediaTypes)) return callback(false)
+      const { isMainFrame, requestingUrl, securityOrigin, mediaTypes = [] } = details as MediaAccessPermissionRequest
+      if (!mayListen({ isMainFrame, url: requestingUrl, origins: [securityOrigin] }, mediaTypes)) return callback(false)
       void allowMicrophone().then(callback, () => callback(false))
       return
     }
     callback(forPage(details.requestingUrl, permission) ?? true)
   })
   session.defaultSession.setPermissionCheckHandler((_contents, permission, requestingOrigin, details) => {
+    if (permission === 'media') {
+      const { isMainFrame, requestingUrl, securityOrigin, embeddingOrigin, mediaType = 'unknown' } = details
+      return mayListen({ isMainFrame, url: requestingUrl, origins: [requestingOrigin, securityOrigin, embeddingOrigin] }, [mediaType])
+    }
     const url = details.requestingUrl ?? (requestingOrigin === '' ? undefined : `${requestingOrigin}/`)
-    if (permission === 'media') return mayListen(url, [details.mediaType ?? 'unknown'])
     return forPage(url, permission) ?? true
   })
 }

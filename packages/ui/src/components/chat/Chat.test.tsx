@@ -315,7 +315,7 @@ it('opens a plugin\u2019s page from the words that stand for it, but not from co
 
 it('sends nothing while something is said into the box, and keeps what was written', async () => {
   const props = chatProps({ outbox: { ...EMPTY, draft: 'Load them' } })
-  const quiet = { onPress: vi.fn(), onRelease: vi.fn(), onToggle: vi.fn(), onDiscard: vi.fn(), onTurnOn: vi.fn(), onAway: vi.fn() }
+  const quiet = { onPress: vi.fn(), onRelease: vi.fn(), onToggle: vi.fn(), onDiscard: vi.fn(), onTurnOn: vi.fn(), onAway: vi.fn(), onCopy: vi.fn(), onDrop: vi.fn() }
   const talking = (doing: 'rest' | 'listening' | 'writing') => ({ doing, heard: new Cell({ levels: [], seconds: 0 }), download: null, says: null, acts: quiet })
   const { rerender } = render(<Chat {...props} />)
   // Where the computer cannot listen there is no microphone.

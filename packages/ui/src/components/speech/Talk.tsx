@@ -148,12 +148,13 @@ const WIDTH = 300
 const GAP = 12
 
 function Says({ talk, says, anchorRef }: { talk: TalkView; says: NonNullable<TalkView['says']>; anchorRef: RefObject<HTMLButtonElement | null> }): JSX.Element {
-  const { onAway, onTurnOn } = talk.acts
+  const { onAway, onTurnOn, onCopy, onDrop } = talk.acts
   const view = useOwnWindow()
   const ref = useRef<HTMLDivElement>(null)
   const [at, setAt] = useState<{ below: DOMRect } | { x: number; y: number }>({ x: 0, y: 0 })
   const place = usePopup({ ref, at, anchorRef, onDismiss: onAway })
   const isOffer = says.what === 'offer'
+  const isLost = says.what === 'lost'
   const isPlaced = place !== null && 'below' in at
 
   useEffect(() => {
@@ -174,12 +175,12 @@ function Says({ talk, says, anchorRef }: { talk: TalkView; says: NonNullable<Tal
     }
   }, [isOffer, isPlaced, view])
 
-  // The next key says that it was read.
+  // The next key says that it was read. Words are not gone with it.
   useEffect(() => {
-    if (isOffer) return undefined
+    if (isOffer || isLost) return undefined
     view.addEventListener('keydown', onAway, true)
     return () => view.removeEventListener('keydown', onAway, true)
-  }, [isOffer, onAway, view])
+  }, [isOffer, isLost, onAway, view])
 
   const turnOn = (label: string): JSX.Element => (
     <Button kind={isOffer ? 'main' : 'plain'} onClick={onTurnOn}>
@@ -195,6 +196,8 @@ function Says({ talk, says, anchorRef }: { talk: TalkView; says: NonNullable<Tal
       data-talk-says={says.what}
       style={{ ...(place ?? { left: 0, top: 0 }), width: WIDTH }}
       className={cn('popup fixed z-50 flex max-w-[calc(100vw-16px)] items-center gap-3 py-3 pr-3 pl-4 outline-none', !isPlaced && 'invisible')}
+      // The keyboard stays where it is.
+      onMouseDown={isLost ? (event) => event.preventDefault() : undefined}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return
         event.stopPropagation()
@@ -215,7 +218,15 @@ function Says({ talk, says, anchorRef }: { talk: TalkView; says: NonNullable<Tal
       ) : (
         <>
           <p className="min-w-0 flex-1 text-secondary break-words text-fg">{says.text}</p>
-          {says.canRetry && turnOn('Try again')}
+          {says.what === 'trouble' && says.canRetry && turnOn('Try again')}
+          {isLost && (
+            <span className="flex shrink-0 items-center gap-1">
+              <Button onClick={onCopy}>Copy</Button>
+              <IconButton label="Dismiss" size="sm" onClick={onDrop}>
+                <CloseIcon width={14} height={14} />
+              </IconButton>
+            </span>
+          )}
         </>
       )}
     </div>,

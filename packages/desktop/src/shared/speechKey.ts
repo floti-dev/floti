@@ -9,10 +9,12 @@ export interface SpeechKeyTold {
    * The key went `down` or `up`. `other`: another key or the mouse was pressed
    * while it was down, so it was held for that. `left`: its window lost the
    * keyboard while it was down. `escape`: Escape was pressed while there is
-   * something to throw away.
+   * something to throw away. `hidden`: the window was minimized or hidden, and
+   * shows no more that Floti listens. `away`: the computer goes to sleep or
+   * was locked, whichever window it is.
    */
-  did: 'down' | 'up' | 'other' | 'left' | 'escape'
-  /** The panel window it was in, by its name. Absent for Floti's. */
+  did: 'down' | 'up' | 'other' | 'left' | 'escape' | 'hidden' | 'away'
+  /** The panel window it is about, by its name. Absent for Floti's. */
   window?: string
 }
 

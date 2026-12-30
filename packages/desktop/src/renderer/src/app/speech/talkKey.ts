@@ -53,6 +53,10 @@ export function followTalkKey(desktop: Pick<DesktopBridge, 'on' | 'send'>, talki
           return talking.leave()
         case 'escape':
           return talking.discard()
+        case 'hidden':
+          return talking.hidden(windowNamed(window))
+        case 'away':
+          return talking.finish()
       }
     })
   ]

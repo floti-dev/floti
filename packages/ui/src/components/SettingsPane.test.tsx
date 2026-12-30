@@ -121,7 +121,7 @@ function renderPane(overrides: Partial<SettingsPaneProps> = {}) {
     onRevealTemplates: vi.fn(),
     filesWrap: false,
     onFilesWrapChange: vi.fn(),
-    keys: { values: { panelKey: 'Ctrl+Space', nextSessionKey: null, previousSessionKey: null }, onChange: vi.fn(), record: vi.fn(() => Promise.resolve(null)), onGiveUp: vi.fn() },
+    keys: { values: { panelKey: 'Ctrl+Space', nextSessionKey: null, previousSessionKey: null, speechKey: null }, onChange: vi.fn(), record: vi.fn(() => Promise.resolve(null)), onGiveUp: vi.fn() },
     browserReach: 'web',
     browserSearch: 'google',
     onBrowserSearchChange: vi.fn(),

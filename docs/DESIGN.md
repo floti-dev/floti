@@ -494,7 +494,8 @@ the same look.
   downloads, a ring round the microphone shows how far it is. What it has to say, the
   offer to download with its size or what went wrong, is a `popup` 300 wide at the
   microphone. Trouble leaves the keyboard where it was and goes with the next
-  key. Where the computer cannot listen there is no microphone.
+  key. Words that went nowhere stay with Copy and a cross, and are a toast with
+  Copy once the popup closes. Where the computer cannot listen there is no microphone.
 - **Stepper**: − and + buttons either side of
   a tabular mono readout. For a small bounded integer someone nudges while
   watching the result - a terminal's point size, not a scrollback of 25,000.
