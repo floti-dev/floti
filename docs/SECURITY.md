@@ -445,6 +445,12 @@ of theirs turns it on, writes down what is said to a client
   hidden, and when the computer sleeps or is locked. The desktop sends the sound to the host of its own
   computer alone, also when the session is on another one, and keeps none of it.
   No agent tool starts it.
+- **A phone's microphone** is asked for at the first press that would listen, and
+  is open from a press until it is let go, or until the next. It closes at once
+  as the app goes behind, the phone is locked, a call comes in or another screen
+  opens (`packages/mobile/modules/microphone`). The sound goes over the phone's
+  own connection to the computer of the session on show and nowhere else. It is in the
+  phone's memory until it is sent, and never in a file, a log or an error.
 
 ## Artifacts
 

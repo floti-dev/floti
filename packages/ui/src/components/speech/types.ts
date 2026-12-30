@@ -1,20 +1,5 @@
 import type { Store } from '@floti/core/chat'
-
-/** What was heard so far. */
-export interface TalkHeard {
-  /** How loud it was, from 0 to 1, the latest last. */
-  readonly levels: readonly number[]
-  readonly seconds: number
-}
-
-/** What stands at the microphone, over the box or under the header. */
-export type TalkSays =
-  /** Speech to text is off: how large it is, or null where it is on the disk already. */
-  | { readonly what: 'offer'; readonly bytes: number | null }
-  /** Why nothing was written, and whether it can be tried again there. */
-  | { readonly what: 'trouble'; readonly text: string; readonly canRetry: boolean }
-  /** Why the words went nowhere, and the words, to copy. */
-  | { readonly what: 'lost'; readonly text: string; readonly words: string }
+import type { TalkHeard, TalkSays } from '@floti/core/speech'
 
 export interface TalkActs {
   /** The microphone was pressed, and let go. */

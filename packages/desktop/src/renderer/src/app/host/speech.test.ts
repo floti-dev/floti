@@ -42,13 +42,13 @@ it('turns it on and off', async () => {
 it('sends a text’s sound and has it written down, on the connection it began on', async () => {
   const { connection, reach, speech } = await open()
   const text = speech.begin()
-  const piece = new Uint8Array([1, 2])
+  const piece = new Int16Array([513])
   await text.sound(piece)
   await reach.reconnect(new FakeConnection())
   await expect(text.finish()).resolves.toBe('Load them.')
   expect(connection.sent.slice(-3)).toEqual([
     { channel: 'speech:start', payload: { form: { encoding: 'pcm16', rate: 16_000, channels: 1 } } },
-    { channel: 'speech:sound', payload: { id: 4, sound: piece } },
+    { channel: 'speech:sound', payload: { id: 4, sound: new Uint8Array([1, 2]) } },
     { channel: 'speech:finish', payload: { id: 4 } }
   ])
 })
@@ -59,7 +59,7 @@ it('says why a text could not begin to whoever goes on with it, and to nobody wh
     throw new Error('Voice typing is off.')
   })
   const text = speech.begin()
-  await expect(text.sound(new Uint8Array(2))).rejects.toThrow('Voice typing is off.')
+  await expect(text.sound(new Int16Array(1))).rejects.toThrow('Voice typing is off.')
   text.cancel()
   await Promise.resolve()
   expect(log).not.toHaveBeenCalled()

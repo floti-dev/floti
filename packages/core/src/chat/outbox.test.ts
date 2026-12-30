@@ -82,6 +82,28 @@ describe('words said into the box', () => {
     expect(outbox.view.get()).toMatchObject({ draft: 'Load them now Then measure.', back: { caret: 27 } })
     expect(asked).toEqual([])
   })
+
+  it('stay when a key that was pressed before they came is told of after', () => {
+    const { outbox } = open()
+    outbox.write('Load')
+    outbox.say('them all.')
+    outbox.write('Load n')
+    expect(outbox.view.get().draft).toBe('Load them all. n')
+    // The next change is the user's own.
+    outbox.write('Load')
+    expect(outbox.view.get().draft).toBe('Load')
+    outbox.say('them')
+    outbox.write('Load them now')
+    expect(outbox.view.get().draft).toBe('Load them now')
+  })
+
+  it('are shown as not sent once the session has ended', () => {
+    const { outbox, end } = open()
+    outbox.write('Load')
+    end()
+    outbox.say('them.')
+    expect(outbox.view.get()).toMatchObject({ draft: '', items: [{ text: 'Load them.', standing: 'failed', reason: 'Not sent.' }] })
+  })
 })
 
 describe('a text sent to a session', () => {

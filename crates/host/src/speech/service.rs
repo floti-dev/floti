@@ -20,7 +20,7 @@ use crate::platform::downloads;
 use crate::session::ClientId;
 use crate::update::network::{Https, Resume, Stop};
 use floti_protocol::channel::Later;
-use floti_protocol::channels::speech::{SpeechPart, SpeechStanding, SpeechState};
+use floti_protocol::channels::speech::{SoundEncoding, SpeechPart, SpeechStanding, SpeechState};
 
 /// Where the pieces are, in the data folder.
 pub const SPEECH_FOLDER: &str = "speech";
@@ -221,13 +221,13 @@ impl Speech {
         }
     }
 
-    /// Begins a text of `client`'s.
-    pub fn start(&self, client: ClientId) -> Result<Later<u64>, String> {
+    /// Begins a text of `client`'s, whose sound comes in `encoding`.
+    pub fn start(&self, client: ClientId, encoding: SoundEncoding) -> Result<Later<u64>, String> {
         // Held until the talk is begun: whoever turns it off meanwhile ends
         // that talk too.
         let now = lock(&self.0.now);
         Self::ready(&now)?;
-        Ok(self.0.talks.start(client))
+        Ok(self.0.talks.start(client, encoding))
     }
 
     /// The texts begun with [`Self::start`].

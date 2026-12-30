@@ -1,0 +1,8 @@
+{
+  "name": "@floti/microphone",
+  "version": "0.1.0",
+  "description": "The microphone, for as long as the user talks",
+  "license": "Apache-2.0",
+  "private": true,
+  "main": "src/index.ts"
+}

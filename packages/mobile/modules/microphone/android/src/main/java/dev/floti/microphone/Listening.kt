@@ -1,0 +1,103 @@
+package dev.floti.microphone
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.os.Handler
+import android.os.Looper
+import kotlin.concurrent.thread
+import kotlinx.coroutines.channels.Channel
+
+private const val RATE = 16_000
+private const val BYTES_A_SECOND = 2 * RATE
+
+/** A tenth of a second. */
+private const val PIECE = BYTES_A_SECOND / 10
+
+/** The microphone while it is open. Its sound is in memory, until it is taken. */
+internal class Listening(context: Context) {
+  private val pieces = Channel<ByteArray>(Channel.UNLIMITED)
+  private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+  /** What else plays is quiet meanwhile. A call that comes in takes this away. */
+  private val quiet = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+    .setAudioAttributes(
+      AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+    )
+    .setOnAudioFocusChangeListener({ if (it < 0) close() }, Handler(Looper.getMainLooper()))
+    .build()
+  private val recorder = open()
+
+  @Volatile private var isOver = false
+
+  init {
+    // It is refused during a call.
+    val isGiven = audio.requestAudioFocus(quiet) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    if (isGiven) runCatching { recorder.startRecording() }
+    if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+      recorder.release()
+      audio.abandonAudioFocusRequest(quiet)
+      throw NotOpened()
+    }
+    thread(name = "floti-microphone") { hear() }
+  }
+
+  /** The next piece, or null once it is over and all was taken. */
+  suspend fun next(): ByteArray? = pieces.receiveCatching().getOrNull()
+
+  fun close() {
+    synchronized(recorder) {
+      if (isOver) return
+      isOver = true
+      // Whoever reads it is answered at once.
+      runCatching { recorder.stop() }
+    }
+  }
+
+  private fun hear() {
+    val piece = ByteArray(PIECE)
+    var filled = 0
+    while (true) {
+      val read = recorder.read(piece, filled, PIECE - filled)
+      if (read > 0) filled += read
+      if (filled == PIECE || (read <= 0 && filled > 0)) {
+        pieces.trySend(piece.copyOf(filled))
+        filled = 0
+      }
+      // It was stopped, by the app or by the system.
+      if (read <= 0) break
+    }
+    close()
+    synchronized(recorder) { recorder.release() }
+    audio.abandonAudioFocusRequest(quiet)
+    pieces.close()
+  }
+
+  // The app asks for it before it opens this, and one that is refused is not initialized.
+  @SuppressLint("MissingPermission")
+  private fun open(): AudioRecord {
+    val least = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+    val opened = try {
+      AudioRecord(
+        MediaRecorder.AudioSource.VOICE_RECOGNITION,
+        RATE,
+        AudioFormat.CHANNEL_IN_MONO,
+        AudioFormat.ENCODING_PCM_16BIT,
+        maxOf(least, BYTES_A_SECOND)
+      )
+    } catch (_: RuntimeException) {
+      throw NotOpened()
+    }
+    if (opened.state == AudioRecord.STATE_INITIALIZED) return opened
+    opened.release()
+    throw NotOpened()
+  }
+}

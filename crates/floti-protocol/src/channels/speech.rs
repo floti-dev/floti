@@ -60,7 +60,7 @@ request_channel! {
 
 request_channel! {
     /// The next piece of a text's sound, in the order it was spoken. A piece
-    /// is at most [`SPEECH_PIECE_MAX`] bytes, and a text at most
+    /// is at most [`SPEECH_PIECE_MAX`] bytes, as `pcm16` too, and a text at most
     /// [`SPEECH_SECONDS_MAX`] of sound: a piece past that is refused, and what
     /// came before it stays.
     SpeechSound = "speech:sound", SpeechSoundRequest => ()
@@ -150,9 +150,16 @@ pub struct SpeechTurnOffRequest {
 pub enum SoundEncoding {
     /// Signed 16-bit samples, little-endian.
     Pcm16,
+    /// IMA ADPCM, a quarter of the size, for a client that is far away. Each
+    /// piece can be read by itself. It begins with 4 bytes: the sample before
+    /// its first, as in `pcm16`; the index into IMA's 89 steps, 0 to 88; and 1
+    /// where the last code is there only to fill its byte, or 0. The codes
+    /// follow, one of 4 bits for each sample, the lower half of a byte first.
+    ImaAdpcm,
 }
 
-/// The form a sound comes in. Hosts take 16 kHz, one channel, `pcm16`.
+/// The form a sound comes in. Hosts take 16 kHz with one channel, in either
+/// encoding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SoundForm {
@@ -163,7 +170,7 @@ pub struct SoundForm {
 }
 
 impl SoundForm {
-    /// The one every host takes.
+    /// What the speech model hears.
     pub const SPEECH: Self = Self {
         encoding: SoundEncoding::Pcm16,
         rate: 16_000,
