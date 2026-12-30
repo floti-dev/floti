@@ -628,8 +628,18 @@ own computer, over `speech:*` (`server/features/speech.rs`).
   own words (`speechWords`) and the names of the running sessions, the projects,
   the plugins, the files open in panels and the pages plugins linked.
 
+- A client says in `speech:start` how its sound is written: as samples, or at a
+  quarter of their size as IMA ADPCM, which the host turns back into samples
+  (`adpcm.rs`) before the engine gets them. `test/speech/adpcm.json` holds both
+  ends to the same bytes.
+
+What the clients share is in `packages/core/src/speech`: `Talking`, which is one
+microphone and one text at a time, `saying.ts`, which sends the pieces one
+request after another and drops each as it is sent, and the ADPCM writer. A
+client passes in its microphone, its host and its places.
+
 On the desktop (`renderer/src/app/speech`) one `Talking` does the listening for
-the whole app, so there is one microphone and one text at a time.
+the whole app.
 
 - A message box and a terminal each add themselves as a place (`useTalk`,
   `TerminalTalk`), and the words go to the place the listening began at, wherever
@@ -663,6 +673,22 @@ the whole app, so there is one microphone and one text at a time.
 - As the window that shows the place is minimized or hidden, and as the computer
   goes to sleep or is locked, main says so on the same channel and the listening
   ends and is written down. A window that another one covers goes on.
+
+On the phone (`packages/mobile/src/speech`) there is a `Talking` for each host,
+and the sound goes to the host of the session on show, as IMA ADPCM.
+
+- A session's message box is a place while its page is on show, and its words go
+  into the session's outbox, whatever became of the page. A host before 4.45
+  refuses `speech:status`, which is taken as `unavailable`.
+- `modules/microphone` opens the microphone, in Kotlin (`AudioRecord`) and Swift
+  (`AVAudioEngine`), and closes it by itself, on the system's word and with no
+  JavaScript, as the app goes behind, the phone is locked or a call comes in.
+  What was said until then is written down.
+- The first press that would listen asks for the phone's microphone
+  (`presses.ts`), and nothing before it does.
+- The host holds a recording for its connection alone. While that is only silent
+  the pieces wait in the phone's memory; once there is another, what was said is
+  lost, and the box says so.
 
 ## Artifacts
 

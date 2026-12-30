@@ -1,0 +1,9 @@
+{
+  "platforms": ["android", "apple"],
+  "android": {
+    "modules": ["dev.floti.microphone.MicrophoneModule"]
+  },
+  "apple": {
+    "modules": ["MicrophoneModule"]
+  }
+}

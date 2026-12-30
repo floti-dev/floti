@@ -5819,10 +5819,11 @@ seq: number, state: unknown, };
 /**
  * How a sound's samples are written.
  */
-export type SoundEncoding = "pcm16";
+export type SoundEncoding = "pcm16" | "imaAdpcm";
 
 /**
- * The form a sound comes in. Hosts take 16 kHz, one channel, `pcm16`.
+ * The form a sound comes in. Hosts take 16 kHz with one channel, in either
+ * encoding.
  */
 export type SoundForm = { encoding: SoundEncoding, 
 /**

@@ -1,13 +1,49 @@
-import { Cell } from '@floti/core/chat'
-import type { TalkHeard, TalkSays } from '@floti/ui'
-import type { HostSpeech, SpokenText } from '../host/speech'
+import type { SpeechState } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { Store } from '../chat/host'
+import { Cell } from '../chat/store'
 import { barsOf } from './loudness'
-import type { HeardFrom, Microphone } from './microphone'
+import type { SpokenText } from './saying'
+
+/** What was heard so far. */
+export interface TalkHeard {
+  /** How loud it was, from 0 to 1, the latest last. */
+  readonly levels: readonly number[]
+  readonly seconds: number
+}
+
+/** What is said at the microphone. */
+export type TalkSays =
+  /** Speech to text is off: how large it is, or null where it is on the disk already. */
+  | { readonly what: 'offer'; readonly bytes: number | null }
+  /** Why nothing was written, and whether it can be tried again there. */
+  | { readonly what: 'trouble'; readonly text: string; readonly canRetry: boolean }
+  /** Why the words went nowhere, and the words, to copy. */
+  | { readonly what: 'lost'; readonly text: string; readonly words: string }
+
+export interface Microphone {
+  /** Closes it, once the last of the sound was handed on. */
+  close(): Promise<void>
+}
+
+export interface HeardFrom {
+  /** The next of the sound: 16 kHz, one channel, 16-bit samples, about a tenth of a second. */
+  onPiece: (sound: Int16Array) => void
+  /** It is gone, unplugged or taken by the system. */
+  onGone: () => void
+}
+
+/** Speech to text on the host that writes down what is said. */
+export interface TalkingTo {
+  /** How it stands, or null while that is not known. */
+  readonly state: Store<SpeechState | null>
+  /** Turns it on, which downloads what is not on the disk. */
+  turnOn(): Promise<void>
+  /** Begins a text. It belongs to the connection there is now, and ends with it. */
+  begin(): SpokenText
+}
 
 /** Somewhere that words can be said into: a message box, or a terminal. */
 export interface TalkPlace {
-  /** What the keyboard is in when the words go here. */
-  element: () => HTMLElement | null
   /** What it is as the talking begins, which `say` is given back to tell whether it is that still. */
   mark: () => unknown
   /** Puts the words at the cursor. Answers null, or why they were not. */
@@ -24,10 +60,9 @@ export interface TalkingNow {
 }
 
 export interface TalkingDeps {
-  speech: HostSpeech
-  /** The microphone chosen in Settings, by its name. */
-  microphone: () => string | null
-  open: (name: string | null, from: HeardFrom, cancelled: AbortSignal) => Promise<Microphone>
+  speech: TalkingTo
+  /** Opens the microphone. `cancelled` turns it off at once, open or on its way. */
+  open: (from: HeardFrom, cancelled: AbortSignal) => Promise<Microphone>
   /** Keeps words that went nowhere, once no microphone says so any more. */
   lost: (words: string) => void
   /** Copies them for the user. False when they were not. */
@@ -45,7 +80,7 @@ export const SHOWN_AFTER_MS = 150
 export const MOST_SECONDS = 590
 const SAMPLES_A_SECOND = 16_000
 /** As many as the widest wave draws, and some. */
-const BARS_KEPT = 64
+const BARS_KEPT = 120
 
 const REST: TalkingNow = { place: null, doing: 'rest', says: null }
 const NOTHING_HEARD: TalkHeard = { levels: [], seconds: 0 }
@@ -53,9 +88,9 @@ const NOTHING_HEARD: TalkHeard = { levels: [], seconds: 0 }
 type By = 'key' | 'button'
 
 /** One time of talking, from the press to the words. */
-interface Run {
+interface Run<P> {
   readonly place: string
-  readonly to: TalkPlace
+  readonly to: P
   readonly mark: unknown
   readonly since: number
   /** What is held down for it, or null once it stays on by itself. */
@@ -66,7 +101,7 @@ interface Run {
   readonly microphone: Promise<Microphone>
   /** Turns the microphone off at once, open or on its way. */
   readonly turnOff: () => void
-  /** The sound on its way to the host, in order. */
+  /** Settles once the host has all the sound there was. */
   sent: Promise<void>
   samples: number
   stopShow: () => void
@@ -75,18 +110,17 @@ interface Run {
 /**
  * Talking: from a press of the key or a microphone to the words at the cursor.
  *
- * There is one of it for the whole app and one microphone, opened by the press
- * and closed as soon as the talking ends. The words go where the talking
+ * There is one microphone, opened by the press and closed as soon as the talking ends. The words go where the talking
  * began, wherever the user went meanwhile, and the sound is in memory only,
  * until the host has it.
  */
-export class Talking {
+export class Talking<P extends TalkPlace = TalkPlace> {
   readonly now = new Cell<TalkingNow>(REST)
   readonly heard = new Cell<TalkHeard>(NOTHING_HEARD)
-  readonly #places = new Map<string, TalkPlace>()
+  readonly #places = new Map<string, P>()
   readonly #changed = new Set<() => void>()
   readonly #deps: TalkingDeps
-  #run: Run | null = null
+  #run: Run<P> | null = null
 
   constructor(deps: TalkingDeps) {
     this.#deps = deps
@@ -105,12 +139,22 @@ export class Talking {
     return this.#run !== null && this.now.get().doing !== 'writing'
   }
 
+  /** Where the words go, while it listens or writes. */
+  get into(): P | null {
+    return this.#run?.to ?? null
+  }
+
+  /** The places there are, by their keys. */
+  get places(): ReadonlyMap<string, P> {
+    return this.#places
+  }
+
   get isReady(): boolean {
     return this.#standing() === 'ready'
   }
 
   /** Counts a place in while its microphone can be seen. Returns what counts it out. */
-  add(key: string, place: TalkPlace): () => void {
+  add(key: string, place: P): () => void {
     this.#places.set(key, place)
     this.#tell()
     return () => {
@@ -130,13 +174,6 @@ export class Talking {
   readonly onPlaces = (listener: () => void): (() => void) => {
     this.#changed.add(listener)
     return () => this.#changed.delete(listener)
-  }
-
-  /** The place that has the keyboard, by the element that has it. */
-  placeOf(focused: Element | null): string | null {
-    if (focused === null) return null
-    for (const [key, place] of this.#places) if (place.element()?.contains(focused) === true) return key
-    return null
   }
 
   /** The key went down or a microphone was pressed at `place`. */
@@ -190,14 +227,6 @@ export class Talking {
       if (this.#deps.now() - run.since >= HOLD_MS) this.finish()
       else this.discard()
     }
-  }
-
-  /** A window shows nothing any more: what is talked into there ends, and is written down. */
-  hidden(view: Window | null): void {
-    const run = this.#run
-    if (run === null) return
-    const element = run.to.element()
-    if (element === null || element.ownerDocument.defaultView === view) this.finish()
   }
 
   /** Throws away what was said. */
@@ -282,10 +311,10 @@ export class Talking {
   #start(place: string, by: By): void {
     const to = this.#places.get(place)
     if (to === undefined) return
-    const { speech, microphone, open, now, after } = this.#deps
+    const { speech, open, now, after } = this.#deps
     const text = speech.begin()
     const microphoneOff = new AbortController()
-    const run: Run = {
+    const run: Run<P> = {
       place,
       to,
       mark: to.mark(),
@@ -293,7 +322,7 @@ export class Talking {
       heldBy: by,
       ending: false,
       text,
-      microphone: open(microphone(), { onPiece: (piece) => this.#hear(run, piece), onGone: () => this.#run === run && this.finish() }, microphoneOff.signal),
+      microphone: open({ onPiece: (piece) => this.#hear(run, piece), onGone: () => this.#run === run && this.finish() }, microphoneOff.signal),
       turnOff: () => microphoneOff.abort(),
       sent: Promise.resolve(),
       samples: 0,
@@ -310,22 +339,22 @@ export class Talking {
     run.microphone.catch((error: unknown) => this.#fail(run, error))
   }
 
-  #show(run: Run): void {
+  #show(run: Run<P>): void {
     run.stopShow()
     if (this.#run === run) this.#set({ place: run.place, doing: 'listening', says: null })
   }
 
-  #hear(run: Run, piece: Int16Array): void {
+  #hear(run: Run<P>, piece: Int16Array): void {
     if (this.#run !== run) return
     run.samples += piece.length
     const seconds = run.samples / SAMPLES_A_SECOND
     this.heard.set({ levels: [...this.heard.get().levels, ...barsOf(piece)].slice(-BARS_KEPT), seconds })
-    run.sent = run.sent.then(() => run.text.sound(new Uint8Array(piece.buffer, piece.byteOffset, piece.byteLength)))
+    run.sent = run.text.sound(piece)
     run.sent.catch((error: unknown) => this.#fail(run, error))
     if (seconds >= MOST_SECONDS) this.finish()
   }
 
-  async #write(run: Run): Promise<void> {
+  async #write(run: Run<P>): Promise<void> {
     await (await run.microphone).close()
     await run.sent
     const words = (await run.text.finish()).trim()
@@ -338,7 +367,7 @@ export class Talking {
     if (why !== null) this.#say(run.place, { what: 'lost', text: why, words })
   }
 
-  #fail(run: Run, error: unknown): void {
+  #fail(run: Run<P>, error: unknown): void {
     if (this.#run !== run) return
     this.#end()
     run.text.cancel()
@@ -347,7 +376,7 @@ export class Talking {
   }
 
   /** Ends the talking there is, and closes its microphone. */
-  #end(): Run | null {
+  #end(): Run<P> | null {
     const run = this.#run
     if (run === null) return null
     this.#run = null

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Keyboard, Pressable, ScrollView, TextInput, type TextInputInstance, View } from 'react-native'
+import { Keyboard, Linking, Pressable, ScrollView, TextInput, type TextInputInstance, View } from 'react-native'
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
 import Animated, { Easing, FadeInDown, FadeOutDown, useAnimatedStyle } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -21,6 +21,8 @@ import { useAppNavigation } from '../../navigation/types'
 import { MOST_PICTURES } from '../../pictures/attachment'
 import { Attached } from '../../pictures/Attached'
 import type { HostRuntime, HostSession } from '../../runtime/types'
+import { TalkMic, TalkWave } from '../../speech/TalkParts'
+import { type TalkTrouble, useTalk } from '../../speech/useTalk'
 import { control, makeStyles, motion, radius, space, TOUCH, type, useReducedMotion } from '../../theme'
 import { clock } from '../clock'
 import { Dimmed } from '../Pager'
@@ -28,6 +30,7 @@ import { type Strip, StripOver } from '../Strip'
 import { Answering, stateOf } from '../../../../core/src/chat/answering'
 import { type Command, commandIn, commandTyped, matching, readCommands } from '../../../../core/src/chat/commands'
 import type { Outbox } from '../../../../core/src/chat/outbox'
+import type { DraftPlace } from '../../../../core/src/chat/spoken'
 import { PromptCard } from './PromptCard'
 import { Returns } from './returns'
 import { offersStop, Stop } from '../../../../core/src/chat/stop'
@@ -91,11 +94,28 @@ export function Composer({ host, sessionId, session, name, agent, outbox, takesP
     if (!Keyboard.isVisible()) input.current?.blur()
     input.current?.focus()
   }
+  /** Where the cursor is, or was last, in the box. */
+  const cursor = useRef<DraftPlace | null>(null)
+  const talk = useTalk({
+    host,
+    box: `${sessionId} ${onClose ? 'terminal' : 'chat'}`,
+    outbox,
+    cursor: () => cursor.current,
+    showing,
+    onOffer: () => {
+      Keyboard.dismiss()
+      navigation.navigate('Speech', { hostId: host.id })
+    }
+  })
+  const talks = talk !== null && talk.doing !== 'rest'
   const [returns] = useState(() => new Returns(outbox))
   useLayoutEffect(() => {
     const caret = returns.caret(outbox, showing)
     if (caret === null) return
-    startTyping()
+    cursor.current = { start: caret, end: caret }
+    // Whoever talked reads the words first, with the keyboard as it was.
+    if (!back?.spoken) startTyping()
+    else if (!input.current?.isFocused()) return
     input.current?.setSelection(caret, caret)
   }, [returns, outbox, back, showing])
   const choose = (name: string) => {
@@ -138,36 +158,43 @@ export function Composer({ host, sessionId, session, name, agent, outbox, takesP
               {trouble}
             </Text>
           )}
+          {talk?.trouble && <Trouble trouble={talk.trouble} onAgain={talk.turnOn} />}
           {pictures.length > 0 && <Attached pictures={pictures} onRemove={(key) => outbox.detach(key)} />}
-          <View style={[styles.box, writing && styles.writing]}>
-            <View style={styles.glyphs}>
-              {onClose && <IconButton icon="close" label="Back to the keys" onPress={onClose} />}
-              {draft === '' && (
-                // A command only starts a message, and the text needs the room.
-                <IconButton
-                  icon="slash"
-                  label="Commands and skills"
-                  disabled={!live}
-                  onPress={() => {
-                    outbox.write('/')
-                    startTyping()
-                  }}
-                />
-              )}
-              {takesPictures && (
-                <IconButton
-                  icon="picture"
-                  label="Add pictures"
-                  onPress={() => {
-                    if (pictures.length >= MOST_PICTURES) return outbox.full()
-                    Keyboard.dismiss()
-                    navigation.navigate('AddPictures', { hostId: host.id, sessionId })
-                  }}
-                />
-              )}
-            </View>
-            <View style={styles.writes}>
-              {draft === '' && (
+          <View style={[styles.box, (writing || talks) && styles.writing]}>
+            {!talks && (
+              <View style={styles.glyphs}>
+                {onClose && <IconButton icon="close" label="Back to the keys" onPress={onClose} />}
+                {draft === '' && (
+                  // A command only starts a message, and the text needs the room.
+                  <IconButton
+                    icon="slash"
+                    label="Commands and skills"
+                    disabled={!live}
+                    onPress={() => {
+                      outbox.write('/')
+                      startTyping()
+                    }}
+                  />
+                )}
+                {takesPictures && (
+                  <IconButton
+                    icon="picture"
+                    label="Add pictures"
+                    onPress={() => {
+                      if (pictures.length >= MOST_PICTURES) return outbox.full()
+                      Keyboard.dismiss()
+                      navigation.navigate('AddPictures', { hostId: host.id, sessionId })
+                    }}
+                  />
+                )}
+              </View>
+            )}
+            {/* It stays while the phone listens, with the keyboard. */}
+            <View
+              style={talks ? (draft === '' ? styles.unseen : styles.above) : styles.writes}
+              pointerEvents={talks && draft === '' ? 'none' : 'auto'}
+            >
+              {draft === '' && !talks && (
                 // The box's own would take a second line for a long name.
                 <Text tone="fgSubtle" numberOfLines={1} style={styles.hint} accessible={false} importantForAccessibility="no">
                   {to}
@@ -178,16 +205,23 @@ export function Composer({ host, sessionId, session, name, agent, outbox, takesP
                 multiline
                 autoFocus={onClose !== undefined}
                 value={draft}
-                onChangeText={(text) => outbox.write(text)}
+                onChangeText={(text) => {
+                  outbox.write(text)
+                  talk?.presses.away()
+                }}
+                onSelectionChange={({ nativeEvent }) => {
+                  cursor.current = nativeEvent.selection
+                }}
                 onFocus={() => setWriting(true)}
                 onBlur={() => setWriting(false)}
                 accessibilityLabel={to}
                 cursorColor={styles.caret.color}
                 selectionHandleColor={styles.caret.color}
                 selectionColor={styles.selected.color}
-                style={[styles.input, !onClose && draft !== '' && !takesPictures && styles.first]}
+                style={[styles.input, (talks || (!onClose && draft !== '' && !takesPictures)) && styles.first]}
               />
             </View>
+            {talks && <TalkWave talk={talk} />}
             {stops && (
               // Beside Send, whose place never changes under a finger.
               <View style={styles.glyphs}>
@@ -200,14 +234,29 @@ export function Composer({ host, sessionId, session, name, agent, outbox, takesP
                 />
               </View>
             )}
+            {talk !== null && <TalkMic talk={talk} disabled={!live} />}
             {/* While the agent asks, the answer is the one main action. */}
-            <Send ready={canSend} main={card === null} onPress={send} />
+            <Send ready={canSend && !talks} main={card === null} onPress={send} />
           </View>
           {!onClose && <Using using={using} />}
         </Dimmed>
         <OverKeyboard />
       </View>
     </OnSheet>
+  )
+}
+
+/** Why nothing was written down, and what may put it right. */
+function Trouble({ trouble: { text, helps }, onAgain }: { trouble: TalkTrouble; onAgain: () => void }) {
+  const styles = useStyles()
+  return (
+    <View style={styles.talkTrouble}>
+      <Text size="small" tone="danger" accessibilityLiveRegion="polite" style={styles.talkTroubleText}>
+        {text}
+      </Text>
+      {helps === 'again' && <Button small label="Try again" onPress={onAgain} />}
+      {helps === 'settings' && <Button small label="Open settings" onPress={() => void Linking.openSettings()} />}
+    </View>
   )
 }
 
@@ -364,9 +413,13 @@ const useStyles = makeStyles(({ colors, fills }) => ({
     paddingBottom: space.sm
   },
   trouble: { marginHorizontal: space.xs },
+  talkTrouble: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginLeft: space.xs },
+  talkTroubleText: { flex: 1, minWidth: 0 },
   box: {
     minHeight: control.field,
     flexDirection: 'row',
+    // While the phone listens, a text has a row of its own over the wave.
+    flexWrap: 'wrap',
     // The text grows upward from the line its buttons stand on.
     alignItems: 'flex-end',
     // Always there, so that nothing moves when it is seen.
@@ -378,6 +431,8 @@ const useStyles = makeStyles(({ colors, fills }) => ({
   writing: { borderColor: colors.accent },
   glyphs: { flexDirection: 'row', marginBottom: under(control.touch) },
   writes: { flex: 1, minWidth: 0 },
+  above: { width: '100%' },
+  unseen: { position: 'absolute', left: 0, right: 0, opacity: 0 },
   hint: { position: 'absolute', left: space.xs, right: 0, top: 13, includeFontPadding: false },
   input: {
     minHeight: control.field - 2 * control.line,

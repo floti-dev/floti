@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type JSX, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
+import { downloadedOf, downloadSize, type TalkHeard } from '@floti/core/speech'
 import { cn } from '../../lib/cn'
 import { isHTMLElement, useOwnWindow } from '../../lib/ownWindow'
 import { usePopup } from '../../lib/popup'
 import { Button } from '../Button'
 import { IconButton, iconButtonClass } from '../IconButton'
 import { CloseIcon, MicIcon } from '../icons'
-import { downloadedOf, downloadSize } from './size'
-import type { TalkHeard, TalkView } from './types'
+import type { TalkView } from './types'
 
 export interface TalkPartProps {
   talk: TalkView

@@ -61,6 +61,8 @@ export interface OutboxView {
 export interface CameBack {
   /** Where its text ends in the draft. */
   readonly caret: number
+  /** It was said, and not a message that was cancelled. */
+  readonly spoken: boolean
 }
 
 /** The conversation of the session, as the outbox reads it. */
@@ -124,6 +126,8 @@ export class Outbox implements ChannelListener<'session:messages'> {
   #back: CameBack | null = null
   /** The text that came back over one being written, until the box is next changed. */
   #over: { readonly text: string; readonly under: string } | null = null
+  /** The words that were just said into the draft, until the box is next changed. */
+  #said: { readonly before: string; readonly place: DraftPlace; readonly words: string; readonly at: number } | null = null
   /** The last message that waits for pictures, until it is asked for. */
   #uploading: Promise<void> | null = null
   #sends = 0
@@ -225,7 +229,7 @@ export class Outbox implements ChannelListener<'session:messages'> {
   }
 
   write(draft: string): void {
-    const text = this.#withOver(draft)
+    const text = this.#withSaid(this.#withOver(draft))
     if (this.#restored && text !== this.#restored.draft) this.#use()
     this.#draft = text
     this.#trouble = null
@@ -234,13 +238,38 @@ export class Outbox implements ChannelListener<'session:messages'> {
     this.#publish()
   }
 
-  /** Puts spoken words in the draft where the cursor is, or at its end. They wait there as typed ones do. */
+  /**
+   * Puts spoken words in the draft where the cursor is, or at its end. They wait there as typed ones do, and are
+   * shown as a message that was not sent once the session has ended.
+   */
   say(words: string, at: DraftPlace = { start: this.#draft.length, end: this.#draft.length }): void {
-    const { draft, caret } = withWords(this.#draft, at, words)
-    if (draft === this.#draft) return
+    const before = this.#draft
+    const { draft, caret } = withWords(before, at, words)
+    if (draft === before) return
     this.write(draft)
-    this.#back = { caret }
+    this.#said = { before, place: at, words, at: Date.now() }
+    this.#back = { caret, spoken: true }
+    if (this.#hasEnded()) this.#returned = 'Not sent.'
     this.#publish()
+    this.#keepReturned()
+  }
+
+  /**
+   * `draft` with the words just said, where what was typed as they came was typed in the text before them: a phone
+   * tells of a key only after, as `#withOver` says.
+   */
+  #withSaid(draft: string): string {
+    const said = this.#said
+    this.#said = null
+    if (!said || Date.now() - said.at > TOLD_WITHIN) return draft
+    const { before, place, words } = said
+    const [head, tail] = [before.slice(0, place.end), before.slice(place.end)]
+    const typed = draft.slice(head.length, draft.length - tail.length)
+    if (typed.trim() === '' || draft.length <= before.length || !draft.startsWith(head) || !draft.endsWith(tail)) return draft
+    // It has them already.
+    if (typed.trim().startsWith(words.trim())) return draft
+    const { draft: whole, caret } = withWords(before, place, words)
+    return `${whole.slice(0, caret)}${typed}${whole.slice(caret)}`
   }
 
   /**
@@ -448,7 +477,7 @@ export class Outbox implements ChannelListener<'session:messages'> {
     if (above !== '' && under.trim() !== '') {
       this.#over = before ? { text: `${above}\n\n${before.text}`, under: before.under } : { text: above, under }
     }
-    this.#back = { caret: above === '' ? this.#draft.length : above.length }
+    this.#back = { caret: above === '' ? this.#draft.length : above.length, spoken: false }
   }
 
   /** Puts `text` and `pictures` over what is in the box, which is kept: pictures there is no room for are let go. */
@@ -470,6 +499,7 @@ export class Outbox implements ChannelListener<'session:messages'> {
     this.#returned = null
     this.#back = null
     this.#over = null
+    this.#said = null
   }
 
   snapshot(list: readonly ClientMessage[]): void {
@@ -713,6 +743,8 @@ export class Outbox implements ChannelListener<'session:messages'> {
 }
 
 const FULL = `A message can have ${MOST_PICTURES} pictures at most.`
+/** How late a phone may tell of a key that was pressed in the text before, in ms. */
+const TOLD_WITHIN = 300
 const UNREADABLE = 'A picture could not be read.'
 const NOT_SENT = 'The pictures could not be sent.'
 

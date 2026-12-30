@@ -2,8 +2,9 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import { Cell } from '@floti/core/chat'
+import type { TalkHeard } from '@floti/core/speech'
 import { TalkMic, TalkWave } from './Talk'
-import type { TalkHeard, TalkView } from './types'
+import type { TalkView } from './types'
 
 const view = (more: Partial<TalkView> = {}): TalkView => ({
   doing: 'rest',

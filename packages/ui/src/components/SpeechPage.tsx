@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type JSX, type ReactNode } from 'react'
+import { downloadedOf, downloadSize } from '@floti/core/speech'
 import { SPEECH_WORDS, type SpeechWord } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import { Button } from './Button'
@@ -7,7 +8,6 @@ import { IconButton } from './IconButton'
 import { CloseIcon } from './icons'
 import { PanelKeySetting, type PanelKeySettingProps } from './PanelKeySetting'
 import { Divider, Group, Row, Select, SettingsPage } from './SettingsKit'
-import { downloadedOf, downloadSize } from './speech/size'
 import { Switch } from './Switch'
 
 /** How speech to text stands on this PC, as its host says it. */

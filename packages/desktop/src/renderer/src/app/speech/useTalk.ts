@@ -3,7 +3,7 @@ import type { Store } from '@floti/core/chat'
 import type { TalkActs, TalkView } from '@floti/ui'
 import { given, talking, type Given } from '.'
 import { hostSpeech } from '../bridge'
-import type { TalkPlace } from './talking'
+import type { WindowPlace } from './windowTalking'
 
 const useStore = <T>(store: Store<T>): T => useSyncExternalStore(store.subscribe, store.get)
 
@@ -21,7 +21,7 @@ export function useSpeechSetup(now: Given): boolean {
  * written to. Undefined where this computer cannot listen, or the place takes
  * no words.
  */
-export function useTalk(key: string, place: TalkPlace, can: boolean): TalkView | undefined {
+export function useTalk(key: string, place: WindowPlace, can: boolean): TalkView | undefined {
   const state = useStore(hostSpeech.state)
   const now = useStore(talking.now)
   const standing = state?.speech.standing.kind ?? 'unavailable'

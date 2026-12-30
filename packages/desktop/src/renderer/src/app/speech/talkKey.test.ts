@@ -4,7 +4,7 @@ import type { SpeechKeyNow } from '../../../../shared/speechKey'
 import type { SpeechState } from '../../../../shared/host/protocol'
 import { bridge } from '../bridge.testkit'
 import { followTalkKey } from './talkKey'
-import { Talking } from './talking'
+import { WindowTalking } from './windowTalking'
 
 const READY: SpeechState = { speech: { standing: { kind: 'ready' }, bytes: 1, here: 1 }, cleanup: null }
 
@@ -17,9 +17,8 @@ afterEach(() => {
 
 function world() {
   const state = new Cell<SpeechState | null>(READY)
-  const talking = new Talking({
-    speech: { state, turnOn: () => Promise.resolve(), turnOff: () => Promise.resolve(), begin: () => ({ sound: () => Promise.resolve(), finish: () => Promise.resolve('Yes.'), cancel: vi.fn() }) },
-    microphone: () => null,
+  const talking = new WindowTalking({
+    speech: { state, turnOn: () => Promise.resolve(), begin: () => ({ sound: () => Promise.resolve(), finish: () => Promise.resolve('Yes.'), cancel: vi.fn() }) },
     open: () => Promise.resolve({ close: () => Promise.resolve() }),
     lost: () => undefined,
     copy: () => Promise.resolve(true),

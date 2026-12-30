@@ -1929,6 +1929,15 @@ control is written; a component gets them through `makeStyles`.
   session takes over the box, in the order its host gives, each name in mono with
   one line of description. A command that opens a screen shows the terminal once it
   is sent.
+- **The message box's microphone** stands before Send, 40 and corner 10, where the
+  computer can listen. It is held, or pressed once to start and once to stop, and
+  has the main fill while it listens, as Send has none then. The wave takes the
+  row, from the cross that throws away what was said to the time, and a draft
+  stands in a row of its own over it. After that the bars rest and the microphone
+  turns until the words come in at the cursor, with the keyboard as it was. Where
+  speech to text is off, a press opens a sheet with its size and the computer it
+  runs on, and while it downloads a ring round the microphone shows how far it
+  is. What went wrong is a line in danger over the box.
 - **Pictures that go with a message** come from a glyph beside `/`, there
   only where the session takes them, whose sheet has Photos, Paste while the
   clipboard has a picture, and Camera. They stand over the box as 72 tiles, each

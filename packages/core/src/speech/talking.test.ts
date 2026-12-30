@@ -1,15 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import { Cell } from '@floti/core/chat'
-import type { SpeechState } from '../../../../shared/host/protocol'
-import type { HostSpeech } from '../host/speech'
-import type { HeardFrom } from './microphone'
-import { HOLD_MS, MOST_SECONDS, SHOWN_AFTER_MS, Talking, type TalkPlace } from './talking'
+import type { SpeechState } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import { settle } from '../chat/chat.testkit'
+import { Cell } from '../chat/store'
+import { type HeardFrom, HOLD_MS, MOST_SECONDS, SHOWN_AFTER_MS, Talking, type TalkingTo, type TalkPlace } from './talking'
 
 type Standing = SpeechState['speech']['standing']
 const stands = (standing: Standing, here = 0): SpeechState => ({ speech: { standing, bytes: 672, here }, cleanup: null })
-
-/** Everything promised so far has been answered. */
-const settle = () => new Promise<void>((resolve) => setImmediate(resolve))
 
 function world(standing: Standing = { kind: 'ready' }) {
   let now = 0
@@ -17,16 +13,15 @@ function world(standing: Standing = { kind: 'ready' }) {
   const state = new Cell<SpeechState | null>(stands(standing))
   const sent: number[][] = []
   const does = {
-    sound: (piece: Uint8Array): Promise<void> => (sent.push([...new Int16Array(piece.buffer, piece.byteOffset, piece.byteLength / 2)]), Promise.resolve()),
+    sound: (piece: Int16Array): Promise<void> => (sent.push([...piece]), Promise.resolve()),
     finish: (): Promise<string> => Promise.resolve('Load them. '),
     open: (): Promise<unknown> => Promise.resolve()
   }
   const cancel = vi.fn()
   const turnOn = vi.fn(() => Promise.resolve())
-  const speech: HostSpeech = {
+  const speech: TalkingTo = {
     state,
     turnOn,
-    turnOff: () => Promise.resolve(),
     begin: () => ({ sound: (piece) => does.sound(piece), finish: () => does.finish(), cancel })
   }
   let from: HeardFrom | null = null
@@ -35,7 +30,7 @@ function world(standing: Standing = { kind: 'ready' }) {
     from?.onPiece(new Int16Array([9]))
     return Promise.resolve()
   })
-  const open = vi.fn(async (_name: string | null, heardFrom: HeardFrom, _cancelled: AbortSignal) => {
+  const open = vi.fn(async (heardFrom: HeardFrom, _cancelled: AbortSignal) => {
     await does.open()
     from = heardFrom
     return { close }
@@ -44,7 +39,6 @@ function world(standing: Standing = { kind: 'ready' }) {
   const copy = vi.fn(() => Promise.resolve(true))
   const talking = new Talking({
     speech,
-    microphone: () => 'Desk microphone',
     open,
     lost: (words) => lost.push(words),
     copy,
@@ -57,10 +51,9 @@ function world(standing: Standing = { kind: 'ready' }) {
       }
     }
   })
-  const place = (): TalkPlace & { said: string[]; box: HTMLElement } => {
+  const place = (): TalkPlace & { said: string[] } => {
     const said: string[] = []
-    const box = document.createElement('div')
-    return { said, box, element: () => box, mark: () => 'then', say: (words) => (said.push(words), null), focus: vi.fn() }
+    return { said, mark: () => 'then', say: (words) => (said.push(words), null), focus: vi.fn() }
   }
   const chat = place()
   const remove = talking.add('chat', chat)
@@ -95,9 +88,8 @@ function world(standing: Standing = { kind: 'ready' }) {
 
 describe('the key', () => {
   it('writes what is said while it is held at the place that had the keyboard', async () => {
-    const { talking, chat, sent, open, close, pass, hear, doing } = world()
+    const { talking, chat, sent, close, pass, hear, doing } = world()
     talking.press('key', 'chat')
-    expect(open.mock.calls[0]?.[0]).toBe('Desk microphone')
     await settle()
     hear()
     pass(SHOWN_AFTER_MS)
@@ -124,7 +116,7 @@ describe('the key', () => {
     await settle()
     expect(doing()).toBe('rest')
     expect(cancel).toHaveBeenCalledOnce()
-    expect(open.mock.calls[0]?.[2].aborted).toBe(true)
+    expect(open.mock.calls[0]?.[1].aborted).toBe(true)
     expect(chat.said).toEqual([])
   })
 
@@ -267,21 +259,11 @@ describe('what is said', () => {
     talking.toggle('chat')
     talking.finish()
     talking.discard()
-    expect(open.mock.calls[0]?.[2].aborted).toBe(true)
+    expect(open.mock.calls[0]?.[1].aborted).toBe(true)
     expect(cancel).toHaveBeenCalledOnce()
     expect(doing()).toBe('rest')
     talking.toggle('chat')
     expect(open).toHaveBeenCalledTimes(2)
-  })
-
-  it('is written down when the window that shows it is hidden, and not for another window', async () => {
-    const { talking, chat, doing } = world()
-    talking.toggle('chat')
-    talking.hidden({} as Window)
-    expect(doing()).toBe('listening')
-    talking.hidden(window)
-    await settle()
-    expect(chat.said).toEqual(['Load them.'])
   })
 
   it('is one at a time: nothing begins while it is written down', async () => {
