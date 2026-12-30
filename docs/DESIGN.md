@@ -1948,7 +1948,9 @@ control is written; a component gets them through `makeStyles`.
   turns until the words come in at the cursor, with the keyboard as it was. Where
   Speech dictation is off, a press opens a sheet with its size and the computer it
   runs on, and while it downloads a ring round the microphone shows how far it
-  is. What went wrong is a line in danger over the box.
+  is. What went wrong is a line in danger over the box. An improved text has a
+  small Use original over the box, Use improved once pressed, and dots under the
+  words that differ, until the box is edited or sent.
 - **Pictures that go with a message** come from a glyph beside `/`, there
   only where the session takes them, whose sheet has Photos, Paste while the
   clipboard has a picture, and Camera. They stand over the box as 72 tiles, each
