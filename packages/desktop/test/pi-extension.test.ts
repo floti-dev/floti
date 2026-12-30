@@ -57,7 +57,8 @@ function load(env: Record<string, string> = {}, registerMcpServer: PiApi['regist
   for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value)
   const handlers = new Map<string, Handler>()
   const getCommands = vi.fn<PiApi['getCommands']>(() => [])
-  floti({ on: (event, handler) => void handlers.set(event, handler), registerMcpServer, getCommands })
+  const getAllTools = vi.fn<PiApi['getAllTools']>(() => [{ name: 'read' }, { name: 'tool_search', reachesTools: () => 'all' }])
+  floti({ on: (event, handler) => void handlers.set(event, handler), registerMcpServer, getCommands, getAllTools })
   const confirm = vi.fn<Context['ui']['confirm']>(async () => true)
   const notify = vi.fn()
   const ctx: Context = {
@@ -68,7 +69,7 @@ function load(env: Record<string, string> = {}, registerMcpServer: PiApi['regist
   }
   const fire = (type: string, more: object = {}, context: Partial<Context> = {}): Promise<unknown> =>
     Promise.resolve(handlers.get(type)!({ type, ...more }, { ...ctx, ...context }))
-  return { fire, confirm, notify, getCommands }
+  return { fire, confirm, notify, getCommands, getAllTools }
 }
 
 /** The hook's `n`th run, once it has started. */
@@ -367,6 +368,29 @@ describe('the tool families', () => {
     ])
     void pi.fire('session_start')
     expect(pi.notify).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['its search is off', []],
+    ['another tool has the name of its search', [{ name: 'tool_search' }]]
+  ])('are given all at once where %s', async (_name, tools) => {
+    const register = vi.fn<PiApi['registerMcpServer']>()
+    const pi = load({ FLOTI_PI_FAMILIES: FAMILIES }, register)
+    pi.getAllTools.mockReturnValue([{ name: 'read' }, ...tools])
+    register.mockClear()
+    void pi.fire('session_start')
+    expect(register.mock.calls).toEqual([
+      ['floti-agents', { url: 'http://127.0.0.1:9/agents', headers, exposure: 'direct', timeout: 600 }],
+      ['floti-browser', { url: 'http://127.0.0.1:9/browser', headers, exposure: 'direct', timeout: 600 }]
+    ])
+    expect(pi.notify).not.toHaveBeenCalled()
+  })
+
+  it('stay with its search where it is on', () => {
+    const register = vi.fn<PiApi['registerMcpServer']>()
+    const pi = load({ FLOTI_PI_FAMILIES: FAMILIES }, register)
+    void pi.fire('session_start')
+    expect(register).toHaveBeenCalledTimes(2)
   })
 
   it('that Pi does not take are named to the user, and the rest still work', async () => {

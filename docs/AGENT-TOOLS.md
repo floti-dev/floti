@@ -120,7 +120,8 @@ it is short, and what it says is where the agent sees it.
   line as its `description`: Pi lists the server by it and ranks its tools by
   it in a search. The two tools a session is asked to call unprompted are
   `direct` (`SHOWN_AT_ONCE` in `agent/pi/extension/mod.rs`). A Pi that refuses
-  such a server is given all its tools at once, as `direct`.
+  such a server, or whose own search is off (the Pi page's Tool search, or
+  `--exclude-tools`), is given all its tools at once, as `direct`.
 - Each adapter's tests hold what Floti adds to a plain session, one with no
   agent's body and no plugin, to a budget: 1,400 tokens on Claude Code, 700 on
   Codex, 1,000 on Antigravity and 1,000 on Pi, held in characters

@@ -72,6 +72,12 @@ interface PiContext {
   }
 }
 
+interface PiTool {
+  name: string
+  /** What a tool that loads or calls other tools has, and no other. */
+  reachesTools?: unknown
+}
+
 interface McpServer {
   url: string
   headers: Record<string, string>
@@ -88,6 +94,8 @@ export interface PiApi {
   on(event: string, handler: (event: PiEvent, ctx: PiContext) => unknown): void
   registerMcpServer(name: string, config: McpServer): void
   getCommands(): PiCommand[]
+  /** Pi refuses it while its extensions load. */
+  getAllTools(): PiTool[]
 }
 
 /** How one run of the hook ended: what it printed and its code, or why there is neither. */
@@ -99,7 +107,8 @@ export default function floti(pi: PiApi): void {
   const program = process.env.FLOTI_PI_HOOK ?? ''
   const dontAsk = process.env.FLOTI_PI_DONT_ASK === '1'
   const unattended = process.env.FLOTI_PI_UNATTENDED === '1'
-  const missing = registerFamilies(pi, process.env.FLOTI_PI_FAMILIES)
+  const families = process.env.FLOTI_PI_FAMILIES
+  let missing = registerFamilies(pi, families, 'deferred')
 
   const note = noteKeeper(pi, process.env.FLOTI_LAUNCH_DIR)
 
@@ -147,6 +156,9 @@ export default function floti(pi: PiApi): void {
   pi.on('session_start', (event, ctx) => {
     void hook(event, ctx)
     note(ctx)
+    // Pi takes a deferred server with its search off, and the model could then
+    // reach none of its tools. Pi connects the servers after this.
+    if (!searches(pi)) missing = registerFamilies(pi, families, 'direct')
     if (missing.length > 0 && ctx.hasUI) {
       ctx.ui.notify(`Pi did not take these Floti tools: ${missing.join(', ')}`, 'warning')
     }
@@ -190,9 +202,11 @@ export default function floti(pi: PiApi): void {
 /**
  * Registers each family in `families`, and answers the names Pi did not take.
  * The model finds a family's tools by searching, but for the ones the family
- * names as `direct`. A Pi too old to defer them is given them all at once.
+ * names as `direct`. With an `exposure` of `direct`, or a Pi that refuses to
+ * defer them, it is given them all at once. Registering a family again replaces
+ * it.
  */
-function registerFamilies(pi: PiApi, families: string | undefined): string[] {
+function registerFamilies(pi: PiApi, families: string | undefined, exposure: McpServer['exposure']): string[] {
   const missing: string[] = []
   for (const [name, given] of Object.entries(record(parsed(families ?? '')) ?? {})) {
     const family = record(given)
@@ -210,9 +224,15 @@ function registerFamilies(pi: PiApi, families: string | undefined): string[] {
       toolExposure: Object.fromEntries(direct.map((tool) => [tool, 'direct' as const])),
       description: String(family.description ?? '')
     }
-    if (!takes(pi, name, deferred) && !takes(pi, name, { ...server, exposure: 'direct' })) missing.push(name)
+    if (exposure === 'deferred' && takes(pi, name, deferred)) continue
+    if (!takes(pi, name, { ...server, exposure: 'direct' })) missing.push(name)
   }
   return missing
+}
+
+/** Whether Pi has a search that can load the deferred tools: the user can turn it off, or leave it out. */
+function searches(pi: PiApi): boolean {
+  return pi.getAllTools().some((tool) => tool.name === 'tool_search' && tool.reachesTools !== undefined)
 }
 
 /** Whether Pi took `server` as `name`. */

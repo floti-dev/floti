@@ -62,11 +62,11 @@ pub const PACING: &str = "Keep only as many children working at once as their wo
 
 /// The ask to keep a title. Where the user sees it is in the description of
 /// `session_title`.
-const TITLE: &str = "# This session's title\n\nOnce you know what this session is for, call session_title, and again whenever the work changes. Say what is being done, such as \"Agents page: edit and delete agents\", never the folder's name, in at most 60 characters.\n";
+const TITLE: &str = "# This session's title\n\nOnce you know what this session is for, call session_title, and again whenever the work changes. Say what is being done, such as \"Agents page: edit and delete agents\", never the folder's name.\n";
 
 /// The rules for the sessions beside this one, for a session given
 /// floti-sessions.
-const OTHER_SESSIONS: &str = "Call sessions_list before long work in a folder, so that two sessions do not work in one tree. When the user asks you to message another session, or your work needs its help, call sessions_send with its number from sessions_list.";
+const OTHER_SESSIONS: &str = "Call sessions_list before long work in a folder, so that two do not work in one tree. When the user asks you to message another session, or your work needs its help, call sessions_send with its number from sessions_list.";
 
 /// The rules for Floti itself, for a session given floti-desktop.
 const FLOTI_ITSELF: &str = "Show the user what you talk about with desktop_open instead of saying where to find it. When something in Floti does not work, look before you guess: desktop_status, then desktop_log.";
@@ -169,8 +169,8 @@ fn tools_section(composition: &Composition, words: &AgentWords) -> Option<String
     }
     if words.shell_reaches_host && !commands.is_empty() {
         rules.push(format!(
-            "The same from your shell: {}.",
-            commands.join(", ")
+            "Use the tools first: {} in your shell is for what a tool cannot do, or where you cannot call one.",
+            commands.join(" or ")
         ));
     }
     if !rules.is_empty() {
@@ -373,7 +373,7 @@ mod tests {
         let text = floti_sections(&composition, &words).expect("the sections");
         assert_eq!(text.matches("`floti ").count(), 2, "{text}");
         assert!(
-            text.contains("The same from your shell: `floti session`, `floti agent`."),
+            text.contains("Use the tools first: `floti session` or `floti agent` in your shell is for what a tool cannot do, or where you cannot call one."),
             "{text}"
         );
         words.shell_reaches_host = false;
@@ -429,7 +429,6 @@ mod tests {
         for part in [
             "call session_title, and again whenever the work changes",
             "never the folder's name",
-            "at most 60 characters",
         ] {
             assert!(text.contains(part), "{part} in {text}");
         }

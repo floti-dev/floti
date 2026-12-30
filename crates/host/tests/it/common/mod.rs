@@ -11,7 +11,7 @@ pub mod paths;
 pub mod typed;
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Cursor, Write};
+use std::io::{BufRead, BufReader, Cursor, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -92,6 +92,7 @@ fn answer(stream: TcpStream, served: &Mutex<HashMap<String, Served>>) {
     if reader.read_line(&mut request).is_err() {
         return;
     }
+    let mut sent = 0;
     loop {
         let mut header = String::new();
         match reader.read_line(&mut header) {
@@ -99,6 +100,16 @@ fn answer(stream: TcpStream, served: &Mutex<HashMap<String, Served>>) {
             Ok(_) if header == "\r\n" => break,
             Ok(_) => {}
         }
+        if let Some((name, value)) = header.split_once(':')
+            && name.eq_ignore_ascii_case("content-length")
+        {
+            sent = value.trim().parse().unwrap_or(0);
+        }
+    }
+    // A connection closed with some of the request unread is reset, and the
+    // answer may be lost with it.
+    if std::io::copy(&mut reader.by_ref().take(sent), &mut std::io::sink()).is_err() {
+        return;
     }
     let path = request.split(' ').nth(1).unwrap_or_default().to_owned();
     let found = served.lock().unwrap().get(&path).cloned();

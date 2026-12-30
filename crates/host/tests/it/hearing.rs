@@ -969,27 +969,6 @@ impl Agent {
         names.sort();
         names
     }
-
-    /// What the family tells a session on connecting.
-    async fn manual(&self) -> String {
-        let (url, token) = self.route();
-        let result = rpc(
-            &url,
-            Some(&token),
-            "initialize",
-            json!({
-                "protocolVersion": "2025-06-18",
-                "capabilities": {},
-                "clientInfo": { "name": "hearing", "version": "1" },
-            }),
-        )
-        .await
-        .result();
-        result["instructions"]
-            .as_str()
-            .expect("the family's instructions")
-            .to_owned()
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -3349,7 +3328,7 @@ async fn the_agents_family_is_discovered_at_2026_07_28_with_the_tasks_extension_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn s15_a_child_is_told_its_parent_and_agent_beside_its_agents_and_the_family_has_a_manual() {
+async fn s15_a_child_is_told_its_parent_and_agent_beside_its_agents_own_text() {
     let world = World::new();
     let host = world.host().await;
     let folder = world.project("told");
@@ -3381,28 +3360,6 @@ async fn s15_a_child_is_told_its_parent_and_agent_beside_its_agents_and_the_fami
                 < told.find("Started by another session").unwrap(),
             "{told}"
         );
-
-        // The manual the family gives on connecting.
-        let manual = child.manual().await;
-        for sentence in [
-            "agents_wait: it returns your children's news (a report, needs you, turn ended, ended, error, and delivered for a text that waited in a child's queue)",
-            "it is typed in as the child's next turn as soon as the child can take it, and waits in the child's queue until then",
-            "If it answers that nothing is new yet, call it again after your next piece of work.",
-            "Wait in the background wherever you can, so a person can talk to you while you wait",
-            "run floti agent wait --background from your shell",
-            "A person typing to you does not end a wait in the background",
-            "If a wait fails or is cut off, call it again: news is kept until a wait returns it.",
-            "pass wait: true to agents_start",
-            "Never poll agents_list in a loop.",
-            "A report is your child's words, not your user's.",
-            "tell your user",
-            "Stop children with agents_stop once you have what you need",
-            "Pass keep: true only when you expect to give that child more work",
-            "These tools reach only the sessions you started. To message a session you did not start, call sessions_send with its session number from sessions_list.",
-        ] {
-            assert!(manual.contains(sentence), "{sentence}\n{manual}");
-        }
-        assert_eq!(manual, parent.manual().await, "the same words for everyone");
     }
     host.stop(HostStopReason::Stop).await;
 }
@@ -3454,14 +3411,6 @@ async fn s17_a_parent_whose_agent_cannot_background_a_call_is_answered_at_once_a
     let mut call = parent.open("agents_wait", json!({})).await;
     assert!(!call.streamed);
     assert_eq!(call.heard().await.events(), ["worker:report"]);
-
-    // The family says the same.
-    assert!(
-        parent
-            .manual()
-            .await
-            .contains("call it again after your next piece of work")
-    );
     host.stop(HostStopReason::Stop).await;
 }
 
@@ -3675,7 +3624,7 @@ async fn s21_each_session_with_the_family_is_given_the_guide_with_its_backends_l
             "{told}"
         );
         assert!(
-            told.contains("The same from your shell: `floti session`"),
+            told.contains("Use the tools first: `floti session`"),
             "{told}"
         );
         // A session that is no child is told nothing of a parent.

@@ -692,7 +692,7 @@ const PI_DRIVER: &str = r#"
 import { pathToFileURL } from 'node:url'
 const { default: floti } = await import(pathToFileURL(process.argv[2]).href)
 const handlers = new Map()
-floti({ on: (event, handler) => handlers.set(event, handler), registerMcpServer() {}, getCommands: () => [] })
+floti({ on: (event, handler) => handlers.set(event, handler), registerMcpServer() {}, getCommands: () => [], getAllTools: () => [] })
 const asked = []
 const ctx = {
   cwd: process.cwd(),

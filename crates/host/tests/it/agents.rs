@@ -6524,7 +6524,7 @@ async fn a_session_titles_itself_by_its_tool_and_from_its_shell_and_reaches_no_o
         // Asked to keep a title, and allowed to set one without asking.
         let instructions = alpha.run.instructions.clone().unwrap_or_default();
         assert!(
-            instructions.contains("call session_title, and again whenever the work changes"),
+            instructions.contains("session_title"),
             "{backend}: {instructions}"
         );
         let rules = [

@@ -37,6 +37,15 @@ fn families() -> Vec<Family> {
     .into()
 }
 
+/// The names of `family`'s tools a session no other started is given.
+fn names(family: &Family) -> impl Iterator<Item = &str> {
+    family
+        .tools
+        .iter()
+        .map(|tool| tool["name"].as_str().expect("a name"))
+        .filter(|name| *name != "agents_report")
+}
+
 /// The composition of a plain session given every family of Floti's.
 pub(crate) fn plain_session() -> Composition {
     Composition {
@@ -44,6 +53,7 @@ pub(crate) fn plain_session() -> Composition {
             .into_iter()
             .map(|family| AgentToolServer {
                 description: summary_of(&family.instructions),
+                allowed_tools: names(&family).map(str::to_owned).collect(),
                 name: family.name,
                 ..AgentToolServer::default()
             })
@@ -70,12 +80,7 @@ pub(crate) fn servers(line: impl Fn(&str, &str) -> String) -> String {
 pub(crate) fn tools(line: impl Fn(&str, &str) -> String) -> String {
     let mut lines = Vec::new();
     for family in families() {
-        for tool in &family.tools {
-            let name = tool["name"].as_str().expect("a name");
-            if name != "agents_report" {
-                lines.push(line(&family.name, name));
-            }
-        }
+        lines.extend(names(&family).map(|name| line(&family.name, name)));
     }
     lines.join("\n")
 }
