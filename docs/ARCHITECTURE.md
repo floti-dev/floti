@@ -126,7 +126,9 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   except to restart an older local host onto a floti that speaks its
   protocol, whose keeper carries the sessions over: its deliberate quit sends `host:quit`
   and lets go, only Settings' Stop host (after saying how many sessions it
-  ends) sends `host:stop`, and a host Floti started (`floti host --desktop`)
+  ends) sends `host:stop`, `floti restart` restarts it when the user or an agent
+  of theirs asks ([PACKAGING.md](PACKAGING.md#floti-restart)), and a host
+  Floti started (`floti host --desktop`)
   exits by itself once it runs nothing, no client is attached and it is not to
   be reached from anywhere (`reachAnywhere`). Installing
   the desktop app stops no host: the installed app runs floti from the user's

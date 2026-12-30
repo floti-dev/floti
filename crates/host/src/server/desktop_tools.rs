@@ -60,6 +60,7 @@ use crate::agent_tools::{
 use crate::host_log::{LOG_FILE, TAIL_MOST, hide_secrets, tail};
 use crate::platform::folders::Folders;
 use crate::plugins::{Registry, WeakRegistry};
+use crate::restart::{self, RESTART_COMMAND};
 use crate::session::SessionId;
 use crate::status::{self, HostStatus, StatusFolders, StatusParts, ToolFamiliesStatus};
 use crate::workspace::files::git::repo_root_of;
@@ -109,6 +110,7 @@ const DESKTOP_ARRANGE: &str = "desktop_arrange";
 const DESKTOP_RETRY: &str = "desktop_retry";
 const DESKTOP_PLUGIN: &str = "desktop_plugin";
 const DESKTOP_PI: &str = "desktop_pi";
+const DESKTOP_RESTART: &str = "desktop_restart";
 
 /// The command that runs `desktop_open` from a session's shell.
 pub(crate) const OPEN_COMMAND: &str = "floti desktop open";
@@ -220,6 +222,11 @@ pub(crate) trait DesktopWorld: Send + Sync + 'static {
     /// Says how Pi is set up, or changes it as the Pi page does, for the agent
     /// of session `me`. Blocking: it runs Pi and may ask a server.
     fn pi(&self, me: u64, asked: PiAsked) -> Result<PiAnswer, String>;
+
+    /// Restarts Floti as `floti restart` does, for the agent of session `me`,
+    /// and answers before the host goes, or says why it does not: what would
+    /// end, unless `end_sessions`. Blocking.
+    fn restart(&self, me: u64, end_sessions: bool) -> Result<String, String>;
 }
 
 /// What came of adding a plugin's folder.
@@ -446,6 +453,22 @@ impl DesktopTools {
             Some(why) => problem(&hide_secrets(&format!(
                 "Read {name} again, and it still does not load: {why}"
             ))),
+        }
+    }
+
+    /// `desktop_restart`: Floti restarted, once this has answered.
+    async fn restart(&self, session: u64, arguments: JsonObject) -> CallToolResult {
+        let end_sessions = match restart_arguments(&arguments) {
+            Ok(end_sessions) => end_sessions,
+            Err(refused) => return problem(&refused),
+        };
+        let Some(world) = self.world.get().cloned() else {
+            return problem(STILL_STARTING);
+        };
+        match tokio::task::spawn_blocking(move || world.restart(session, end_sessions)).await {
+            Ok(Ok(said)) => CallToolResult::success(vec![ContentBlock::text(said)]),
+            Ok(Err(refused)) => problem(&hide_secrets(&refused)),
+            Err(_) => problem(STILL_STARTING),
         }
     }
 
@@ -827,8 +850,9 @@ impl ToolFamily for DesktopTools {
     /// nothing; a set, a change of Pi's configuration, and adding or removing
     /// a plugin, does what the user's own Settings do and shows them a toast
     /// with Undo; arranging panels and groups ends nothing
-    /// and shows the user a toast with Undo; and a retry does again what Floti
-    /// does by itself, and tells the user.
+    /// and shows the user a toast with Undo; a retry does again what Floti
+    /// does by itself, and tells the user; and a restart ends no session
+    /// without being told to, and tells the user.
     fn allowed_tools(&self) -> Vec<String> {
         vec![
             DESKTOP_OPEN.to_owned(),
@@ -841,6 +865,7 @@ impl ToolFamily for DesktopTools {
             DESKTOP_RETRY.to_owned(),
             DESKTOP_PLUGIN.to_owned(),
             DESKTOP_PI.to_owned(),
+            DESKTOP_RESTART.to_owned(),
         ]
     }
 
@@ -856,6 +881,7 @@ impl ToolFamily for DesktopTools {
             RETRY_COMMAND.to_owned(),
             PLUGIN_COMMAND.to_owned(),
             PI_COMMAND.to_owned(),
+            RESTART_COMMAND.to_owned(),
         ]
     }
 
@@ -878,9 +904,24 @@ impl ToolFamily for DesktopTools {
                 DESKTOP_RETRY => self.retry(session, arguments).await,
                 DESKTOP_PLUGIN => self.plugin(session, arguments).await,
                 DESKTOP_PI => self.pi(session, arguments).await,
+                DESKTOP_RESTART => self.restart(session, arguments).await,
                 other => problem(&format!("{} has no tool named {other}.", TABLE.name)),
             }
         })
+    }
+}
+
+/// Whether a `desktop_restart` call goes on where sessions would end.
+fn restart_arguments(arguments: &JsonObject) -> Result<bool, String> {
+    if let Some(stray) = arguments.keys().find(|key| *key != "endSessions") {
+        return Err(format!(
+            "`{stray}` is not something {DESKTOP_RESTART} takes: it takes endSessions."
+        ));
+    }
+    match arguments.get("endSessions") {
+        None => Ok(false),
+        Some(Value::Bool(end)) => Ok(*end),
+        Some(other) => Err(format!("endSessions is true or false, not {other}.")),
     }
 }
 
@@ -1449,6 +1490,14 @@ impl DesktopWorld for HostDesktopWorld {
         }
         Ok(answer)
     }
+
+    fn restart(&self, me: u64, end_sessions: bool) -> Result<String, String> {
+        let (hosted, id, _) = self.caller(me)?;
+        let floti = hosted
+            .floti_program()
+            .ok_or("Floti's host cannot tell where its own program is.")?;
+        restart::for_agent(&floti, &self.folders.data, id.0, end_sessions)
+    }
 }
 
 #[cfg(test)]
@@ -1549,6 +1598,14 @@ mod tests {
         fn pi(&self, _: u64, asked: PiAsked) -> Result<PiAnswer, String> {
             Err(format!("{asked:?} from Bearer {TOKEN}"))
         }
+
+        fn restart(&self, me: u64, end_sessions: bool) -> Result<String, String> {
+            if end_sessions {
+                Ok(format!("restarting for {me}"))
+            } else {
+                Err("Exports would end".to_owned())
+            }
+        }
     }
 
     /// A host's own part, with a token in a plugin's error as a line that
@@ -1639,7 +1696,7 @@ mod tests {
     }
 
     #[test]
-    fn the_table_is_floti_desktop_at_mcp_desktop_with_its_nine_tools() {
+    fn the_table_is_floti_desktop_at_mcp_desktop_with_its_tools() {
         assert_eq!(TABLE.name, DESKTOP_FAMILY);
         assert_eq!(TABLE.path, "/mcp/desktop");
         let names: Vec<&str> = TABLE.tools.iter().map(|tool| tool.name.as_str()).collect();
@@ -1655,7 +1712,8 @@ mod tests {
                 DESKTOP_ARRANGE,
                 DESKTOP_RETRY,
                 DESKTOP_PLUGIN,
-                DESKTOP_PI
+                DESKTOP_PI,
+                DESKTOP_RESTART
             ]
         );
         // The instructions name the diagnosis tools and their commands.
@@ -1668,6 +1726,8 @@ mod tests {
             LOG_COMMAND,
             PANELS_COMMAND,
             ARRANGE_COMMAND,
+            DESKTOP_RESTART,
+            RESTART_COMMAND,
         ] {
             assert!(TABLE.instructions.contains(said), "{said}");
         }
@@ -1881,6 +1941,28 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn a_restart_says_what_would_end_and_goes_on_only_when_told_to() {
+        let events = Arc::new(super::super::events::Events::new());
+        let focus = Arc::new(std::sync::Mutex::new(Default::default()));
+        let tools = DesktopTools::new(Arc::new(DesktopRelay::new(&events, focus, |_| None)));
+        tools.answer_from(Arc::new(fixture().world));
+        let asked = async |arguments: Value| {
+            let answer = tools.restart(4, object(arguments)).await;
+            let text = answer.content[0].as_text().expect("a text").text.clone();
+            (answer.is_error == Some(true), text)
+        };
+        assert_eq!(asked(json!({})).await, (true, "Exports would end".into()));
+        assert_eq!(
+            asked(json!({ "endSessions": true })).await,
+            (false, "restarting for 4".into())
+        );
+        for wrong in [json!({ "endSessions": "yes" }), json!({ "force": true })] {
+            let (failed, text) = asked(wrong.clone()).await;
+            assert!(failed && text.contains("endSessions"), "{wrong}: {text}");
+        }
+    }
+
     #[test]
     fn every_tool_and_its_command_are_allowed_at_launch_each_named_on_its_own() {
         let events = Arc::new(super::super::events::Events::new());
@@ -1898,7 +1980,8 @@ mod tests {
                 DESKTOP_ARRANGE,
                 DESKTOP_RETRY,
                 DESKTOP_PLUGIN,
-                DESKTOP_PI
+                DESKTOP_PI,
+                DESKTOP_RESTART
             ]
         );
         assert_eq!(
@@ -1913,7 +1996,8 @@ mod tests {
                 "floti desktop arrange",
                 "floti desktop retry",
                 "floti desktop plugin",
-                "floti desktop pi"
+                "floti desktop pi",
+                "floti restart"
             ]
         );
         // No window attached: a launch now is not given it.

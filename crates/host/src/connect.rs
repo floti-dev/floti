@@ -42,6 +42,7 @@
 //! How it ends is its exit status ([`ConnectExit`]).
 
 use std::io::Write;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -49,8 +50,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use crate::client::is_closed;
 use crate::platform::folders::{self, UserEnv};
 use crate::platform::process_tree::{self, ProcessTree};
-use crate::platform::socket::{LocalSocket, Native as NativeSocket};
-use crate::platform::startup::{self, OnConnect, at_desktop};
+use crate::platform::socket::{Endpoint, LocalSocket, LocalStream, Native as NativeSocket};
+use crate::platform::startup::register::{self, SignInSystem};
+use crate::platform::startup::{self, HostStart, HostStartup as _, OnConnect, at_desktop};
 use crate::server::{host_public_key, relay_endpoint};
 
 /// How `floti connect` ended, which is its exit status.
@@ -149,28 +151,10 @@ async fn relay(env: &UserEnv) -> ConnectExit {
     let _ = at_desktop::remove_left(&scheduler, &folders.data, &at_desktop::may_run);
     let socket = match NativeSocket.connect(&endpoint).await {
         Ok(socket) => socket,
-        Err(_) => match startup::on_connect(env, &folders.data) {
-            OnConnect::Start { env_remove } => {
-                match start_host(&endpoint, env_remove, START_DEADLINE).await {
-                    Ok(socket) => socket,
-                    Err(why) => return fail(ConnectExit::NoHost, &why),
-                }
-            }
-            OnConnect::StartAtDesktop { or_from_login } => {
-                let at_the_desktop = start_at_desktop(&scheduler, env, &folders.data, &endpoint);
-                let started = match (at_the_desktop.await, or_from_login) {
-                    (Ok(socket), _) => Ok(socket),
-                    (Err(_), Some(env_remove)) => {
-                        start_host(&endpoint, env_remove, START_DEADLINE).await
-                    }
-                    (Err(why), None) => Err(at_desktop::refusal(&why)),
-                };
-                match started {
-                    Ok(socket) => socket,
-                    Err(why) => return fail(ConnectExit::NoHost, &why),
-                }
-            }
-            OnConnect::NoHost => return no_host(),
+        Err(_) => match start_where_none(&scheduler, env, &folders.data, &endpoint).await {
+            Some(Ok(socket)) => socket,
+            Some(Err(why)) => return fail(ConnectExit::NoHost, &why),
+            None => return no_host(),
         },
     };
     let (mut from_host, mut to_host) = tokio::io::split(socket);
@@ -240,6 +224,78 @@ async fn relay(env: &UserEnv) -> ConnectExit {
     }
 }
 
+/// Starts a host where none answers on `endpoint`, as this OS's rule for a
+/// connection says ([`startup::on_connect`]), and answers a connection to it,
+/// or why none came up; `None` where the rule starts none.
+async fn start_where_none(
+    scheduler: &dyn SignInSystem,
+    env: &UserEnv,
+    data: &Path,
+    endpoint: &Endpoint,
+) -> Option<Result<LocalStream, String>> {
+    match startup::on_connect(env, data) {
+        OnConnect::Start { env_remove } => {
+            Some(start_host(endpoint, env_remove, START_DEADLINE).await)
+        }
+        OnConnect::StartAtDesktop { or_from_login } => {
+            let at_the_desktop = start_at_desktop(scheduler, env, data, endpoint).await;
+            Some(match (at_the_desktop, or_from_login) {
+                (Ok(socket), _) => Ok(socket),
+                (Err(_), Some(env_remove)) => {
+                    start_host(endpoint, env_remove, START_DEADLINE).await
+                }
+                (Err(why), None) => Err(at_desktop::refusal(&why)),
+            })
+        }
+        OnConnect::NoHost => None,
+    }
+}
+
+/// Starts a host on `folders`, on which none answers, for `floti restart`, and
+/// waits until it does: by the rule a connection starts one by, else through
+/// the service `floti setup` registered, else, where nothing is registered,
+/// detached from this login where a host may start from it.
+///
+/// # Errors
+///
+/// Why no host came up.
+pub async fn start_for_restart(env: &UserEnv, folders: &folders::Folders) -> Result<(), String> {
+    let endpoint = relay_endpoint(folders);
+    let scheduler = at_desktop::task_scheduler();
+    let by_rule = start_where_none(&scheduler, env, &folders.data, &endpoint);
+    if let Some(started) = by_rule.await {
+        return started.map(drop);
+    }
+    let exe = std::env::current_exe()
+        .map_err(|err| format!("could not tell where this floti is: {err}"))?;
+    let registered = startup::Native
+        .host_start(&exe)
+        .map_err(|err| err.to_string())?;
+    if let (HostStart::AtSignIn(definition), Some(home)) = (registered, &env.home)
+        && register::start_registered(&register::NativeSystem, &definition, home)?
+    {
+        return answering(&endpoint, START_DEADLINE).await;
+    }
+    match startup::launch_refusal(env, startup::account()) {
+        Some(why) => Err(why),
+        None => start_host(&endpoint, &[], START_DEADLINE).await.map(drop),
+    }
+}
+
+/// Waits up to `within` for a host to answer on `endpoint`.
+async fn answering(endpoint: &Endpoint, within: Duration) -> Result<(), String> {
+    let deadline = Instant::now() + within;
+    while NativeSocket.connect(endpoint).await.is_err() {
+        if Instant::now() >= deadline {
+            return Err(format!(
+                "the Floti host the service manager started did not answer within {within:?}."
+            ));
+        }
+        tokio::time::sleep(LOOK_AGAIN).await;
+    }
+    Ok(())
+}
+
 const CHUNK: usize = 64 * 1024;
 
 pub use crate::platform::startup::START_ON_CONNECT_FILE;
@@ -263,11 +319,11 @@ const LOOK_AGAIN: Duration = Duration::from_millis(100);
 /// ([`at_desktop::start`]), and waits up to [`DESKTOP_START_DEADLINE`] for it
 /// to answer on `endpoint`.
 async fn start_at_desktop(
-    scheduler: &dyn startup::register::SignInSystem,
+    scheduler: &dyn SignInSystem,
     env: &UserEnv,
-    data: &std::path::Path,
-    endpoint: &crate::platform::socket::Endpoint,
-) -> Result<crate::platform::socket::LocalStream, String> {
+    data: &Path,
+    endpoint: &Endpoint,
+) -> Result<LocalStream, String> {
     let exe = std::env::current_exe()
         .map_err(|err| format!("could not tell where this floti is: {err}"))?;
     let answered = async {
@@ -294,10 +350,10 @@ async fn start_at_desktop(
 /// why in its own log; this says that it did not answer, with how it exited
 /// when it did.
 async fn start_host(
-    endpoint: &crate::platform::socket::Endpoint,
+    endpoint: &Endpoint,
     env_remove: &[&str],
     within: Duration,
-) -> Result<crate::platform::socket::LocalStream, String> {
+) -> Result<LocalStream, String> {
     let exe = std::env::current_exe()
         .map_err(|err| format!("could not tell where this floti is: {err}"))?;
     let detached = process_tree::Native

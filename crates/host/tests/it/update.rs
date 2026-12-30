@@ -241,19 +241,19 @@ const UPDATE_PATIENCE: Duration = Duration::from_secs(PATIENCE.as_secs() * 3);
 
 /// A host running floti installed on its own, a release of the same build
 /// on the loopback server, and the fake agent for its sessions.
-struct HostWorld {
+pub(super) struct HostWorld {
     server: Server,
     signer: Signer,
-    standalone: PathBuf,
-    local_app_data: PathBuf,
-    endpoint: floti_host::platform::socket::Endpoint,
-    agent: FakeAgent,
+    pub(super) standalone: PathBuf,
+    pub(super) local_app_data: PathBuf,
+    pub(super) endpoint: floti_host::platform::socket::Endpoint,
+    pub(super) agent: FakeAgent,
     host: Option<Child>,
-    dirs: TestDirs,
+    pub(super) dirs: TestDirs,
 }
 
 impl HostWorld {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let dirs = TestDirs::new();
         let local_app_data = dirs.folder("local app data");
         let mut env = dirs.user_env();
@@ -347,6 +347,11 @@ impl HostWorld {
     /// that exits by itself once idle, so one a failed test leaves running
     /// ends once its sessions have.
     fn start_host(&mut self) {
+        self.start_host_with(|_| {});
+    }
+
+    /// As [`Self::start_host`], with what `more` gives its command.
+    pub(super) fn start_host_with(&mut self, more: impl FnOnce(&mut Command)) {
         record_test_host(&self.endpoint, &self.dirs.data);
         let app = self.dirs.folder("Floti app");
         let (log_var, log_dir) = self.agent.log_env();
@@ -359,16 +364,17 @@ impl HostWorld {
             .arg(app.join("resources app"))
             .env("LOCALAPPDATA", &self.local_app_data)
             .env(log_var, log_dir);
+        more(&mut command);
         self.host = Some(command.spawn().expect("run floti host"));
     }
 
-    async fn client(&self) -> TestClient {
+    pub(super) async fn client(&self) -> TestClient {
         TestClient::connect(&self.endpoint, TERMINAL).await
     }
 
     /// Starts a session whose shell runs the fake agent in `folder`: its
     /// id, and the fake agent's pid.
-    async fn session(&self, client: &mut TestClient, folder: &Path) -> (u64, u32) {
+    pub(super) async fn session(&self, client: &mut TestClient, folder: &Path) -> (u64, u32) {
         let session = client
             .request::<SessionStart>(&StartSessionRequest {
                 cwd: folder.to_string_lossy().into_owned(),
@@ -399,7 +405,7 @@ impl HostWorld {
     }
 
     /// The session keeper the first host started, as its log names it.
-    fn keeper_pid(&self) -> u32 {
+    pub(super) fn keeper_pid(&self) -> u32 {
         let log = self.dirs.host_log();
         log.lines()
             .find_map(|line| line.strip_prefix("floti host: started a session keeper, process "))
@@ -432,7 +438,7 @@ impl HostWorld {
     /// Stops the host over `client`, which keeps it attached until then: a
     /// host a desktop started stops by itself once nothing runs and no
     /// client is attached.
-    async fn stop(&mut self, mut client: TestClient) {
+    pub(super) async fn stop(&mut self, mut client: TestClient) {
         let _ = client
             .request::<HostStop>(&HostStopRequest {
                 reason: HostStopReason::Stop,
@@ -463,7 +469,7 @@ impl Drop for HostWorld {
 const TERMINAL: &[&str] = &["terminal"];
 
 /// Waits until `done` holds, failing after `patience` naming `what`.
-async fn until(what: &str, patience: Duration, mut done: impl FnMut() -> bool) {
+pub(super) async fn until(what: &str, patience: Duration, mut done: impl FnMut() -> bool) {
     let deadline = Instant::now() + patience;
     while !done() {
         assert!(Instant::now() < deadline, "{what} within {patience:?}");
@@ -471,7 +477,7 @@ async fn until(what: &str, patience: Duration, mut done: impl FnMut() -> bool) {
     }
 }
 
-fn alive(pid: u32) -> bool {
+pub(super) fn alive(pid: u32) -> bool {
     NativeTree.is_alive(pid) != Knowable::Known(false)
 }
 
@@ -581,7 +587,7 @@ async fn after_a_background_update_whose_floti_cannot_take_the_keeper_back_its_s
 // ---------------------------------------------------------------------------
 
 /// A program the test ends, whatever becomes of the test.
-struct Ends(Child);
+pub(super) struct Ends(pub(super) Child);
 
 impl Drop for Ends {
     fn drop(&mut self) {

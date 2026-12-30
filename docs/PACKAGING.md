@@ -1583,6 +1583,36 @@ it holds, and those sessions come back through the restore offer in
 their panels, as after any keeper that was lost. A client sees the connection end
 without a stop, keeps each terminal's screen dimmed, and reconnects.
 
+## floti restart
+
+`floti restart` (`crates/host/src/restart.rs`) restarts the host on this
+computer, and the desktop app where it is open, and ends no session: it is the
+handover above with nothing to download. It holds `floti update`'s run file, so
+it refuses while an update runs and an update refuses while it does. In order:
+
+1. It asks the host what a restart means (`restartAsk`). Where the host's keeper
+   speaks another link version than this floti, it names the sessions and plain
+   terminals that would end and asks, with no as the default. In a script or a
+   session's shell there is nobody to ask: it prints the names, changes nothing
+   and exits 4. `--end-sessions` goes on. Where the command's own terminal would
+   end with them, it runs on apart from it.
+2. An open desktop app quits as it does for an update. One that does not quit
+   within a minute, or whose host is not floti installed on its own, which
+   cannot ask it, stays open and reconnects.
+3. The host relaunches on the floti at the path it was started from, so a newer
+   one put there since is what runs then.
+4. Once the new host answers, the app that quit is opened again. It is opened
+   also when no host came back, which is an error (exit 1).
+
+With no host running it starts one and opens no app: as `floti connect` does,
+or else through the LaunchAgent or the user unit `floti setup` registered, or
+else detached from the login.
+
+It reaches the host its environment names. In a session it refuses where the
+session's launch folder is not in that host's data folder. An agent restarts
+Floti by the command or by `desktop_restart`
+([AGENT-TOOLS.md](AGENT-TOOLS.md)), and the next window says which session did.
+
 ## floti uninstall
 
 `floti uninstall` (`crates/host/src/uninstall.rs`) takes off the computer

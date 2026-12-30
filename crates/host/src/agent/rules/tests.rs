@@ -1011,6 +1011,7 @@ fn every_rule_in_use_today_reads_as_a_floti_rule() {
             "floti desktop retry",
             "floti desktop plugin",
             "floti desktop pi",
+            "floti restart",
             "floti session title",
             "floti session notify",
             "floti session share",

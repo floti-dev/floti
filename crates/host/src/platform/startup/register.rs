@@ -559,6 +559,51 @@ fn user_unit(
     })
 }
 
+/// Starts the host through `definition`'s service, as it is registered, for
+/// `floti restart` where no host runs, and answers whether there was one to
+/// start: not where nothing is registered, nor on a Mac with nobody signed in
+/// at its screen. It writes and registers nothing.
+///
+/// # Errors
+///
+/// The last line the failing command wrote, unedited, or why it could not be
+/// told what is registered.
+pub fn start_registered(
+    system: &dyn SignInSystem,
+    definition: &StartupDefinition,
+    home: &Path,
+) -> Result<bool, String> {
+    if !is_registered(system, definition, home)? {
+        return Ok(false);
+    }
+    match definition.kind {
+        StartupKind::LaunchAgent => {
+            let Some(domain) = gui_domain(system)? else {
+                return Ok(false);
+            };
+            let service = format!("{domain}/{}", definition.name);
+            if !ran(system, &OsCommand::new("launchctl", &["print", &service]))?.success {
+                must(
+                    system,
+                    &OsCommand::new("launchctl", &["bootstrap", &domain])
+                        .arg(definition_file(definition, home)),
+                )?;
+            }
+            must(
+                system,
+                &OsCommand::new("launchctl", &["kickstart", &service]),
+            )?;
+        }
+        StartupKind::SystemdUserUnit => {
+            must(
+                system,
+                &OsCommand::new("systemctl", &["--user", "start", &definition.name]),
+            )?;
+        }
+    }
+    Ok(true)
+}
+
 fn write_file(file: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder)

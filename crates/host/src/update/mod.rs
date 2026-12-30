@@ -1144,7 +1144,7 @@ fn exit_status(ended: Result<Outcome, String>, floti_only: bool) -> u8 {
 /// Opens the installed `app` as this OS does, alone, with the variables
 /// `display` over this process's: it outlives this process and whatever
 /// started it.
-fn open_native(app: &Desktop, display: &[(String, String)]) -> Result<(), String> {
+pub fn open_native(app: &Desktop, display: &[(String, String)]) -> Result<(), String> {
     let (program, args) = installs::Native.opener(app);
     let failed = |err: std::io::Error| format!("could not run {}: {err}", program.display());
     if display.is_empty() {

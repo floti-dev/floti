@@ -16,7 +16,7 @@
 //! open it is done all the same, and the host holds what to tell for the next
 //! window that opens.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
 use floti_protocol::BackendId;
@@ -34,6 +34,7 @@ use crate::agent::availability::Looking;
 use crate::agent::launch_folder::read_status;
 use crate::agent::live::peer_message;
 use crate::agent::{AgentBackend, ToolRule};
+use crate::restart::{self, By};
 use crate::server::features::{DesktopCaller, DesktopRelay};
 use crate::server::hosted::{
     Hosted, Plan, Reopening, Starting, composition_of, folder_name, lock, non_empty, session_id,
@@ -136,6 +137,9 @@ pub(crate) enum AgentDid {
     /// It changed Pi's own configuration, `what` of it saying how, undone by
     /// `piSetup:undo` with `undo` where it can be.
     PiChanged { what: String, undo: Option<u64> },
+    /// It restarted Floti: the host before this one, and the desktop app where
+    /// it was open.
+    Restarted,
 }
 
 /// The mode a session an agent starts for its user runs in: `wanted` (its
@@ -457,6 +461,22 @@ impl Hosted {
         });
     }
 
+    /// Tells the user's window which session's agent restarted Floti, where one
+    /// did: said once, by the host that started for it. Blocking: it reads
+    /// `data` and the store. Call it inside the host's runtime.
+    pub(crate) fn tell_who_restarted(self: &Arc<Self>, data: &Path) {
+        let session = match restart::take_by(data) {
+            Some(By::Session(session)) => Some(SessionId(session)),
+            Some(By::Token(token)) => records::session_of_token(&self.ledger.store(), &token)
+                .ok()
+                .flatten(),
+            None => None,
+        };
+        if let Some(session) = session {
+            self.tell_user(session, AgentDid::Restarted);
+        }
+    }
+
     /// Session `me` as the relay to the user's window knows it.
     fn desktop_caller(&self, me: SessionId) -> DesktopCaller {
         DesktopCaller {
@@ -557,6 +577,10 @@ mod tests {
         assert_eq!(
             told(AgentDid::Started { session: 7 }),
             serde_json::json!({ "did": "started", "session": 7 })
+        );
+        assert_eq!(
+            told(AgentDid::Restarted),
+            serde_json::json!({ "did": "restarted" })
         );
         assert_eq!(
             told(AgentDid::Renamed {
