@@ -71,7 +71,7 @@ export interface RemoteHostsStore {
   get(): Readonly<Record<string, RemoteHostView>>
   /** Calls `listener` on every change; the first subscriber starts listening to main. Returns the unsubscribe. */
   subscribe(listener: () => void): () => void
-  /** The window's own connection to one host, connecting first when there is none (Settings > Devices). */
+  /** The window's own connection to one host, connecting first when there is none (Settings > Computers & phones). */
   connection(id: string): Promise<HostConnection>
   /**
    * The user's Reconnect now for one host: main's link to it tries at once

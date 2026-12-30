@@ -218,8 +218,7 @@ test('a plugin: its background module, a secret it asks for, its panel, badge, s
 
   // What the service printed is in the plugin's log in Settings, and no run's
   // token (hex, from the OS) is anywhere in it.
-  await rail(ui).getByRole('button', { name: 'Settings' }).click()
-  await ui.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Sample', exact: true }).click()
+  await openSampleSettings(ui)
   const log = ui.locator('[data-plugin-log]')
   await expect(log).toContainText('sample service listening on')
   expect(await log.textContent()).not.toMatch(/[0-9a-f]{32}/)
@@ -377,6 +376,11 @@ async function openPluginSettings(ui: Page): Promise<void> {
   await ui.locator('[data-settings-section-link="plugins"]').click()
 }
 
+async function openSampleSettings(ui: Page): Promise<void> {
+  await openPluginSettings(ui)
+  await ui.locator('[data-plugin-row="sample"]').click()
+}
+
 test.describe('a plugin folder the user adds', () => {
   test.use({ sampleRegistered: false })
 
@@ -412,8 +416,7 @@ test.describe('a plugin folder the user adds', () => {
     await expect(panels(ui)).toHaveCount(1)
 
     // Turned off, every surface of it goes, its pages included.
-    await rail(ui).getByRole('button', { name: 'Settings' }).click()
-    await ui.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Sample', exact: true }).click()
+    await openSampleSettings(ui)
     await ui.locator('[data-plugin-toggle]').click()
     await expect(ui.locator('[data-plugin-verdict="off"]')).toBeVisible()
     await expect(rail(ui).getByRole('button', { name: /^Sample/ })).toHaveCount(0)
@@ -497,8 +500,7 @@ test("a session calls the plugin's tools, its background module answers, and tur
   await expect(panel.getByText('From a session')).toBeVisible()
 
   // Turned off in Settings: gone from the running session at once.
-  await rail(ui).getByRole('button', { name: 'Settings' }).click()
-  await ui.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Sample', exact: true }).click()
+  await openSampleSettings(ui)
   const group = ui.locator('[data-settings-group="plugin-tools"]')
   await expect(group.locator('[data-plugin-tools] li')).toHaveCount(2)
   await expect(group.locator('[data-plugin-tool="list_items"] [data-plugin-tool-read-only]')).toHaveText('read-only')
@@ -684,7 +686,7 @@ test('a plugin page opens a link as a web page from a click, held to the reach a
     await expect.poll(() => desktop.app.evaluate(() => Date.now())).toBeGreaterThanOrEqual(opened + 1000)
     await item.locator('[data-sample-link-open]').click()
     await expect(ui.getByRole('status').filter({ hasText: 'Localhost only' })).toHaveText(
-      'Allowed sites is set to “Localhost only”. Change it in Settings › Browser.'
+      'Allowed sites is set to “Localhost only”. Change it in Settings › Browser & files.'
     )
     // It took the place of the page before it, which nobody kept.
     await expect(address).toHaveValue(`${fixture.httpsNamed}/two`)

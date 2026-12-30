@@ -2936,7 +2936,7 @@ fn folders_called(name: &str, root: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// Switches the artifact tools, as Settings > Floti host > Tools does.
+/// Switches the artifact tools, as Settings > Agents > Session permissions does.
 async fn artifacts_switched<S: Subject>(world: &World<S>, on: bool) {
     let mut client = world.client().await;
     client

@@ -97,7 +97,7 @@ describe('HostSwitch', () => {
       'lab-piout of reach'
     ])
     expect(options.map((option) => option.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false', 'false'])
-    // In Settings > Hosts' order with This PC first; a host on another computer's name in mono, out of reach in danger.
+    // In Settings > Computers & phones' order with This PC first; a host on another computer's name in mono, out of reach in danger.
     expect(options[1]?.querySelector('.font-mono')?.textContent).toBe('buildbox')
     expect(options[3]?.querySelector('[data-host-state]')?.getAttribute('data-host-state')).toBe('away')
     expect(within(options[3]!).getByText('out of reach').className).toContain('text-danger')

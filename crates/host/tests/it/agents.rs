@@ -6921,7 +6921,7 @@ impl World {
         window
     }
 
-    /// Switches floti-desktop, as Settings > Floti host > Tools does.
+    /// Switches floti-desktop, as Settings > Agents > Session permissions does.
     async fn desktop_tools(&self, on: bool) {
         self.client()
             .await

@@ -6,7 +6,7 @@
  *
  * Pure by construction and re-exported through `types.ts`: the desktop's main
  * process runs the lines through the host's own transport
- * (`main/host/remote-install.ts`), and Settings > Hosts draws the offer.
+ * (`main/host/remote-install.ts`), and Settings > Computers & phones draws the offer.
  *
  * Nothing is copied to or run on a computer before the user says yes: the
  * check runs `floti version` there and, only when floti is missing, one line

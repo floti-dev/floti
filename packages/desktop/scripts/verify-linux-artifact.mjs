@@ -15,7 +15,7 @@
 //   release's SHA-256 list gives, and `floti-SHA256SUMS` beside it is that list;
 // - the pinned Node the local host runs plugin services on is there and
 //   executable, with Node's LICENSE, and so are the install scripts Settings >
-//   Hosts sends and the window icon;
+//   Computers & phones sends and the window icon;
 // - no ELF file anywhere in it needs a glibc newer than GLIBC_FLOOR. A native
 //   module compiled on a newer system than that is one the app cannot load
 //   on an older one, and the desktop then dies at start; the release builds it in an
@@ -195,7 +195,7 @@ export function appProblems(root, { floti, sums, origin, modes = process.platfor
     if (!readFileSync(carried).equals(floti)) fail('resources/floti is not the floti it was given, byte for byte, so it is not the one the release lists')
   }
   const carriedSums = join(resources, 'floti-SHA256SUMS')
-  if (!existsSync(carriedSums)) fail("resources/floti-SHA256SUMS is missing, so Settings > Hosts can check no host's floti")
+  if (!existsSync(carriedSums)) fail("resources/floti-SHA256SUMS is missing, so Settings > Computers & phones can check no host's floti")
   else if (!readFileSync(carriedSums).equals(sums)) fail('resources/floti-SHA256SUMS is not the SHA-256 list it was given')
 
   const floor = glibcParts(`GLIBC_${GLIBC_FLOOR}`)

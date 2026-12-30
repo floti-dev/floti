@@ -146,7 +146,7 @@ together. The agent tools listener's token and origin rules are in
   to unlock). So the host reads it only the first time a value is saved or
   used, never as it starts, on a thread of its own that nothing waits for:
   a save or a use waits for it at most a few seconds, then is refused saying
-  what to look for, and the read goes on. Settings > Secrets, a plugin's page
+  what to look for, and the read goes on. Settings > Plugins > Secrets, a plugin's page
   and `floti doctor` say the same while it waits or after it was refused; a
   refusal is asked again at the next use.
 
@@ -268,8 +268,8 @@ together. The agent tools listener's token and origin rules are in
   set to hide previews, shows only that there is one. No message, name or address is logged.
 - The app tells each host that it is in use when it comes to the front, and when a
   notification is answered: nothing of when, or of what the user does there.
-- **Reply** and **Allow** need the phone unlocked; **Deny** and **Only when it
-  needs me** do not. A button answers the prompt it was shown for and no other. A
+- **Reply** and **Allow** need the phone unlocked; **Deny** and **When I’m
+  needed** do not. A button answers the prompt it was shown for and no other. A
   prompt whose text was cut has no Allow, as the user has not seen all of it.
 - An answer is sent over SSH to the host's pinned keys, as the app connects. It
   starts no host. It is kept sealed until it is known how it went, and a reply that
@@ -281,7 +281,7 @@ together. The agent tools listener's token and origin rules are in
 
 ## Reaching a computer from anywhere
 
-- A host whose **Reach this computer from anywhere** is on, which it is not
+- A host whose **Allow phone access from any network** is on, which it is not
   until the user or an agent of theirs turns it on, can be connected to through a relay
   (`crates/host/src/route`). Off, it opens no socket, contacts no relay and
   looks nothing up.
@@ -579,7 +579,7 @@ host show a code and scans it (`crates/host/src/phones`, the door in
 - Removing a phone takes it off the list, ends its connections by the door at
   once, also one that has not said `hello` yet, and forgets where its
   notifications go. It needs a new code to come back. Its sessions keep running.
-- Asking for a code turns **Reach this computer from anywhere** on.
+- Asking for a code turns **Allow phone access from any network** on.
 
 ## Notifications sent to a phone
 
@@ -697,7 +697,7 @@ preview.
   it says to open Floti there.
   The device key
   names the device in the attached list (`devices:attached`, Settings >
-  Devices) and records which sessions it started, so quitting a client ends
+  Computers & phones) and records which sessions it started, so quitting a client ends
   only its own. Disconnect there (`devices:disconnect`) closes every
   connection of a device's key to that host at once and leaves its sessions
   running; taking its SSH key away is what keeps it out. A private key is

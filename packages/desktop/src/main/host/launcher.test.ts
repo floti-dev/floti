@@ -189,7 +189,7 @@ describe('the local host launcher', { timeout: PATIENCE }, () => {
       expect(flotiBinary({ ...installed, useStandalone: true }, { platform: 'win32', env })).toBe(
         'C:\\Users\\Me Too\\AppData\\Local\\Programs\\Floti\\bin\\floti.exe'
       )
-      // The carried one stays what Settings > Hosts sends and install-self copies.
+      // The carried one stays what Settings > Computers & phones sends and install-self copies.
       expect(carriedFloti({ ...installed, useStandalone: true }, { platform: 'win32', env })).toBe(carried)
       // With no folder of the user's to name, the carried one.
       expect(flotiBinary({ ...installed, useStandalone: true }, { platform: 'win32', env: {} })).toBe(carried)

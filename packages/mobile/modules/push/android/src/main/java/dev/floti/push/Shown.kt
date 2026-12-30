@@ -37,7 +37,7 @@ private const val UNSENT_ID = 4
 private const val MESSAGE_ID = 5
 
 /** The button that has the person told less of a session, as the app calls that level. */
-internal const val LESS_LABEL = "Only when it needs me"
+internal const val LESS_LABEL = "When I’m needed"
 
 /** What a notification was made of, for making it again with an answer in it. */
 private const val NOTE = "dev.floti.push.note"

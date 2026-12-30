@@ -2,13 +2,13 @@ import type { AddHostActions, HostInstallActions } from '@floti/ui'
 import { desktop } from './bridge'
 
 /**
- * What a window does on another computer through main: Settings > Hosts'
+ * What a window does on another computer through main: Settings > Computers & phones'
  * check, install and cancel, and the add-a-host dialog's reads, checks and
  * adds. Shared by the shell and the setup window, whose step 3 opens the same
  * dialog; main runs each through that host's own transport.
  */
 
-/** Settings > Hosts' check, install and cancel on a host's computer. */
+/** Settings > Computers & phones' check, install and cancel on a host's computer. */
 export const hostInstall: HostInstallActions = {
   check: (target) => desktop.invoke('remoteHosts:check', target),
   install: (id, host) => desktop.invoke('remoteHosts:install', { id, host }),

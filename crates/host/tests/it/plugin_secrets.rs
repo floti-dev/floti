@@ -502,7 +502,7 @@ async fn removing_a_secret_takes_it_away_for_every_plugin_and_every_client_is_to
                 .reveal(plugin, &["shared".to_owned()], "shared", SecretUse::Program)
                 .unwrap_err()
                 .message,
-            "the secret \"shared\" is not stored - add it in Settings > Secrets"
+            "the secret \"shared\" is not stored - add it in Settings > Plugins > Secrets"
         );
     }
     drop(store);
@@ -835,7 +835,7 @@ async fn a_value_is_revealed_only_to_a_plugin_and_origin_the_user_allowed_with_e
                 .secrets
                 .reveal("sample", &declared(&["other"]), "other", SecretUse::Program)
         ),
-        "the secret \"other\" is not stored - add it in Settings > Secrets"
+        "the secret \"other\" is not stored - add it in Settings > Plugins > Secrets"
     );
     assert_eq!(
         refused(reveal(

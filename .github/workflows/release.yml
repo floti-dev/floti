@@ -1730,7 +1730,7 @@ jobs:
 
       # Every version downloads without a GitHub sign-in, previews included:
       # the desktop app for a new user, and the floti a computer of another OS
-      # or CPU fetches when Settings > Hosts installs it there, with the
+      # or CPU fetches when Settings > Computers & phones installs it there, with the
       # signature floti update checks it by. Each is fetched here with no
       # token at all, as they would fetch it, and must answer 200 with the
       # bytes this run built. A Windows preview's floti is fetched for Windows.

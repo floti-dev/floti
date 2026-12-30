@@ -1,7 +1,7 @@
 /**
  * What went wrong reaching a host on another computer, said the one way every
  * surface says it: the add-a-host dialog's failure screen and a host's row in
- * Settings > Hosts. A title naming what went wrong, a short chip, the last
+ * Settings > Computers & phones. A title naming what went wrong, a short chip, the last
  * line ssh, the command, floti or the install script wrote, unedited, and the
  * fix.
  *

@@ -670,7 +670,7 @@ describe('the browser tools', () => {
         const refused = await alpha.call('browser_screenshot', { tab: away })
         expect(refused.isError).toBe(true)
         expect(refused.text).toBe(
-          `Web page ${String(away)} is at https://example.com/account. Floti's browser tools are held to this machine in Settings > Browser, so this session may not read or drive a page anywhere else.`
+          `Web page ${String(away)} is at https://example.com/account. Floti's browser tools are held to this machine in Settings > Browser & files, so this session may not read or drive a page anywhere else.`
         )
         expect(browsers.calls.filter((call) => call.id === away)).toEqual([])
 
@@ -877,7 +877,7 @@ describe('the browser tools', () => {
       settings = { ...settings, browserMcp: false }
       const off = await alpha.call('browser_open', { url: 'http://127.0.0.1:5173/' })
       expect(off).toEqual({
-        text: "Floti's browser tools are switched off for this host in Settings > Tools, so this session has none to call.",
+        text: "Floti's browser tools are switched off for this host in Settings > Agents > Session permissions, so this session has none to call.",
         isError: true,
         images: []
       })

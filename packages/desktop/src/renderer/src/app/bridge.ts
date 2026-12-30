@@ -132,12 +132,12 @@ export const eachHostBridge = (listener: (host: string, bridge: DesktopBridge) =
   hostBridges.each((bridge: HostBridge) => listener(bridge.host, bridge.desktop))
 
 /**
- * Settings > Devices: who is attached to each connected host, and
+ * Settings > Computers & phones: who is attached to each connected host, and
  * Disconnect, over the window's own connection to it (`host/devices.ts`).
  */
 export const devices: Devices = createDevices({ log })
 
-/** Settings > Devices: the phones each host lets in by a code, and the code (`host/phones.ts`). */
+/** Settings > Computers & phones: the phones each host lets in by a code, and the code (`host/phones.ts`). */
 export const phones: Phones = createPhones({ log })
 
 /**
@@ -150,7 +150,7 @@ export const updates: Updates = createUpdates(link, { log })
 /** Speech dictation on this PC's host, whichever host a session is on (`host/speech.ts`). */
 export const hostSpeech: HostSpeech = createHostSpeech(link, log)
 
-/** The window's own connection to this PC's host, for Settings > Devices and Updates. */
+/** The window's own connection to this PC's host, for Settings > Computers & phones and Updates. */
 export const localHostConnection = (): ReturnType<typeof link.connection> => link.connection()
 
 /** Drops the window's wait to connect to this PC's host again, and connects now (`PageLink.reconnectNow`). */

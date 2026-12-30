@@ -146,7 +146,7 @@ Nocturne and on Daylight, by design.
 **What the user says is on a tint of the accent**, `message`: 25% of it over a card,
 stronger than `accent-soft`, so a message is
 no chosen row. An accent without a hue, as Black's, leaves it to `hue-blue`. A theme
-file may name it. Your messages in Appearance (`messageColor`) sets it to grey, the
+file may name it. Your chat messages in Appearance (`messageColor`) sets it to grey, the
 weight of `fill`, or to one of the accents. Text, links and code in a message hold
 4.5:1.
 
@@ -251,7 +251,7 @@ set apart by space or by an `.island-rule`. A filled block stays for what is a t
 in itself - a theme to pick, a notice - never as the way a page groups its parts.
 `lib/page.ts` holds the bar and the list edge.
 
-**With `Space between panels` at 0 they are joined**: no corners and no line round
+**With `Panel spacing` at 0 they are joined**: no corners and no line round
 them, and one line in `border` parts each from the next. `<html>` says which in
 `data-panes`, and a component draws the difference with the `joined:` and `apart:`
 variants. Everything inside a card is the same in both.
@@ -539,11 +539,10 @@ screen. What agents read is written for them and is not held to this.
 - **A label is the thing's plain name**, the same everywhere: "Relay", not
   "Your own relay"; "Update host" in Settings, the sidebar and the Sessions
   page.
-- **No description where the label is enough.** "Resume sessions after a crash
-  without asking" has none.
+- **No description where the label is enough.** "After a crash" has none.
 - **A description says the one thing needed to choose**, in one short
   sentence: "Off, sessions can open every site the browser can."
-- **A subheader never repeats its header.** The Tools group has no line saying
+- **A subheader never repeats its header.** A group of tools has no line saying
   it holds tools.
 - **While something is being done, the text is only the step**: "Loading
   sessions…", "Reconnecting to build-box…".
@@ -862,7 +861,7 @@ screen. What agents read is written for them and is not held to this.
   - **Profile**: saved launch settings (a folder, overlays, a program, a
     model and the rest).
   - **Agent**: only a session that another session started ("Let sessions
-    start other agents", "Concurrent agents per session"). Never a role or a
+    start agents", "Agents per session"). Never a role or a
     program. Tool, command, flag, channel, field, folder and identifier names
     (`floti-agents`, `floti agent`, `agents:list`, `backend:`) keep their
     names: they are interfaces, not words a person reads.
@@ -1172,38 +1171,45 @@ screen. What agents read is written for them and is not held to this.
   open it, and only the user closes it.
 
   **Settings is one page** (`SettingsFrame`), and the sidebar beside it stays as
-  it is. Its sections are a list at its left, sidebar rows in two groups, each
+  it is. Its pages are a list at its left, sidebar rows with their icons in three groups, each
   under its label, and beside them is the one picked; under 640px it shows one
-  or the other, with **Sections** leading back to the list. A section has its title in `text-page`, then its groups, each with a
-  `text-heading` and set apart by an `.island-rule`. A setting is a row with its
+  or the other, with **Sections** leading back to the list.
+  **Preferences** is this computer's window: Appearance, Keyboard, Speech dictation,
+  Terminal, Browser & files. **Work** is what each computer keeps and enforces for every
+  session on it: Sessions, Agents, Programs, Workspace, Plugins. **System** is
+  Computers & phones and Updates. What belongs to one of them is an inner page: Session
+  archive in Sessions, Session permissions in Agents, Pi settings in Programs, Secrets and each plugin in
+  Plugins, Web sharing in Computers & phones. An inner page has the way back to its parent over its title,
+  and its parent is the lit row.
+
+  A page has its title in `text-page`, then its groups, each with a
+  `text-heading` and set apart by an `.island-rule`; a page that is one group has
+  no heading of its own. A setting is a row, 38 at least, with its
   label and hint at the left and its control at the right, with no box and no
-  line between rows. One that is on or off is a `Switch`; a list of things to
-  tick keeps its checkboxes. **Floti desktop** is this
-  computer's window and what it keeps: General, Appearance, Terminal,
-  Sessions, Browser, Files, Hosts, Devices. **Floti host** is what each host
-  keeps and enforces for every session on it, whichever window started it:
-  Programs, Tools, Agents (the limits on sessions that start sessions), Workspace, Plugins, Secrets, Archive, Updates. While more than one host is connected the Floti host
-  label carries the host switch, which picks for every section in the group;
-  with one, the host's name sits beside the label in mono. Desktop
-  sections never follow the pick. A host section names its host on the line
-  under its title ("On `buildbox`.", the name in mono), and changes save on that host as they are made.
-  A picked host that cannot be reached shows its values as Unknown (mono,
-  `fg-subtle`, the rows at 60% and in their places) under one notice on
-  `fill-faint` with a `danger` warning glyph,
-  saying that it cannot be reached, with a link to Settings › Hosts - never
-  defaults. A section that is one group is that
-  group: the title is the page's and its hint is the line under it, with no
-  heading of its own.
+  line between rows. One that is on or off is a `Switch`. A page whose values a
+  computer keeps has the host switch beside its title, while there is more than one
+  computer, and its pick holds from page to page; changes save on that computer as they are made.
+  One that cannot be reached shows its values as Unknown (`fg-subtle`, in their controls'
+  places) under one notice on `fill-faint` with a `danger` warning glyph and a link to
+  Computers & phones - never defaults.
+
+  **Its search** is in its header, in line with the page, 30 high and at most 342 wide, with
+  its shortcut or the count at its end; a panel has it over its pages. While something is
+  typed the page is **Search results**: each setting that matches, under the name of its page, which opens
+  it. A result is the row its page has, with its real control and its icon before it, what was typed underlined at
+  500 weight, and `chosen` under the one the arrow keys are on. What is too large for a row
+  is its name and what it stands at, and opens its place. In the list, pages with results say how many and the rest
+  are `text-off`. Going to a result opens its page with that row focused, on `chosen`.
 
   **The host switch** (`HostSwitch`) is the one control every surface that
-  shows one host at a time uses: History, Files, Roles and Settings' Floti
-  host group. It is a segmented control while it has at most three hosts and
+  shows one host at a time uses: History, Files, Roles and Settings.
+  In Settings it has no ground of its own (`form="flat"`): a computer's icon, then the names. It is a segmented control while it has at most three hosts and
   they fit where it stands - measured, not counted, so one window changes form
   as its sidebar narrows. Otherwise it is a button on `fill-faint` naming
   the shown host (mono for a host on another computer, cut with an ellipsis),
   with its state's ring (`success` while connected, `danger` while
   out of reach) and a caret, which opens a `Menu` of every host the window is
-  connected to or trying to reach, in Settings › Hosts' order with This PC
+  connected to or trying to reach, in Settings › Computers & phones' order with This PC
   first: each with its ring and its state on the right (`danger` for out of
   reach), the shown one ticked. A host out of reach can be picked; its surface
   says why it cannot be read.
@@ -1299,7 +1305,7 @@ screen. What agents read is written for them and is not held to this.
 
   **Every panel is reached from the keyboard** by one key, Ctrl+Space (on a Mac
   Ctrl+Shift+Space) unless
-  Settings has another (**Panel key**, General), and the key after it: an arrow
+  Settings has another (**Panel key**, Keyboard), and the key after it: an arrow
   goes to the panel on that side, Shift and an arrow moves the panel, Alt and
   an arrow sizes it, V and H split it (the **Open beside** picker, for what
   goes at the right or below), M minimizes it and Shift and M all the others, Z zooms it, F gives it its own window, X closes it and Escape restores the panels
@@ -1567,7 +1573,7 @@ screen. What agents read is written for them and is not held to this.
   mono and one `text-meta` word, and under it, while it is not live, one plain line that
   says the same, all of it in 12px `fg-subtle`, centred (the line its link last
   wrote in mono 10.5px). The rows of its sessions stay in the list, dimmed. With
-  another computer added the list ends with Add a host; before that it is in the
+  another computer added the list ends with Add computer; before that it is in the
   list's right-click menu. The phases:
 
   | phase | dot | word | line under it | rows |
@@ -1577,7 +1583,7 @@ screen. What agents read is written for them and is not held to this.
   | unknown: connected, and listing its sessions failed | `success` ring | "unknown", `warn` | the empty-state pattern's Unknown: "Floti could not list the sessions on build-box." and why, with Try again, which lists them again | as read |
   | live | none | none | none | as read |
   | reconnecting: the connection dropped after it was live, and Floti is trying again | `warn` ring | "reconnecting", `warn` | "Reconnecting to build-box…"; once a retry has failed, the reason as every surface words it (`classifyHostFailure`), the line its link last wrote, and Try again, which reconnects now | the last ones, dimmed |
-  | unreachable: never live in this run and its link fails, or stopped by what only the user can fix (its key changed, its floti refused this one) | `danger` ring | "unreachable", `danger` | the reason; where its link failed or its host is not installed, the line its link last wrote and Try again; where only the user can fix it, the reason alone, and Settings > Hosts says what to do | the last ones, dimmed |
+  | unreachable: never live in this run and its link fails, or stopped by what only the user can fix (its key changed, its floti refused this one) | `danger` ring | "unreachable", `danger` | the reason; where its link failed or its host is not installed, the line its link last wrote and Try again; where only the user can fix it, the reason alone, and Settings > Computers & phones says what to do | the last ones, dimmed |
 
   A host that was live never turns unreachable because its retries fail: a
   laptop that wakes before its network is up says reconnecting, and why, for
@@ -1648,15 +1654,14 @@ a website inside it.
   them at once. The rest of the window is untouched.
 - **Settings > Plugins** lists every folder added: name, version in mono, the
   folder in mono `fg-subtle`, and its state as a word - "Not loaded" in
-  `danger`, "Off" neutral. Each plugin is a page of its own in Settings'
-  sidebar: what went wrong first as a verdict (an unsupported `apiVersion` is
+  `danger`, "Off" neutral. Each opens a page of its own: what went wrong first as a verdict (an unsupported `apiVersion` is
   said by name there), then its settings form drawn from the manifest's
   schema with Settings' own rows, the secrets it uses, the hosts it may reach
   and the programs and service it runs - all three in mono, because the user
   is being told exactly what this plugin can do - the tools it offers
   sessions, each name in mono with its description, under one "Allow sessions to use these tools" switch, memory and CPU, its log
   (Floti's own notes in `fg-subtle`, the plugin's lines in `fg`), and turn off,
-  reload and remove. **Settings > Secrets** lists every secret by key, with its
+  reload and remove. **Settings > Plugins > Secrets** lists every secret by key, with its
   hosts and plugins, and never its value.
 - **The secret dialog** is a modal (`Overlay`): the key glyph, "*Plugin* needs
   *key*", a password field, the hosts the value may go to and the plugins that
@@ -1781,7 +1786,7 @@ control is written; a component gets them through `makeStyles`.
 - **Appearance** in Settings opens a sheet: each built-in theme behind a 44 by 30
   sample of its ground, text and accent, Match phone behind a half of each of its
   two, and under Accent the theme's own and the ones the desktop offers, as
-  rounds of 26 with a ring around the chosen one, and under Your messages the same
+  rounds of 26 with a ring around the chosen one, and under Your chat messages the same
   with Grey. A choice shows at once, in an
   open plugin page and the phone's own bars too, so the sheet stays.
 - **A session's state** is a mark of its own shape: a warn disc needs the user, an
@@ -2047,7 +2052,7 @@ control is written; a component gets them through `makeStyles`.
   settings".
 - **A notification** is a conversation titled with the session, the agent by its
   name and mark, saying its last message, or in full what it asks. Finished has
-  Reply and Only when it needs me, which has the session tell no more than that.
+  Reply and When I’m needed, which has the session tell no more than that.
   A crash is one that needs the user: "Crashed with exit code 3".
   Needs you has Allow and Deny where the prompt takes those answers, and Open
   terminal where it does not. A text that was cut ends in "…", and one that asks
@@ -2057,7 +2062,7 @@ control is written; a component gets them through `makeStyles`.
   for what its agent wrote to the user itself, whole, with Reply, which stays
   until the session is opened or the agent writes again. A computer's are one
   group; its name is beside the agent's where the phone has more than one.
-- **How much of a session is told** is Every response, Only when it needs me or
+- **How much of a session is told** is Every response, When I’m needed or
   Off, chosen in the session's menu, which says what it is now and marks the default. Each computer's default is a row under the
   switch in Settings, and opens a sheet with the levels, a line on sessions that
   another session started, and Notify my phone while I use a computer. A host

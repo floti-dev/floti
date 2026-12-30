@@ -16,11 +16,11 @@ test('the gear opens Settings over the panels with its sections beside it, Ctrl+
   await destination(window, 'Settings').click()
   await expect(page(window, 'Settings')).toBeVisible()
   await expectPanels(window, [])
-  // The sections, the first of them shown.
-  await expect(section(window, 'General')).toHaveAttribute('aria-current', 'page')
-  await expect(window.getByRole('heading', { level: 1, name: 'General' })).toBeVisible()
+  // The pages, the first of them shown.
+  await expect(section(window, 'Appearance')).toHaveAttribute('aria-current', 'page')
+  await expect(window.getByRole('heading', { level: 2, name: 'Appearance' })).toBeVisible()
   await section(window, 'Terminal').click()
-  await expect(window.getByRole('heading', { level: 1, name: 'Terminal' })).toBeVisible()
+  await expect(window.getByRole('heading', { level: 2, name: 'Terminal' })).toBeVisible()
   await window.getByRole('button', { name: 'Close Settings' }).click()
   await expectPanels(window, ['alpha', 'beta'])
 
@@ -35,12 +35,12 @@ test('the gear opens Settings over the panels with its sections beside it, Ctrl+
 
   await destination(window, 'Settings').click()
   await section(window, 'Appearance').click()
-  const compact = window.getByRole('radiogroup', { name: 'Density' }).getByRole('radio', { name: 'Compact' })
+  const compact = window.getByRole('radiogroup', { name: 'List and header spacing' }).getByRole('radio', { name: 'Compact' })
   await compact.click()
   await expect(compact).toBeChecked()
 
   const next = (await relaunch()).window
   await destination(next, 'Settings').click()
   await section(next, 'Appearance').click()
-  await expect(next.getByRole('radiogroup', { name: 'Density' }).getByRole('radio', { name: 'Compact' })).toBeChecked()
+  await expect(next.getByRole('radiogroup', { name: 'List and header spacing' }).getByRole('radio', { name: 'Compact' })).toBeChecked()
 })

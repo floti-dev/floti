@@ -6,7 +6,7 @@ import type { HostAdapter } from './router'
 
 /**
  * How a host is reached from anywhere (`crates/host/src/route`), for
- * Settings > Hosts: whether it is on, joined to its relay, or why not. The
+ * Settings > Computers & phones: whether it is on, joined to its relay, or why not. The
  * switch itself is the host's `reachAnywhere` setting.
  *
  * The host also says the address a phone reaches it by, which is a secret and

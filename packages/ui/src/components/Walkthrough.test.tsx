@@ -221,7 +221,7 @@ describe('Step 3, The host on this computer', () => {
     expect(within(host).getByText('Host 3.0.0')).toBeTruthy()
     expect(within(host).getByText('Running')).toBeTruthy()
 
-    const quit = screen.getByRole('radiogroup', { name: 'When you quit Floti' })
+    const quit = screen.getByRole('radiogroup', { name: 'When I quit Floti' })
     const end = within(quit).getByRole('radio', { name: /End sessions/ })
     expect(end.getAttribute('aria-checked')).toBe('true')
     expect(end.textContent).toContain('Default')

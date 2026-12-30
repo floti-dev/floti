@@ -198,7 +198,7 @@ export function createBrowserMcp(options: BrowserMcpOptions): BrowserMcpHost {
     // The rule's own sentence is about the pane and a fetch. When the pane may
     // be there and only the tools may not, the setting to name is the tools'.
     return settings.browserMcpLocalOnly && browserReachAllows(url, settings.browserReach).allowed
-      ? "Floti's browser tools are held to this machine in Settings > Browser, so this session may not read or drive a page anywhere else."
+      ? "Floti's browser tools are held to this machine in Settings > Browser & files, so this session may not read or drive a page anywhere else."
       : (decision.problem ?? "That is outside what Floti's browser tools may reach.")
   }
 
@@ -806,7 +806,7 @@ export function createBrowserMcp(options: BrowserMcpOptions): BrowserMcpHost {
     runBrowserTool(opener, tool, args) {
       if (!options.settings().browserMcp) {
         return Promise.resolve(
-          fail("Floti's browser tools are switched off for this host in Settings > Tools, so this session has none to call.")
+          fail("Floti's browser tools are switched off for this host in Settings > Agents > Session permissions, so this session has none to call.")
         )
       }
       let session = relayed.get(opener.key)

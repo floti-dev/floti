@@ -52,7 +52,7 @@ export const profiles = sqliteTable(
     pinnedOrder: integer('pinned_order'),
     /**
      * Whether this profile's sessions can start agents of their own. Null
-     * follows the host's "Let sessions start other agents" setting; 0 turns the
+     * follows the host's "Let sessions start agents" setting; 0 turns the
      * agents tools off for the sessions started from this profile. There is no
      * 1: a profile cannot turn them on against the setting, so the column
      * holds only the one choice a profile makes.
@@ -945,7 +945,7 @@ export const pluginSettings = sqliteTable(
 )
 
 /**
- * Secrets the user stored for plugins (Settings > Secrets), Postman-style:
+ * Secrets the user stored for plugins (Settings > Plugins > Secrets), Postman-style:
  * a key a plugin references as `{{key}}`, and the value Floti puts there.
  *
  * `value` is ciphertext from Electron's `safeStorage` - DPAPI, bound to the

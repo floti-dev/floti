@@ -3,7 +3,7 @@ import type { ArchiveStats } from '@floti/core'
 import { bridgeFor } from './bridge'
 
 /**
- * What the transcript archive on `host` holds, for Settings › Archive to
+ * What the transcript archive on `host` holds, for Settings › Sessions › Session archive to
  * state: read once, then kept current by `archive:changed`. Null until it has
  * been read, and while it cannot be.
  */

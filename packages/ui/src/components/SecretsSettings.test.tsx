@@ -4,7 +4,7 @@ import type { SecretInfo, SecretInput, SecretsState } from '@floti/core/types'
 import { SecretDialog, SecretsPage, type SecretPluginChoice } from './SecretsSettings'
 
 /**
- * The dialog every secret is typed into, and Settings > Secrets.
+ * The dialog every secret is typed into, and Settings > Plugins > Secrets.
  *
  * What matters here is what goes to main: a secret bound to the plugins and
  * hosts the user left ticked, a value only when one was typed, and nothing at

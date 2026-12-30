@@ -116,7 +116,7 @@ export * from './files/shape'
 
 /**
  * The hosts this device reaches on other computers, re-exported for the same
- * reason: Settings > Hosts checks its add form in the window. `hosts.ts`
+ * reason: Settings > Computers & phones checks its add form in the window. `hosts.ts`
  * imports nothing.
  */
 export * from './hosts'
@@ -1832,7 +1832,7 @@ export interface AppSettings {
    * was there before stays null and opens the shell.
    * Steps 1 to 4 run in the setup window, before the shell exists, and 5 and
    * 6 in the shell's main area, so closing either window resumes at the step
-   * written here. Settings > General sets it to step 1 again. Kept on this
+   * written here. Settings > Keyboard sets it to step 1 again. Kept on this
    * device, never on the host.
    */
   walkthrough: Walkthrough | null

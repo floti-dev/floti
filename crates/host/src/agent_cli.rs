@@ -305,7 +305,7 @@ const AGENTS: Family = Family {
 
 const SESSIONS: Family = Family {
     url_var: SESSIONS_URL_VAR,
-    off: "This session has no session tools: they are off for it (Let sessions see each other, or its profile).",
+    off: "This session has no session tools: they are off for it (Read and manage other sessions, or its profile).",
 };
 
 /// What a command printed and how it ended.

@@ -147,7 +147,7 @@ describe('the Linux AppImage check', () => {
       "Floti.AppImage: floti-desktop, the app's executable, is missing",
       'Floti.AppImage: resources/install/install.sh is missing',
       'Floti.AppImage: resources/floti is missing, so sessions cannot run in the local host',
-      "Floti.AppImage: resources/floti-SHA256SUMS is missing, so Settings > Hosts can check no host's floti",
+      "Floti.AppImage: resources/floti-SHA256SUMS is missing, so Settings > Computers & phones can check no host's floti",
       'Floti.AppImage: resources/node/bin/node is built for no OS this reads, not linux x64'
     ])
   })

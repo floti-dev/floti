@@ -60,7 +60,7 @@ function fakeDevices(): Devices & {
   };
 }
 
-describe("the hosts Settings > Devices lists", () => {
+describe("the hosts Settings > Computers & phones lists", () => {
   it("S12: This PC first, then each host on another computer that is connected now, in the order added", () => {
     const refs = devicesHosts(
       { localConnection: never, remoteConnection: never },
@@ -114,7 +114,7 @@ function fakePhones(): Phones & {
   };
 }
 
-describe("Settings > Devices, wired", () => {
+describe("Settings > Computers & phones, wired", () => {
   const noPhones = fakePhones();
   const deps = (
     devices: Devices,

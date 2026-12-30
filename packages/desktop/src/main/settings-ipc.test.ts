@@ -172,7 +172,7 @@ describe('settings over IPC', () => {
   })
 
   describe('the walkthrough', () => {
-    it("hands the setup window's last step to main's shell and Settings' Show the walkthrough to its setup window", async () => {
+    it("hands the setup window's last step to main's shell and Settings' Show walkthrough to its setup window", async () => {
       await invoke('walkthrough:openShell')
       expect(walkthrough.openShell).toHaveBeenCalledTimes(1)
       expect(walkthrough.open).not.toHaveBeenCalled()

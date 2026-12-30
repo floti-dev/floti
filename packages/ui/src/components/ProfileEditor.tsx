@@ -596,13 +596,13 @@ export function ProfileEditor({
             <Checkbox
               checked={sessionAgents}
               onChange={() => setSessionAgents((on) => !on)}
-              label="Let sessions start other agents"
+              label="Let sessions start agents"
             />
           </span>
           <span className="min-w-0">
-            <span className="block text-secondary text-fg">Let sessions start other agents</span>
+            <span className="block text-secondary text-fg">Let sessions start agents</span>
             <span className="mt-[3px] block text-meta text-fg-subtle">
-              Only while it is on in Settings › Tools.
+              Only while it is on in Settings › Agents › Session permissions.
             </span>
           </span>
         </label>

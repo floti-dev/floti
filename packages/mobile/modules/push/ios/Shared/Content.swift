@@ -7,7 +7,7 @@ enum Button: String {
   case allow, deny, reply, less, terminal
 
   /** The button that has the person told less of a session, as the app calls that level. */
-  static let lessLabel = "Only when it needs me"
+  static let lessLabel = "When I’m needed"
 
   /** Allow and Reply have something run on the computer, so iOS asks for the unlock first. */
   fileprivate var action: UNNotificationAction {

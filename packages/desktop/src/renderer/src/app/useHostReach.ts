@@ -6,7 +6,7 @@ import { bridgeFor } from './bridge'
 import { readable } from './errors'
 
 /**
- * Settings > Hosts' switch for reaching a host's computer from anywhere, for
+ * Settings > Computers & phones' switch for reaching a host's computer from anywhere, for
  * each host: what its settings hold, how it stands, and where a change goes,
  * which is that host alone. A host whose settings are not read, or that does
  * not say how it stands (it is not connected, or its floti cannot do it), has

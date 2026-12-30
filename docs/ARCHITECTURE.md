@@ -69,7 +69,7 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   file versions kept in `desktop.db` are not copied; those already in
   `floti.db` stay there.
 - A setting is kept where it acts. What governs a host's sessions (the tool
-  families' switches, Let sessions start other agents, the five agent limits, the
+  families' switches, Let sessions start agents, the five agent limits, the
   `claude` executable, the shell, the archive's ceiling), the
   folders it scans and its update check are host settings: fields of
   `HostSettings` in `floti.db` (`crates/host/src/workspace/settings.rs`),
@@ -147,7 +147,7 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   within `RESTART_ASK_DEADLINE_MS`, naming a keeper on that link, which
   carries every session and plain terminal over
   (`welcomedHostUpdatePlan`); otherwise it keeps running, the reason goes to
-  main.log and Settings › Hosts keeps offering Restart host to update. A
+  main.log and Settings › Computers & phones keeps offering Restart host to update. A
   restart that fails leaves the connect on whichever host answers, and that
   floti is not restarted onto again in the run. Hosts on other computers are
   never restarted this way. A host that is ending stops answering on its socket before it
@@ -276,7 +276,7 @@ means it is not showing.
   until something opens. The walkthrough starts no session; the first one starts
   the way every later one does.
 - Closing either window leaves the step where it was, so the next start
-  resumes there. Settings > General's Show the walkthrough sends
+  resumes there. Settings > Keyboard's Show walkthrough sends
   `walkthrough:open`: main writes step 1 and opens the setup window beside
   the shell.
 - The agents step lists every agent the host has an adapter for, in its
@@ -850,12 +850,12 @@ came to, through a relay (`pushRelay`) and the phone's push service.
 - A phone registers with `push:register` on every connection. The host keeps
   one registration per device and forgets it after 60 days without another.
 - How much is told of a session is its level: Every response (it finished, it
-  needs its user, its agent's own messages), Only when it needs me (all but that
+  needs its user, its agent's own messages), When I’m needed (all but that
   it finished) or Off. The user chooses it in the menu of the session's header or on a phone
   (`session:setNotify`), and it is on the session's row, so it is the same on
   every device and goes on with the conversation. While nobody chose one it
   follows the host's `notifyDefault`, and a session another session started then
-  has Only when it needs me in place of Every response. A lower level takes away
+  has When I’m needed in place of Every response. A lower level takes away
   what it leaves out.
 - Each activity pass goes through `rules.rs`: a session that starts to wait
   needs its user, and one whose turn ends has finished once nothing it started

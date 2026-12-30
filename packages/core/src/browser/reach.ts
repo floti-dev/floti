@@ -117,7 +117,7 @@ export function browserReachAllows(
   if (restrictions.includes('local') && !isLoopbackUrl(url)) {
     return {
       allowed: false,
-      problem: 'Allowed sites is set to “Localhost only”. Change it in Settings › Browser.'
+      problem: 'Allowed sites is set to “Localhost only”. Change it in Settings › Browser & files.'
     }
   }
 
@@ -241,4 +241,4 @@ export function resolveBrowserAddress(
 }
 
 const notAnAddress = (typed: string): string =>
-  `“${typed}” is not an address. Searching from the address bar is off in Settings › Browser.`
+  `“${typed}” is not an address. Searching from the address bar is off in Settings › Browser & files.`

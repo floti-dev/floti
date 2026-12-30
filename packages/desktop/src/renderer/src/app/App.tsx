@@ -695,7 +695,7 @@ const folderName = (path: string): string =>
     .filter((part) => part !== "")
     .at(-1) ?? path;
 
-/** Settings > Devices' reach: the devices and phones stores and the window's own connection to each host. */
+/** Settings > Computers & phones' reach: the devices and phones stores and the window's own connection to each host. */
 const DEVICES_DEPS = {
   devices,
   phones,
@@ -797,7 +797,7 @@ export function App(): JSX.Element {
     id: string;
     nonce: number;
   } | null>(null);
-  /** Whether the add-a-host dialog is open, from Settings > Hosts or the sidebar. */
+  /** Whether the add-a-host dialog is open, from Settings > Computers & phones or the sidebar. */
   const [addingHost, setAddingHost] = useState(false);
   /** Where each file panel's caret is, so VS Code opens at the same line. */
   const fileCarets = useRef(new Map<string, number>());

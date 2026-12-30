@@ -13,7 +13,7 @@
 //! third argument is `keys`: then it takes keys alone. Every argument after
 //! that is the folder of a plugin for the host to run.
 //!
-//! With "Reach this computer from anywhere" turned on from the phone it joins
+//! With "Allow phone access from any network" turned on from the phone it joins
 //! a public relay, and is reached through that at the same SSH server.
 //!
 //! The Android emulator reaches it at 10.0.2.2. Every line on standard input
