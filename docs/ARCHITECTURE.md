@@ -396,9 +396,9 @@ A connection that ends is made again at once if it had lasted, then after 1 s
 doubling to 30 s. Another network, or the app coming to the front, tries at
 once, and nothing is tried while the app is behind. Coming to the front with a
 connection from before, the app asks it whether it still answers and, 250 ms
-later, begins a new one beside it: the first good one is kept. What only the
-user can put right (a refused key, a changed host key, no floti there, versions
-that do not match) waits for the user. A changed host key is never accepted in
+later or at once after 30 s away, begins a new one beside it: the first good
+one is kept. What only the user can put right (a refused key, a changed host
+key, no floti there, versions that do not match) waits for the user. A changed host key is never accepted in
 the app: the host is removed and added again.
 
 A localhost link in a chat or a terminal opens the server on the host's
