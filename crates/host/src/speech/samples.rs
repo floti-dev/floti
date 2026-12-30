@@ -7,12 +7,14 @@
 //! once as a dictation begins: without it no sound is copied.
 //!
 //! A dictation leaves two files, the user's alone: its sound as the engine got
-//! it, and then what became of it. So one with a `.json` is whole. They are
-//! written on a thread of their own, once the answer is on its way.
+//! it, and then what became of it. So one with a `.json` is whole. Writing them
+//! is started as the answer is handed back, on a thread of its own, and nobody
+//! waits for it. So a dictation finished just as its client goes may still be
+//! kept.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::{fmt, io};
 
@@ -220,9 +222,38 @@ pub struct Samples {
     /// Whether it was logged that the folder is full. Held while files are
     /// written, so one dictation is written at a time.
     is_full: Mutex<bool>,
-    /// The dictations with a [`Recording`] that nobody threw away. One can still
-    /// be thrown away while its text is cleaned up.
-    wanted: Mutex<HashSet<(ClientId, u64)>>,
+    /// The dictations with a [`Recording`] that nobody threw away, and whether
+    /// each was finished. One can still be thrown away while its text is cleaned
+    /// up.
+    wanted: Mutex<HashMap<(ClientId, u64), bool>>,
+}
+
+/// A dictation that is being answered. However that ends, it is not looked for
+/// any more once this is dropped.
+pub struct Finishing {
+    samples: Arc<Samples>,
+    client: ClientId,
+    id: u64,
+}
+
+impl Finishing {
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// Keeps it, unless it was thrown away meanwhile. Nobody waits for that.
+    pub fn keep(self, sample: Sample) {
+        let was_wanted = self.samples.wanted().remove(&(self.client, self.id));
+        if was_wanted.is_some() {
+            drop(self.samples.keep(sample));
+        }
+    }
+}
+
+impl Drop for Finishing {
+    fn drop(&mut self) {
+        self.samples.cancel(self.client, self.id);
+    }
 }
 
 impl Samples {
@@ -256,13 +287,29 @@ impl Samples {
         })
     }
 
-    fn wanted(&self) -> std::sync::MutexGuard<'_, HashSet<(ClientId, u64)>> {
+    fn wanted(&self) -> MutexGuard<'_, HashMap<(ClientId, u64), bool>> {
         self.wanted.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// A dictation with a [`Recording`] has this id.
+    /// A dictation with a [`Recording`] has this id. Those `client` began before
+    /// it and did not finish are thrown away.
     pub fn begun(&self, client: ClientId, id: u64) {
-        self.wanted().insert((client, id));
+        let mut wanted = self.wanted();
+        wanted.retain(|(whose, older), finished| *whose != client || *older > id || *finished);
+        wanted.insert((client, id), false);
+    }
+
+    /// A dictation is finished. `None` for one that is not to be kept, or was
+    /// finished before.
+    pub fn finishing(self: &Arc<Self>, client: ClientId, id: u64) -> Option<Finishing> {
+        let mut wanted = self.wanted();
+        let finished = wanted.get_mut(&(client, id))?;
+        let was_finished = std::mem::replace(finished, true);
+        (!was_finished).then(|| Finishing {
+            samples: Arc::clone(self),
+            client,
+            id,
+        })
     }
 
     pub fn cancel(&self, client: ClientId, id: u64) {
@@ -271,17 +318,11 @@ impl Samples {
 
     /// Whatever `client` said is not wanted any more.
     pub fn left(&self, client: ClientId) {
-        self.wanted().retain(|(whose, _)| *whose != client);
-    }
-
-    /// Whether a dictation that is answered now was not thrown away meanwhile.
-    /// This is asked once.
-    pub fn is_wanted(&self, client: ClientId, id: u64) -> bool {
-        self.wanted().remove(&(client, id))
+        self.wanted().retain(|(whose, _), _| *whose != client);
     }
 
     /// Writes `sample` down in its own time. Nobody needs to wait for it.
-    pub fn keep(self: &Arc<Self>, sample: Sample) -> JoinHandle<()> {
+    fn keep(self: &Arc<Self>, sample: Sample) -> JoinHandle<()> {
         let samples = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
             if let Some(line) = samples.write(&sample) {
@@ -317,11 +358,16 @@ impl Samples {
         let begun = iso(since.map_or(0, |at| at.as_millis() as u64));
         let name = format!("{}-{}", begun.replace(['-', ':'], ""), sample.id);
         let json = sample.json(&begun, &self.versions)?;
-        let to = |kind: &str| self.folder.join(format!("{name}.{kind}"));
-        self.files
-            .write(&to("wav"), &wav(&sample.recording.sound))?;
-        self.files.write(&to("json"), &json)?;
-        Ok(())
+        let write = |kind: &str, bytes: &[u8]| -> Result<(), Box<dyn std::error::Error>> {
+            let name = format!("{name}.{kind}");
+            if self.files.write_new(&self.folder.join(&name), bytes)? {
+                Ok(())
+            } else {
+                Err(format!("{name} is already there").into())
+            }
+        };
+        write("wav", &wav(&sample.recording.sound))?;
+        write("json", &json)
     }
 
     /// What is logged of a dictation that could not be kept: nothing where the
@@ -333,4 +379,4 @@ impl Samples {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

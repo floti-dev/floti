@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use url::Url;
 
 use super::*;
-use crate::testkit::TestDirs;
+use crate::testkit::{PATIENCE, TestDirs};
 
 const ME: ClientId = ClientId(1);
 
@@ -63,7 +63,7 @@ fn sample() -> Sample {
     }
 }
 
-fn names_in(dirs: &TestDirs) -> Vec<String> {
+pub(crate) fn names_in(dirs: &TestDirs) -> Vec<String> {
     let files = std::fs::read_dir(dirs.data.join(SAMPLES_FOLDER)).unwrap();
     let mut names: Vec<String> = files
         .map(|file| file.unwrap().file_name().into_string().unwrap())
@@ -145,21 +145,64 @@ fn a_dictation_nothing_was_said_in_leaves_nothing() {
 }
 
 #[test]
-fn one_thrown_away_before_its_answer_is_not_wanted() {
+fn only_what_nobody_threw_away_is_still_wanted() {
+    let dirs = TestDirs::new();
+    let samples = Arc::new(samples(&dirs, true));
+    let is_wanted = |client, id| samples.wanted().contains_key(&(client, id));
+    let you = ClientId(2);
+    samples.begun(ME, 1);
+    samples.cancel(you, 1);
+    assert!(is_wanted(ME, 1), "only its own client cancels it");
+    let first = samples.finishing(ME, 1).expect("it is to be kept");
+    assert!(samples.finishing(ME, 1).is_none(), "it is finished once");
+
+    // The next one throws away what was not finished, and only that.
+    samples.begun(you, 2);
+    samples.begun(ME, 3);
+    samples.begun(ME, 4);
+    assert!(is_wanted(ME, 1) && is_wanted(you, 2) && is_wanted(ME, 4));
+    assert!(!is_wanted(ME, 3));
+
+    // Whatever ends the finishing, nothing is left of it.
+    drop(first);
+    assert!(!is_wanted(ME, 1));
+
+    // Thrown away while it is finishing, it is not kept.
+    let finishing = samples.finishing(ME, 4).unwrap();
+    samples.cancel(ME, 4);
+    finishing.keep(sample());
+    samples.begun(ME, 5);
+    samples.left(ME);
+    assert!(samples.finishing(ME, 5).is_none());
+    assert!(is_wanted(you, 2));
+    assert!(names_in(&dirs).is_empty());
+}
+
+#[test]
+fn a_file_that_is_there_is_never_replaced() {
     let dirs = TestDirs::new();
     let samples = samples(&dirs, true);
-    for id in 1..=3 {
-        samples.begun(ME, id);
-    }
-    samples.begun(ClientId(2), 4);
-    samples.cancel(ClientId(2), 1);
-    assert!(samples.is_wanted(ME, 1), "only its own client cancels it");
-    assert!(!samples.is_wanted(ME, 1), "it was answered");
-    samples.cancel(ME, 2);
-    assert!(!samples.is_wanted(ME, 2));
-    samples.left(ME);
-    assert!(!samples.is_wanted(ME, 3));
-    assert!(samples.is_wanted(ClientId(2), 4));
+    let name = "20261027T203053.462Z-7.wav";
+    let theirs = dirs.data.join(SAMPLES_FOLDER).join(name);
+    std::fs::write(&theirs, "theirs").unwrap();
+    let line = samples.write(&sample()).expect("it is told");
+    assert!(line.contains(name), "{line}");
+    assert_eq!(std::fs::read(&theirs).unwrap(), b"theirs");
+    assert_eq!(names_in(&dirs), [name], "and no json without its sound");
+}
+
+/// What the host has over a disk that waits for the test, with the folder there,
+/// and what answers for each file whether it is made.
+pub(crate) fn on_a_slow_disk(dirs: &TestDirs) -> (Samples, mpsc::Sender<io::Result<()>>) {
+    let mut samples = samples(dirs, true);
+    let (answer, answers) = mpsc::channel();
+    samples.files = Box::new(Disk(Mutex::new(answers)));
+    (samples, answer)
+}
+
+/// The sound of [`sample`].
+pub(crate) fn recording() -> Recording {
+    sample().recording
 }
 
 /// A disk that makes a file only once the test lets it, or refuses.
@@ -167,7 +210,7 @@ struct Disk(Mutex<mpsc::Receiver<io::Result<()>>>);
 
 impl PrivateFiles for Disk {
     fn create_new(&self, path: &Path) -> io::Result<File> {
-        let answer = self.0.lock().unwrap().recv();
+        let answer = self.0.lock().unwrap().recv_timeout(PATIENCE);
         answer.expect("the test answers")?;
         private_files::Native.create_new(path)
     }
@@ -188,9 +231,7 @@ impl PrivateFiles for Disk {
 #[test]
 fn a_disk_that_refuses_is_one_line_that_says_nothing_of_what_was_said() {
     let dirs = TestDirs::new();
-    let mut samples = samples(&dirs, true);
-    let (answer, answers) = mpsc::channel();
-    samples.files = Box::new(Disk(Mutex::new(answers)));
+    let (samples, answer) = on_a_slow_disk(&dirs);
     answer.send(Err(io::ErrorKind::StorageFull.into())).unwrap();
     let line = samples.write(&sample()).expect("it is told");
     assert!(line.contains(SAMPLES_FOLDER), "{line}");
@@ -202,9 +243,7 @@ fn a_disk_that_refuses_is_one_line_that_says_nothing_of_what_was_said() {
 #[tokio::test]
 async fn nobody_waits_for_the_files() {
     let dirs = TestDirs::new();
-    let mut samples = samples(&dirs, true);
-    let (answer, answers) = mpsc::channel();
-    samples.files = Box::new(Disk(Mutex::new(answers)));
+    let (samples, answer) = on_a_slow_disk(&dirs);
     // It comes back though the disk has not answered.
     let kept = Arc::new(samples).keep(sample());
     assert!(names_in(&dirs).is_empty());

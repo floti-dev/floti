@@ -437,7 +437,8 @@ of theirs turns it on, writes down what is said to a client
   The one exception is for a user who made the folder `speech-samples` in the
   host's data folder by hand. While it is there, each dictation leaves its sound
   (`.wav`) and a `.json` in it, with its texts and the custom words and names
-  they were written with, in files only the user can open. Floti never makes the
+  they were written with, in files only the user can open. The folder may be a
+  link the user made, to another disk for example. Floti never makes the
   folder, deletes nothing in it and sends nothing of it anywhere
   (`speech/samples.rs`).
 - **The language model is given what was said and nothing else hears of it.**
