@@ -11,7 +11,7 @@ import { Divider, Group, Row, Select, SettingsPage } from './SettingsKit'
 import { TurnOffDialog, TurnOnDialog } from './speech/PartDialogs'
 import { Switch } from './Switch'
 
-/** How Dictation or Improved dictation stands on this PC, as its host says it. */
+/** How Basic dictation or Improved dictation stands on this PC, as its host says it. */
 export interface SpeechStands {
   readonly standing: { readonly kind: 'unavailable' | 'off' | 'downloading' | 'ready' } | { readonly kind: 'failed'; readonly why: string }
   /** How large all it needs is, and how much of that is here. */
@@ -21,7 +21,7 @@ export interface SpeechStands {
   readonly note?: string | null | undefined
 }
 
-/** Dictation itself, or Improved dictation. */
+/** Basic dictation, or Improved dictation. */
 export type SpeechPartOf = 'speech' | 'cleanup'
 
 export interface SpeechPageProps {
@@ -32,7 +32,7 @@ export interface SpeechPageProps {
   /** Why the last change was refused, and of what. */
   problem: { readonly part: SpeechPartOf; readonly why: string } | null
   onTurnOn: (part: SpeechPartOf) => void
-  /** Turns it off, and with `remove` deletes what was downloaded. Dictation takes the other with it. */
+  /** Turns it off, and with `remove` deletes what was downloaded. Basic dictation takes the other with it. */
   onTurnOff: (part: SpeechPartOf, remove: boolean) => void
   speechKey: Omit<PanelKeySettingProps, 'setting'>
   /** The chosen microphone by its name, or null for the system's own. */
@@ -46,12 +46,12 @@ export interface SpeechPageProps {
 
 const isOn = (part: SpeechStands | null): boolean => part !== null && part.standing.kind !== 'off' && part.standing.kind !== 'unavailable'
 
-/** Settings > Dictation: talking in place of typing, on this PC. */
+/** Settings > Speech dictation: talking in place of typing, on this PC. */
 export function SpeechPage({ speech, improved, problem, onTurnOn, onTurnOff, speechKey, microphone, microphones, onMicrophone, words, onWords }: SpeechPageProps): JSX.Element {
   if (speech === null || speech.standing.kind === 'unavailable') {
     return (
-      <SettingsPage data-settings-section="speech" title="Dictation" sole={false}>
-        <p className="mt-6 text-secondary text-fg-muted">{speech?.note ?? 'Dictation does not run on this PC.'}</p>
+      <SettingsPage data-settings-section="speech" title="Speech dictation" sole={false}>
+        <p className="mt-6 text-secondary text-fg-muted">{speech?.note ?? 'Speech dictation does not run on this PC.'}</p>
       </SettingsPage>
     )
   }
@@ -68,8 +68,8 @@ export function SpeechPage({ speech, improved, problem, onTurnOn, onTurnOff, spe
     />
   )
   return (
-    <SettingsPage data-settings-section="speech" title="Dictation" sole={false}>
-      <Group name="speech" title="Dictation" untitled>
+    <SettingsPage data-settings-section="speech" title="Speech dictation" sole={false}>
+      <Group name="speech" title="Speech dictation" untitled>
         {row('speech', speech, improved?.here)}
         {isReady && (
           <>

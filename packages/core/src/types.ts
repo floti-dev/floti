@@ -1898,7 +1898,7 @@ export interface AppSettings {
   previousSessionKey: string | null
   /** The key that is held to talk, as `speechKey.ts` writes it. Null for this OS's standard one. */
   speechKey: string | null
-  /** The microphone Dictation listens with, by the name the system gives it. Null for the system's own choice, which also stands in for one that is gone. */
+  /** The microphone Speech dictation listens with, by the name the system gives it. Null for the system's own choice, which also stands in for one that is gone. */
   speechMicrophone: string | null
 
   /**
@@ -1968,7 +1968,7 @@ export interface AppSettings {
    * keeps it.
    */
   speechCleanup: boolean
-  /** Words Dictation writes the user's way. */
+  /** Words Speech dictation writes the user's way. */
   speechWords: SpeechWord[]
   /** The port of that computer's own SSH server, the one place such a connection ends. */
   reachSshPort: number
@@ -2337,7 +2337,7 @@ export const HOST_SETTING_KEYS = [
   'notifyFromComputer'
 ] as const satisfies ReadonlyArray<keyof AppSettings>
 
-/** A word Dictation writes the user's way, such as a name. */
+/** A word Speech dictation writes the user's way, such as a name. */
 export interface SpeechWord {
   word: string
   /** What it sounds like: what the speech model writes for it, which is always replaced. */

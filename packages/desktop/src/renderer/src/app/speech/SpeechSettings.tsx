@@ -9,7 +9,7 @@ export interface SpeechSettingsProps {
   onChange: (patch: Partial<AppSettings>) => void
 }
 
-/** Settings > Dictation, always of this PC's host: the sound goes there, wherever a session runs. */
+/** Settings > Speech dictation, always of this PC's host: the sound goes there, wherever a session runs. */
 export function SpeechSettings({ settings, onChange }: SpeechSettingsProps): JSX.Element {
   const state = useSyncExternalStore(hostSpeech.state.subscribe, hostSpeech.state.get)
   const [problem, setProblem] = useState<SpeechPageProps['problem']>(null)

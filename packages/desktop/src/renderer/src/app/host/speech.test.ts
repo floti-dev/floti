@@ -24,7 +24,7 @@ it('knows how it stands while the host is there', async () => {
   expect(speech.state.get()).toBeNull()
 })
 
-it('has none on a host that knows no Dictation', async () => {
+it('has none on a host that knows no Speech dictation', async () => {
   const { connection, speech } = await open()
   connection.snapshot('speech:status', READY)
   connection.subscriptions.get('speech:status')?.error?.({ message: 'no such channel' } as never)
@@ -61,10 +61,10 @@ it('sends a text’s sound and has it written down, on the connection it began o
 it('says why a text could not begin to whoever goes on with it, and to nobody who throws it away', async () => {
   const { connection, speech, log } = await open()
   connection.answer('speech:start', () => {
-    throw new Error('Dictation is off.')
+    throw new Error('Speech dictation is off.')
   })
   const text = speech.begin()
-  await expect(text.sound(new Int16Array(1))).rejects.toThrow('Dictation is off.')
+  await expect(text.sound(new Int16Array(1))).rejects.toThrow('Speech dictation is off.')
   text.cancel()
   await Promise.resolve()
   expect(log).not.toHaveBeenCalled()

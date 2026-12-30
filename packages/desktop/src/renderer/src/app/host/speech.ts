@@ -5,14 +5,14 @@ import type * as P from '../../../../shared/host/protocol'
 import { forAction, type HostReach } from './history'
 
 /**
- * Dictation on this PC's host, over the window's own connection: how it
+ * Speech dictation on this PC's host, over the window's own connection: how it
  * stands, turning it on and off, and one text at a time written down from
  * sound. No sound and no word of it goes in the log.
  */
 export interface HostSpeech extends TalkingTo {
-  /** Turns a part of it on: Dictation itself, unless another is named. */
+  /** Turns a part of it on: Basic dictation, unless another is named. */
   turnOn(part?: P.SpeechPartName): Promise<void>
-  /** Turns a part off, and with `remove` deletes what was downloaded for it. Without Dictation there is no other part. */
+  /** Turns a part off, and with `remove` deletes what was downloaded for it. Without Basic dictation there is no other part. */
   turnOff(part: P.SpeechPartName, remove: boolean): Promise<void>
 }
 

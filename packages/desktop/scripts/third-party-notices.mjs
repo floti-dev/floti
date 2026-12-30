@@ -480,7 +480,7 @@ const vendoredText = (file) => [{ text: normalizeText(readFileSync(join(VENDORED
 /**
  * What floti holds or brings that is no crate: the ordinary English words of
  * `crates/speech-text`, with SCOWL's copyright file, and the speech model it
- * downloads when Dictation is turned on, with the credit its licence asks
+ * downloads when Speech dictation is turned on, with the credit its licence asks
  * for, and the libraries in the speech engine it downloads then too. The few
  * crates in that program are listed in its own release.
  */
@@ -501,7 +501,7 @@ export function flotiNotices({ metadata = cargoMetadata(), vendoredDir = VENDORE
     title: FLOTI_TITLE,
     intro: [
       "floti, Floti's host program, is built from the Rust crates and the word list below,",
-      'and downloads the speech model and the speech engine below when Dictation is',
+      'and downloads the speech model and the speech engine below when Speech dictation is',
       'turned on.',
       'Each license text appears once, after the list of what it covers.'
     ].join('\n'),
@@ -789,7 +789,7 @@ export async function vendorSherpa(version, { get = fetchText } = {}) {
   const intro = [
     `The libraries of sherpa-onnx ${version}`,
     '',
-    'floti-speech-engine, which Floti downloads when Dictation is turned on, links',
+    'floti-speech-engine, which Floti downloads when Speech dictation is turned on, links',
     'the static libraries sherpa-onnx publishes. They hold ONNX Runtime and the',
     `libraries below, unchanged, at the versions sherpa-onnx's tag ${tag} names. Each`,
     "library's source code is at the address given with its license.",

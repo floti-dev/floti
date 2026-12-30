@@ -289,7 +289,7 @@ export const updates: Updates = {
   install: () => Promise.resolve({ ok: false, message: 'No host in this test.' })
 }
 
-/** A host with no Dictation, unless a test says otherwise. */
+/** A host with no Speech dictation, unless a test says otherwise. */
 export const hostSpeech: HostSpeech = {
   state: new Cell(null),
   turnOn: () => Promise.reject(new Error('No host in this test.')),

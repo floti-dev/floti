@@ -490,7 +490,7 @@ the same look.
 - **Microphone** (`TalkMic`, `TalkWave`): an icon button. While Floti listens it
   has the main fill, as Send has none then, and the wave stands before it: a cross that throws
   away what was said, the bars, as loud as the voice, and the time. After that the
-  bars rest and it says Writing until the words are there. While Dictation
+  bars rest and it says Writing until the words are there. While Speech dictation
   downloads, a ring round the microphone shows how far it is. What it has to say, the
   offer to download with its size or what went wrong, is a `popup` 300 wide at the
   microphone. Trouble leaves the keyboard where it was and goes with the next
@@ -1946,7 +1946,7 @@ control is written; a component gets them through `makeStyles`.
   row, from the cross that throws away what was said to the time, and a draft
   stands in a row of its own over it. After that the bars rest and the microphone
   turns until the words come in at the cursor, with the keyboard as it was. Where
-  Dictation is off, a press opens a sheet with its size and the computer it
+  Speech dictation is off, a press opens a sheet with its size and the computer it
   runs on, and while it downloads a ring round the microphone shows how far it
   is. What went wrong is a line in danger over the box.
 - **Pictures that go with a message** come from a glyph beside `/`, there

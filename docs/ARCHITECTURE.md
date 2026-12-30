@@ -591,7 +591,7 @@ while the host's `sharePages` setting is on. The rules are in
 - `shares:state` has them in `artifacts`, apart from the servers in `shares`, so
   a client that does not know them reads the rest as it did.
 
-## Dictation
+## Speech dictation
 
 `crates/host/src/speech` turns what is said to a client into text on the host's
 own computer, over `speech:*` (`server/features/speech.rs`).
@@ -604,7 +604,7 @@ own computer, over `speech:*` (`server/features/speech.rs`).
   `<name>.<hash>.part`, goes on where it broke off, and is renamed into place
   once its SHA-256 is right; `pieces.json` lists what is in place. It asks for
   the room on the disk first. When an engine ends before it has loaded the
-  model, the files are hashed, once until Dictation is turned off and on
+  model, the files are hashed, once until Speech dictation is turned off and on
   again, and a damaged one is downloaded again. Turned off, it stops, and what
   came stays unless `speech:turnOff` says to remove it.
 - The engine is a program of its own, so its memory (up to 1.6 GB) goes with it
@@ -1343,7 +1343,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   `panelKeys:heard`. A key an agent sends is never one of them. The list of keys is drawn in the window
   and, over a web page, in the menu layer, which hands the keyboard back for it
   as it does for the suggestions. The key to talk is recorded the same way, may
-  be a modifier alone, and is never one of these ("Dictation").
+  be a modifier alone, and is never one of these ("Speech dictation").
 - The console is closed until it is asked for: nothing is drawn under the page,
   no row and no count. The More menu's Console item and Ctrl+Shift+J
   (Cmd+Option+J on macOS) open and close it, as the `console` command in

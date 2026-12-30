@@ -13,7 +13,7 @@ export interface TalkHeard {
 
 /** What is said at the microphone. */
 export type TalkSays =
-  /** Dictation is off: how large it is, or null where it is on the disk already. */
+  /** Speech dictation is off: how large it is, or null where it is on the disk already. */
   | { readonly what: 'offer'; readonly bytes: number | null }
   /** Why nothing was written, and whether it can be tried again there. */
   | { readonly what: 'trouble'; readonly text: string; readonly canRetry: boolean }
@@ -32,7 +32,7 @@ export interface HeardFrom {
   onGone: () => void
 }
 
-/** Dictation on the host that writes down what is said. */
+/** Speech dictation on the host that writes down what is said. */
 export interface TalkingTo {
   /** How it stands, or null while that is not known. */
   readonly state: Store<SpeechState | null>
@@ -249,7 +249,7 @@ export class Talking<P extends TalkPlace = TalkPlace> {
     void this.#write(run).catch((error: unknown) => this.#fail(run, error))
   }
 
-  /** Turns Dictation on, or tries again what failed. */
+  /** Turns Speech dictation on, or tries again what failed. */
   turnOn(): void {
     const { place } = this.now.get()
     this.#set(REST)

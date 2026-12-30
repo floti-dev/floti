@@ -22,7 +22,7 @@ export type SettingsSectionId =
   | 'appearance'
   | 'terminal'
   | 'sessions'
-  /** Dictation, where this computer runs it. */
+  /** Speech dictation, where this computer runs it. */
   | 'speech'
   | 'browser'
   | 'files'
@@ -69,7 +69,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: 'appearance', label: 'Appearance', group: 'desktop' },
   { id: 'terminal', label: 'Terminal', group: 'desktop' },
   { id: 'sessions', label: 'Sessions', group: 'desktop' },
-  { id: 'speech', label: 'Dictation', group: 'desktop' },
+  { id: 'speech', label: 'Speech dictation', group: 'desktop' },
   {
     id: 'browser',
     label: 'Browser',
@@ -118,7 +118,7 @@ export interface SettingsSectionsProps {
   plugins?: readonly SettingsPluginLink[] | undefined
   /** Whether the picked host has Pi, whose page is then listed under Programs. */
   pi?: boolean | undefined
-  /** Whether this computer runs Dictation, whose page is then listed. */
+  /** Whether this computer runs Speech dictation, whose page is then listed. */
   speech?: boolean | undefined
   /** The host the Floti host group shows; This PC when not given. */
   host?: SettingsHostPick | undefined
