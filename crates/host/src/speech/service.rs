@@ -59,7 +59,7 @@ pub trait Uses: Send + Sync + 'static {
     /// What the part is called, at the start of a sentence.
     const PART: &'static str;
 
-    /// Ends the engine, telling whoever waits `why`.
+    /// Ends the engine, telling whoever waits for it, or asks next, `why`.
     fn end(&self, why: &'static str);
 
     /// Answers once every engine that was ended has exited.
