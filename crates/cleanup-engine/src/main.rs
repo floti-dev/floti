@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use gemma::Gemma;
 
-/// What else would be asked of `libgcc_s`, which a computer may lack.
+// What else would be asked of `libgcc_s`, which a computer may lack.
 #[cfg(target_os = "linux")]
 #[link(name = "gcc_eh", kind = "static", modifiers = "+whole-archive")]
 unsafe extern "C" {}

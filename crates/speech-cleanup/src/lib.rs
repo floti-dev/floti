@@ -89,41 +89,10 @@ pub fn is_for_cleanup(text: &str) -> bool {
     said.len() >= FEWEST_WORDS && english * 3 > all * 2
 }
 
-/// What is heard for a word and is a word itself ("tracker" for "Trackr"). Which
-/// one was meant the model can tell from the sentence, once it is told what the
-/// user's word is.
-fn left_to_model(own: &OwnWord) -> impl Iterator<Item = &str> {
-    let heard = own.heard.iter().filter(|_| own.what.is_some());
-    heard
-        .map(|heard| heard.trim())
-        .filter(|heard| !heard.contains(char::is_whitespace) && words::is_ordinary(heard))
-}
-
-/// The own words to write into a text before it is cleaned up: without what is
-/// left to the model. A text that is not cleaned up after all is to be given
-/// them all.
-pub fn sure_words(own: &[OwnWord]) -> Vec<OwnWord> {
-    let sure = |own: &OwnWord| {
-        let left: Vec<&str> = left_to_model(own).collect();
-        let heard = own.heard.iter();
-        OwnWord {
-            word: own.word.clone(),
-            heard: heard
-                .filter(|heard| !left.contains(&heard.trim()))
-                .cloned()
-                .collect(),
-            what: own.what.clone(),
-        }
-    };
-    own.iter().map(sure).collect()
-}
-
 /// Cleans up texts of a user with these own words.
 pub struct Cleanup {
     rewriting: String,
     corrections: String,
-    /// What may be heard, and the own word it then is.
-    heard: Vec<(String, String)>,
 }
 
 impl Cleanup {
@@ -131,13 +100,6 @@ impl Cleanup {
         Self {
             rewriting: prompts::rewriting(own),
             corrections: prompts::corrections(),
-            heard: own
-                .iter()
-                .flat_map(|own| {
-                    let word = words::word_of(&own.word);
-                    left_to_model(own).map(move |heard| (words::word_of(heard), word.clone()))
-                })
-                .collect(),
         }
     }
 
@@ -157,7 +119,7 @@ impl Cleanup {
             most: most_tokens(&settled),
         };
         let written = guards::plain(&model.go_on(prompt).await.unwrap_or_default());
-        let fault = guards::fault(&settled, &written, &self.heard)
+        let fault = guards::fault(&settled, &written)
             .or_else(|| {
                 corrections::brought_back(said, &settled, &written)
                     .then_some("brought back what was taken back")

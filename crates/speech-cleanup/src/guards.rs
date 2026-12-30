@@ -79,8 +79,7 @@ fn without_marker(line: &str) -> &str {
 }
 
 /// What makes the written text something else than what was said, if anything.
-/// A word that was `heard` may have become the own word beside it.
-pub fn fault(said: &str, written: &str, heard: &[(String, String)]) -> Option<&'static str> {
+pub fn fault(said: &str, written: &str) -> Option<&'static str> {
     let written: Vec<&str> = written.lines().map(without_marker).collect();
     let written = written.join("\n");
     let before: Vec<String> = said.split_whitespace().map(word_of).collect();
@@ -97,24 +96,7 @@ pub fn fault(said: &str, written: &str, heard: &[(String, String)]) -> Option<&'
     if before.len() > 3 && after.len() * 10 < before.len() * least {
         return Some("much shorter");
     }
-    let heard: Vec<&(String, String)> = heard
-        .iter()
-        .filter(|(heard, _)| before.contains(heard))
-        .collect();
-    let is_own = |word: &str| heard.iter().any(|(_, own)| own == word);
-    let count = |word: &str, list: &[String]| list.iter().filter(|each| *each == word).count();
-    for (is_heard, own) in &heard {
-        if count(own, &after) > count(own, &before) + count(is_heard, &before) {
-            return Some("a name added");
-        }
-    }
-    if after
-        .iter()
-        .filter(|word| is_own(word) || is_known(word, &before))
-        .count()
-        * 10
-        < after.len() * 6
-    {
+    if after.iter().filter(|word| is_known(word, &before)).count() * 10 < after.len() * 6 {
         return Some("other words");
     }
 
@@ -142,20 +124,11 @@ pub fn fault(said: &str, written: &str, heard: &[(String, String)]) -> Option<&'
         return Some("a negation lost");
     }
 
-    let is_new = |name: &str| {
-        let word = word_of(name);
-        !before.contains(&word) && !is_own(&word) && !is_like(name, &before)
-    };
+    let is_new = |name: &str| !before.contains(&word_of(name)) && !is_like(name, &before);
     if names(&written).iter().any(|(name, _)| is_new(name)) {
         return Some("a name added");
     }
-    let became = |name: &str| {
-        let word = word_of(name);
-        let mut became = heard.iter().filter(|(heard, _)| *heard == word);
-        became.any(|(_, own)| after.contains(own))
-    };
-    let is_gone =
-        |name: &str, at| !taken_back.contains(&at) && !is_like(name, &after) && !became(name);
+    let is_gone = |name: &str, at| !taken_back.contains(&at) && !is_like(name, &after);
     if names(said).iter().any(|(name, at)| is_gone(name, *at)) {
         return Some("a name lost");
     }

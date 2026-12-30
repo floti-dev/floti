@@ -496,7 +496,7 @@ const vendoredText = (file) => [{ text: normalizeText(readFileSync(join(VENDORED
 /**
  * What floti holds or brings that is no crate: the ordinary English words of
  * `crates/speech-text`, with SCOWL's copyright file, and the models it
- * downloads when Dictation and Improved dictation are turned on, with the credit
+ * downloads when Basic dictation and Improved dictation are turned on, with the credit
  * their licences ask for, and the libraries in the engines it downloads then
  * too. The few crates in those programs are listed in their own releases.
  */
@@ -520,8 +520,8 @@ export function flotiNotices({ metadata = cargoMetadata(), vendoredDir = VENDORE
     title: FLOTI_TITLE,
     intro: [
       "floti, Floti's host program, is built from the Rust crates and the word list below,",
-      'and downloads the models and the engines below when Dictation and Improved',
-      'dictation are turned on.',
+      'and downloads the models and the engines below when Basic dictation and',
+      'Improved dictation are turned on.',
       'Each license text appears once, after the list of what it covers.'
     ].join('\n'),
     resolved: [...resolved, ...bundledForSpeech()]

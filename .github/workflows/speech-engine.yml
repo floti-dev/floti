@@ -233,8 +233,8 @@ jobs:
           # changes a workflow, unless a branch or tag is there already.
           {
             gh release create "$tag" --draft --latest=false --target "$GITHUB_SHA" \
-              --title "Speech engine $version" \
-              --notes "The program Floti downloads when voice typing is turned on. It writes down what you say, on your own computer. Nothing to install by hand." \
+              --title "Speech dictation engine $version" \
+              --notes "The program Floti downloads when Speech dictation is turned on. It writes down what you say, on your own computer. Nothing to install by hand." \
               -- * &&
             gh release edit "$tag" --draft=false --latest=false
           } || {
