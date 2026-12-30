@@ -151,7 +151,7 @@ export function Row({
   children
 }: {
   label: string
-  hint?: string | undefined
+  hint?: ReactNode | undefined
   children: ReactNode
 }): JSX.Element {
   return (

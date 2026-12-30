@@ -15879,6 +15879,10 @@
         {
           "const": "pcm16",
           "type": "string"
+        },
+        {
+          "const": "imaAdpcm",
+          "type": "string"
         }
       ]
     },

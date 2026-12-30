@@ -490,12 +490,23 @@ the same look.
 - **Microphone** (`TalkMic`, `TalkWave`): an icon button. While Floti listens it
   has the main fill, as Send has none then, and the wave stands before it: a cross that throws
   away what was said, the bars, as loud as the voice, and the time. After that the
-  bars rest and it says Writing until the words are there. While speech to text
+  bars rest and it says Writing until the words are there. While Speech dictation
   downloads, a ring round the microphone shows how far it is. What it has to say, the
   offer to download with its size or what went wrong, is a `popup` 300 wide at the
   microphone. Trouble leaves the keyboard where it was and goes with the next
   key. Words that went nowhere stay with Copy and a cross, and are a toast with
   Copy once the popup closes. Where the computer cannot listen there is no microphone.
+- **Use original** (`UseOther`): a quiet button over the message box, at its left, or
+  in a terminal's header before the microphone, once Improved dictation changed what
+  was said. It puts the text back as it was said and then reads Use improved. In the
+  message box what differs has a dotted line under it in `fg-muted` (`Underlined`),
+  in either text. Both go as the text is edited or sent. A text that was not
+  changed has neither.
+- **Turning on what has a download** (`TurnOnDialog`, `TurnOffDialog`): the size is in
+  the line under the switch, and how far the download is while it runs. Turning it on
+  asks first, with the size, Download and Cancel, unless it is here already. Turning it
+  off asks whether to remove what is here, with the space that frees: Remove or Keep.
+  Closing the dialog changes nothing.
 - **Stepper**: − and + buttons either side of
   a tabular mono readout. For a small bounded integer someone nudges while
   watching the result - a terminal's point size, not a scrollback of 25,000.
@@ -1929,6 +1940,17 @@ control is written; a component gets them through `makeStyles`.
   session takes over the box, in the order its host gives, each name in mono with
   one line of description. A command that opens a screen shows the terminal once it
   is sent.
+- **The message box's microphone** stands before Send, 40 and corner 10, where the
+  computer can listen. It is held, or pressed once to start and once to stop, and
+  has the main fill while it listens, as Send has none then. The wave takes the
+  row, from the cross that throws away what was said to the time, and a draft
+  stands in a row of its own over it. After that the bars rest and the microphone
+  turns until the words come in at the cursor, with the keyboard as it was. Where
+  Speech dictation is off, a press opens a sheet with its size and the computer it
+  runs on, and while it downloads a ring round the microphone shows how far it
+  is. What went wrong is a line in danger over the box. An improved text has a
+  small Use original over the box, Use improved once pressed, and dots under the
+  words that differ, until the box is edited or sent.
 - **Pictures that go with a message** come from a glyph beside `/`, there
   only where the session takes them, whose sheet has Photos, Paste while the
   clipboard has a picture, and Camera. They stand over the box as 72 tiles, each

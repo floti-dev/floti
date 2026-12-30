@@ -44,3 +44,12 @@ it('leaves the keyboard where the user went, then and once they are back', async
   expect(new Returns(outbox).caret(outbox, true)).toBeNull()
   expect(new Returns(outboxOf(host, 8)).caret(outbox, true)).toBeNull()
 })
+
+it('leaves the cursor after words that were said, also when they came out of sight', () => {
+  const { outbox } = open()
+  const returns = new Returns(outbox)
+  outbox.write('Load')
+  outbox.say('them.')
+  expect(returns.caret(outbox, false)).toBe(10)
+  expect(returns.caret(outbox, true)).toBeNull()
+})

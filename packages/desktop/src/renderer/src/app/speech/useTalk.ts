@@ -3,11 +3,11 @@ import type { Store } from '@floti/core/chat'
 import type { TalkActs, TalkView } from '@floti/ui'
 import { given, talking, type Given } from '.'
 import { hostSpeech } from '../bridge'
-import type { TalkPlace } from './talking'
+import type { WindowPlace } from './windowTalking'
 
 const useStore = <T>(store: Store<T>): T => useSyncExternalStore(store.subscribe, store.get)
 
-/** Keeps what `App` gives the talking as it is now, and says whether this computer runs speech to text. */
+/** Keeps what `App` gives the talking as it is now, and says whether this computer runs Speech dictation. */
 export function useSpeechSetup(now: Given): boolean {
   const state = useStore(hostSpeech.state)
   useLayoutEffect(() => {
@@ -21,7 +21,7 @@ export function useSpeechSetup(now: Given): boolean {
  * written to. Undefined where this computer cannot listen, or the place takes
  * no words.
  */
-export function useTalk(key: string, place: TalkPlace, can: boolean): TalkView | undefined {
+export function useTalk(key: string, place: WindowPlace, can: boolean): TalkView | undefined {
   const state = useStore(hostSpeech.state)
   const now = useStore(talking.now)
   const standing = state?.speech.standing.kind ?? 'unavailable'
@@ -36,7 +36,7 @@ export function useTalk(key: string, place: TalkPlace, can: boolean): TalkView |
     return talking.add(key, {
       element: () => latest.current.element(),
       mark: () => latest.current.mark(),
-      say: (words, mark) => latest.current.say(words, mark),
+      say: (words, mark, original) => latest.current.say(words, mark, original),
       focus: () => latest.current.focus()
     })
   }, [key, isOffered])

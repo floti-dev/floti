@@ -146,7 +146,7 @@ traffic on and cannot read it. While a phone of yours has notifications on,
 the host sends each one to Floti's push relay, or to the one you set, which
 hands it to that phone's push service, Google's or Apple's. Both the relay
 and the push service see that a message was sent and when, and only the
-phone can read it. Voice typing, which is off until you turn it on,
+phone can read it. Speech dictation, which is off until you turn it on,
 downloads its speech model from Hugging Face and its engine from GitHub
 once, and then writes down what you say on that computer.**
 

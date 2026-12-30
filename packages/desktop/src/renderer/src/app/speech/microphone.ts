@@ -1,20 +1,9 @@
+import type { HeardFrom, Microphone } from '@floti/core/speech'
 import { hostOs } from '@floti/ui'
 import pieces from './pieces.worklet.js?url&no-inline'
 
 /** Why the microphone cannot be used, as a sentence for the user. */
 export class NoMicrophone extends Error {}
-
-export interface Microphone {
-  /** Closes it, once the last of the sound was handed on. */
-  close(): Promise<void>
-}
-
-export interface HeardFrom {
-  /** The next of the sound: 16 kHz, one channel, 16-bit samples, about a tenth of a second. */
-  onPiece: (sound: Int16Array) => void
-  /** It was unplugged. */
-  onGone: () => void
-}
 
 /** How long the last of the sound is waited for, from a sound system that may have stopped. */
 const LAST_WITHIN_MS = 500

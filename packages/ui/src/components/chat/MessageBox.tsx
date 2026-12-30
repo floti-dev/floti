@@ -6,10 +6,12 @@ import { AheadIcon, DocIcon, PictureIcon, SlashIcon, StopIcon } from '../icons'
 import { rowFill } from '../ListRow'
 import { TalkMic, TalkWave } from '../speech/Talk'
 import type { TalkView } from '../speech/types'
+import { UseOther } from '../speech/UseOther'
 import { useChatWorld } from './context'
 import { Attached } from './Pictures'
+import { Underlined } from './Underlined'
 
-export interface MessageBoxProps extends Pick<OutboxView, 'draft' | 'pictures' | 'trouble' | 'back'> {
+export interface MessageBoxProps extends Pick<OutboxView, 'draft' | 'pictures' | 'trouble' | 'back' | 'improved'> {
   /** The session it writes to, by its name. */
   to: string
   commands: readonly Command[]
@@ -23,7 +25,7 @@ export interface MessageBoxProps extends Pick<OutboxView, 'draft' | 'pictures' |
 }
 
 /** Where the user writes to the session. */
-export function MessageBox({ to, draft, pictures, trouble, back, commands, takesPictures, live, stop, main, talk, boxRef: box }: MessageBoxProps): JSX.Element {
+export function MessageBox({ to, draft, pictures, trouble, back, improved, commands, takesPictures, live, stop, main, talk, boxRef: box }: MessageBoxProps): JSX.Element {
   const { actions } = useChatWorld()
   const listId = useId()
   const chooser = useRef<HTMLInputElement>(null)
@@ -92,6 +94,7 @@ export function MessageBox({ to, draft, pictures, trouble, back, commands, takes
           ))}
         </div>
       )}
+      {improved !== null && <UseOther shows={improved.shows} onSwap={actions.onSwap} className="self-start" />}
       <div className="field flex items-end rounded-sheet p-2" onMouseDown={(event) => event.target === event.currentTarget && (event.preventDefault(), focus())}>
         <IconButton
           label="Commands and skills"
@@ -129,25 +132,28 @@ export function MessageBox({ to, draft, pictures, trouble, back, commands, takes
             <DocIcon width={20} height={20} />
           </IconButton>
         )}
-        <textarea
-          ref={box}
-          rows={1}
-          value={draft}
-          placeholder={`Message ${to}`}
-          aria-label={`Message ${to}`}
-          aria-autocomplete="list"
-          aria-controls={found.length > 0 ? listId : undefined}
-          aria-activedescendant={found.length > 0 ? `${listId}-${String(at)}` : undefined}
-          onChange={({ target }) => actions.onWrite(target.value)}
-          onKeyDown={onKeyDown}
-          onPaste={(event) => {
-            const files = [...event.clipboardData.files]
-            if (!takesPictures || files.length === 0) return
-            event.preventDefault()
-            actions.onAddPictures(files)
-          }}
-          className="field-bare field-sizing-content max-h-[180px] min-h-8 flex-1 resize-none px-2 py-[5px] text-chat outline-none select-text"
-        />
+        <div className="relative flex min-w-0 flex-1">
+          <textarea
+            ref={box}
+            rows={1}
+            value={draft}
+            placeholder={`Message ${to}`}
+            aria-label={`Message ${to}`}
+            aria-autocomplete="list"
+            aria-controls={found.length > 0 ? listId : undefined}
+            aria-activedescendant={found.length > 0 ? `${listId}-${String(at)}` : undefined}
+            onChange={({ target }) => actions.onWrite(target.value)}
+            onKeyDown={onKeyDown}
+            onPaste={(event) => {
+              const files = [...event.clipboardData.files]
+              if (!takesPictures || files.length === 0) return
+              event.preventDefault()
+              actions.onAddPictures(files)
+            }}
+            className="field-bare field-sizing-content max-h-[180px] min-h-8 flex-1 resize-none px-2 py-[5px] text-chat outline-none select-text"
+          />
+          {improved !== null && <Underlined boxRef={box} text={draft} marks={improved.marks} />}
+        </div>
         {talk !== undefined && <TalkWave talk={talk} size="md" />}
         {stop !== null && (
           // Beside Send, whose place never changes.

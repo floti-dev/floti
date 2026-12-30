@@ -634,7 +634,7 @@ export const SETTING_VALIDATORS: SettingValidators = {
   sharePages: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
   speech: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
   speechCleanup: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
-  speechWords: (value) => (isSpeechWords(value) ? null : 'expected a list of words, each with how it is heard and what it is'),
+  speechWords: (value) => (isSpeechWords(value) ? null : 'expected a list of words, each with what it sounds like and its meaning'),
   reachSshPort: boundedInteger(REACH_SSH_PORT),
   // What was typed is not repeated: an address may hold a password.
   reachRelay: (value) => (typeof value === 'string' && isRelay(value) ? null : 'expected a relay’s https:// address or nothing'),

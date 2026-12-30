@@ -168,6 +168,24 @@ it('sends with Enter and breaks a line with Shift+Enter, and sends nothing while
   expect(calls.onSend).toHaveBeenCalledTimes(1)
 })
 
+it('underlines what was improved in what was said, and swaps the two', async () => {
+  const outbox = { ...EMPTY, draft: 'Load them. Then stop.', improved: { shows: 'improved' as const, marks: [{ start: 0, end: 4 }, { start: 11, end: 15 }] } }
+  const { calls, props, rerender } = show({ outbox })
+  const changed = (): (string | null)[] => [...document.querySelectorAll('[data-changed]')].map((each) => each.textContent)
+  expect(changed()).toEqual(['Load', 'Then'])
+  box().focus()
+  await press('Use original')
+  expect(calls.onSwap).toHaveBeenCalledOnce()
+  expect(document.activeElement).toBe(box())
+  rerender(<Written {...props} outbox={{ ...outbox, improved: { ...outbox.improved, shows: 'original' } }} />)
+  screen.getByRole('button', { name: 'Use improved' })
+  const same = box()
+  rerender(<Written {...props} outbox={EMPTY} />)
+  expect(changed()).toEqual([])
+  expect(screen.queryByRole('button', { name: /^Use / })).toBeNull()
+  expect(box()).toBe(same)
+})
+
 it('offers the commands that match, chosen with the keys, and leaves them with Escape', async () => {
   // As Chromium has it.
   vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => Promise.resolve() as unknown as void)
@@ -225,14 +243,14 @@ it('puts the cursor after a cancelled message that came back, unless the user we
   const items = [outgoing('m1', 'Then the export')]
   const props = chatProps({ outbox: { ...EMPTY, draft: 'and this', items } })
   const { rerender } = render(<Chat {...props} />)
-  const came = { ...props, outbox: { ...EMPTY, draft: 'Then the export\n\nand this', back: { caret: 15 } } }
+  const came = { ...props, outbox: { ...EMPTY, draft: 'Then the export\n\nand this', back: { caret: 15, spoken: false } } }
   await press('Cancel')
   expect(document.activeElement).toBe(box())
   rerender(<Chat {...came} />)
   expect([box().selectionStart, box().selectionEnd]).toEqual([15, 15])
   const elsewhere = document.body.appendChild(document.createElement('input'))
   elsewhere.focus()
-  rerender(<Chat {...came} outbox={{ ...came.outbox, back: { caret: 4 } }} />)
+  rerender(<Chat {...came} outbox={{ ...came.outbox, back: { caret: 4, spoken: false } }} />)
   expect(document.activeElement).toBe(elsewhere)
   elsewhere.remove()
 })
