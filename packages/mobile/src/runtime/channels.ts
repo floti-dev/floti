@@ -56,18 +56,20 @@ interface Reading {
  * link carries one thing after another, so what is waited for goes first:
  *
  * 1. What is followed as `first`, which the session list is made of.
- * 2. Once `listed()` says that it has come, what the page on show follows. One
- *    that is no session's may use anything that is no session's.
- * 3. What is read into the terminals.
- * 4. What the other sessions' pages follow, once the chat on show has come.
- * 5. What a session's page on show does not use, once no chat is on its way.
+ * 2. Once `listing()` says that all of that was asked for, the chat on show. The
+ *    host has more work with a chat than with the list, so the list stays ahead.
+ * 3. Once `listed()` says that the list has come, what else the page on show
+ *    follows. One that is no session's may use anything that is no session's.
+ * 4. What is read into the terminals.
+ * 5. What the other sessions' pages follow, once the chat on show has come.
+ * 6. What a session's page on show does not use, once no chat is on its way.
  */
 export class Channels {
   readonly #following = new Set<Following>()
   readonly #reading = new Set<Reading>()
   #link: Link | null = null
-  /** The session list has come on this link. */
-  #listed = false
+  /** Whether the session list was asked for on this link, and has come. */
+  #list: 'no' | 'asked' | 'come' = 'no'
   /** The session whose page is on show, or null where that is none. */
   #shown: number | null = null
   /** Stands for who said so last. */
@@ -79,10 +81,10 @@ export class Channels {
     private readonly loaded: (load: ChatLoad) => void = () => {}
   ) {}
 
-  /** Moves everything to `link`, where it begins once `listed()` is called, or, on null, leaves it to wait for the next. */
+  /** Moves everything to `link`, where it begins as `listing()` and `listed()` are called, or, on null, leaves it to wait for the next. */
   carryOver(link: Link | null): void {
     this.#link = link
-    this.#listed = false
+    this.#list = 'no'
     for (const each of this.#following) {
       each.stop = null
       each.asked = 'no'
@@ -95,10 +97,17 @@ export class Channels {
     }
   }
 
+  /** The session list is asked for: the chat on show goes beside it. */
+  listing(): void {
+    if (!this.#link || this.#list !== 'no') return
+    this.#list = 'asked'
+    this.#advance()
+  }
+
   /** The session list has come: the rest begins. */
   listed(): void {
-    if (!this.#link || this.#listed) return
-    this.#listed = true
+    if (!this.#link || this.#list === 'come') return
+    this.#list = 'come'
     this.#advance()
   }
 
@@ -142,7 +151,7 @@ export class Channels {
   /** Begins what has its turn. */
   #advance(): void {
     const link = this.#link
-    if (!link || !this.#listed) return
+    if (!link || this.#list === 'no') return
     const isBeside = (each: Following) => {
       const session = sessionOf(each)
       return session !== null && session !== this.#shown
@@ -154,6 +163,7 @@ export class Channels {
         if (this.#link === link && this.#following.has(each) && each.asked === 'no' && which(each)) this.#follow(each, link)
       }
     }
+    if (this.#list === 'asked') return begin((each) => each.channel === LARGE && !isBeside(each))
     begin((each) => !isBeside(each) && (this.#shown === null || !LAST.has(each.channel)))
     for (const each of [...this.#reading]) {
       if (this.#link === link && this.#reading.has(each) && !each.asked) this.#read(each, link)
@@ -214,7 +224,7 @@ export class Channels {
 
   #begin(reading: Reading): Stream {
     this.#reading.add(reading)
-    if (this.#link && this.#listed) this.#read(reading, this.#link)
+    if (this.#link && this.#list === 'come') this.#read(reading, this.#link)
     return {
       write: (bytes) => reading.stream?.write(bytes) ?? false,
       close: () => {
