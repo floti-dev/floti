@@ -190,6 +190,10 @@ pub struct HostSettings {
     /// none, which reads as off.
     #[serde(default)]
     pub speech: bool,
+    /// Whether it cleans that up with a language model, which turning it on
+    /// downloads. A host before protocol 4.46 sends none, which reads as off.
+    #[serde(default)]
+    pub speech_cleanup: bool,
     /// Words voice typing writes the user's way. A host before protocol 4.45
     /// sends none.
     #[serde(default)]
@@ -377,6 +381,9 @@ pub struct HostSettingsPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub speech: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub speech_cleanup: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub speech_words: Option<Vec<SpeechWord>>,

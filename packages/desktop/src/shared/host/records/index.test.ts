@@ -41,6 +41,7 @@ const hostSettings = (patch: Partial<P.HostSettings> = {}): P.HostSettings => ({
   reachAnywhere: false,
   sharePages: false,
   speech: false,
+  speechCleanup: false,
   speechWords: [],
   reachSshPort: 22,
   reachRelay: '',

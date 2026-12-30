@@ -231,6 +231,7 @@ fn settings() -> HostSettings {
         notify_from_computer: true,
         share_pages: true,
         speech: true,
+        speech_cleanup: true,
         speech_words: vec![SpeechWord {
             word: "Trackr".into(),
             heard: vec!["tracker".into()],

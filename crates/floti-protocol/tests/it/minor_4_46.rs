@@ -1,0 +1,43 @@
+//! Protocol 4.46 has the host clean up what was said: a setting, and a note
+//! beside how a part of voice typing stands.
+
+use floti_protocol::channels::speech::{SpeechPart, SpeechStanding};
+use floti_protocol::channels::workspace::HostSettingsPatch;
+use floti_protocol::record::{Change, differences, records, records_dir};
+use floti_protocol::version::negotiate;
+use floti_protocol::{PROTOCOL_VERSION, ProtocolVersion};
+use serde_json::json;
+
+const V4_45: ProtocolVersion = ProtocolVersion::new(4, 45);
+const V4_46: ProtocolVersion = ProtocolVersion::new(4, 46);
+
+#[test]
+fn protocol_4_46_changes_the_settings_and_how_a_part_stands() {
+    assert!(PROTOCOL_VERSION >= V4_46);
+    assert_eq!(negotiate(V4_46, V4_45), Ok(V4_45));
+    let records = records(&records_dir()).unwrap();
+    let at = records
+        .iter()
+        .position(|(version, _)| *version == V4_46)
+        .expect("4.46 has a record");
+    let differences = differences(&records[at - 1].1, &records[at].1).unwrap();
+    assert!(differences.iter().all(|each| each.change != Change::Added));
+    let mut names: Vec<_> = differences.iter().map(|each| each.name.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["HostSettings", "HostSettingsPatch", "SpeechPart"]);
+}
+
+#[test]
+fn a_note_is_there_only_where_there_is_something_to_say() {
+    let older = json!({ "standing": { "kind": "unavailable" }, "bytes": 0, "here": 0 });
+    let mut part: SpeechPart = serde_json::from_value(older.clone()).unwrap();
+    assert_eq!(part.standing, SpeechStanding::Unavailable);
+    assert_eq!(part.note, None);
+    assert_eq!(serde_json::to_value(&part).unwrap(), older);
+    part.note = Some("The processor is too old.".into());
+    let told = serde_json::to_value(&part).unwrap();
+    assert_eq!(told["note"], "The processor is too old.");
+    let patch: HostSettingsPatch =
+        serde_json::from_value(json!({ "speechCleanup": true })).unwrap();
+    assert_eq!(patch.speech_cleanup, Some(true));
+}
