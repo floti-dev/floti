@@ -201,6 +201,7 @@ describe('settings over IPC', () => {
       reachAnywhere: true,
       sharePages: true,
       speech: true,
+      speechCleanup: true,
       speechWords: [{ word: 'Trackr', heard: ['tracker'], what: null }],
       reachSshPort: 2222,
       reachRelay: 'https://relay.example',

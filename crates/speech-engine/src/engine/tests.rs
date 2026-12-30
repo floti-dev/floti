@@ -314,16 +314,3 @@ fn a_panic_a_broken_frame_and_one_out_of_its_order_end_it() {
         assert!(program.ended().is_err());
     }
 }
-
-#[test]
-fn a_model_gets_a_thread_for_each_fast_core_and_eight_at_most() {
-    assert_eq!(threads(6, 6, 12), 6);
-    assert_eq!(threads(16, 16, 32), 8);
-    assert_eq!(threads(8, 4, 8), 4);
-    // Too few fast ones, and too few of any.
-    assert_eq!(threads(10, 2, 12), 4);
-    assert_eq!(threads(2, 2, 4), 2);
-    // A container that may use less than the computer has.
-    assert_eq!(threads(16, 16, 2), 2);
-    assert_eq!(threads(0, 0, 0), 1);
-}

@@ -1,0 +1,14 @@
+Gemma 4 E2B, a language model
+Created by Google DeepMind
+https://ai.google.dev/gemma
+
+Licensed under the Apache License, Version 2.0. You may obtain a copy of the
+License at http://www.apache.org/licenses/LICENSE-2.0
+
+floti holds no part of it. When Improved dictation is turned on, floti downloads
+a modified version: the instruction-tuned model converted to GGUF with its
+weights as 4-bit integers, as published at
+https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF
+
+The model is offered as it is, without warranties or conditions of any kind, as
+section 7 of the license says.

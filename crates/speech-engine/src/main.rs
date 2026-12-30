@@ -6,7 +6,6 @@
 //! takes nothing else along. It opens no connection and writes no file, and
 //! what it prints on its standard error never says what was said.
 
-mod cores;
 mod engine;
 mod parakeet;
 

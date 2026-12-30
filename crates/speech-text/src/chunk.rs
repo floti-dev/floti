@@ -32,9 +32,14 @@ pub fn is_punctuation(char: char) -> bool {
         )
 }
 
+/// The text with every kind of apostrophe as the plain one.
+pub fn plain_apostrophes(text: &str) -> String {
+    text.replace(['\u{2019}', '\u{2018}', '`'], "'")
+}
+
 /// The word alone: lower case, plain apostrophes, no punctuation around it.
 pub fn word_of(text: &str) -> String {
-    text.replace(['\u{2019}', '\u{2018}', '`'], "'")
+    plain_apostrophes(text)
         .trim_matches(is_punctuation)
         .to_lowercase()
 }
@@ -97,12 +102,14 @@ impl Chunk {
 
     /// Whether what follows this starts a sentence.
     pub fn ends_sentence(&self) -> bool {
-        self.is_line_break()
-            || self
-                .text
-                .trim_end_matches(|c| is_quote(c) || c == ')')
-                .ends_with(SENTENCE_END)
+        self.is_line_break() || ends_sentence(&self.text)
     }
+}
+
+/// Whether a sentence ends with this word.
+pub fn ends_sentence(text: &str) -> bool {
+    text.trim_end_matches(|c| is_quote(c) || c == ')')
+        .ends_with(SENTENCE_END)
 }
 
 /// Whether the chunk at `at` starts a sentence.
