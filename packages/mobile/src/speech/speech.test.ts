@@ -11,7 +11,7 @@ function open() {
   const online = (minor = 46) => ({ state: 'online', welcome: { protocol: { major: 4, minor } } })
   const state = new Cell<object>(online())
   const asked: { channel: string; payload: Record<string, unknown> }[] = []
-  const does = { request: (channel: string): Promise<unknown> => Promise.resolve(channel === 'speech:finish' ? { text: 'Load them.' } : { id: 4 }) }
+  const does = { request: (channel: string): Promise<unknown> => Promise.resolve(channel === 'speech:finish' ? { heard: 'Load them.', text: 'Load them.' } : { id: 4 }) }
   const listeners = new Set<ChannelListener<'speech:status'>>()
   const host = {
     state,
@@ -49,7 +49,7 @@ it('sends the sound at a quarter of its size', async () => {
   const { speech, asked } = open()
   const text = speech.begin()
   await text.sound(new Int16Array(1600))
-  await expect(text.finish()).resolves.toBe('Load them.')
+  await expect(text.finish()).resolves.toMatchObject({ text: 'Load them.' })
   expect(asked[0]).toEqual({ channel: 'speech:start', payload: { form: { encoding: 'imaAdpcm', rate: 16_000, channels: 1 } } })
   expect((asked[1]?.payload.sound as Uint8Array).length).toBe(804)
 })

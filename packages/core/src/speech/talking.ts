@@ -13,7 +13,7 @@ export interface TalkHeard {
 
 /** What is said at the microphone. */
 export type TalkSays =
-  /** Speech to text is off: how large it is, or null where it is on the disk already. */
+  /** Dictation is off: how large it is, or null where it is on the disk already. */
   | { readonly what: 'offer'; readonly bytes: number | null }
   /** Why nothing was written, and whether it can be tried again there. */
   | { readonly what: 'trouble'; readonly text: string; readonly canRetry: boolean }
@@ -32,7 +32,7 @@ export interface HeardFrom {
   onGone: () => void
 }
 
-/** Speech to text on the host that writes down what is said. */
+/** Dictation on the host that writes down what is said. */
 export interface TalkingTo {
   /** How it stands, or null while that is not known. */
   readonly state: Store<SpeechState | null>
@@ -46,8 +46,11 @@ export interface TalkingTo {
 export interface TalkPlace {
   /** What it is as the talking begins, which `say` is given back to tell whether it is that still. */
   mark: () => unknown
-  /** Puts the words at the cursor. Answers null, or why they were not. */
-  say: (words: string, mark: unknown) => string | null
+  /**
+   * Puts the words at the cursor. Answers null, or why they were not. Where
+   * they were improved, `original` is the text before that.
+   */
+  say: (words: string, mark: unknown, original: string | null) => string | null
   /** Gives it the keyboard. */
   focus: () => void
 }
@@ -246,7 +249,7 @@ export class Talking<P extends TalkPlace = TalkPlace> {
     void this.#write(run).catch((error: unknown) => this.#fail(run, error))
   }
 
-  /** Turns speech to text on, or tries again what failed. */
+  /** Turns Dictation on, or tries again what failed. */
   turnOn(): void {
     const { place } = this.now.get()
     this.#set(REST)
@@ -284,6 +287,11 @@ export class Talking<P extends TalkPlace = TalkPlace> {
     const { says } = this.now.get()
     this.now.set(next)
     if (says?.what === 'lost') this.#deps.lost(says.words)
+  }
+
+  /** Whether `heard` is the text before it was improved. A host that improves none answers what its model wrote. */
+  #improves(): boolean {
+    return (this.#deps.speech.state.get()?.cleanup ?? null) !== null
   }
 
   #standing(): string {
@@ -357,13 +365,14 @@ export class Talking<P extends TalkPlace = TalkPlace> {
   async #write(run: Run<P>): Promise<void> {
     await (await run.microphone).close()
     await run.sent
-    const words = (await run.text.finish()).trim()
+    const { text, heard } = await run.text.finish()
+    const words = text.trim()
     if (this.#run !== run) return
     this.#run = null
     this.#set(REST)
     this.#tell()
     if (words === '') return this.#say(run.place, { what: 'trouble', text: 'Nothing was heard.', canRetry: false })
-    const why = run.to.say(words, run.mark)
+    const why = run.to.say(words, run.mark, this.#improves() && heard.trim() !== words ? heard.trim() : null)
     if (why !== null) this.#say(run.place, { what: 'lost', text: why, words })
   }
 

@@ -14,7 +14,7 @@ function open(standing: Standing = { kind: 'ready' }) {
     speech: {
       state,
       turnOn: () => Promise.resolve(),
-      begin: () => ({ sound: () => Promise.resolve(), finish: () => Promise.resolve('Load them.'), cancel: () => {} })
+      begin: () => ({ sound: () => Promise.resolve(), finish: () => Promise.resolve({ heard: 'Load them.', text: 'Load them.' }), cancel: () => {} })
     },
     open: () => Promise.resolve({ close: () => Promise.resolve() }),
     lost: vi.fn(),

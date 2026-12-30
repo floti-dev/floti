@@ -97,6 +97,30 @@ describe('words said into the box', () => {
     expect(outbox.view.get().draft).toBe('Load them now')
   })
 
+  it('are swapped for the text as it was said, and back, until the box is changed or sent', () => {
+    const { outbox } = open()
+    outbox.write('Now ')
+    outbox.say('load them.', undefined, 'um load them.')
+    const improved = { draft: 'Now load them.', back: { caret: 14 }, improved: { shows: 'improved', marks: [{ start: 4, end: 8 }] } }
+    expect(outbox.view.get()).toMatchObject(improved)
+    outbox.swap()
+    expect(outbox.view.get()).toMatchObject({ draft: 'Now um load them.', back: { caret: 17 }, improved: { shows: 'original', marks: [{ start: 4, end: 6 }] } })
+    outbox.swap()
+    expect(outbox.view.get()).toMatchObject(improved)
+    // A phone tells of the text it was given.
+    outbox.write('Now load them.')
+    expect(outbox.view.get().improved).not.toBeNull()
+    outbox.write('Now load them. ')
+    outbox.write('Now load them.')
+    outbox.swap()
+    expect(outbox.view.get()).toMatchObject({ draft: 'Now load them.', improved: null })
+    outbox.say('Then stop.', undefined, 'And stop.')
+    outbox.send()
+    expect(outbox.view.get()).toMatchObject({ draft: '', improved: null })
+    outbox.say('Then stop.')
+    expect(outbox.view.get().improved).toBeNull()
+  })
+
   it('are shown as not sent once the session has ended', () => {
     const { outbox, end } = open()
     outbox.write('Load')

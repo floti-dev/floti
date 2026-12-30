@@ -2,6 +2,7 @@ import type { ClientMessage, ConversationBlock } from '../../../../crates/floti-
 import { type Attachment, type ChannelListener, type ChatHost, MOST_PICTURES, RequestFailed, type Store } from './host'
 import type { Row } from './rows'
 import { withWords, type DraftPlace } from './spoken'
+import { saidDrafts, type SaidDraft, type Shows, type Stretch } from '../speech/improved'
 import { Cell } from './store'
 import { isOnline, upload } from './upload'
 
@@ -55,6 +56,8 @@ export interface OutboxView {
   readonly sends: number
   /** A cancelled message came back to the box, or words were said into it, another object each time, until the box is changed. */
   readonly back: CameBack | null
+  /** The words just said were improved: which of the two texts is there and where they differ, until the box is changed or sent. */
+  readonly improved: { readonly shows: Shows; readonly marks: readonly Stretch[] } | null
 }
 
 /** Text that was put in the box, not typed: a cancelled message, or spoken words. */
@@ -114,7 +117,8 @@ export class Outbox implements ChannelListener<'session:messages'> {
     trouble: null,
     items: [],
     sends: 0,
-    back: null
+    back: null,
+    improved: null
   })
   #draft = ''
   #pictures: readonly Attachment[] = []
@@ -128,6 +132,8 @@ export class Outbox implements ChannelListener<'session:messages'> {
   #over: { readonly text: string; readonly under: string } | null = null
   /** The words that were just said into the draft, until the box is next changed. */
   #said: { readonly before: string; readonly place: DraftPlace; readonly words: string; readonly at: number } | null = null
+  /** The draft with each of the two texts of what was just said, for as long as it is one of them. */
+  #improved: { readonly shows: Shows; readonly drafts: Readonly<Record<Shows, SaidDraft>> } | null = null
   /** The last message that waits for pictures, until it is asked for. */
   #uploading: Promise<void> | null = null
   #sends = 0
@@ -240,18 +246,34 @@ export class Outbox implements ChannelListener<'session:messages'> {
 
   /**
    * Puts spoken words in the draft where the cursor is, or at its end. They wait there as typed ones do, and are
-   * shown as a message that was not sent once the session has ended.
+   * shown as a message that was not sent once the session has ended. Where they were improved, `original` is the text
+   * before that, which `swap` puts in their place.
    */
-  say(words: string, at: DraftPlace = { start: this.#draft.length, end: this.#draft.length }): void {
+  say(words: string, at: DraftPlace = { start: this.#draft.length, end: this.#draft.length }, original: string | null = null): void {
     const before = this.#draft
     const { draft, caret } = withWords(before, at, words)
     if (draft === before) return
     this.write(draft)
     this.#said = { before, place: at, words, at: Date.now() }
     this.#back = { caret, spoken: true }
+    const drafts = original === null ? null : saidDrafts(before, at, original, words)
+    this.#improved = drafts && { shows: 'improved', drafts }
     if (this.#hasEnded()) this.#returned = 'Not sent.'
     this.#publish()
     this.#keepReturned()
+  }
+
+  /** Puts the other of the two texts of what was just said in place of the one that is there. */
+  swap(): void {
+    if (this.#improved === null) return
+    const { shows, drafts } = this.#improved
+    const other = shows === 'improved' ? 'original' : 'improved'
+    const { draft, caret } = drafts[other]
+    this.#said = null
+    this.write(draft)
+    this.#improved = { shows: other, drafts }
+    this.#back = { caret, spoken: true }
+    this.#publish()
   }
 
   /**
@@ -676,6 +698,9 @@ export class Outbox implements ChannelListener<'session:messages'> {
   }
 
   #publish(): void {
+    const improved = this.#improved
+    // However the draft was changed.
+    if (improved?.drafts[improved.shows].draft !== this.#draft) this.#improved = null
     this.#claim()
     this.#findLost()
     const listed = this.#listed ?? []
@@ -737,7 +762,8 @@ export class Outbox implements ChannelListener<'session:messages'> {
       trouble: this.#trouble,
       items,
       sends: this.#sends,
-      back: this.#back
+      back: this.#back,
+      improved: this.#improved && { shows: this.#improved.shows, marks: this.#improved.drafts[this.#improved.shows].marks }
     })
   }
 }

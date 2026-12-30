@@ -1,4 +1,4 @@
-import type { RequestChannels, SoundForm } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { RequestChannels, SoundForm, SpeechText } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 
 type Channel = 'speech:start' | 'speech:sound' | 'speech:finish' | 'speech:cancel'
 
@@ -9,8 +9,8 @@ export type AskSpeech = <C extends Channel>(channel: C, payload: RequestChannels
 export interface SpokenText {
   /** The next of its sound: 16 kHz, one channel. Resolves once the host has it and all before it. */
   sound(piece: Int16Array): Promise<void>
-  /** What was said, or empty where nothing was. */
-  finish(): Promise<string>
+  /** What was said, as heard and as it is to be used. Both are empty where nothing was. */
+  finish(): Promise<SpeechText>
   /** Throws it away. */
   cancel(): void
 }
@@ -60,7 +60,7 @@ export function sayTo(on: Promise<AskSpeech>, { encoding, write }: SoundWriter):
     },
     async finish() {
       const [ask, { id }] = await Promise.all([on, started])
-      return (await ask('speech:finish', { id })).text
+      return ask('speech:finish', { id })
     },
     cancel() {
       waiting = []
