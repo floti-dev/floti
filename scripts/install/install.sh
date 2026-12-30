@@ -1,16 +1,12 @@
 # Installs floti in this user's own folder, ~/.local/bin, with no admin rights.
 #
-#   floti_install <version> <file name> <sha256> <release folder URL | ->
+#   floti_install <version> <file name> <sha256> <release folder URL>
 #
-# With a URL it downloads <URL>/<file name>; with `-` it reads the file from
-# standard input, which is how the desktop sends its own build over the same
-# ssh login. Either way the file is written beside floti under a temporary
+# It downloads <URL>/<file name>, written beside floti under a temporary
 # name, checked against <sha256>, and only then moved into place, so a floti
 # that was there keeps working when anything fails. It prints the full path
 # of the installed floti as its one line on standard output; a failure is one
 # line on standard error starting `floti install: `, and status 1.
-#
-# The desktop runs `floti setup` itself afterwards, as a step of its own.
 #
 # The whole script is one function called on its last line, so a script cut
 # off halfway runs nothing.
@@ -22,7 +18,7 @@ floti_install() {
   from=$4
   say() { echo "floti install: $1" >&2; }
   if [ -z "$version" ] || [ -z "$file" ] || [ -z "$sha256" ] || [ -z "$from" ]; then
-    say "usage: floti_install <version> <file name> <sha256> <release folder URL | ->"
+    say "usage: floti_install <version> <file name> <sha256> <release folder URL>"
     return 2
   fi
   if [ -z "$HOME" ]; then
@@ -36,13 +32,7 @@ floti_install() {
   fi
   tmp="$dir/.floti-$version.$$"
   rm -f "$tmp"
-  if [ "$from" = "-" ]; then
-    if ! cat >"$tmp"; then
-      rm -f "$tmp"
-      say "could not write $tmp."
-      return 1
-    fi
-  elif command -v curl >/dev/null 2>&1; then
+  if command -v curl >/dev/null 2>&1; then
     if ! curl -fsSL -o "$tmp" "$from/$file"; then
       rm -f "$tmp"
       say "could not download $from/$file."

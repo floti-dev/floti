@@ -13,8 +13,7 @@
 #
 # Written by Floti's release workflow from scripts/floti.dev/install.sh.template
 # (packages/desktop/scripts/floti-dev.mjs); the install steps inside are
-# scripts/install/install.sh, the same ones the desktop app sends a computer it
-# installs floti on.
+# scripts/install/install.sh.
 
 floti_get() {
 {{install_function}}

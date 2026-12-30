@@ -105,8 +105,7 @@ electron-builder carries it beside the app, at `resources\floti.exe` on
 Windows, `Contents/Resources/floti` on macOS and `resources/floti` on Linux.
 The installed app runs none of it there: that copy is only what is put in
 place as floti installed on its own (see
-[floti in your own folder](#floti-in-your-own-folder)), and the file
-Settings > Computers & phones sends a host of this computer's OS and CPU. The portable exe
+[floti in your own folder](#floti-in-your-own-folder)). The portable exe
 runs the copy inside it. A release build carries the release's own floti
 instead of building it again (see [floti for every host](#floti-for-every-host)),
 with the release's SHA-256 list beside it as `floti-SHA256SUMS`; a local build
@@ -200,66 +199,54 @@ the same commit gives the same bytes.
 
 ### Installing floti on a host's computer
 
-Settings > Computers & phones installs floti on another computer over the transport the
-user gave it, and only after the user says yes to an offer that names the
-computer's OS and CPU, the floti found there, and what will be done where. The app carries `scripts/install/install.sh` and `install.ps1` as
-`resources/install` (top-level `extraResources`). Each is one function, called
-on its last line, and is sent as the line itself: `sh -c '<script>' ...`, or
-`powershell -EncodedCommand` with its comments left out to stay inside cmd's
-line limit. Each writes floti into the user's own folder (`~/.local/bin`, or
-`%LOCALAPPDATA%\Programs\Floti\bin`) under a temporary name, checks its
-SHA-256, and only then moves it into place, so a floti that was there keeps
-working when anything fails. When the computer's OS and CPU are this PC's,
-the app sends its own floti on the script's standard input, with that file's
-SHA-256. Otherwise the computer downloads the release's file for itself from
-`releases/download/v<version>/`, checked against the SHA-256
-`floti-SHA256SUMS` gives; with no list (a local build) or no file for that
-computer, nothing is offered. Then the app runs `<path> setup` there and keeps
-the installed path, which the host's bridge is given with `--floti`.
+Settings > Computers & phones installs floti on another computer over the
+transport the user gave it, and only after the user says yes to an offer that
+names the computer's OS and CPU, the floti found there, and what will be done.
+The install is floti.dev's own, the one anybody runs there by hand
+(`installCommand` in `packages/core/src/hostInstall.ts`): `curl … | sh` on
+macOS and Linux, `irm https://floti.dev/install.ps1 | iex` on Windows. The
+desktop sends no file and no script. The script downloads floti into the
+user's own folder, checks it and runs `floti setup`, and its output shows as
+it comes. It installs the newest stable release, so a desktop on a preview
+follows it with `floti update --preview <its version>`.
 
-An added host whose floti is older than this desktop's gets the same Update
-floti, in Settings > Computers & phones and on its line in the sidebar, whether or not this desktop can still talk to it (`checkUpdate` in
-`packages/desktop/src/main/host/remote-install.ts`). Where the floti there
-has `floti update` (protocol 3.1 and later, `hasFlotiUpdate`), the update is
-that rather than an install, so it stops nothing first, and Update floti
-starts it at once with no question: the row shows it running, its first line
-naming the floti it replaces, the version it installs where the host's own
-check found it (else the newest on its channel), and the sessions it ends
-where it ends some (`flotiUpdateWorkingLine`). Only an install, which ends
-the sessions there, says first what it does, Update from this desktop's
-floti after an up-to-date outcome included.
+On Windows the command goes as `powershell -EncodedCommand`, which `cmd`,
+Windows PowerShell and PowerShell 7 all pass on unchanged, whichever the
+login's shell is. Where the login's PATH has no `floti` yet, the app finds it
+where the scripts put it and keeps its full path, which the host's bridge is
+given with `--floti`.
 
-- A connected host that keeps floti up to date (`update:state` names no
-  reason it does not) and whose own check found a newer floti on its
-  channel is asked over its connection with `update:install`, and the offer
-  names that version. It runs `floti update --from-desktop`, which on a
-  computer that also has the desktop app closes that app (keeping its
-  sessions), replaces it, relaunches the host once and opens the app again.
-  The row shows each step from `update:state`. `installFailed` is a
-  failure. The update went well only once the host's link connects again on
-  a newer floti; a host that comes back on the same one, or an update that
-  ends its run while the connection outlives a grace, is said as not seen
-  to replace floti.
-- Any other host whose floti has it runs `floti update --floti-only` over
-  the same login, its output shown as it comes. It leaves the desktop app
-  there to that computer's own host, and never waits for it. Its status 4
-  says floti was up to date on its channel: no failure, and the row offers
-  an install from this desktop's floti instead.
-- A floti without it, or a connected host that runs a floti it does not keep
-  up to date or whose channel has nothing newer, is updated by the install
-  above.
+A desktop build that was never released (dev, a local build: one with no
+`floti-SHA256SUMS` beside it) offers nothing on another computer, only a line
+saying to install floti there by hand.
 
-No wait on a `floti update` is unbounded: the row's Stop waiting, or ten
-minutes (`UPDATE_PATIENCE_MS`), ends it, saying the update may still be
-running there.
+An added host whose floti is older than this desktop's gets **Update host**,
+in Settings > Computers & phones and on its line in the sidebar, whether or
+not this desktop can still talk to it (`checkUpdate` in
+`packages/desktop/src/main/host/remote-install.ts`). Where the floti there has
+`floti update` (protocol 3.1 and later, `hasFlotiUpdate`), Update host runs it
+at once with no question, and stops nothing first:
 
-`floti update` relaunches the host through its session keeper. For an update
-to this desktop's own version, the check first asks the host what a restart
-would mean (`restartAsk` through a bridge of its own, as Restart host to
-update asks this PC's), and the update's first line says how many sessions
-end when the keeper does not speak the link this desktop's floti takes back.
-For any other version, whose keeper link the desktop cannot know, it says
-nothing of them.
+- A connected host is told to look for a new version first (`update:check`),
+  so an old last check does not count. A newer one on its channel is installed
+  by `floti update --from-desktop` there (`update:install`), the row showing
+  each step from `update:state`. That replaces the desktop app too where the
+  computer has one. The update went well only once the link connects again on
+  a newer floti.
+- A host that is not connected, that this desktop is too old or too new to
+  talk to, or that does not keep floti up to date, runs `floti update
+  --floti-only` over the login.
+- A desktop on a preview runs `floti update --preview <its version>` over the
+  login, which leaves the host's channel as it is.
+
+Status 4, or a check that finds nothing newer, says floti is up to date and is
+no failure. A floti without `floti update` is updated by the install command,
+after `floti update-stop --stop` has ended its host; the offer says first how
+many sessions that ends.
+
+No wait is unbounded: the row's Stop waiting, or ten minutes
+(`UPDATE_PATIENCE_MS`), ends a check, an install or an update, saying it may
+still be running there.
 
 Beside `floti` goes the Node runtime the local host runs plugin services on.
 `scripts/node-runtime.json` pins its version (a Node 24 LTS release) and, for
@@ -838,9 +825,9 @@ floti.dev is floti-dev/floti-dev.github.io, served by GitHub Pages from its
 `assemble`: the release's version, its download folder
 (`releases/download/v<version>`) and each floti's SHA-256 from the release's
 `floti-<version>-SHA256SUMS`. Each carries the install function of
-`scripts/install/install.sh` or `install.ps1`, the one the desktop sends a
-computer over SSH ("Installing floti on a host's computer"), so the steps are
-the same code: floti goes into `~/.local/bin` or
+`scripts/install/install.sh` or `install.ps1`, and the desktop's install on
+another computer runs the built script ("Installing floti on a host's
+computer"): floti goes into `~/.local/bin` or
 `%LOCALAPPDATA%\Programs\Floti\bin` under a temporary name, is checked against
 its SHA-256, and only then moved into place. A script:
 

@@ -1,7 +1,6 @@
 import { app, powerMonitor, type BrowserWindow } from 'electron'
 import { execFile, spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { createReadStream, existsSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir, hostname, networkInterfaces, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -14,7 +13,7 @@ import {
   readSettings,
   type AppSettings
 } from '@floti/core'
-import { parseSums, type FlotiOs, type RemoteHost, type SshConfigHosts, type WslDistroList } from '@floti/core/types'
+import { type RemoteHost, type SshConfigHosts, type WslDistroList } from '@floti/core/types'
 import { createClientFolderRemoteAdder, type RemoteHostAdder } from './remote-add'
 import { readSshConfigHosts } from './ssh-config'
 import { discoverClaudeExecutable, setClaudeOverride } from '../claude-cli'
@@ -31,7 +30,6 @@ import type { BrowserAvailability } from '../../shared/ipc'
 import {
   LocalHostError,
   LocalHostRefusedError,
-  carriedFloti,
   connectUpdatingLocalHost,
   desktopProgram,
   withoutAppImage,
@@ -59,7 +57,6 @@ import { doctorHosts, recordDoctorHosts } from './doctor-hosts'
 import type { PortForwards } from './forwards'
 import { createRemoteHostLinks, type RemoteHostLinks } from './remote'
 import {
-  askRemoteHostRestart,
   hostKeyPinned,
   openRemotePageBridge,
   remoteClientFolder,
@@ -70,8 +67,7 @@ import { networkAddresses, watchNetwork } from './network-watch'
 import { createRemoteInstaller, spawnTransportRun, type RemoteInstaller } from './remote-install'
 import { createWslKeepAwake } from './wsl-awake'
 import { listWslDistros } from './wsl-distros'
-import { KEEPER_LINK_VERSION, PROTOCOL_VERSION } from './protocol'
-import { RELEASES_DOWNLOAD } from '../update'
+import { PROTOCOL_VERSION } from './protocol'
 import type { LocalHostRestartOffer, RemoteHostStates } from '../../shared/ipc'
 import {
   createArtifactPages,
@@ -465,61 +461,23 @@ export function readDesktopSshHosts(): Promise<SshConfigHosts> {
   return readSshConfigHosts(join(homedir(), '.ssh'), homedir())
 }
 
-/** A file's SHA-256, read as a stream. */
-function sha256OfFile(path: string): Promise<string> {
-  return new Promise((done, fail) => {
-    const hash = createHash('sha256')
-    createReadStream(path)
-      .once('error', fail)
-      .on('data', (chunk) => hash.update(chunk))
-      .once('end', () => done(hash.digest('hex')))
-  })
-}
-
 /**
  * Installing and updating floti on the hosts this device adds, through each
- * one's own transport (`remote-install.ts`): this build's own floti, the
- * release's SHA-256 list a release build carries beside it
- * (`floti-SHA256SUMS`, absent from a development build), and the install
- * scripts it carries (`install/`, or the checkout's `scripts/install`).
+ * one's own transport (`remote-install.ts`). Only a release build carries its
+ * release's SHA-256 list (`floti-SHA256SUMS`), and only it has a floti on
+ * floti.dev to install.
  */
 export function createDesktopRemoteInstaller(
   log: (line: string) => void,
   links: Pick<RemoteHostLinks, 'reconnected'>
 ): RemoteInstaller {
   const at = places()
-  const join = (...parts: string[]): string => resolve(...parts)
-  const scripts = at.packaged ? join(at.resourcesPath, 'install') : join(at.repoRoot, 'scripts', 'install')
   return createRemoteInstaller({
     run: spawnTransportRun(spawn, process.env),
     env: process.env,
-    platform: process.platform,
-    arch: process.arch,
     version: app.getVersion(),
     protocol: PROTOCOL_VERSION,
-    ownBuild: async () => {
-      const path = carriedFloti(at, programs)
-      return existsSync(path) ? { path, sha256: await sha256OfFile(path) } : null
-    },
-    sums: async () => {
-      if (!at.packaged) return null
-      try {
-        return parseSums(await readFile(join(at.resourcesPath, 'floti-SHA256SUMS'), 'utf8'))
-      } catch {
-        return null
-      }
-    },
-    script: (os: FlotiOs) => readFile(join(scripts, os === 'windows' ? 'install.ps1' : 'install.sh'), 'utf8'),
-    releaseBase: (version) => `${RELEASES_DOWNLOAD}/v${version}`,
-    restartState: (host) =>
-      localFloti.after(() =>
-        askRemoteHostRestart(
-          at,
-          { ...programs, appVersion: app.getVersion(), log },
-          { folder: remoteClientFolder(at, process.platform, host.id), transport: host.transport, floti: host.floti, deviceName: hostname() }
-        )
-      ),
-    keeperLink: KEEPER_LINK_VERSION,
+    released: () => at.packaged && existsSync(resolve(at.resourcesPath, 'floti-SHA256SUMS')),
     hostVersionAfter: (id, signal) => links.reconnected(id, signal),
     log
   })

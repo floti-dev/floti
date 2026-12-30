@@ -1,18 +1,16 @@
 import type { HostCheck, InstallOffer, InstallOutcome } from '@floti/core/types'
-import { act, render, screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { SettingsPaneProps } from './data'
-import { OfferDetails, type HostInstallActions, type SettingsHost } from './HostInstall'
+import type { HostInstallActions, SettingsHost } from './HostInstall'
 import { renderSettings } from './settings.testkit'
 
 const NOT_FOUND_OFFER: InstallOffer = {
   system: { os: 'linux', cpu: 'x64', label: 'Linux x86_64' },
   found: null,
   action: 'install',
-  how: 'copy',
-  version: '2.6.0',
-  folder: '~/.local/bin',
+  how: 'install',
   sessions: null,
   talks: false
 }
@@ -49,25 +47,40 @@ describe('installing floti from a host’s row in Settings > Computers & phones'
     const panel = (await screen.findByText('Update host on build-box?')).closest('[data-settings-host-offer]') as HTMLElement
     expect(panel.querySelector('[data-settings-host-offer-found]')?.textContent).toContain('2.1.0')
     expect(panel.textContent).toContain('Stops the host and ends 2 sessions')
+    expect(panel.textContent).toContain('Runs the floti.dev install command on build-box.')
     await userEvent.click(within(panel).getByRole('button', { name: 'Update host and end 2 sessions on build-box' }))
     await vi.waitFor(() => expect(props.onHostInstalled).toHaveBeenCalledWith('h-build', '/home/me/.local/bin/floti', { os: 'Linux', cpu: 'x86_64' }))
   })
 
-  it('an install whose download answered 404 in its only line, as on Windows, says that version has no published floti', async () => {
-    const line = 'Exception calling "DownloadFile": "The remote server returned an error: (404) Not Found."'
-    const install = actions(
-      { kind: 'offer', id: 'offer-4', offer: { ...NOT_FOUND_OFFER, how: 'download', version: '3.0.0' } },
-      { ok: false, step: 'install', lastLine: line }
-    )
+  it('shows each line the install says while it runs, then its last line with the fix when it fails', async () => {
+    const listeners = new Map<string, (line: string) => void>()
+    let finish: (outcome: InstallOutcome) => void = () => undefined
+    const install = {
+      ...actions({ kind: 'offer', id: 'offer-4', offer: NOT_FOUND_OFFER }),
+      install: vi.fn<HostInstallActions['install']>(
+        () =>
+          new Promise<InstallOutcome>((resolve) => {
+            finish = resolve
+          })
+      ),
+      progress: vi.fn<NonNullable<HostInstallActions['progress']>>((id, listener) => {
+        listeners.set(id, listener)
+        return () => listeners.delete(id)
+      })
+    }
     show(install, { hosts: [host({ state: 'missing', lastLine: 'sh: 1: floti: not found' })] })
     const row = box()
     await userEvent.click(within(row).getByRole('button', { name: 'Install host' }))
     await userEvent.click(await within(row).findByRole('button', { name: 'Install on build-box' }))
+    expect(row.querySelector('[data-settings-host-working-first]')?.textContent).toBe('Installing on build-box…')
+    act(() => listeners.get('offer-4')?.('Installing floti 2.6.0 for linux x64.'))
+    expect(row.querySelector('[data-settings-host-working-line]')?.textContent).toBe('Installing floti 2.6.0 for linux x64.')
+    act(() => finish({ ok: false, step: 'install', lastLine: 'curl: (6) Could not resolve host: floti.dev' }))
     const problem = await screen.findByRole('alert')
-    expect(problem.textContent).toContain('Host 3.0.0 has no published build to download')
-    expect(problem.querySelector('[data-settings-host-problem-line]')?.textContent).toBe(line)
-    expect(problem.textContent).toContain('Update Floti on this PC, then try again.')
-    expect(problem.textContent).not.toMatch(/github\.com/)
+    expect(problem.querySelector('[data-settings-host-problem-line]')?.textContent).toBe(
+      'curl: (6) Could not resolve host: floti.dev'
+    )
+    expect(problem.textContent).toContain('Run the install command from floti.dev on build-box to see why.')
   })
 
   it('S18: the sidebar’s Update floti starts the same update in the host’s row', async () => {
@@ -86,8 +99,6 @@ describe('updating an older floti from a connected host’s row in Settings > Co
     ...NOT_FOUND_OFFER,
     action: 'update',
     how: 'flotiUpdate',
-    via: 'connection',
-    updatesTo: '2.6.0',
     found: { version: '2.5.0', protocol: '3.1' },
     sessions: 0,
     talks: true
@@ -126,7 +137,7 @@ describe('updating an older floti from a connected host’s row in Settings > Co
     const hosts = [host({ state: 'connected', version: '2.5.0', olderThan: '2.6.0' })]
     const { rerender } = show(install, { hosts })
     rerender({ hosts, hostUpdateRequest: { id: 'h-build', nonce: 1 } })
-    expect(await screen.findByText('Updating the host on build-box from 2.5.0 to 2.6.0…')).toBeTruthy()
+    expect(await screen.findByText('Updating the host on build-box from 2.5.0…')).toBeTruthy()
     expect(install.install).toHaveBeenCalledWith('offer-3', 'h-build')
     expect(screen.queryByText('Update host on build-box?')).toBeNull()
   })
@@ -144,7 +155,7 @@ describe('updating an older floti from a connected host’s row in Settings > Co
 
   it('a floti update over the login that went well records no path, so the link tries to connect at once', async () => {
     const install = actions(
-      { kind: 'offer', id: 'offer-6', offer: { ...OLDER_OFFER, via: 'login', updatesTo: null, talks: false } },
+      { kind: 'offer', id: 'offer-6', offer: { ...OLDER_OFFER, talks: false } },
       { ok: true, startsAtNextSignIn: false }
     )
     const { props } = show(install, {
@@ -155,18 +166,6 @@ describe('updating an older floti from a connected host’s row in Settings > Co
     await vi.waitFor(() => expect(props.onReconnectHost).toHaveBeenCalledWith('h-build'))
     expect(install.install).toHaveBeenCalledWith('offer-6', 'h-build')
     expect(props.onHostInstalled).not.toHaveBeenCalled()
-  })
-
-  it('S13: a floti update whose new host cannot take the keeper back names the sessions it ends on its first line', async () => {
-    const install = neverEnding({ ...OLDER_OFFER, via: 'login', updatesTo: null, talks: false, sessions: 3 })
-    show(install, { hosts: [host({ state: 'tooOld', host: '3.1', client: '3.2' })] })
-    const row = box()
-    await userEvent.click(within(row).getByRole('button', { name: 'Update host' }))
-    const first = await within(row).findByText(
-      'Updating the host on build-box from 2.5.0 to the newest version, ending 3 sessions…'
-    )
-    expect(first.closest('[data-settings-host-working]')).toBeTruthy()
-    expect(install.install).toHaveBeenCalledWith('offer-3', 'h-build')
   })
 
   it('a floti update that failed there shows its last line with the fix', async () => {
@@ -200,25 +199,17 @@ describe('a floti update running from a host’s row, and how it ends', () => {
     ...NOT_FOUND_OFFER,
     action: 'update',
     how: 'flotiUpdate',
-    via: 'login',
-    updatesTo: null,
     found: { version: '2.5.0', protocol: '3.1' },
     sessions: null,
     talks: true
   }
-  /** What the check offers for an install from this desktop's floti instead. */
-  const INSTALL_INSTEAD: InstallOffer = { ...NOT_FOUND_OFFER, action: 'update', found: { version: '2.5.0', protocol: '3.1' } }
 
   /** Install actions whose install ends only when the test says, and whose progress the test tells. */
   function running(offer: InstallOffer) {
     let finish: (outcome: InstallOutcome) => void = () => undefined
     const listeners = new Map<string, (line: string) => void>()
     const install = {
-      check: vi.fn<HostInstallActions['check']>(async (target) =>
-        'install' in target && target.install === true
-          ? { kind: 'offer', id: 'offer-8', offer: INSTALL_INSTEAD }
-          : { kind: 'offer', id: 'offer-7', offer }
-      ),
+      check: vi.fn<HostInstallActions['check']>(async () => ({ kind: 'offer', id: 'offer-7', offer })),
       install: vi.fn<HostInstallActions['install']>(
         () =>
           new Promise<InstallOutcome>((resolve) => {
@@ -243,20 +234,11 @@ describe('a floti update running from a host’s row, and how it ends', () => {
     return { ...r, row, working }
   }
 
-  it('over the login, its first line names the floti it replaces and that it fetches the newest on its channel', async () => {
+  it('its first line names the floti it replaces, and nothing asks first', async () => {
     const { working, install } = await startUpdate(UPDATE_OFFER)
-    expect(working.querySelector('[data-settings-host-working-first]')?.textContent).toBe(
-      'Updating the host on build-box from 2.5.0 to the newest version…'
-    )
+    expect(working.querySelector('[data-settings-host-working-first]')?.textContent).toBe('Updating the host on build-box from 2.5.0…')
     expect(install.install).toHaveBeenCalledWith('offer-7', 'h-build')
     expect(screen.queryByText('Update host on build-box?')).toBeNull()
-  })
-
-  it('over the connection, its first line names the version it installs', async () => {
-    const { working } = await startUpdate({ ...UPDATE_OFFER, via: 'connection', updatesTo: '2.6.0', sessions: 0 })
-    expect(working.querySelector('[data-settings-host-working-first]')?.textContent).toBe(
-      'Updating the host on build-box from 2.5.0 to 2.6.0…'
-    )
   })
 
   it('shows each line the update says while it runs, and Stop waiting stops waiting for it', async () => {
@@ -269,13 +251,12 @@ describe('a floti update running from a host’s row, and how it ends', () => {
     expect(r.install.cancel).toHaveBeenCalledWith('offer-7')
     act(() => r.finish({ ok: null, ended: 'stoppedWaiting', lastLine: 'Downloading floti-2.6.0-linux-x64.' }))
     const notice = await screen.findByRole('status')
-    expect(notice.textContent).toContain('Stopped waiting for the update on build-box')
-    expect(notice.textContent).toContain('The update may still be running.')
-    expect(within(notice).queryByRole('button', { name: 'Install this version' })).toBeNull()
+    expect(notice.textContent).toContain('Stopped waiting for build-box')
+    expect(notice.textContent).toContain('It may still be running there.')
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it('an update that found nothing newer is no failure, and an install from this Floti’s floti instead says first what it does', async () => {
+  it('an update that found nothing newer is no failure', async () => {
     const r = await startUpdate(UPDATE_OFFER)
     act(() => r.finish({ ok: null, ended: 'upToDate', lastLine: 'floti 2.5.0 is up to date on stable (its newest is 2.5.0).' }))
     const notice = await screen.findByRole('status')
@@ -284,35 +265,5 @@ describe('a floti update running from a host’s row, and how it ends', () => {
       'floti 2.5.0 is up to date on stable (its newest is 2.5.0).'
     )
     expect(screen.queryByRole('alert')).toBeNull()
-    await userEvent.click(within(notice).getByRole('button', { name: 'Install this version' }))
-    expect(r.install.check).toHaveBeenLastCalledWith({ host: 'h-build', install: true })
-    const panel = (await screen.findByText('Update host on build-box?')).closest('[data-settings-host-offer]') as HTMLElement
-    expect(panel).toBeTruthy()
-    expect(r.install.install).toHaveBeenCalledTimes(1)
-  })
-})
-
-describe('what the install offer says setup does there', () => {
-  const steps = (offer: InstallOffer): string[] => {
-    const { container } = render(<OfferDetails name="build-box" offer={offer} />)
-    const list = container.querySelector('[data-settings-host-offer-steps]') as HTMLElement
-    return Array.from(list.querySelectorAll('li')).map((item) => item.textContent ?? '')
-  }
-
-  it('says that on macOS and Linux setup adds one line to the startup file the shell reads', () => {
-    expect(steps(NOT_FOUND_OFFER).at(-1)).toBe(
-      'Starts now and at sign-in, updating PATH in your shell startup file if needed'
-    )
-  })
-
-  it('says that on Windows setup puts the folder on the Path', () => {
-    const windows: InstallOffer = {
-      ...NOT_FOUND_OFFER,
-      system: { os: 'windows', cpu: 'x64', label: 'Windows x64' },
-      folder: '%LOCALAPPDATA%\\Programs\\Floti\\bin'
-    }
-    expect(steps(windows).at(-1)).toBe(
-      'Starts the host and adds its folder to Path if needed'
-    )
   })
 })

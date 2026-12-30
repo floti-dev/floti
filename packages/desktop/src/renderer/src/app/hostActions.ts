@@ -8,15 +8,17 @@ import { desktop } from './bridge'
  * dialog; main runs each through that host's own transport.
  */
 
+const progress: NonNullable<HostInstallActions['progress']> = (id, listener) =>
+  desktop.on('remoteHosts:installProgress', (said) => {
+    if (said.id === id) listener(said.line)
+  })
+
 /** Settings > Computers & phones' check, install and cancel on a host's computer. */
 export const hostInstall: HostInstallActions = {
   check: (target) => desktop.invoke('remoteHosts:check', target),
   install: (id, host) => desktop.invoke('remoteHosts:install', { id, host }),
   cancel: (id) => void desktop.invoke('remoteHosts:cancel', { id }),
-  progress: (id, listener) =>
-    desktop.on('remoteHosts:installProgress', (said) => {
-      if (said.id === id) listener(said.line)
-    })
+  progress
 }
 
 /**
@@ -30,6 +32,7 @@ export const addHostActions: AddHostActions = {
   check: hostInstall.check,
   install: hostInstall.install,
   cancelInstall: hostInstall.cancel,
+  progress,
   add: (request) => desktop.invoke('remoteHosts:add', request),
   cancelAdd: (attempt) => void desktop.invoke('remoteHosts:cancelAdd', { attempt })
 }

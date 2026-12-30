@@ -75,6 +75,8 @@ export interface AddHostActions {
   install: (id: string, host: string) => Promise<InstallOutcome>
   /** Forgets the offer with `id`, and what it was doing. */
   cancelInstall: (id: string) => void
+  /** Tells `listener` each line the install for offer `id` says; returns the stop. */
+  progress?: (id: string, listener: (line: string) => void) => () => void
   add: (request: HostAddRequest) => Promise<HostAddOutcome>
   /** Stops the check or the connection made under `attempt`. */
   cancelAdd: (attempt: string) => void
@@ -172,6 +174,8 @@ export function AddHostDialog({
   const [problem, setProblem] = useState<string | null>(null)
   const [sshList, setSshList] = useState<SshConfigHosts | null>(null)
   const [wslLists, setWslLists] = useState<WslDistroList[] | null>(null)
+  // The last line an install under way has said.
+  const [line, setLine] = useState<string | null>(null)
   const [subject, setSubject] = useState<Subject | null>(null)
   // The check or connection running, which Cancel stops, and the offer shown,
   // which Cancel forgets. A result that comes back for an earlier run, or
@@ -290,7 +294,7 @@ export function AddHostDialog({
         retry
       )
     } else if (check.kind === 'noBuild') {
-      fail(who, { lastLine: check.reason, cause: { kind: 'noBuild', system: check.system.label }, step: 'check' }, retry)
+      fail(who, { lastLine: check.reason, cause: { kind: 'noBuild', fix: check.fix }, step: 'check' }, retry)
     } else {
       fail(
         who,
@@ -348,7 +352,11 @@ export function AddHostDialog({
     setScreen({ step: 'checking', phase: 'install' })
     // Main's install names what it is for by a host id; a host being added
     // has none yet, so the offer's own id stands in.
-    actions.install(id, id).then(
+    setLine(null)
+    const unheard = actions.progress?.(id, (said) => {
+      if (current()) setLine(said)
+    })
+    actions.install(id, id).finally(unheard).then(
       (outcome) => {
         if (!current()) return
         running.current = { ...running.current, offer: null }
@@ -357,27 +365,12 @@ export function AddHostDialog({
           return
         }
         // Adding a host installs; only an added host's Update floti runs floti update.
-        const step = outcome.ok === false ? outcome.step : 'update'
-        const said = outcome.ok === false ? outcome.said : undefined
-        fail(
-          who,
-          {
-            lastLine: outcome.lastLine ?? '',
-            cause: { kind: 'install', step, folder: offer.folder, said, version: offer.version }
-          },
-          { step: 'check' }
-        )
+        const step = outcome.ok === false ? outcome.step : 'install'
+        fail(who, { lastLine: outcome.lastLine ?? '', cause: { kind: 'install', step } }, { step: 'check' })
       },
       (error: unknown) => {
         if (!current()) return
-        fail(
-          who,
-          {
-            lastLine: (error as Error).message,
-            cause: { kind: 'install', step: 'install', folder: offer.folder, version: offer.version }
-          },
-          { step: 'check' }
-        )
+        fail(who, { lastLine: (error as Error).message, cause: { kind: 'install', step: 'install' } }, { step: 'check' })
       }
     )
   }
@@ -433,7 +426,7 @@ export function AddHostDialog({
     )
   } else if (screen.step === 'checking') {
     title = `Checking ${name}…`
-    body = <CheckingScreen subject={subject} phase={screen.phase} />
+    body = <CheckingScreen subject={subject} phase={screen.phase} line={screen.phase === 'install' ? line : null} />
     footer = (
       <>
         <Button kind="quiet" data-add-host-cancel onClick={cancel}>
@@ -852,10 +845,13 @@ type StepState = 'done' | 'now' | 'wait'
 
 function CheckingScreen({
   subject,
-  phase
+  phase,
+  line
 }: {
   subject: Subject
   phase: Phase
+  /** The last line the install said there. */
+  line: string | null
 }): JSX.Element {
   const { name } = subject
   const order: Phase[] = ['check', 'install', 'connect']
@@ -868,6 +864,11 @@ function CheckingScreen({
     <ol data-add-host-steps className="flex flex-col gap-2.5">
       <Step state={state('check')} step="check" title="Check for Floti" />
       <Step state={state('install')} step="install" title="Install if needed" />
+      {line !== null && (
+        <li data-add-host-line className="pl-6.5 font-mono text-meta break-words text-fg-muted select-text">
+          {line}
+        </li>
+      )}
       <Step state={state('connect')} step="connect" title={`Connect to ${name}`} />
       <Step state="wait" step="quit" title="Choose what happens when you quit" />
     </ol>
@@ -951,9 +952,7 @@ function InstallScreen({ name, offer }: { name: string; offer: InstallOffer }): 
           </span>
         </Chip>
       </div>
-      {found !== null && (
-        <p className="text-secondary text-fg-muted">{talks ? `Available ${offer.version}` : 'Update required to connect'}</p>
-      )}
+      {found !== null && !talks && <p className="text-secondary text-fg-muted">Update required to connect</p>}
     </div>
   )
 }

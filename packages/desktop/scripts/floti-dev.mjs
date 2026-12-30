@@ -6,8 +6,7 @@
 // The scripts are scripts/floti.dev/install.sh.template and install.ps1.template
 // with the release's version, its download folder and each floti's SHA-256
 // from the release's floti-<version>-SHA256SUMS written in, and the install
-// function of scripts/install/install.sh or install.ps1, the one the desktop
-// sends a computer it installs floti on, carried inside. Each is one function
+// function of scripts/install/install.sh or install.ps1 carried inside. Each is one function
 // called on its last line, so a script cut off halfway runs nothing.
 //
 // update.json names one channel, `stable`; a preview writes none (decision

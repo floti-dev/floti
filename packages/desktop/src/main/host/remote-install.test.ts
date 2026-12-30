@@ -1,18 +1,22 @@
 import { describe, expect, it, vi } from 'vitest'
-import { FLOTI_TARGETS, SYSTEM_LINE, standaloneProbeLine, type HostTransport } from '@floti/core/types'
+import {
+  FLOTI_TARGETS,
+  installCommand,
+  standaloneProbeLine,
+  SYSTEM_FALLBACK_LINE,
+  SYSTEM_LINE,
+  type HostTransport
+} from '@floti/core/types'
 import { RELEASE_TARGETS } from '../../../scripts/floti-release.mjs'
 import type { ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { FakeConnection } from '../../../test/fake-connection'
-import type { HostSubscription, KeyOf, SubscriptionHandlers } from '../../shared/host/client'
+import { HostConnectionEnded } from '../../shared/host/client'
 import type * as P from '../../shared/host/protocol'
-import type { EventChannels } from '../../shared/host/protocol'
 import {
   createRemoteInstaller,
   decodeOutput,
   followUpdate,
-  updateStateOf,
-  installLine,
   lastLineOf,
   spawnTransportRun,
   windowsArgument,
@@ -22,7 +26,6 @@ import {
   type TransportRun,
   type TransportSpawnOptions
 } from './remote-install'
-import { RemoteHostError } from './remote-launcher'
 
 /**
  * The desktop's check, offer and install on a host's computer, with the
@@ -32,15 +35,13 @@ import { RemoteHostError } from './remote-launcher'
 
 const SSH: HostTransport = { kind: 'ssh', target: 'me@build-box' }
 const BATCH = ['ssh', '-o', 'BatchMode=yes', 'me@build-box']
-const OWN_SHA = 'c'.repeat(64)
-const LINUX_SHA = 'a'.repeat(64)
 
-type Answer = Partial<TransportRun> | ((line: string, stdinFile: string | null) => Partial<TransportRun>)
+type Answer = Partial<TransportRun> | ((line: string) => Partial<TransportRun>)
 
 interface World {
   installer: ReturnType<typeof createRemoteInstaller>
-  /** Every run, in order: its argv and the file sent on its standard input. */
-  runs: { argv: readonly string[]; line: string; stdinFile: string | null }[]
+  /** Every run, in order: its argv. */
+  runs: { argv: readonly string[]; line: string }[]
   lines: () => string[]
 }
 
@@ -48,25 +49,18 @@ interface World {
 function world(rules: [prefix: string, answer: Answer][], options: Partial<RemoteInstallDeps> = {}): World {
   const runs: World['runs'] = []
   const installer = createRemoteInstaller({
-    restartState: () => Promise.reject(new Error('Nothing asks what a restart ends here.')),
-    keeperLink: 1,
     hostVersionAfter: () => Promise.reject(new Error('Nothing waits for a host to connect again here.')),
-    run: async (argv, stdinFile) => {
+    run: async (argv) => {
       const line = argv.at(-1) ?? ''
-      runs.push({ argv, line, stdinFile })
+      runs.push({ argv, line })
       const rule = rules.find(([prefix]) => line.startsWith(prefix))
       if (rule === undefined) return { code: 127, stdout: '', stderr: `sh: 1: ${line.split(' ')[0] ?? ''}: not found\n` }
-      const answer = typeof rule[1] === 'function' ? rule[1](line, stdinFile) : rule[1]
+      const answer = typeof rule[1] === 'function' ? rule[1](line) : rule[1]
       return { code: 0, stdout: '', stderr: '', ...answer }
     },
-    platform: 'linux',
-    arch: 'x64',
     version: '2.6.0',
     protocol: { major: 1, minor: 2 },
-    ownBuild: async () => ({ path: '/opt/Floti/resources/floti', sha256: OWN_SHA }),
-    sums: async () => new Map([['floti-2.6.0-linux-arm64', LINUX_SHA]]),
-    script: async (os) => (os === 'windows' ? '# install.ps1\nInstall-Floti @args\n' : '# install.sh\nfloti_install "$@"\n'),
-    releaseBase: (version) => `https://github.com/floti-dev/floti/releases/download/v${version}`,
+    released: () => true,
     newId: () => 'offer-1',
     log: () => undefined,
     ...options
@@ -75,8 +69,29 @@ function world(rules: [prefix: string, answer: Answer][], options: Partial<Remot
 }
 
 const NO_FLOTI: [string, Answer] = ['floti ', { code: 127, stderr: 'sh: 1: floti: not found\n' }]
-const INSTALLED: [string, Answer] = ['sh -c ', { stdout: '/home/me/.local/bin/floti\n' }]
-const SET_UP: [string, Answer] = ['/home/me/.local/bin/floti setup', { stdout: 'The Floti host is running, and starts at each sign-in.\n' }]
+const LINUX: [string, Answer] = [SYSTEM_LINE, { stdout: 'Linux x86_64\n' }]
+const INSTALLS = installCommand('linux')
+const STANDARD = '/home/me/.local/bin/floti'
+/** What the probe answers once floti `version` is where the scripts put it. */
+const probed = (version: string): string => `${STANDARD}\nfloti ${version} protocol 1.2 linux x64\n`
+
+/** A computer with no floti until the install command has run there, which leaves floti `version`. */
+function bare(version = '2.6.0', install: Partial<TransportRun> = {}): [string, Answer][] {
+  let installed = false
+  return [
+    NO_FLOTI,
+    LINUX,
+    [
+      INSTALLS,
+      () => {
+        installed = true
+        return install
+      }
+    ],
+    [standaloneProbeLine('linux'), () => (installed ? { stdout: probed(version) } : { code: 127 })],
+    [`${STANDARD} update --preview`, { stdout: 'floti is updated.\n' }]
+  ]
+}
 
 describe('installing floti on a host’s computer, from the desktop', () => {
   it('names each release target as the release script does', () => {
@@ -85,8 +100,8 @@ describe('installing floti on a host’s computer, from the desktop', () => {
     )
   })
 
-  it('S8: checks in batch mode with floti version, then names the OS and CPU, and offers an install saying what and where, changing nothing', async () => {
-    const w = world([NO_FLOTI, [SYSTEM_LINE, { stdout: 'Linux x86_64\n' }]])
+  it('S8: checks in batch mode with floti version, then names the OS and CPU, and offers an install, changing nothing', async () => {
+    const w = world([NO_FLOTI, LINUX])
     const check = await w.installer.check({ transport: SSH })
     expect(w.runs.map((run) => run.argv)).toEqual([
       [...BATCH, 'floti version'],
@@ -94,7 +109,6 @@ describe('installing floti on a host’s computer, from the desktop', () => {
       // Not on the login's PATH, and not where the install script puts it either.
       [...BATCH, standaloneProbeLine('linux')]
     ])
-    expect(w.runs.every((run) => run.stdinFile === null)).toBe(true)
     expect(check).toEqual({
       kind: 'offer',
       id: 'offer-1',
@@ -102,31 +116,26 @@ describe('installing floti on a host’s computer, from the desktop', () => {
         system: { os: 'linux', cpu: 'x64', label: 'Linux x86_64' },
         found: null,
         action: 'install',
-        how: 'copy',
-        version: '2.6.0',
-        folder: '~/.local/bin',
+        how: 'install',
         sessions: null,
         talks: false
       }
     })
   })
 
-  it('S8: through a command, with the line as its last argument and floti’s missing line from Windows’ cmd', async () => {
-    const command: HostTransport = { kind: 'command', program: 'wsl.exe', args: ['-d', 'Ubuntu', '--'] }
+  it.each([
+    ['cmd', { code: 1, stderr: "'floti' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n" }, { stdout: 'Windows_NT ARM64\r\n' }],
+    ['Windows PowerShell', { code: 1, stderr: "floti : The term 'floti' is not recognized as the name of a cmdlet, function, script file, or \r\noperable program.\r\n" }, { code: 1, stderr: "The token '||' is not a valid statement separator in this version.\r\n" }],
+    ['PowerShell 7', { code: 1, stderr: "floti: The term 'floti' is not recognized as a name of a cmdlet, function, script file, or executable program.\r\n" }, { stdout: '%OS%\r\n%PROCESSOR_ARCHITECTURE%\r\n' }]
+  ] as const)('a Windows login whose shell is %s with no floti is named and offered an install', async (_shell, missing, system) => {
     const w = world([
-      [
-        'floti ',
-        { code: 1, stderr: "'floti' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n" }
-      ],
-      [SYSTEM_LINE, { stdout: 'Windows_NT ARM64\r\n' }]
+      ['floti ', missing],
+      [SYSTEM_LINE, system],
+      [SYSTEM_FALLBACK_LINE, { stdout: 'Windows_NT ARM64\r\n' }]
     ])
-    const check = await w.installer.check({ transport: command })
-    expect(w.runs.map((run) => run.argv)).toEqual([
-      ['wsl.exe', '-d', 'Ubuntu', '--', 'floti version'],
-      ['wsl.exe', '-d', 'Ubuntu', '--', SYSTEM_LINE],
-      ['wsl.exe', '-d', 'Ubuntu', '--', standaloneProbeLine('windows')]
-    ])
-    expect(check).toMatchObject({ kind: 'noBuild' })
+    expect(await w.installer.check({ transport: SSH })).toMatchObject({
+      offer: { action: 'install', system: { os: 'windows', cpu: 'arm64' } }
+    })
   })
 
   it('S9: a cancelled offer runs nothing more there, and cannot be installed after', async () => {
@@ -137,49 +146,60 @@ describe('installing floti on a host’s computer, from the desktop', () => {
     expect(w.lines()).toEqual(['floti version', SYSTEM_LINE, standaloneProbeLine('linux')])
   })
 
-  it('S10: copies this Floti’s own floti over the same login, with its SHA-256 for the script to check there, then runs setup there', async () => {
-    const w = world([SET_UP, NO_FLOTI, [SYSTEM_LINE, { stdout: 'Linux x86_64\n' }], INSTALLED])
+  it('S10: runs floti.dev’s install command there, showing its output, and keeps the floti by its full path', async () => {
+    const said: string[] = []
+    const w = world(bare())
     await w.installer.check({ transport: SSH })
-    const outcome = await w.installer.install('offer-1')
-    expect(outcome).toEqual({ ok: true, floti: '/home/me/.local/bin/floti', startsAtNextSignIn: false })
-    const [put, setup] = w.runs.slice(3)
-    expect(put?.argv.slice(0, 4)).toEqual(BATCH)
-    expect(put?.stdinFile).toBe('/opt/Floti/resources/floti')
-    expect(put?.line).toBe(
-      `sh -c '# install.sh\nfloti_install "$@"\n' floti-install '2.6.0' 'floti-2.6.0-linux-x64' '${OWN_SHA}' '-'`
-    )
-    expect(setup?.argv).toEqual([...BATCH, '/home/me/.local/bin/floti setup'])
-    expect(w.runs.length).toBe(5)
-  })
-
-  it('S11: a computer of another OS or CPU is sent the release’s address and SHA-256 to fetch from itself, and this PC runs nothing but the transport', async () => {
-    const w = world([SET_UP, NO_FLOTI, [SYSTEM_LINE, { stdout: 'Linux aarch64\n' }], INSTALLED])
-    const check = await w.installer.check({ transport: SSH })
-    expect(check).toMatchObject({ kind: 'offer', offer: { how: 'download', system: { label: 'Linux aarch64' } } })
-    expect(await w.installer.install('offer-1')).toMatchObject({ ok: true })
-    const put = w.runs[3]
-    expect(put?.stdinFile).toBeNull()
-    expect(put?.line).toContain(
-      `'2.6.0' 'floti-2.6.0-linux-arm64' '${LINUX_SHA}' 'https://github.com/floti-dev/floti/releases/download/v2.6.0'`
-    )
-    // Every program this PC started was the user's ssh.
-    expect(w.runs.every((run) => run.argv.slice(0, 4).join(' ') === BATCH.join(' '))).toBe(true)
-  })
-
-  it('S12: says there is no floti it can install for an OS no floti is built for, and keeps no offer', async () => {
-    const w = world([NO_FLOTI, [SYSTEM_LINE, { stdout: 'FreeBSD arm64\n' }]])
-    expect(await w.installer.check({ transport: SSH })).toEqual({
-      kind: 'noBuild',
-      system: { os: null, cpu: 'arm64', label: 'FreeBSD arm64' },
-      reason: 'Floti can’t run a host on FreeBSD arm64.'
+    expect(await w.installer.install('offer-1', (line) => said.push(line))).toEqual({
+      ok: true,
+      floti: STANDARD,
+      startsAtNextSignIn: false
     })
-    await expect(w.installer.install('offer-1')).rejects.toThrow()
+    expect(w.lines().slice(3)).toEqual([INSTALLS, 'floti version', standaloneProbeLine('linux')])
+    expect(said).toEqual(['Installing…'])
   })
 
-  it('S12: a build with no published floti offers nothing for a computer its own floti does not fit', async () => {
-    const w = world([NO_FLOTI, [SYSTEM_LINE, { stdout: 'Darwin arm64\n' }]], { sums: async () => null })
+  it('a floti the login’s PATH then has is used by that name', async () => {
+    let installed = false
+    const w = world([
+      ['floti version', () => (installed ? { stdout: 'floti 2.6.0 protocol 1.2 linux x64\n' } : { code: 127, stderr: 'sh: 1: floti: not found\n' })],
+      LINUX,
+      [INSTALLS, () => ((installed = true), {})]
+    ])
+    await w.installer.check({ transport: SSH })
+    expect(await w.installer.install('offer-1')).toEqual({ ok: true, startsAtNextSignIn: false })
+  })
+
+  it('a preview desktop follows the install, which is a stable release’s, with floti update --preview', async () => {
+    const w = world(bare('2.6.0'), { version: '2.7.0-preview.2' })
+    await w.installer.check({ transport: SSH })
+    expect(await w.installer.install('offer-1')).toMatchObject({ ok: true, floti: STANDARD })
+    expect(w.lines().at(-1)).toBe(`${STANDARD} update --preview 2.7.0-preview.2`)
+  })
+
+  it('a preview that does not install is a failed update, with its last line', async () => {
+    const rules = bare('2.6.0')
+    rules.unshift([`${STANDARD} update --preview`, { code: 1, stderr: 'floti update: no such preview.\n' }])
+    const w = world(rules, { version: '2.7.0-preview.2' })
+    await w.installer.check({ transport: SSH })
+    expect(await w.installer.install('offer-1')).toEqual({ ok: false, step: 'update', lastLine: 'floti update: no such preview.' })
+  })
+
+  it('S12: says Floti can’t run on an OS no floti is built for, and keeps no offer', async () => {
+    const w = world([NO_FLOTI, [SYSTEM_LINE, { stdout: 'FreeBSD amd64\n' }]])
     const check = await w.installer.check({ transport: SSH })
-    expect(check).toMatchObject({ kind: 'noBuild', reason: expect.stringContaining('No Floti host 2.6.0 is published') })
+    expect(check).toMatchObject({ kind: 'noBuild', reason: 'Floti can’t run a host on FreeBSD amd64.' })
+    await expect(w.installer.install('offer-1')).rejects.toThrow('no longer open')
+  })
+
+  it('a desktop that was never released offers nothing on another computer, saying to install floti there by hand', async () => {
+    const w = world([NO_FLOTI, LINUX], { released: () => false })
+    expect(await w.installer.check({ transport: SSH })).toMatchObject({
+      kind: 'noBuild',
+      reason: 'This build of Floti was never released.',
+      fix: 'Install Floti on that computer by hand.'
+    })
+    await expect(w.installer.install('offer-1')).rejects.toThrow('no longer open')
   })
 
   it('a floti where the install script puts it, off the login’s PATH, is ready and kept by its full path', async () => {
@@ -237,7 +257,7 @@ describe('installing floti on a host’s computer, from the desktop', () => {
         action: 'update',
         found: { version: '2.1.0', protocol: '1.0' },
         system: { os: 'linux', cpu: 'x64' },
-        how: 'copy',
+        how: 'install',
         sessions: 2,
         talks: false
       }
@@ -269,41 +289,36 @@ describe('installing floti on a host’s computer, from the desktop', () => {
   })
 
   it('S14: an update stops the old host for the update before anything is replaced, by the path the host keeps', async () => {
-    const floti = '/home/me/.local/bin/floti'
     const w = world([
-      [`${floti} version`, { stdout: 'floti 2.1.0 protocol 1.0 linux x64\n' }],
-      [`${floti} update-stop --ask`, { stdout: '3\n' }],
-      [`${floti} update-stop --stop`, {}],
-      SET_UP,
-      INSTALLED
+      [`${STANDARD} version`, { stdout: 'floti 2.1.0 protocol 1.0 linux x64\n' }],
+      [`${STANDARD} update-stop --ask`, { stdout: '3\n' }],
+      [`${STANDARD} update-stop --stop`, {}],
+      [INSTALLS, {}],
+      [standaloneProbeLine('linux'), { stdout: probed('2.6.0') }]
     ])
-    const check = await w.installer.check({ transport: SSH, floti })
+    const check = await w.installer.check({ transport: SSH, floti: STANDARD })
     expect(check).toMatchObject({ offer: { sessions: 3 } })
-    // Nothing is stopped or copied before the yes.
-    expect(w.lines()).toEqual([`${floti} version`, `${floti} update-stop --ask`])
-    expect(await w.installer.install('offer-1')).toMatchObject({ ok: true, floti })
-    expect(w.lines().slice(2).map((line) => line.split(' ').slice(0, 2).join(' '))).toEqual([
-      `${floti} update-stop`,
-      "sh -c",
-      `${floti} setup`
-    ])
+    // Nothing is stopped before the yes.
+    expect(w.lines()).toEqual([`${STANDARD} version`, `${STANDARD} update-stop --ask`])
+    expect(await w.installer.install('offer-1')).toMatchObject({ ok: true, floti: STANDARD })
+    expect(w.lines().slice(2)).toEqual([`${STANDARD} update-stop --stop`, INSTALLS, standaloneProbeLine('linux')])
   })
 
-  it('S14: without a yes, an update stops nothing and copies nothing', async () => {
-    const w = world([
-      ['floti version', { stdout: 'floti 2.1.0 protocol 1.0 linux x64\n' }],
-      ['floti update-stop --ask', { stdout: '1\n' }]
-    ])
+  const TOO_OLD: [string, Answer][] = [
+    ['floti version', { stdout: 'floti 2.1.0 protocol 1.0 linux x64\n' }],
+    ['floti update-stop --ask', { stdout: '1\n' }]
+  ]
+
+  it('S14: without a yes, an update stops nothing', async () => {
+    const w = world(TOO_OLD)
     await w.installer.check({ transport: SSH })
     w.installer.cancel('offer-1')
     expect(w.lines()).not.toContain('floti update-stop --stop')
-    expect(w.runs.some((run) => run.stdinFile !== null)).toBe(false)
   })
 
   it('S14: a stop that fails replaces nothing, and says the last line written there', async () => {
     const w = world([
-      ['floti version', { stdout: 'floti 2.1.0 protocol 1.0 linux x64\n' }],
-      ['floti update-stop --ask', { stdout: '1\n' }],
+      ...TOO_OLD,
       ['floti update-stop --stop', { code: 1, stderr: 'floti update-stop: the host did not stop within 60 s\n' }]
     ])
     await w.installer.check({ transport: SSH })
@@ -312,44 +327,27 @@ describe('installing floti on a host’s computer, from the desktop', () => {
       step: 'stop',
       lastLine: 'floti update-stop: the host did not stop within 60 s'
     })
-    expect(w.lines().some((line) => line.startsWith('sh -c'))).toBe(false)
+    expect(w.lines()).not.toContain(INSTALLS)
   })
 
-  it('S15: an install that fails there ends with its last line, unedited, and runs no setup', async () => {
+  it('S15: an install that fails there ends with its last line, unedited, though the old floti is still there', async () => {
+    const stderr = 'curl: (6) Could not resolve host: floti.dev\n'
     const w = world([
-      NO_FLOTI,
-      [SYSTEM_LINE, { stdout: 'Linux x86_64\n' }],
-      ['sh -c ', { code: 1, stderr: 'floti install: floti-2.6.0-linux-x64 did not match its SHA-256, so it was not installed.\n' }]
+      ...TOO_OLD,
+      ['floti update-stop --stop', {}],
+      [INSTALLS, { code: 6, stderr }],
+      [standaloneProbeLine('linux'), { stdout: probed('2.1.0') }]
     ])
     await w.installer.check({ transport: SSH })
     expect(await w.installer.install('offer-1')).toEqual({
       ok: false,
       step: 'install',
-      lastLine: 'floti install: floti-2.6.0-linux-x64 did not match its SHA-256, so it was not installed.'
-    })
-    expect(w.lines().some((line) => line.endsWith(' setup'))).toBe(false)
-  })
-
-  it('S17: a download that fails keeps everything the script wrote, so a 404 before its last line is seen', async () => {
-    const stderr =
-      'curl: (22) The requested URL returned error: 404\nfloti install: could not download https://example.test/floti-2.6.0-linux-x64.\n'
-    const w = world([NO_FLOTI, [SYSTEM_LINE, { stdout: 'Linux x86_64\n' }], ['sh -c ', { code: 1, stderr }]])
-    await w.installer.check({ transport: SSH })
-    expect(await w.installer.install('offer-1')).toEqual({
-      ok: false,
-      step: 'install',
-      lastLine: 'floti install: could not download https://example.test/floti-2.6.0-linux-x64.',
-      said: stderr.trim()
+      lastLine: 'curl: (6) Could not resolve host: floti.dev'
     })
   })
 
-  it('S15: a setup that fails there says its last line', async () => {
-    const w = world([
-      ['/home/me/.local/bin/floti setup', { code: 1, stderr: 'floti setup: schtasks: Access is denied.\n' }],
-      NO_FLOTI,
-      [SYSTEM_LINE, { stdout: 'Linux x86_64\n' }],
-      INSTALLED
-    ])
+  it('S15: a command that fails once floti is in place failed at setup', async () => {
+    const w = world(bare('2.6.0', { code: 1, stderr: 'floti setup: schtasks: Access is denied.\n' }))
     await w.installer.check({ transport: SSH })
     expect(await w.installer.install('offer-1')).toEqual({
       ok: false,
@@ -359,26 +357,41 @@ describe('installing floti on a host’s computer, from the desktop', () => {
   })
 
   it('S17: a setup that registered the host with nobody signed in there is an install that worked, starting at the next sign-in', async () => {
-    const w = world(
-      [
-        [
-          '"C:\\Users\\me\\AppData\\Local\\Programs\\Floti\\bin\\floti.exe" setup',
-          { code: 10, stdout: 'The Floti host starts at the next sign-in.\r\n' }
-        ],
-        ['floti ', { code: 1, stderr: "'floti' is not recognized as an internal or external command,\r\n" }],
-        [SYSTEM_LINE, { stdout: 'Windows_NT AMD64\r\n' }],
-        ['powershell ', { stdout: 'C:\\Users\\me\\AppData\\Local\\Programs\\Floti\\bin\\floti.exe\r\n' }]
-      ],
-      { platform: 'win32', arch: 'x64' }
-    )
-    expect(await w.installer.check({ transport: SSH })).toMatchObject({
-      offer: { how: 'copy', folder: '%LOCALAPPDATA%\\Programs\\Floti\\bin' }
-    })
-    expect(await w.installer.install('offer-1')).toEqual({
-      ok: true,
-      floti: 'C:\\Users\\me\\AppData\\Local\\Programs\\Floti\\bin\\floti.exe',
-      startsAtNextSignIn: true
-    })
+    const w = world(bare('2.6.0', { code: 10, stdout: 'The Floti host starts at the next sign-in.\n' }))
+    await w.installer.check({ transport: SSH })
+    expect(await w.installer.install('offer-1')).toEqual({ ok: true, floti: STANDARD, startsAtNextSignIn: true })
+  })
+
+  it('stops waiting for an install at Stop waiting, or once the patience runs out, ending the run on this PC', async () => {
+    for (const how of ['cancel', 'patience'] as const) {
+      const timers = steppedTimers()
+      const rules = bare()
+      const w = world(rules, {
+        patienceMs: PATIENCE,
+        setTimeout: timers.setTimeout,
+        clearTimeout: timers.clearTimeout,
+        run: (argv, signal) => {
+          const line = argv.at(-1) ?? ''
+          if (line.startsWith('floti ')) return Promise.resolve({ code: 127, stdout: '', stderr: 'sh: 1: floti: not found' })
+          if (line === SYSTEM_LINE) return Promise.resolve({ code: 0, stdout: 'Linux x86_64\n', stderr: '' })
+          if (line !== INSTALLS) return Promise.resolve({ code: 127, stdout: '', stderr: '' })
+          // A download that stops moving.
+          return new Promise((resolve) => {
+            signal?.addEventListener('abort', () => resolve({ code: null, stdout: 'Installing floti 2.6.0 for linux x64.\n', stderr: '' }))
+          })
+        }
+      })
+      await w.installer.check({ transport: SSH })
+      const outcome = w.installer.install('offer-1')
+      if (how === 'cancel') w.installer.cancel('offer-1')
+      else timers.pass(PATIENCE)
+      await expect(outcome).resolves.toEqual({
+        ok: null,
+        ended: 'stoppedWaiting',
+        lastLine: 'Installing floti 2.6.0 for linux x64.'
+      })
+      expect(timers.waiting(PATIENCE)).toBe(false)
+    }
   })
 
   it('a check whose transport fails says ssh’s own last line', async () => {
@@ -413,7 +426,7 @@ describe('installing floti on a host’s computer, from the desktop', () => {
   it('S8: the check is given the add’s signal, so Cancel stops the run under way', async () => {
     const signals: (AbortSignal | undefined)[] = []
     const w = world([], {
-      run: async (_argv, _stdin, signal) => {
+      run: async (_argv, signal) => {
         signals.push(signal)
         return { code: null, stdout: '', stderr: '' }
       }
@@ -434,25 +447,20 @@ describe('the last line written there', () => {
   })
 })
 
-describe('the install line', () => {
-  it('quotes the script and its arguments for a POSIX shell, so sh -c gets them as they are', () => {
-    expect(installLine('linux', "echo 'it'\n", ['a b', "it's"])).toBe(
-      `sh -c 'echo '\\''it'\\''\n' floti-install 'a b' 'it'\\''s'`
-    )
+describe('the install command', () => {
+  it('runs floti.dev’s script with sh, failing when the download does', () => {
+    expect(installCommand('linux')).toBe(`sh -c 's=$(curl -fsSL https://floti.dev/install.sh) && printf "%s\\n" "$s" | sh'`)
   })
 
-  it('sends PowerShell the script with its comments left out, encoded, inside cmd’s limit', async () => {
-    const { readFile } = await import('node:fs/promises')
-    const { resolve } = await import('node:path')
-    const script = await readFile(resolve(import.meta.dirname, '../../../../../scripts/install/install.ps1'), 'utf8')
-    const line = installLine('windows', script, ['2.6.0', 'floti-2.6.0-windows-x64.exe', 'f'.repeat(64), '-'])
-    expect(line.startsWith('powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ')).toBe(true)
+  it('sends Windows the same as floti.dev says, encoded, so any login’s shell passes it on', () => {
+    const line = installCommand('windows')
+    expect(line).toMatch(/^powershell -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand [A-Za-z0-9+/=]+$/)
     expect(line.length).toBeLessThan(8000)
     const decoded = Buffer.from(line.split(' ').at(-1) ?? '', 'base64').toString('utf16le')
-    expect(decoded).not.toContain('# ')
-    expect(decoded.trimEnd().endsWith(`} '2.6.0' 'floti-2.6.0-windows-x64.exe' '${'f'.repeat(64)}' '-'`)).toBe(true)
+    expect(decoded).toContain('irm https://floti.dev/install.ps1 | iex')
   })
 })
+
 describe('installing floti in a WSL distro', () => {
   /** The line a distro's shell runs, from what `wslLine` made of it. */
   const unwrapped = (line: string): string => {
@@ -461,68 +469,49 @@ describe('installing floti in a WSL distro', () => {
   }
 
   function distroWorld(transport: HostTransport) {
-    const runs: {
-      argv: readonly string[]
-      line: string
-      how: RunHow | undefined
-      stdinFile: string | null
-    }[] = []
+    const runs: { argv: readonly string[]; line: string; how: RunHow | undefined }[] = []
+    let installed = false
     const installer = createRemoteInstaller({
-      restartState: () => Promise.reject(new Error('Nothing asks what a restart ends here.')),
-      keeperLink: 1,
       hostVersionAfter: () => Promise.reject(new Error('Nothing waits for a host to connect again here.')),
-      run: async (argv, stdinFile, _signal, how) => {
+      run: async (argv, _signal, how) => {
         const line = unwrapped(argv.at(-1) ?? '')
-        runs.push({ argv, line, how, stdinFile })
+        runs.push({ argv, line, how })
         if (line.startsWith('floti ')) return { code: 127, stdout: '', stderr: 'sh: 1: floti: not found\n' }
         if (line === SYSTEM_LINE) return { code: 0, stdout: 'Linux x86_64\n', stderr: '' }
-        if (line.startsWith('sh -c ')) return { code: 0, stdout: '/home/me/.local/bin/floti\n', stderr: '' }
-        return {
-          code: 0,
-          stdout: 'The Floti host starts when a client connects.\n',
-          stderr: ''
-        }
+        if (line.startsWith('sh -c ')) installed = true
+        if (line === standaloneProbeLine('linux') && installed) return { code: 0, stdout: probed('2.6.0'), stderr: '' }
+        return { code: line === standaloneProbeLine('linux') ? 127 : 0, stdout: '', stderr: '' }
       },
       programs: { wsl: ['C:\\Windows\\System32\\wsl.exe'] },
-      platform: 'win32',
-      arch: 'x64',
       version: '2.6.0',
       protocol: { major: 1, minor: 2 },
-      ownBuild: async () => null,
-      sums: async () => new Map([['floti-2.6.0-linux-x64', LINUX_SHA]]),
-      script: async () => '# install.sh\nfloti_install "$@"\n',
-      releaseBase: (version) => `https://github.com/floti-dev/floti/releases/download/v${version}`,
+      released: () => true,
       newId: () => 'offer-1',
       log: () => undefined
     })
     return { installer, runs, transport }
   }
 
-  it('S3: this PC’s distro is checked, offered the Linux build and installed through wsl.exe -d Debian --, each line run as written and reaching the shell unaltered', async () => {
+  it('S3: this PC’s distro is checked and installed through wsl.exe -d Debian --, each line run as written and reaching the shell unaltered', async () => {
     const w = distroWorld({ kind: 'wsl', distro: 'Debian' })
     const check = await w.installer.check({ transport: w.transport })
-    expect(check).toMatchObject({
-      kind: 'offer',
-      offer: { how: 'download', system: { os: 'linux', cpu: 'x64' } }
-    })
-    expect(await w.installer.install('offer-1')).toMatchObject({
-      ok: true,
-      floti: '/home/me/.local/bin/floti'
-    })
+    expect(check).toMatchObject({ kind: 'offer', offer: { system: { os: 'linux', cpu: 'x64' } } })
+    expect(await w.installer.install('offer-1')).toMatchObject({ ok: true, floti: STANDARD })
     expect(w.runs.map((run) => run.argv.slice(0, 4))).toEqual(
-      Array.from({ length: 5 }, () => ['C:\\Windows\\System32\\wsl.exe', '-d', 'Debian', '--'])
+      Array.from({ length: 6 }, () => ['C:\\Windows\\System32\\wsl.exe', '-d', 'Debian', '--'])
     )
     expect(w.runs.every((run) => run.how?.asWritten === true)).toBe(true)
     expect(w.runs.map((run) => run.line)).toEqual([
       'floti version',
       SYSTEM_LINE,
       standaloneProbeLine('linux'),
-      expect.stringMatching(/^sh -c /),
-      '/home/me/.local/bin/floti setup'
+      INSTALLS,
+      'floti version',
+      standaloneProbeLine('linux')
     ])
-    // The system line holds characters cmd reads, so it went encoded.
+    // Lines holding characters cmd reads went encoded.
     expect(w.runs[1]?.argv.at(-1)).toBe(wslLine(SYSTEM_LINE))
-    expect(w.runs[3]?.line).toContain(`'floti-2.6.0-linux-x64' '${LINUX_SHA}'`)
+    expect(w.runs[3]?.argv.at(-1)).toBe(wslLine(INSTALLS))
   })
 
   it('S5: a distro on win-box is installed through ssh -o BatchMode=yes win-box wsl.exe -d Ubuntu --, the line as one argument', async () => {
@@ -533,11 +522,11 @@ describe('installing floti in a WSL distro', () => {
     })
     await w.installer.check({ transport: w.transport })
     expect(await w.installer.install('offer-1')).toMatchObject({ ok: true })
-    expect(w.runs).toHaveLength(5)
     expect(
       w.runs.every((run) => run.argv.slice(0, -1).join(' ') === 'ssh -o BatchMode=yes win-box wsl.exe -d Ubuntu --')
     ).toBe(true)
-    expect(w.runs.every((run) => run.how === undefined)).toBe(true)
+    // Only the install is told as it goes: nothing else asks to run another way.
+    expect(w.runs.filter((run) => run.how !== undefined).map((run) => run.line)).toEqual([INSTALLS])
   })
 
   it('wraps only a line holding characters cmd reads', () => {
@@ -586,7 +575,7 @@ describe('installing floti in a WSL distro', () => {
       return child as unknown as ChildProcess
     }
     const run = spawnTransportRun(spawn, { PATH: 'x' }, 'win32')
-    const said = await run(['C:\\Program Files\\wsl.exe', '-d', 'My Distro', '--', 'floti connect'], null, undefined, {
+    const said = await run(['C:\\Program Files\\wsl.exe', '-d', 'My Distro', '--', 'floti connect'], undefined, {
       asWritten: true
     })
     expect(said.stdout).toBe('Debian\r\n')
@@ -617,7 +606,7 @@ describe('installing floti in a WSL distro', () => {
     }
     const said: string[] = []
     const run = spawnTransportRun(spawn, {}, 'linux')
-    await run(['ssh', 'me@build-box', 'floti update --floti-only'], null, undefined, { progress: (line) => said.push(line) })
+    await run(['ssh', 'me@build-box', 'floti update --floti-only'], undefined, { progress: (line) => said.push(line) })
     expect(said).toEqual([
       'Downloading floti-2.6.0-linux-x64.',
       'floti is updated from 2.5.0 to 2.6.0.'
@@ -658,8 +647,7 @@ const GRACE = 15_000
  * An added host's Update floti, with its connection, its login and the clock
  * faked: a floti older than this desktop's is offered an update even while this
  * desktop can talk to it, and one with `floti update` runs that, over the
- * host's connection when its channel has a newer floti and over its login
- * otherwise.
+ * host's connection when there is one and over its login otherwise.
  */
 describe('updating an added host’s floti from the desktop', () => {
   const PROTOCOL_3_1 = { major: 3, minor: 1 }
@@ -677,51 +665,28 @@ describe('updating an added host’s floti from the desktop', () => {
   }
   const step = (line: string): P.UpdateState => ({ ...IDLE, installing: { line, waitingForApp: false } })
 
-  /** A host on a connection that answers `update:state` with `state` the moment it is subscribed to. */
-  class UpdatingHost extends FakeConnection {
-    constructor(private readonly state: P.UpdateState) {
-      super()
-    }
-
-    override subscribe<C extends keyof EventChannels>(channel: C, handlers: SubscriptionHandlers<C>, ...key: KeyOf<C>): HostSubscription {
-      const subscription = super.subscribe(channel, handlers, ...key)
-      if (channel === 'update:state') this.snapshot('update:state', this.state)
-      return subscription
-    }
-  }
-
-  /** What the host's restart frame answers: its sessions and its keeper's link. */
-  const restart = (sessions: number, keeperLink: number | null) => async (): Promise<P.RestartState> => ({
-    hostVersion: '2.5.0',
-    protocol: PROTOCOL_3_1,
-    sessions,
-    keeperLink
-  })
-
   const OLDER = ['floti version', { stdout: 'floti 2.5.0 protocol 3.1 linux x64\n' }] as [string, Answer]
+  const UPDATES = ['floti update --floti-only', { stdout: 'floti is updated from 2.5.0 to 2.6.0.\n' }] as [string, Answer]
 
-  it('offers a floti older than this Floti’s, which it can talk to, floti update over its login, for floti alone, saying it cannot tell the sessions', async () => {
-    const w = world([OLDER], { protocol: PROTOCOL_3_1, restartState: restart(3, 1) })
-    const check = await w.installer.checkUpdate(HOST, null)
-    expect(check).toEqual({
-      kind: 'offer',
-      id: 'offer-1',
-      offer: {
-        system: { os: 'linux', cpu: 'x64', label: 'Linux x64' },
-        found: { version: '2.5.0', protocol: '3.1' },
-        action: 'update',
-        how: 'flotiUpdate',
-        via: 'login',
-        updatesTo: null,
-        version: '2.6.0',
-        folder: '~/.local/bin',
-        // Which floti the login's update installs is not known beforehand.
-        sessions: null,
-        talks: true
-      }
-    })
-    // Nothing is stopped or counted for an install: only floti version ran.
-    expect(w.lines()).toEqual(['floti version'])
+  it('offers a floti older than this Floti’s, which it can talk to, floti update, connected or not', async () => {
+    for (const connection of [null, new FakeConnection()]) {
+      const w = world([OLDER], { protocol: PROTOCOL_3_1 })
+      expect(await w.installer.checkUpdate(HOST, connection?.asConnection() ?? null)).toEqual({
+        kind: 'offer',
+        id: 'offer-1',
+        offer: {
+          system: { os: 'linux', cpu: 'x64', label: 'Linux x64' },
+          found: { version: '2.5.0', protocol: '3.1' },
+          action: 'update',
+          how: 'flotiUpdate',
+          sessions: null,
+          talks: true
+        }
+      })
+      // Nothing is stopped or counted, and the host is not asked anything yet.
+      expect(w.lines()).toEqual(['floti version'])
+      expect(connection?.sent.filter((request) => request.channel.startsWith('update:')) ?? []).toEqual([])
+    }
   })
 
   it('adding the same host finds it ready: only an added host’s Update floti offers an update to a floti it can talk to', async () => {
@@ -734,12 +699,35 @@ describe('updating an added host’s floti from the desktop', () => {
     expect(await w.installer.checkUpdate(HOST, null)).toMatchObject({ kind: 'ready' })
   })
 
+  it('a floti too old to talk to that has floti update runs it over its login, where adding it would install', async () => {
+    const w = world([OLDER, UPDATES, ['floti update-stop --ask', { stdout: '2\n' }]], { protocol: { major: 3, minor: 2 } })
+    expect(await w.installer.checkUpdate(HOST, null)).toMatchObject({ offer: { how: 'flotiUpdate', talks: false } })
+    expect(await w.installer.install('offer-1')).toMatchObject({ ok: true })
+    expect(await w.installer.check({ transport: SSH })).toMatchObject({
+      offer: { how: 'install', action: 'update', sessions: 2, talks: false }
+    })
+  })
+
+  it('a floti older than this Floti’s without floti update is updated by the install, saying the sessions it ends', async () => {
+    const w = world(
+      [
+        ['floti version', { stdout: 'floti 2.5.0 protocol 3.0 linux x64\n' }],
+        ['floti update-stop --ask', { stdout: '2\n' }]
+      ],
+      { protocol: { major: 3, minor: 0 } }
+    )
+    expect(await w.installer.checkUpdate(HOST, null)).toMatchObject({
+      offer: { how: 'install', action: 'update', sessions: 2, talks: true }
+    })
+    expect(w.lines()).toEqual(['floti version', 'floti update-stop --ask'])
+  })
+
   it('runs floti update --floti-only over the same login by the path the host keeps, showing its output as it goes', async () => {
     const said: string[] = []
     const runs: { line: string; how: RunHow | undefined }[] = []
     const w = world([], {
       protocol: PROTOCOL_3_1,
-      run: async (argv, _stdin, _signal, how) => {
+      run: async (argv, _signal, how) => {
         const line = argv.at(-1) ?? ''
         runs.push({ line, how })
         if (line.endsWith(' version')) return { code: 0, stdout: 'floti 2.5.0 protocol 3.1 linux x64\n', stderr: '' }
@@ -748,15 +736,23 @@ describe('updating an added host’s floti from the desktop', () => {
         return { code: 0, stdout: 'Downloading floti-2.6.0-linux-x64.\nfloti is updated from 2.5.0 to 2.6.0.\n', stderr: '' }
       }
     })
-    await w.installer.checkUpdate({ ...HOST, floti: '/home/me/.local/bin/floti' }, null)
+    await w.installer.checkUpdate({ ...HOST, floti: STANDARD }, null)
     const outcome = await w.installer.install('offer-1', (line) => said.push(line))
-    expect(outcome).toEqual({ ok: true, floti: '/home/me/.local/bin/floti', startsAtNextSignIn: false })
-    expect(runs.map((run) => run.line)).toEqual([
-      '/home/me/.local/bin/floti version',
-      '/home/me/.local/bin/floti update --floti-only'
-    ])
-    expect(runs[1]?.how?.progress).toBeDefined()
+    expect(outcome).toEqual({ ok: true, floti: STANDARD, startsAtNextSignIn: false })
+    expect(runs.map((run) => run.line)).toEqual([`${STANDARD} version`, `${STANDARD} update --floti-only`])
     expect(said).toEqual(['Downloading floti-2.6.0-linux-x64.', 'floti is updated from 2.5.0 to 2.6.0.'])
+  })
+
+  it('a preview desktop updates to its own version with floti update --preview, over the login even when connected', async () => {
+    const host = new FakeConnection()
+    const w = world([OLDER, ['floti update --preview 2.7.0-preview.2', {}]], {
+      protocol: PROTOCOL_3_1,
+      version: '2.7.0-preview.2'
+    })
+    await w.installer.checkUpdate(HOST, host.asConnection())
+    expect(await w.installer.install('offer-1')).toMatchObject({ ok: true })
+    expect(w.lines()).toEqual(['floti version', 'floti update --preview 2.7.0-preview.2'])
+    expect(host.payloads('update:check')).toEqual([])
   })
 
   it('a floti already up to date on its channel is its own outcome, not a failure', async () => {
@@ -772,11 +768,13 @@ describe('updating an added host’s floti from the desktop', () => {
     })
   })
 
-  it('after an update that found nothing newer, an install is offered over the floti there, saying the sessions it ends', async () => {
-    const w = world([OLDER, ['floti update-stop --ask', { stdout: '2\n' }]], { protocol: PROTOCOL_3_1 })
-    expect(await w.installer.checkUpdate(HOST, null, { install: true })).toMatchObject({
-      offer: { how: 'copy', action: 'update', sessions: 2, talks: true }
-    })
+  it('reads up to date from floti’s words where a PowerShell login reports its status as 1', async () => {
+    const w = world(
+      [OLDER, ['floti update --floti-only', { code: 1, stdout: 'floti 2.5.0 is up to date on stable (its newest is 2.5.0).\n' }]],
+      { protocol: PROTOCOL_3_1 }
+    )
+    await w.installer.checkUpdate(HOST, null)
+    expect(await w.installer.install('offer-1')).toMatchObject({ ok: null, ended: 'upToDate' })
   })
 
   it('a floti update that fails there says its last line, at the update step', async () => {
@@ -801,7 +799,7 @@ describe('updating an added host’s floti from the desktop', () => {
         patienceMs: PATIENCE,
         setTimeout: timers.setTimeout,
         clearTimeout: timers.clearTimeout,
-        run: (argv, _stdin, signal) => {
+        run: (argv, signal) => {
           if ((argv.at(-1) ?? '').endsWith(' version')) {
             return Promise.resolve({ code: 0, stdout: 'floti 2.5.0 protocol 3.1 linux x64\n', stderr: '' })
           }
@@ -829,104 +827,57 @@ describe('updating an added host’s floti from the desktop', () => {
     }
   })
 
-  it('a floti too old to talk to that has floti update runs it over its login, where adding it would install', async () => {
-    const w = world([OLDER, ['floti update-stop --ask', { stdout: '2\n' }]], { protocol: { major: 3, minor: 2 } })
-    expect(await w.installer.checkUpdate(HOST, null)).toMatchObject({
-      offer: { how: 'flotiUpdate', via: 'login', sessions: null, talks: false }
-    })
-    expect(await w.installer.check({ transport: SSH })).toMatchObject({
-      offer: { how: 'copy', action: 'update', sessions: 2, talks: false }
-    })
+  /** A connected host, its check answering `state`, and its update taken and run. */
+  async function checked(state: P.UpdateState, rules: [string, Answer][] = [OLDER]) {
+    const host = new FakeConnection().answer('update:check', () => state)
+    const w = world(rules, { protocol: PROTOCOL_3_1 })
+    await w.installer.checkUpdate(HOST, host.asConnection())
+    return { host, w, outcome: await w.installer.install('offer-1') }
+  }
+
+  it('a connected host is made to look for a new version, and one whose channel has nothing newer is up to date', async () => {
+    const u = await checked({ ...IDLE, newest: '2.5.0' })
+    expect(u.host.payloads('update:check')).toEqual([null])
+    expect(u.host.payloads('update:install')).toEqual([])
+    expect(u.outcome).toEqual({ ok: null, ended: 'upToDate', lastLine: null })
   })
 
-  it('a floti older than this Floti’s without floti update is updated by an install, saying the sessions it ends', async () => {
-    const w = world(
-      [
-        ['floti version', { stdout: 'floti 2.5.0 protocol 3.0 linux x64\n' }],
-        ['floti update-stop --ask', { stdout: '2\n' }]
-      ],
-      { protocol: { major: 3, minor: 0 } }
-    )
-    expect(await w.installer.checkUpdate(HOST, null)).toMatchObject({
-      offer: { how: 'copy', action: 'update', sessions: 2, talks: true }
-    })
-    expect(w.lines()).toEqual(['floti version', 'floti update-stop --ask'])
+  it('a check that could not look fails the update with why', async () => {
+    const u = await checked({ ...IDLE, newest: null, failed: 'Could not reach floti.dev.' })
+    expect(u.outcome).toEqual({ ok: false, step: 'update', lastLine: 'Could not reach floti.dev.' })
   })
 
-  it('a connected host whose channel has this Floti’s version is asked over its connection, naming that version and the sessions its keeper hands over', async () => {
-    const host = new UpdatingHost(IDLE)
-    const w = world([OLDER], { protocol: PROTOCOL_3_1, restartState: restart(4, 1) })
-    expect(await w.installer.checkUpdate(HOST, host.asConnection())).toMatchObject({
-      offer: { how: 'flotiUpdate', via: 'connection', updatesTo: '2.6.0', sessions: 0, talks: true }
-    })
-    // Only floti version ran there, and only the state was heard.
-    expect(w.lines()).toEqual(['floti version'])
-    expect(host.subscriptions.has('update:state')).toBe(false)
-    expect(host.payloads('update:install')).toEqual([])
-
-    const ends = world([OLDER], { protocol: PROTOCOL_3_1, restartState: restart(4, 2) })
-    expect(await ends.installer.checkUpdate(HOST, new UpdatingHost(IDLE).asConnection())).toMatchObject({
-      offer: { updatesTo: '2.6.0', sessions: 4 }
-    })
+  it('a connected host that does not keep floti up to date is updated over its login', async () => {
+    const u = await checked({ ...IDLE, unavailable: 'notStandalone' }, [OLDER, UPDATES])
+    expect(u.w.lines()).toEqual(['floti version', 'floti update --floti-only'])
+    expect(u.outcome).toMatchObject({ ok: true })
   })
 
-  it('a host that cannot be asked what an update ends is said in the log by the kind of failure, and an install without its path', async () => {
-    const log: string[] = []
-    const asking = world([OLDER], {
-      protocol: PROTOCOL_3_1,
-      restartState: () => Promise.reject(new RemoteHostError('me@build-box: Permission denied (publickey).')),
-      log: (line) => log.push(line)
+  it('a host that relaunched before it answered the check went well once it connects again newer', async () => {
+    const host = new FakeConnection().answer('update:check', () => {
+      throw new HostConnectionEnded('The connection to the host was closed.')
     })
-    expect(await asking.installer.checkUpdate(HOST, new UpdatingHost(IDLE).asConnection())).toMatchObject({
-      offer: { sessions: null }
-    })
-    const installing = world([SET_UP, NO_FLOTI, [SYSTEM_LINE, { stdout: 'Linux x86_64\n' }], INSTALLED], {
-      log: (line) => log.push(line)
-    })
-    await installing.installer.check({ transport: SSH })
-    expect(await installing.installer.install('offer-1')).toMatchObject({ ok: true })
-    expect(log).toEqual([
-      'host: could not ask what updating floti there ends (password)',
-      'host: installed floti 2.6.0 there'
-    ])
+    const w = world([OLDER], { protocol: PROTOCOL_3_1, hostVersionAfter: async () => '2.6.0' })
+    await w.installer.checkUpdate(HOST, host.asConnection())
+    expect(await w.installer.install('offer-1')).toEqual({ ok: true, startsAtNextSignIn: false })
   })
 
-  it('S13: an update to any other version than this Floti’s says it cannot tell the sessions, and asks nothing', async () => {
-    let asked = 0
-    const w = world([OLDER], {
-      protocol: PROTOCOL_3_1,
-      restartState: async () => {
-        asked += 1
-        return restart(4, 1)()
-      }
-    })
-    expect(await w.installer.checkUpdate(HOST, new UpdatingHost({ ...IDLE, newest: '2.7.0' }).asConnection())).toMatchObject({
-      offer: { how: 'flotiUpdate', updatesTo: '2.7.0', sessions: null }
-    })
-    expect(asked).toBe(0)
-  })
-
-  it('a connected host whose channel has nothing newer, or that does not keep floti up to date, is updated by an install', async () => {
-    for (const state of [
-      { ...IDLE, newest: '2.5.0' },
-      { ...IDLE, newest: null },
-      { ...IDLE, unavailable: 'notStandalone' as const }
-    ]) {
-      const w = world([OLDER, ['floti update-stop --ask', { stdout: '1\n' }]], { protocol: PROTOCOL_3_1 })
-      expect(await w.installer.checkUpdate(HOST, new UpdatingHost(state).asConnection())).toMatchObject({
-        offer: { how: 'copy', action: 'update', sessions: 1, talks: true }
-      })
-    }
+  it('Stop waiting ends a check that does not answer', async () => {
+    const host = new FakeConnection().answer('update:check', () => new Promise(() => undefined) as never)
+    const w = world([OLDER], { protocol: PROTOCOL_3_1 })
+    await w.installer.checkUpdate(HOST, host.asConnection())
+    const outcome = w.installer.install('offer-1')
+    w.installer.cancel('offer-1')
+    await expect(outcome).resolves.toEqual({ ok: null, ended: 'stoppedWaiting', lastLine: null })
   })
 
   /** A connected host's update under way: its offer taken, `update:install` answered. */
   async function updatingOverConnection(hostVersionAfter: RemoteInstallDeps['hostVersionAfter']) {
-    const host = new UpdatingHost(IDLE)
+    const host = new FakeConnection().answer('update:check', () => IDLE)
     const timers = steppedTimers()
     const said: string[] = []
     const w = world([OLDER], {
       protocol: PROTOCOL_3_1,
-      restartState: restart(4, 1),
       hostVersionAfter,
       patienceMs: PATIENCE,
       graceMs: GRACE,
@@ -958,6 +909,7 @@ describe('updating an added host’s floti from the desktop', () => {
     await expect(u.outcome).resolves.toEqual({ ok: true, startsAtNextSignIn: false })
     expect(after).toEqual(['h-build'])
     expect(u.said).toEqual([
+      'Looking for a new version…',
       'Downloading floti-2.6.0-linux-x64.',
       'floti is updated from 2.5.0 to 2.6.0.',
       'Waiting for the host to connect…'
@@ -1085,14 +1037,11 @@ describe('following a floti update over a host’s connection', () => {
     })
   })
 
-  it('a connection that ended before the host answered ran nothing', async () => {
+  it('a connection that ended before the host answered is the host’s relaunch after its check', async () => {
     const host = new FakeConnection()
     host.close()
     host.answer('update:install', () => new Promise<null>(() => undefined) as unknown as null)
-    await expect(following(host).end).resolves.toEqual({
-      kind: 'failed',
-      lastLine: 'The connection to the host was closed.'
-    })
+    await expect(following(host).end).resolves.toEqual({ kind: 'ended', lastLine: null })
   })
 
   it('a stopped wait ends at once, unsubscribed', async () => {
@@ -1104,15 +1053,4 @@ describe('following a floti update over a host’s connection', () => {
     expect(host.subscriptions.has('update:state')).toBe(false)
   })
 
-  it('reads the host’s update state from the first state it is told, and nothing when it cannot be heard', async () => {
-    const host = new FakeConnection()
-    const heard = updateStateOf(host.asConnection())
-    host.snapshot('update:state', IDLE)
-    await expect(heard).resolves.toEqual(IDLE)
-    expect(host.subscriptions.has('update:state')).toBe(false)
-    const deaf = new FakeConnection()
-    const unheard = updateStateOf(deaf.asConnection())
-    deaf.subscriptions.get('update:state')?.error?.(new Error('No such channel: update:state.') as never)
-    await expect(unheard).resolves.toBeNull()
-  })
 })

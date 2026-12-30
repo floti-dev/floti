@@ -1,49 +1,52 @@
 import type { ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { createReadStream } from 'node:fs'
 import {
-  chooseSource,
   compareVersions,
   flotiLine,
   flotiPathProblem,
+  FLOTI_TARGETS,
   formatProtocol,
   hasFlotiUpdate,
   hostFlotiOlder,
-  installFolderFor,
+  installCommand,
+  INSTALL_SITE,
+  isPreview,
   judgeProtocol,
   parseShortVersion,
   parseSystemLine,
   parseVersionLine,
-  releaseFileName,
   parseStandaloneProbe,
   saysNotFound,
   standaloneProbeLine,
   SETUP_AT_NEXT_SIGN_IN_EXIT,
+  SETUP_AT_NEXT_SIGN_IN_LINE,
+  SYSTEM_FALLBACK_LINE,
   SYSTEM_LINE,
   UPDATE_PATIENCE_MS,
   UPDATE_UP_TO_DATE_EXIT,
   systemOfBuild,
   type FlotiFound,
   type FlotiOs,
-  type FlotiUpdateVia,
   type HostCheck,
   type HostTransport,
   type InstallOutcome,
   type ProtocolVersionNumbers,
   type RemoteSystem
 } from '@floti/core/types'
-import type { HostConnection, HostSubscription } from './client'
+import { HostConnectionEnded, type HostConnection, type HostSubscription } from './client'
 import type * as P from './protocol'
-import { failureForLog, runsAsWritten, systemWsl, transportArgv, type TransportPrograms } from './remote-launcher'
+import { runsAsWritten, systemWsl, transportArgv, type TransportPrograms } from './remote-launcher'
 
 /**
  * Installing and updating floti on a host's computer, over the same login
  * this device reaches the host by: `ssh -o BatchMode=yes <target> <line>`, or
  * the user's command with the line last, run without a shell on this PC.
+ * Nothing is sent but the line: a computer downloads floti for itself.
  *
  * - The check changes nothing on either computer. It runs `floti version`
  *   there (the floti path the host keeps, when it keeps one) and, only when
- *   that says floti is not there, `SYSTEM_LINE` for its OS and CPU, then
+ *   that says floti is not there, `SYSTEM_LINE` for its OS and CPU
+ *   (`SYSTEM_FALLBACK_LINE` for a PowerShell login), then
  *   `standaloneProbeLine`, which finds a floti where the install scripts
  *   put it on a login whose PATH lacks that folder (a non-interactive ssh
  *   login on macOS) and keeps it by its full path; for a
@@ -53,14 +56,14 @@ import { failureForLog, runsAsWritten, systemWsl, transportArgv, type TransportP
  * - What it found is kept here under an id, with the plan of what to do; the
  *   window gets the offer and answers with that id, or cancels it. The
  *   window never says what to run.
- * - Nothing is copied or run there before `install`. Then an update first
- *   stops the old host for the update (`floti update-stop --stop`, which
- *   keeps its sessions' rows to offer back), then the install script is sent
- *   with this desktop's own floti on its standard input when that computer's OS
- *   and CPU are this PC's, or with the release's address otherwise, which
- *   that computer downloads from itself. Either way the script checks the
- *   file's SHA-256 there before it moves it into place, so a floti that was
- *   there keeps working when anything fails. Then `<path> setup` there.
+ * - A computer with no floti, or one too old for `floti update`, is offered
+ *   floti.dev's install command (`installCommand`). Nothing runs there before
+ *   `install`. Then an update first stops the old host for the update
+ *   (`floti update-stop --stop`, which keeps its sessions' rows to offer
+ *   back), the command runs, its output told as it goes, and floti is looked
+ *   for there again. The scripts install stable releases alone, so a preview
+ *   desktop follows with `floti update --preview <its version>`. A desktop
+ *   that was never released offers nothing.
  * - Every failure is the last line written there, unedited, with the step it
  *   failed at.
  *
@@ -68,40 +71,31 @@ import { failureForLog, runsAsWritten, systemWsl, transportArgv, type TransportP
  * a host whose floti is older than this desktop's gets the offer even while
  * this desktop can talk to it. Where the floti there has `floti update`
  * (`hasFlotiUpdate`), the update is that, which relaunches the host through
- * its session keeper, so it stops nothing first and ends no session the new
- * host can take back:
+ * its session keeper, so it stops nothing first:
  *
- * - A host this desktop is connected to, which keeps floti up to date
- *   (`update:state` names no reason it does not) and whose own check found
- *   a newer floti on its channel, is asked over that connection
- *   (`update:install`), and the offer names that version. It runs
- *   `floti update --from-desktop`, which, on a computer that also has the
- *   desktop app, closes that app (keeping its sessions), replaces it,
- *   relaunches the host once and opens the app again. Its steps are heard on
- *   `update:state` and shown as it goes. It went well only once the host's
- *   link connects again on a newer floti (`hostVersionAfter`).
- * - Any other host whose floti has it runs `floti update --floti-only` over
- *   the same login, which replaces floti alone, never waits for an app, and
- *   exits `UPDATE_UP_TO_DATE_EXIT` when its channel has nothing newer. Its
- *   output is shown as it goes.
- * - A floti without it, a connected host that does not keep floti up to
- *   date (a floti inside a portable app, a development build) or whose
- *   channel has nothing newer, and a host whose `floti update` found nothing
- *   newer (`install`), are updated by the install above.
+ * - A preview desktop runs `floti update --preview <its version>` over the
+ *   login, which leaves the channel that computer follows as it is.
+ * - A host this desktop is connected to is told to look for a new version
+ *   now (`update:check`), which also puts a newer floti in place and
+ *   relaunches the host. Then it is asked to run `update:install`, which
+ *   runs `floti update --from-desktop` and, on a computer that also has the
+ *   desktop app, closes that app (keeping its sessions), replaces it and
+ *   opens it again. Its steps are heard on `update:state`. It went well only
+ *   once the host's link connects again on a newer floti
+ *   (`hostVersionAfter`).
+ * - Any other host, and a connected one that does not keep floti up to date,
+ *   runs `floti update --floti-only` over the login, which replaces floti
+ *   alone, never waits for an app, and exits `UPDATE_UP_TO_DATE_EXIT` when
+ *   its channel has nothing newer.
  *
- * Every wait on a `floti update` ends: at the user's Stop waiting
- * (`cancel`), or after `UPDATE_PATIENCE_MS`. Either says it stopped
- * waiting, and the update may still run there.
+ * No wait on either way is without end: the user’s Stop waiting (`cancel`) ends
+ * it, or `UPDATE_PATIENCE_MS`. Either says it stopped waiting, and it may
+ * still be running there.
  *
- * A `floti update` offer starts at once: Settings > Computers & phones runs it as the
- * check answers, with no question, and shows it running. Only an install,
- * which stops the host there and ends its sessions, says first what it does
- * and waits for a yes. The offer carries how many sessions a `floti update`
- * ends, where it can be told, for the update's first line: for an update to
- * this desktop's own version, none when the host's session keeper speaks the
- * keeper link this desktop's floti takes back and every running one when it
- * does not, as Restart host to update says it for this PC's host
- * (`restartAsk`, `askRemoteHostRestart`). Otherwise it says nothing of them.
+ * A `floti update` offer starts at once: Settings > Computers & phones runs it
+ * as the check answers, with no question. Only an install, which stops the
+ * host there and ends its sessions, says first what it does and waits for a
+ * yes.
  */
 
 /** How one run of the transport ended, with what it wrote. */
@@ -128,12 +122,11 @@ export interface RunHow {
 }
 
 /**
- * Runs `argv` without a shell, with the file at `stdinFile` as its standard
- * input, or none. When `signal` aborts, the run is stopped: its program ends.
+ * Runs `argv` without a shell, with nothing on its standard input. When
+ * `signal` aborts, the run is stopped: its program ends.
  */
 export type RunTransport = (
   argv: readonly string[],
-  stdinFile: string | null,
   signal?: AbortSignal,
   how?: RunHow
 ) => Promise<TransportRun>
@@ -144,35 +137,21 @@ export interface RemoteInstallDeps {
   programs?: TransportPrograms
   /** This process's environment, where System32 is found when `wsl` is absent. */
   env?: NodeJS.ProcessEnv
-  /** This PC's `process.platform` and `process.arch`. */
-  platform: string
-  arch: string
   /** This desktop's version, which is floti's. */
   version: string
   /** The protocol this desktop speaks. */
   protocol: ProtocolVersionNumbers
-  /** This desktop's own floti and its SHA-256, or null when it carries none. */
-  ownBuild: () => Promise<{ path: string; sha256: string } | null>
-  /** The release's SHA-256 list this desktop carries (`floti-SHA256SUMS`), or null when it carries none. */
-  sums: () => Promise<ReadonlyMap<string, string> | null>
-  /** The install script for a computer of `os`: install.ps1 on Windows, install.sh elsewhere. */
-  script: (os: FlotiOs) => Promise<string>
-  /** The folder of the release of `version` its files are downloaded from. */
-  releaseBase: (version: string) => string
+  /** Whether this desktop is a release's, so there is a floti to install for it. */
+  released: () => boolean
+  /** Where the install command downloads from: `INSTALL_SITE` unless a test says. */
+  site?: string
   newId?: () => string
-  /**
-   * What restarting `host` would mean, asked in place of a `hello`
-   * (`askRemoteHostRestart`): its sessions and its session keeper's link.
-   */
-  restartState: (host: UpdateTarget) => Promise<P.RestartState>
-  /** The keeper link the floti this desktop carries takes back (`KEEPER_LINK_VERSION`). */
-  keeperLink: number
   /**
    * The floti version host `id`'s link next connects with, or null once
    * `signal` aborts first (`RemoteHostLinks.reconnected`).
    */
   hostVersionAfter: (id: string, signal: AbortSignal) => Promise<string | null>
-  /** How long a `floti update` is waited on: `UPDATE_PATIENCE_MS` unless a test says. */
+  /** How long an install or a `floti update` is waited on: `UPDATE_PATIENCE_MS` unless a test says. */
   patienceMs?: number
   /**
    * How long an update that ended its run with the host still connected is
@@ -205,17 +184,16 @@ export interface RemoteInstaller {
    * What updating added host `host` offers: as `check`, and an update for a
    * floti older than this desktop's that it can still talk to, through
    * `floti update` wherever the floti there has it. `connection` is main's
-   * connection to that host now, or null. With `install`, an install is
-   * offered over the floti there, never `floti update`.
+   * connection to that host now, or null.
    */
-  checkUpdate(host: UpdateTarget, connection: HostConnection | null, options?: { install?: boolean }): Promise<HostCheck>
+  checkUpdate(host: UpdateTarget, connection: HostConnection | null): Promise<HostCheck>
   /**
    * Does what the check with `id` offered. Rejects for an id no check gave,
-   * or one used or cancelled. A `floti update` tells each line it says to
-   * `progress` as it goes.
+   * or one used or cancelled. Each line said there is told to `progress` as
+   * it goes.
    */
   install(id: string, progress?: (line: string) => void): Promise<InstallOutcome>
-  /** Forgets the offer: nothing is run there. For a `floti update` under way, stops waiting for it. */
+  /** Forgets the offer: nothing is run there. For one under way, stops waiting for it. */
   cancel(id: string): void
 }
 
@@ -225,17 +203,19 @@ interface InstallPlan {
   transport: HostTransport
   /** The floti an update replaces, by the path the host keeps or on `PATH`. */
   floti: string | undefined
-  action: 'install' | 'update'
   os: FlotiOs
-  cpu: string
-  source: { how: 'copy' } | { how: 'download'; file: string; sha256: string }
+  /** The floti found there; null when there is none. */
+  found: FlotiFound | null
 }
 
 /** A `floti update` there, over the host's connection or its login. */
-type UpdatePlan = { kind: 'flotiUpdate'; host: UpdateTarget; floti: string | undefined; found: FlotiFound } & (
-  | { via: 'connection'; connection: HostConnection }
-  | { via: 'login' }
-)
+interface UpdatePlan {
+  kind: 'flotiUpdate'
+  host: UpdateTarget
+  floti: string | undefined
+  found: FlotiFound
+  connection: HostConnection | null
+}
 
 type Plan = InstallPlan | UpdatePlan
 
@@ -243,8 +223,6 @@ type Plan = InstallPlan | UpdatePlan
 interface ForUpdate {
   host: UpdateTarget
   connection: HostConnection | null
-  /** Never `floti update`: an install over the floti there. */
-  install: boolean
 }
 
 /** `update-stop`'s status when no host is running there, and `floti`'s for usage it does not know. */
@@ -365,7 +343,6 @@ export function createRemoteInstaller(deps: RemoteInstallDeps): RemoteInstaller 
   const runThere = (
     transport: HostTransport,
     line: string,
-    stdinFile: string | null = null,
     signal?: AbortSignal,
     progress?: (line: string) => void
   ): Promise<TransportRun> => {
@@ -374,8 +351,8 @@ export function createRemoteInstaller(deps: RemoteInstallDeps): RemoteInstaller 
       ...(runsAsWritten(transport) ? { asWritten: true } : {}),
       ...(progress !== undefined ? { progress } : {})
     }
-    if (Object.keys(how).length > 0) return deps.run(argv, stdinFile, signal, how)
-    return signal === undefined ? deps.run(argv, stdinFile) : deps.run(argv, stdinFile, signal)
+    if (Object.keys(how).length > 0) return deps.run(argv, signal, how)
+    return signal === undefined ? deps.run(argv) : deps.run(argv, signal)
   }
 
   /** How many sessions the floti there says an update ends, or null when it cannot say. */
@@ -388,9 +365,11 @@ export function createRemoteInstaller(deps: RemoteInstallDeps): RemoteInstaller 
 
   /** The OS and CPU there, or what the line said instead. */
   const systemThere = async (transport: HostTransport, signal?: AbortSignal): Promise<RemoteSystem | HostCheck> => {
-    const said = await runThere(transport, SYSTEM_LINE, null, signal)
+    const said = await runThere(transport, SYSTEM_LINE, signal)
     const system = said.code === 0 ? parseSystemLine(said.stdout) : null
-    return system ?? failedCheck(said)
+    if (system !== null) return system
+    const again = await runThere(transport, SYSTEM_FALLBACK_LINE, signal)
+    return (again.code === 0 ? parseSystemLine(again.stdout) : null) ?? failedCheck(said)
   }
 
   const offer = async (
@@ -400,20 +379,21 @@ export function createRemoteInstaller(deps: RemoteInstallDeps): RemoteInstaller 
     found: FlotiFound | null,
     talks = false
   ): Promise<HostCheck> => {
-    const own = await deps.ownBuild()
-    const source = chooseSource({
-      system,
-      desktop: { platform: deps.platform, arch: deps.arch },
-      ownBuild: own !== null,
-      version: deps.version,
-      sums: await deps.sums()
-    })
-    if (source.how === 'none' || system.os === null) {
-      return { kind: 'noBuild', system, reason: source.how === 'none' ? source.reason : `The Floti host isn’t available for ${system.label} yet.` }
+    const { os } = system
+    if (os === null || !FLOTI_TARGETS.some((each) => each.os === os && each.cpu === system.cpu)) {
+      return { kind: 'noBuild', system, reason: `Floti can’t run a host on ${system.label}.`, fix: 'Choose another computer.' }
+    }
+    if (!deps.released()) {
+      return {
+        kind: 'noBuild',
+        system,
+        reason: 'This build of Floti was never released.',
+        fix: 'Install Floti on that computer by hand.'
+      }
     }
     const action = found === null ? 'install' : 'update'
     const id = newId()
-    plans.set(id, { kind: 'install', transport, floti, action, os: system.os, cpu: system.cpu, source })
+    plans.set(id, { kind: 'install', transport, floti, os, found })
     return {
       kind: 'offer',
       id,
@@ -421,64 +401,8 @@ export function createRemoteInstaller(deps: RemoteInstallDeps): RemoteInstaller 
         system,
         found,
         action,
-        how: source.how,
-        version: deps.version,
-        folder: installFolderFor(system.os),
+        how: 'install',
         sessions: action === 'update' ? await sessionsThere(transport, floti) : null,
-        talks
-      }
-    }
-  }
-
-  /**
-   * How many sessions a `floti update` to `updatesTo` ends on `host`: for
-   * this desktop's own version, none when the host's keeper speaks the link
-   * this desktop's floti takes back and every running one when it does not;
-   * null for any other version, whose keeper link this desktop cannot know, or
-   * when the host could not be asked.
-   */
-  const endsThere = async (host: UpdateTarget, updatesTo: string | null): Promise<number | null> => {
-    if (updatesTo === null || compareVersions(updatesTo, deps.version) !== 0) return null
-    try {
-      const state = await deps.restartState(host)
-      return state.keeperLink === deps.keeperLink ? 0 : state.sessions
-    } catch (error) {
-      deps.log(`host: could not ask what updating floti there ends (${failureForLog(host.transport, error)})`)
-      return null
-    }
-  }
-
-  /** The offer to run `floti update` on the host, over `connection` when given, otherwise over its login. */
-  const flotiUpdateOffer = async (
-    host: UpdateTarget,
-    connection: HostConnection | null,
-    updatesTo: string | null,
-    floti: string | undefined,
-    system: RemoteSystem,
-    found: FlotiFound,
-    talks: boolean
-  ): Promise<HostCheck> => {
-    const id = newId()
-    const via: FlotiUpdateVia = connection === null ? 'login' : 'connection'
-    plans.set(
-      id,
-      connection === null
-        ? { kind: 'flotiUpdate', via: 'login', host, floti, found }
-        : { kind: 'flotiUpdate', via: 'connection', connection, host, floti, found }
-    )
-    return {
-      kind: 'offer',
-      id,
-      offer: {
-        system,
-        found,
-        action: 'update',
-        how: 'flotiUpdate',
-        via,
-        updatesTo,
-        version: deps.version,
-        folder: system.os === null ? '' : installFolderFor(system.os),
-        sessions: await endsThere(host, updatesTo),
         talks
       }
     }
@@ -487,9 +411,7 @@ export function createRemoteInstaller(deps: RemoteInstallDeps): RemoteInstaller 
   /**
    * The update a floti found there is offered, too old to talk to or, for
    * an added host's Update floti, older than this desktop's: `floti update`
-   * where it has it (over the host's connection when that host keeps floti
-   * up to date and its channel has a newer one, over its login when there is
-   * no connection), otherwise an install over it.
+   * where it has it, otherwise the install command over it.
    */
   const updateOffer = async (
     transport: HostTransport,
@@ -500,23 +422,14 @@ export function createRemoteInstaller(deps: RemoteInstallDeps): RemoteInstaller 
     talks: boolean,
     forUpdate: ForUpdate | null
   ): Promise<HostCheck> => {
-    if (forUpdate === null || forUpdate.install || !hasFlotiUpdate(protocol)) {
-      return offer(transport, floti, system, found, talks)
+    if (forUpdate === null || !hasFlotiUpdate(protocol)) return offer(transport, floti, system, found, talks)
+    const id = newId()
+    plans.set(id, { kind: 'flotiUpdate', host: forUpdate.host, connection: forUpdate.connection, floti, found })
+    return {
+      kind: 'offer',
+      id,
+      offer: { system, found, action: 'update', how: 'flotiUpdate', sessions: null, talks }
     }
-    const { host, connection } = forUpdate
-    if (connection === null) return flotiUpdateOffer(host, null, null, floti, system, found, talks)
-    // Over the connection only for a host that keeps floti up to date and
-    // whose own check found a newer floti: anything else would replace nothing.
-    const state = await updateStateOf(connection)
-    const newer =
-      state !== null &&
-      state.unavailable === null &&
-      state.newest !== null &&
-      (compareVersions(state.newest, state.running) ?? 0) > 0
-    if (state !== null && newer) {
-      return flotiUpdateOffer(host, connection, state.newest, floti, system, found, talks)
-    }
-    return offer(transport, floti, system, found, talks)
   }
 
   /** Whether a floti this desktop talks to is offered an update: only for an added host's Update floti, and only when older. */
@@ -534,7 +447,7 @@ export function createRemoteInstaller(deps: RemoteInstallDeps): RemoteInstaller 
     signal: AbortSignal | undefined,
     forUpdate: ForUpdate | null
   ): Promise<HostCheck | null> => {
-    const probed = await runThere(transport, standaloneProbeLine(os), null, signal)
+    const probed = await runThere(transport, standaloneProbeLine(os), signal)
     if (probed.error !== undefined || probed.code !== 0) return null
     const there = parseStandaloneProbe(probed.stdout)
     if (there === null || flotiPathProblem(there.path) !== null) return null
@@ -554,7 +467,7 @@ export function createRemoteInstaller(deps: RemoteInstallDeps): RemoteInstaller 
     signal: AbortSignal | undefined,
     forUpdate: ForUpdate | null
   ): Promise<HostCheck> => {
-    const asked = await runThere(transport, flotiLine(floti, 'version'), null, signal)
+    const asked = await runThere(transport, flotiLine(floti, 'version'), signal)
     if (asked.error !== undefined) return failedCheck(asked)
     const found = asked.code === 0 ? parseVersionLine(asked.stdout) : null
     if (found !== null) {
@@ -590,40 +503,146 @@ export function createRemoteInstaller(deps: RemoteInstallDeps): RemoteInstaller 
     return offer(transport, floti, system, { version, protocol: null })
   }
 
-  /** Updates waited on now, by offer id: `cancel` stops waiting. */
+  /** Installs and updates waited on now, by offer id: `cancel` stops waiting. */
   const waiting = new Map<string, AbortController>()
   const setTimer = deps.setTimeout ?? ((run, ms) => setTimeout(run, ms))
   const clearTimer = deps.clearTimeout ?? ((timer) => clearTimeout(timer as ReturnType<typeof setTimeout>))
 
+  const stoppedAfter = (ran: TransportRun): InstallOutcome => ({
+    ok: null,
+    ended: 'stoppedWaiting',
+    lastLine: lastSaid(ran)
+  })
+
   /**
-   * `floti update --floti-only` over the host's login, its output told as it
-   * goes: it went well, the host relaunched on the new floti, when it exits
-   * 0; nothing was newer when it exits `UPDATE_UP_TO_DATE_EXIT`.
+   * The floti there once the install command has run: the one on `PATH`, for
+   * a host kept without a path, when that is not the floti found before it;
+   * else the one where the scripts put it, by its full path. Null when there
+   * is neither.
+   */
+  const installedFloti = async (
+    plan: InstallPlan,
+    signal: AbortSignal
+  ): Promise<{ floti?: string; version: string } | null> => {
+    if (plan.floti === undefined) {
+      const asked = await runThere(plan.transport, flotiLine(undefined, 'version'), signal)
+      const found = asked.code === 0 ? parseVersionLine(asked.stdout) : null
+      if (found !== null && found.version !== plan.found?.version) return { version: found.version }
+    }
+    const probed = await runThere(plan.transport, standaloneProbeLine(plan.os), signal)
+    const there = probed.code === 0 ? parseStandaloneProbe(probed.stdout) : null
+    if (there === null || flotiPathProblem(there.path) !== null) return null
+    return { floti: there.path, version: there.found.version }
+  }
+
+  /** floti.dev's install command, run there over the login, then for a preview `floti update --preview`. */
+  const install = async (
+    plan: InstallPlan,
+    signal: AbortSignal,
+    progress: (line: string) => void
+  ): Promise<InstallOutcome> => {
+    const { transport, found } = plan
+    if (found !== null) {
+      progress('Stopping the host…')
+      const stop = await runThere(transport, flotiLine(plan.floti, 'update-stop --stop'), signal)
+      if (signal.aborted) return stoppedAfter(stop)
+      // No host running there is nothing to stop; a floti too old to stop
+      // itself for an update is replaced as it runs.
+      if (stop.code !== 0 && stop.code !== NO_HOST_EXIT && stop.code !== USAGE_EXIT) {
+        return { ok: false, step: 'stop', lastLine: lastLineOf(stop) }
+      }
+    }
+    progress('Installing…')
+    const ran = await runThere(transport, installCommand(plan.os, deps.site ?? INSTALL_SITE), signal, progress)
+    if (signal.aborted) return stoppedAfter(ran)
+    const there = await installedFloti(plan, signal)
+    if (signal.aborted) return stoppedAfter(ran)
+    const setUp = ran.code === 0 || ran.code === SETUP_AT_NEXT_SIGN_IN_EXIT
+    if (!setUp || there === null) {
+      // The command runs setup once floti is in place.
+      const placed = there !== null && there.version !== found?.version
+      return { ok: false, step: placed ? 'setup' : 'install', lastLine: lastLineOf(ran) }
+    }
+    deps.log(`host: installed floti ${there.version} there`)
+    if (isPreview(deps.version)) {
+      const updated = await runThere(transport, flotiLine(there.floti, `update --preview ${deps.version}`), signal, progress)
+      if (signal.aborted) return stoppedAfter(updated)
+      if (updated.code !== 0) return { ok: false, step: 'update', lastLine: lastLineOf(updated) }
+    }
+    return {
+      ok: true,
+      ...(there.floti !== undefined ? { floti: there.floti } : {}),
+      startsAtNextSignIn: ran.code === SETUP_AT_NEXT_SIGN_IN_EXIT || ran.stdout.includes(SETUP_AT_NEXT_SIGN_IN_LINE)
+    }
+  }
+
+  /**
+   * `floti update` over the host's login, its output told as it goes: it went
+   * well, the host relaunched on the new floti, when it exits 0; nothing was
+   * newer when it exits `UPDATE_UP_TO_DATE_EXIT`.
    */
   const updateOverLogin = async (
     plan: UpdatePlan,
     signal: AbortSignal,
     progress: (line: string) => void
   ): Promise<InstallOutcome> => {
-    const ran = await runThere(plan.host.transport, flotiLine(plan.floti, 'update --floti-only'), null, signal, progress)
-    if (signal.aborted) return { ok: null, ended: 'stoppedWaiting', lastLine: lastSaid(ran) }
-    if (ran.code === UPDATE_UP_TO_DATE_EXIT) return { ok: null, ended: 'upToDate', lastLine: lastLineOf(ran) }
+    const args = isPreview(deps.version) ? `update --preview ${deps.version}` : 'update --floti-only'
+    const ran = await runThere(plan.host.transport, flotiLine(plan.floti, args), signal, progress)
+    if (signal.aborted) return stoppedAfter(ran)
+    // A PowerShell login gives that status as 1, so its words say it too.
+    const current = ran.code === UPDATE_UP_TO_DATE_EXIT || (ran.code === 1 && / is up to date on /.test(ran.stdout))
+    if (current) return { ok: null, ended: 'upToDate', lastLine: lastLineOf(ran) }
     if (ran.code !== 0) return { ok: false, step: 'update', lastLine: lastLineOf(ran) }
     deps.log('host: floti update ran there over its login')
     return { ok: true, ...(plan.floti !== undefined ? { floti: plan.floti } : {}), startsAtNextSignIn: false }
   }
 
+  /** The outcome of an update that relaunched the host: it went well once the host connects again on a newer floti. */
+  const afterRelaunch = async (
+    plan: UpdatePlan,
+    signal: AbortSignal,
+    progress: (line: string) => void,
+    lastLine: string | null
+  ): Promise<InstallOutcome> => {
+    progress('Waiting for the host to connect…')
+    const version = await deps.hostVersionAfter(plan.host.id, signal)
+    if (version === null) return { ok: null, ended: 'stoppedWaiting', lastLine }
+    if ((compareVersions(version, plan.found.version) ?? 0) <= 0) {
+      return { ok: null, ended: 'unconfirmed', lastLine: `The host connected again as ${version}.` }
+    }
+    deps.log(`host: floti update ran there; its host connected again on floti ${version}`)
+    return { ok: true, ...(plan.floti !== undefined ? { floti: plan.floti } : {}), startsAtNextSignIn: false }
+  }
+
   /**
-   * `floti update` over the host's connection (`update:install`), its steps
-   * told as they come: it went well only once the host's link connects again
-   * on a floti newer than the one found there.
+   * Has the host look for a new floti now (`update:check`), and when its
+   * channel has one, run `floti update` (`update:install`) and follows it.
+   * The check puts a newer floti in place itself and relaunches the host,
+   * which may end the connection before either request is answered.
    */
   const updateOverConnection = async (
-    plan: UpdatePlan & { via: 'connection' },
+    plan: UpdatePlan,
+    connection: HostConnection,
     signal: AbortSignal,
     progress: (line: string) => void
   ): Promise<InstallOutcome> => {
-    const end = await followUpdate(plan.connection, {
+    progress('Looking for a new version…')
+    let state: P.UpdateState | null
+    try {
+      state = await untilAborted(connection.request('update:check', null), signal)
+    } catch (error) {
+      if (error instanceof HostConnectionEnded) return afterRelaunch(plan, signal, progress, null)
+      return { ok: false, step: 'update', lastLine: error instanceof Error ? error.message : String(error) }
+    }
+    if (state === null) return { ok: null, ended: 'stoppedWaiting', lastLine: null }
+    // A floti it does not keep up to date can still be told to update itself.
+    if (state.unavailable !== null) return updateOverLogin(plan, signal, progress)
+    if (state.newest === null || (compareVersions(state.newest, state.running) ?? 0) <= 0) {
+      return state.failed !== null
+        ? { ok: false, step: 'update', lastLine: state.failed }
+        : { ok: null, ended: 'upToDate', lastLine: null }
+    }
+    const end = await followUpdate(connection, {
       signal,
       progress,
       graceMs: deps.graceMs ?? RELAUNCH_GRACE_MS,
@@ -633,77 +652,35 @@ export function createRemoteInstaller(deps: RemoteInstallDeps): RemoteInstaller 
     if (end.kind === 'failed') return { ok: false, step: 'update', lastLine: end.lastLine }
     if (end.kind === 'stopped') return { ok: null, ended: 'stoppedWaiting', lastLine: end.lastLine }
     if (end.kind === 'quiet') return { ok: null, ended: 'unconfirmed', lastLine: end.lastLine }
-    progress('Waiting for the host to connect…')
-    const version = await deps.hostVersionAfter(plan.host.id, signal)
-    if (version === null) return { ok: null, ended: 'stoppedWaiting', lastLine: end.lastLine }
-    if ((compareVersions(version, plan.found.version) ?? 0) <= 0) {
-      return { ok: null, ended: 'unconfirmed', lastLine: `The host connected again as ${version}.` }
-    }
-    deps.log(`host: floti update ran there; its host connected again on floti ${version}`)
-    return { ok: true, ...(plan.floti !== undefined ? { floti: plan.floti } : {}), startsAtNextSignIn: false }
+    return afterRelaunch(plan, signal, progress, end.lastLine)
   }
 
-  /** Runs a `floti update` plan, waiting on it until it ends, `cancel` stops waiting, or the patience runs out. */
-  const runUpdate = async (id: string, plan: UpdatePlan, progress: (line: string) => void): Promise<InstallOutcome> => {
-    const stop = new AbortController()
-    waiting.set(id, stop)
-    const timer = setTimer(() => stop.abort(), deps.patienceMs ?? UPDATE_PATIENCE_MS)
-    try {
-      return plan.via === 'connection'
-        ? await updateOverConnection(plan, stop.signal, progress)
-        : await updateOverLogin(plan, stop.signal, progress)
-    } finally {
-      clearTimer(timer)
-      waiting.delete(id)
-    }
+  const carryOut = (plan: Plan, signal: AbortSignal, progress: (line: string) => void): Promise<InstallOutcome> => {
+    if (plan.kind === 'install') return install(plan, signal, progress)
+    // A preview is named by its version, which only a line over the login can do.
+    if (plan.connection === null || isPreview(deps.version)) return updateOverLogin(plan, signal, progress)
+    return updateOverConnection(plan, plan.connection, signal, progress)
   }
 
   return {
     check: (target, signal) => inspect(target, signal, null),
 
-    checkUpdate: (host, connection, options) =>
-      inspect(host, undefined, { host, connection, install: options?.install === true }),
+    checkUpdate: (host, connection) => inspect(host, undefined, { host, connection }),
 
     async install(id, progress = () => undefined) {
       const plan = plans.get(id)
       if (plan === undefined) throw new Error('That offer is no longer open. Check the host again.')
       plans.delete(id)
-      if (plan.kind === 'flotiUpdate') return runUpdate(id, plan, progress)
-      const { transport } = plan
-      if (plan.action === 'update') {
-        const stop = await runThere(transport, flotiLine(plan.floti, 'update-stop --stop'))
-        // No host running there is nothing to stop; a floti too old to stop
-        // itself for an update is replaced as it runs.
-        if (stop.code !== 0 && stop.code !== NO_HOST_EXIT && stop.code !== USAGE_EXIT) {
-          return { ok: false, step: 'stop', lastLine: lastLineOf(stop) }
-        }
+      // Waited on until it ends, `cancel` stops waiting, or the patience runs out.
+      const stop = new AbortController()
+      waiting.set(id, stop)
+      const timer = setTimer(() => stop.abort(), deps.patienceMs ?? UPDATE_PATIENCE_MS)
+      try {
+        return await carryOut(plan, stop.signal, progress)
+      } finally {
+        clearTimer(timer)
+        waiting.delete(id)
       }
-      const script = await deps.script(plan.os)
-      let args: string[]
-      let stdinFile: string | null = null
-      if (plan.source.how === 'copy') {
-        const own = await deps.ownBuild()
-        if (own === null) return { ok: false, step: 'install', lastLine: 'This app has no host to send.' }
-        args = [deps.version, releaseFileName(deps.version, plan.os, plan.cpu), own.sha256, '-']
-        stdinFile = own.path
-      } else {
-        args = [deps.version, plan.source.file, plan.source.sha256, deps.releaseBase(deps.version)]
-      }
-      const put = await runThere(transport, installLine(plan.os, script, args), stdinFile)
-      if (put.code !== 0) {
-        // A download's 404 is curl's line, before the script's own last one.
-        const lastLine = lastLineOf(put)
-        const said = `${put.stderr}\n${put.stdout}`.trim()
-        return { ok: false, step: 'install', lastLine, ...(said !== lastLine ? { said } : {}) }
-      }
-      const path = put.stdout.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== '').at(-1) ?? ''
-      const problem = flotiPathProblem(path)
-      if (problem !== null) return { ok: false, step: 'install', lastLine: `The host was installed, but ${problem}.` }
-      deps.log(`host: installed floti ${deps.version} there`)
-      const setup = await runThere(transport, flotiLine(path, 'setup'))
-      if (setup.code === 0) return { ok: true, floti: path, startsAtNextSignIn: false }
-      if (setup.code === SETUP_AT_NEXT_SIGN_IN_EXIT) return { ok: true, floti: path, startsAtNextSignIn: true }
-      return { ok: false, step: 'setup', lastLine: lastLineOf(setup) }
     },
 
     cancel(id) {
@@ -719,35 +696,21 @@ function lastSaid(run: TransportRun): string | null {
   return said === '' ? null : lastLineOf(run)
 }
 
-/**
- * The host's `update:state` as it stands, from a subscription's first state;
- * null when it could not be heard (a host from before the channel, or a
- * connection that ended).
- */
-export function updateStateOf(connection: Pick<HostConnection, 'subscribe'>): Promise<P.UpdateState | null> {
-  return new Promise((done) => {
-    let settled = false
-    let subscription: HostSubscription | null = null
-    const settle = (state: P.UpdateState | null): void => {
-      if (settled) return
-      settled = true
-      subscription?.unsubscribe()
-      done(state)
-    }
-    subscription = connection.subscribe('update:state', {
-      snapshot: settle,
-      event: settle,
-      error: () => settle(null)
-    })
-    if (settled) subscription.unsubscribe()
+/** What `request` answers, or null once `signal` aborts first. */
+function untilAborted<T>(request: Promise<T>, signal: AbortSignal): Promise<T | null> {
+  return new Promise((done, fail) => {
+    const stop = (): void => done(null)
+    if (signal.aborted) stop()
+    else signal.addEventListener('abort', stop, { once: true })
+    request.then(done, fail).finally(() => signal.removeEventListener('abort', stop))
   })
 }
 
 /** How following a `floti update` over a host's connection ended. */
 export type FollowEnd =
-  /** The connection ended once the host had answered: as the host's relaunch ends it. */
+  /** The connection ended: as the host's relaunch ends it. */
   | { kind: 'ended'; lastLine: string | null }
-  /** The update failed (`installFailed`), or the host refused or never answered `update:install`. */
+  /** The update failed (`installFailed`), or the host refused `update:install`. */
   | { kind: 'failed'; lastLine: string }
   /** The update ended its run and the connection outlived the grace: no relaunch was seen. */
   | { kind: 'quiet'; lastLine: string | null }
@@ -769,11 +732,11 @@ export interface FollowOptions {
  * Asks the host to run `floti update` (`update:install`) and follows it on
  * `update:state` until it ends:
  *
- * - The connection ending once the host has answered is `ended`: the host
- *   relaunching on the new floti ends it, and so would a link that dropped,
+ * - The connection ending is `ended`: the host relaunching on the new floti
+ *   ends it, after its answer or before, and so would a link that dropped,
  *   which only the next connection tells apart.
- * - `installFailed` is `failed`, with its line; so are a refused
- *   `update:install` and a connection that ended before the host answered.
+ * - `installFailed` is `failed`, with its line; so is a refused
+ *   `update:install`.
  * - `installing` going back to none with no failure is not an end by
  *   itself: the old host still tells its state while it stops for the
  *   relaunch, and may tell the update's end before the connection ends. It
@@ -787,7 +750,6 @@ export function followUpdate(
   return new Promise((done) => {
     let settled = false
     let started = false
-    let answered = false
     let lastLine: string | null = null
     let grace: unknown = null
     let subscription: HostSubscription | null = null
@@ -824,15 +786,11 @@ export function followUpdate(
     // Subscribed first, so no step between the start and the first state is missed.
     subscription = connection.subscribe('update:state', { snapshot: hear, event: hear, error: () => undefined })
     if (settled) subscription.unsubscribe()
-    // Only a started update relaunches the host: a connection that ended
-    // before the host answered, or had ended already, ran nothing.
-    void connection.ended.then((why) => settle(answered ? { kind: 'ended', lastLine } : { kind: 'failed', lastLine: why }))
-    connection.request('update:install', null).then(
-      () => {
-        answered = true
-      },
-      (error: unknown) => settle({ kind: 'failed', lastLine: error instanceof Error ? error.message : String(error) })
-    )
+    void connection.ended.then(() => settle({ kind: 'ended', lastLine }))
+    connection.request('update:install', null).catch((error: unknown) => {
+      if (error instanceof HostConnectionEnded) settle({ kind: 'ended', lastLine })
+      else settle({ kind: 'failed', lastLine: error instanceof Error ? error.message : String(error) })
+    })
   })
 }
 
@@ -872,7 +830,7 @@ export interface TransportSpawnOptions {
 /**
  * Runs a transport for real: the program and its arguments without a shell,
  * windowless, with `env` as it is (the user's ssh finds their config, keys and
- * agent), and a file piped to its standard input when one is given.
+ * agent), and its standard input closed at once.
  *
  * A run as written (this PC's `wsl.exe`) gets `WSL_UTF8=1` and, on Windows, a
  * command line built here: every word before the last quoted as its program's
@@ -885,7 +843,7 @@ export function spawnTransportRun(
   env: NodeJS.ProcessEnv,
   platform: NodeJS.Platform = process.platform
 ): RunTransport {
-  return (argv, stdinFile, signal, how) =>
+  return (argv, signal, how) =>
     new Promise((done) => {
       const [program, ...args] = argv as [string, ...string[]]
       const out: Buffer[] = []
@@ -962,17 +920,9 @@ export function spawnTransportRun(
       child.stderr?.on('data', (chunk: Buffer | string) => keep(err, chunk))
       child.once('error', (error) => finish(failedToRun(error)))
       child.once('close', (code: number | null) => finish({ code, stdout: text(out), stderr: text(err) }))
-      const stdin = child.stdin
-      if (stdin === null) return
-      // A program that exits before reading all of it closes the pipe.
-      stdin.on('error', () => undefined)
-      if (stdinFile === null) {
-        stdin.end()
-        return
-      }
-      const file = createReadStream(stdinFile)
-      file.once('error', () => stdin.destroy())
-      file.pipe(stdin)
+      // A program that has gone before its input is closed is no error.
+      child.stdin?.on('error', () => undefined)
+      child.stdin?.end()
     })
 }
 

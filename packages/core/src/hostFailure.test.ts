@@ -89,7 +89,7 @@ describe('what went wrong reaching a host, one row of the design’s table each'
   })
 
   it('S16: no build for its OS or CPU', () => {
-    const failure = classify('Floti can’t run a host on FreeBSD arm64.', { cause: { kind: 'noBuild', system: 'FreeBSD arm64' } })
+    const failure = classify('Floti can’t run a host on FreeBSD arm64.', { cause: { kind: 'noBuild', fix: 'Choose another computer.' } })
     expect(failure).toMatchObject({
       kind: 'noBuild',
       title: 'Floti can’t run a host on FreeBSD arm64',
@@ -97,24 +97,9 @@ describe('what went wrong reaching a host, one row of the design’s table each'
     })
   })
 
-  it('S17: a download that answers 404 says that version has no published floti, and to update Floti here', () => {
-    const said = 'curl: (22) The requested URL returned error: 404\ncould not download https://example.test/floti-3.0.0-linux-x64.'
-    const failure = classify('could not download https://example.test/floti-3.0.0-linux-x64.', {
-      cause: { kind: 'install', step: 'install', folder: '~/.local/bin', said, version: '3.0.0' }
-    })
-    expect(failure).toMatchObject({
-      kind: 'installFailed',
-      title: 'Host 3.0.0 has no published build to download',
-      saidBy: 'The install script said',
-      line: 'could not download https://example.test/floti-3.0.0-linux-x64.',
-      fix: 'Update Floti on this PC, then try again.'
-    })
-    expect(JSON.stringify(failure)).not.toMatch(/github|reaches/i)
-  })
-
   it('S17: the install failed, with the script’s last line', () => {
     const failure = classify('floti-install: the SHA-256 does not match', {
-      cause: { kind: 'install', step: 'install', folder: '~/.local/bin' }
+      cause: { kind: 'install', step: 'install' }
     })
     expect(failure).toMatchObject({
       kind: 'installFailed',
@@ -122,17 +107,7 @@ describe('what went wrong reaching a host, one row of the design’s table each'
       saidBy: 'The install script said',
       line: 'floti-install: the SHA-256 does not match'
     })
-    expect(failure.fix).toBe('Run the install command there to see its full output.')
-  })
-
-  it('S17: a 404 in the only line written, as on Windows, says the same', () => {
-    const line = 'Exception calling "DownloadFile": "The remote server returned an error: (404) Not Found."'
-    const failure = classify(line, { cause: { kind: 'install', step: 'install', folder: '%LOCALAPPDATA%\\Programs\\Floti\\bin', version: '3.0.0' } })
-    expect(failure).toMatchObject({
-      title: 'Host 3.0.0 has no published build to download',
-      line,
-      fix: 'Update Floti on this PC, then try again.'
-    })
+    expect(failure.fix).toBe('Run the install command from floti.dev on build-box to see why.')
   })
 
   it('S18: its floti is newer than this Floti, naming the host’s version', () => {

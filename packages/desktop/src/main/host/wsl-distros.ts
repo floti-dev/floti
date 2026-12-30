@@ -67,7 +67,7 @@ async function listOn(
 ): Promise<WslDistroList> {
   // This PC's wsl.exe runs as written, which gives it WSL_UTF8=1 like every
   // wsl.exe the desktop starts; `--quiet`, its last word, needs no quoting.
-  const run = through === null ? await deps.run(argv, null, undefined, { asWritten: true }) : await deps.run(argv, null)
+  const run = through === null ? await deps.run(argv, undefined, { asWritten: true }) : await deps.run(argv)
   const named = run.code === 0 ? parseWslList(run.stdout) : []
   return {
     through,

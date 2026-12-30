@@ -1,88 +1,120 @@
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { existsSync, lstatSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { delimiter, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { FLOTI_TARGETS, releaseFileName, type FlotiOs, type HostTransport } from '@floti/core/types'
-import { describe, expect, inject, it } from 'vitest'
+import { promisify } from 'node:util'
+import type { FlotiOs, HostTransport } from '@floti/core/types'
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest'
 import { PATIENCE } from '../../../../../test/patience'
 import { RUN_ROOT } from '../../../../../test/run-root'
-import { createRemoteInstaller, spawnTransportRun, type RemoteInstallDeps } from './remote-install'
+import { createRemoteInstaller, spawnTransportRun, type RemoteInstallDeps, type RunTransport } from './remote-install'
 
 /**
- * The install scripts the desktop sends a host's computer, run for real on this one:
- * test/fake-ssh's custom-command transport (`carry.mjs`) stands for the login,
- * and HOME or LOCALAPPDATA is this test's own folder, so the install lands
- * there. `<floti> setup` is played by the fake, never run.
+ * The install command the desktop sends a host's computer, run for real on
+ * this one, against a stand-in for floti.dev's script served from this
+ * computer, and HOME or LOCALAPPDATA in the test's own folder, so nothing is
+ * installed for real. And the install steps of scripts/install, which
+ * floti.dev's scripts carry.
  */
 
 const REPO = resolve(import.meta.dirname, '../../../../..')
 const CARRY = join(REPO, 'test', 'fake-ssh', 'carry.mjs')
 const TRANSPORT: HostTransport = { kind: 'command', program: process.execPath, args: [CARRY] }
-const OS: FlotiOs = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux'
+const WINDOWS = process.platform === 'win32'
+const OS: FlotiOs = WINDOWS ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux'
 const VERSION = '9.9.9'
 
-/** What `uname -sm`, or Windows' cmd, says on each computer a release carries floti for. */
-const SYSTEM_SAYS: Record<string, string> = {
-  'windows-x64': 'Windows_NT AMD64',
-  'windows-arm64': 'Windows_NT ARM64',
-  'macos-arm64': 'Darwin arm64',
-  'linux-x64': 'Linux x86_64',
-  'linux-arm64': 'Linux aarch64'
+/**
+ * A stand-in for floti.dev's install script: it puts `floti` where floti goes
+ * and ends as setup would, with `status`. On Windows `floti` is compiled
+ * there, so the check's own line can run it; `$env:STAND_IN` picks a failure.
+ */
+const STAND_IN: Record<'windows' | 'posix', (status: number) => string> = {
+  windows: (status) => `function Get-Floti {
+  if ($env:STAND_IN -eq 'refuses') { [Console]::Error.WriteLine('floti install: the stand-in refuses.'); return }
+  $dir = Join-Path $env:LOCALAPPDATA 'Programs\\Floti\\bin'
+  New-Item -ItemType Directory -Force -Path $dir | Out-Null
+  $code = 'class F { static void Main() { System.Console.WriteLine("floti ${VERSION} protocol 1.0 windows ${process.arch}"); } }'
+  Add-Type -TypeDefinition $code -OutputAssembly (Join-Path $dir 'floti.exe') -OutputType ConsoleApplication
+  Write-Host 'Installing floti ${VERSION}.'
+  & cmd /c exit ${status}
+}
+Get-Floti
+`,
+  posix: (status) => `
+if [ "$STAND_IN" = refuses ]; then echo "floti install: the stand-in refuses." >&2; exit 1; fi
+mkdir -p "$HOME/.local/bin"
+printf '#!/bin/sh\\necho "floti ${VERSION} protocol 1.0 ${OS} ${process.arch}"\\n' > "$HOME/.local/bin/floti"
+chmod 755 "$HOME/.local/bin/floti"
+echo "Installing floti ${VERSION}."
+exit ${status}
+`
 }
 
-/**
- * A computer this desktop's own build does not fit but whose install script runs
- * here: this OS with the other CPU, or, where the release carries no other CPU
- * for this OS (macOS is Apple Silicon only), the other POSIX OS with this CPU.
- */
-const isPosix = (os: FlotiOs): boolean => os !== 'windows'
-const notOwn = FLOTI_TARGETS.filter((each) => !(each.os === OS && each.arch === process.arch))
-const OTHER =
-  notOwn.find((each) => each.os === OS) ?? notOwn.find((each) => isPosix(each.os) === isPosix(OS) && each.arch === process.arch)
-if (!OTHER) throw new Error(`no release target on another CPU or OS for ${OS} ${process.arch}`)
-const OTHER_SYSTEM = SYSTEM_SAYS[OTHER.name]
+let server: Server
+let site: string
 
-const sha256 = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex')
+beforeAll(async () => {
+  server = createServer((request, response) => {
+    const [, status, name] = request.url?.split('/') ?? []
+    const script = name === 'install.ps1' ? STAND_IN.windows : name === 'install.sh' ? STAND_IN.posix : null
+    if (script === null) {
+      response.writeHead(404).end()
+      return
+    }
+    response.writeHead(200, { 'Content-Type': 'text/plain' }).end(script(Number(status)))
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  site = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`
+})
+
+afterAll(() => new Promise<void>((done) => server.close(() => done())))
 
 async function computer(name: string): Promise<{ root: string; env: NodeJS.ProcessEnv; installed: string }> {
   const root = await mkdtemp(join(inject(RUN_ROOT), `${name} `))
   const home = join(root, 'home dir')
   const local = join(home, 'AppData', 'Local')
   await mkdir(local, { recursive: true })
-  const installed =
-    OS === 'windows' ? join(local, 'Programs', 'Floti', 'bin', 'floti.exe') : join(home, '.local', 'bin', 'floti')
+  const installed = WINDOWS ? join(local, 'Programs', 'Floti', 'bin', 'floti.exe') : join(home, '.local', 'bin', 'floti')
   return { root, env: { ...process.env, HOME: home, LOCALAPPDATA: local }, installed }
 }
 
-function installer(env: NodeJS.ProcessEnv, deps: Partial<RemoteInstallDeps>): ReturnType<typeof createRemoteInstaller> {
+function installer(run: RunTransport, deps: Partial<RemoteInstallDeps> = {}): ReturnType<typeof createRemoteInstaller> {
   return createRemoteInstaller({
-    restartState: () => Promise.reject(new Error('Nothing asks what a restart ends here.')),
-    keeperLink: 1,
     hostVersionAfter: () => Promise.reject(new Error('Nothing waits for a host to connect again here.')),
-    run: spawnTransportRun(spawn, env),
-    platform: process.platform,
-    arch: process.arch,
+    run,
     version: VERSION,
     protocol: { major: 1, minor: 0 },
-    ownBuild: async () => null,
-    sums: async () => null,
-    script: (os) => readFile(join(REPO, 'scripts', 'install', os === 'windows' ? 'install.ps1' : 'install.sh'), 'utf8'),
-    releaseBase: () => 'https://example.invalid/no-download',
+    released: () => true,
     log: () => undefined,
     ...deps
   })
 }
 
-/** Checks the computer, which has no floti, and installs what it offers. */
-async function checkAndInstall(env: NodeJS.ProcessEnv, deps: Partial<RemoteInstallDeps>) {
-  const each = installer({ ...env, FAKE_SSH_MISSING_LINE: 'floti ' }, deps)
-  const check = await each.check({ transport: TRANSPORT })
-  expect(check.kind).toBe('offer')
-  return { check, outcome: await each.install(check.kind === 'offer' ? check.id : '') }
+/** Checks the computer, which has no floti, installs what it offers from `from`, and hears what it says. */
+async function checkAndInstall(run: RunTransport, from: string, transport: HostTransport = TRANSPORT) {
+  const said: string[] = []
+  const each = installer(run, { site: from })
+  const check = await each.check({ transport })
+  expect(check).toMatchObject({ kind: 'offer', offer: { how: 'install', action: 'install' } })
+  const outcome = await each.install(check.kind === 'offer' ? check.id : '', (line) => said.push(line))
+  return { outcome, said }
 }
 
-describe('the install scripts, run where floti goes', () => {
+describe('the install command, run where floti goes', () => {
+  /** A login through the fake ssh, which finds no `floti` on its PATH and plays the probe for one installed. */
+  const carried = (env: NodeJS.ProcessEnv, extra: NodeJS.ProcessEnv = {}): RunTransport =>
+    spawnTransportRun(spawn, {
+      ...env,
+      FAKE_SSH_MISSING_LINE: 'floti ',
+      FAKE_SSH_STANDALONE_VERSION: `floti ${VERSION} protocol 1.0 ${OS} ${process.arch}`,
+      ...extra
+    })
+
   it(
     'finds the floti the install scripts put there when the login’s PATH has no such folder, and keeps it by its full path',
     { timeout: PATIENCE },
@@ -90,105 +122,114 @@ describe('the install scripts, run where floti goes', () => {
       const { env, installed } = await computer('standalone')
       await mkdir(resolve(installed, '..'), { recursive: true })
       await writeFile(installed, 'the floti there\n')
-      const each = installer(
-        {
-          ...env,
-          // The login finds no `floti`, as a non-interactive ssh login on macOS does not.
-          FAKE_SSH_MISSING_LINE: 'floti ',
-          FAKE_SSH_STANDALONE_VERSION: `floti ${VERSION} protocol 1.0 ${OS} ${process.arch}`
-        },
-        {}
-      )
-      const check = await each.check({ transport: TRANSPORT })
+      const check = await installer(carried(env)).check({ transport: TRANSPORT })
       expect(check).toMatchObject({ kind: 'ready', floti: installed, found: { version: VERSION } })
     }
   )
 
   it(
-    'S10: copies this Floti’s own floti through the login, checks its SHA-256 there, puts it in the user’s own folder and runs setup there',
+    'S10: runs the script, says what it says as it comes, and reads a setup that waits for the next sign-in',
     { timeout: PATIENCE },
     async () => {
-      const { root, env, installed } = await computer('copy')
-      const own = join(root, 'own floti')
-      const bytes = Buffer.from('this is floti\n'.repeat(4096))
-      await writeFile(own, bytes)
-      const { check, outcome } = await checkAndInstall(env, { ownBuild: async () => ({ path: own, sha256: sha256(bytes) }) })
-      expect(check).toMatchObject({ offer: { how: 'copy', action: 'install' } })
-      expect(outcome).toEqual({ ok: true, floti: installed, startsAtNextSignIn: false })
-      expect((await readFile(installed)).equals(bytes)).toBe(true)
+      const { env, installed } = await computer('install')
+      const { outcome, said } = await checkAndInstall(carried(env), `${site}/10`)
+      expect(outcome).toEqual({ ok: true, floti: installed, startsAtNextSignIn: true })
+      expect(said).toContain(`Installing floti ${VERSION}.`)
+      expect(existsSync(installed)).toBe(true)
     }
   )
 
-  it(
-    'S5: on a server, setup turns lingering on and says the host keeps running with nobody signed in: running, with no next sign-in to wait for',
+  it.each([
+    ['a script that gives up before it installs', '0', { STAND_IN: 'refuses' }, /^floti install: the stand-in refuses\.$/],
+    ['a download of the script that fails', 'gone/0', {}, /404/]
+  ])('S15: %s is a failed install with its plain last line', { timeout: PATIENCE }, async (_name, path, extra, line) => {
+    const { env } = await computer('failed')
+    const { outcome } = await checkAndInstall(carried(env, extra), `${site}/${path}`)
+    expect(outcome).toMatchObject({ ok: false, step: 'install' })
+    expect(outcome.ok === false ? outcome.lastLine : '').toMatch(line)
+  })
+})
+
+/** PowerShell 7 on this computer, or undefined where it has none. */
+const PWSH = [
+  ...(process.env.PATH ?? '').split(delimiter),
+  join(process.env.ProgramFiles ?? '', 'PowerShell', '7'),
+  join(process.env.LOCALAPPDATA ?? '', 'Microsoft', 'WindowsApps')
+]
+  .map((folder) => join(folder, 'pwsh.exe'))
+  // lstat: the Microsoft Store's alias is a link `stat` cannot follow.
+  .find((path) => {
+    try {
+      return lstatSync(path) !== null
+    } catch {
+      return false
+    }
+  })
+
+/** Each shell Windows' OpenSSH may run a login's line in, and how it is given the line. */
+const SHELLS = [
+  { shell: 'cmd', program: 'cmd.exe', flags: ['/d', '/c'], asWritten: true },
+  { shell: 'Windows PowerShell', program: 'powershell.exe', flags: ['-NoProfile', '-c'], asWritten: false },
+  { shell: 'PowerShell 7', program: PWSH ?? '', flags: ['-NoProfile', '-c'], asWritten: false }
+]
+
+describe.runIf(WINDOWS)('the check and the install, through each shell of a Windows login', () => {
+  it.for(SHELLS)(
+    '$shell: a computer with no floti is named, installed on and found',
     { timeout: PATIENCE },
-    async () => {
-      const { root, env, installed } = await computer('server')
-      const own = join(root, 'own floti')
-      const bytes = Buffer.from('this is floti for a server\n')
-      await writeFile(own, bytes)
-      const { outcome } = await checkAndInstall(
-        { ...env, FAKE_SSH_SETUP: 'server' },
-        { ownBuild: async () => ({ path: own, sha256: sha256(bytes) }) }
+    async ({ program, flags, asWritten }, { skip }) => {
+      if (program === '') skip()
+      const { env, installed } = await computer('shell')
+      // No floti on PATH: this computer's own is never asked anything.
+      const system = process.env.SystemRoot ?? 'C:\\Windows'
+      const path = [join(system, 'System32'), join(system, 'System32', 'WindowsPowerShell', 'v1.0')].join(delimiter)
+      const there = { ...env }
+      for (const name of Object.keys(there)) if (name.toUpperCase() === 'PATH') delete there[name]
+      const run = spawnTransportRun(
+        (_program, args, options) =>
+          spawn(program, [...flags, args.at(-1) ?? ''], {
+            ...options,
+            ...(asWritten ? { windowsVerbatimArguments: true } : {})
+          }),
+        { ...there, PATH: path }
       )
-      expect(outcome).toEqual({ ok: true, floti: installed, startsAtNextSignIn: false })
+      // Status 10: a setup with nobody signed in, which a PowerShell login would report as 1.
+      const { outcome, said } = await checkAndInstall(run, `${site}/10`, { kind: 'ssh', target: 'me@build-box' })
+      // Plain lines alone: none of PowerShell's XML.
+      expect(said.filter((line) => line.includes('<') || line.includes('CLIXML'))).toEqual([])
+      expect(said).toContain(`Installing floti ${VERSION}.`)
+      expect(outcome).toEqual({ ok: true, floti: installed, startsAtNextSignIn: true })
     }
   )
+})
+
+describe('the install steps floti.dev’s scripts carry', () => {
+  const run = promisify(execFile)
+  const script = join(REPO, 'scripts', 'install', WINDOWS ? 'install.ps1' : 'install.sh')
+  const steps = (env: NodeJS.ProcessEnv, args: string[]) =>
+    WINDOWS
+      ? run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, ...args], { env })
+      : run('sh', [script, ...args], { env })
 
   it(
-    'S5: on a server whose loginctl refuses lingering, setup’s one line comes back unedited as the setup step’s failure',
+    'S15: download the release’s file and put it in place only when its SHA-256 matches, the floti there left as it was otherwise',
     { timeout: PATIENCE },
     async () => {
-      const { root, env } = await computer('refused')
-      const own = join(root, 'own floti')
-      const bytes = Buffer.from('this is floti for a server\n')
-      await writeFile(own, bytes)
-      const line =
-        'floti setup: could not turn on lingering, which keeps the host running with nobody signed in: Could not enable linger: Access denied. Ask an administrator there to run sudo loginctl enable-linger me, then run floti setup again.'
-      const { outcome } = await checkAndInstall(
-        { ...env, FAKE_SSH_SETUP: `fail:${line}` },
-        { ownBuild: async () => ({ path: own, sha256: sha256(bytes) }) }
-      )
-      expect(outcome).toEqual({ ok: false, step: 'setup', lastLine: line })
-    }
-  )
-
-  it(
-    'S15: a file whose SHA-256 does not match is not installed, the floti there keeps working, and the script’s last line says why',
-    { timeout: PATIENCE },
-    async () => {
-      const { root, env, installed } = await computer('mismatch')
-      const old = Buffer.from('the floti that works\n')
-      await mkdir(resolve(installed, '..'), { recursive: true })
-      await writeFile(installed, old)
-      const own = join(root, 'own floti')
-      await writeFile(own, 'a different floti\n')
-      const { outcome } = await checkAndInstall(env, { ownBuild: async () => ({ path: own, sha256: 'e'.repeat(64) }) })
-      expect(outcome).toMatchObject({ ok: false, step: 'install' })
-      expect(outcome.ok ? '' : outcome.lastLine).toMatch(/^floti install: .*SHA-256/)
-      expect((await readFile(installed)).equals(old)).toBe(true)
-    }
-  )
-
-  it(
-    'S11: a computer of another CPU fetches the release’s file itself, from the address Floti sends, and checks it against the published SHA-256',
-    { timeout: PATIENCE },
-    async () => {
-      const { root, env, installed } = await computer('download')
+      const { root, env, installed } = await computer('steps')
       const release = join(root, 'release v9.9.9')
       await mkdir(release)
-      const bytes = Buffer.from('floti for the other CPU\n')
-      const file = releaseFileName(VERSION, OTHER.os, OTHER.cpu)
-      await writeFile(join(release, file), bytes)
-      const { check, outcome } = await checkAndInstall(
-        { ...env, FAKE_SSH_SYSTEM: OTHER_SYSTEM },
-        {
-          sums: async () => new Map([[file, sha256(bytes)]]),
-          releaseBase: () => pathToFileURL(release).href
-        }
-      )
-      expect(check).toMatchObject({ offer: { how: 'download' } })
-      expect(outcome).toEqual({ ok: true, floti: installed, startsAtNextSignIn: false })
+      const bytes = Buffer.from('floti from the release\n')
+      await writeFile(join(release, 'floti-file'), bytes)
+      const from = pathToFileURL(release).href
+      const sha256 = createHash('sha256').update(bytes).digest('hex')
+
+      expect((await steps(env, [VERSION, 'floti-file', sha256, from])).stdout.trim()).toBe(installed)
+      expect((await readFile(installed)).equals(bytes)).toBe(true)
+
+      await writeFile(join(release, 'floti-file'), 'something else\n')
+      await expect(steps(env, [VERSION, 'floti-file', sha256, from])).rejects.toMatchObject({
+        stderr: expect.stringMatching(/floti install: .*SHA-256/)
+      })
       expect((await readFile(installed)).equals(bytes)).toBe(true)
     }
   )
