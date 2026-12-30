@@ -347,11 +347,12 @@ async fn nobody_begins_to_talk_past_its_being_turned_off() {
             turn(false);
             begins.join().unwrap()
         });
-        // Begun before it was turned off, it is over with it.
+        // Begun before it was turned off, it is over with it, and says why.
         if let Ok(begun) = begun {
             let id = begun.await.unwrap();
             let talks = world.speech.talks();
-            assert!(talks.sound(ClientId(1), id, vec![1]).await.is_err());
+            let over = talks.sound(ClientId(1), id, vec![1]).await;
+            assert_eq!(over.unwrap_err(), TURNED_OFF);
         }
         turn(true);
         while world.engines.try_recv().is_ok() {}

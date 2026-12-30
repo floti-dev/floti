@@ -139,8 +139,8 @@ impl Talks {
         let _ = self.asks.send(Ask::Left(client));
     }
 
-    /// Throws everything away, telling whoever waits `why`, and ends the
-    /// engine.
+    /// Ends the engine and every text, telling whoever waits `why`, or whoever
+    /// still talks, at the next thing they ask of it.
     pub fn end(&self, why: &'static str) {
         let _ = self.asks.send(Ask::End(why));
     }
@@ -187,7 +187,7 @@ struct Talk {
     bytes: usize,
     /// Who waits for the text, once it was all said.
     finish: Option<Reply<String>>,
-    /// Why there will be no text: the engine ended with its sound.
+    /// Why there will be no text, for whoever still talks.
     lost: Option<String>,
 }
 
@@ -298,10 +298,7 @@ impl Work {
                 self.throw_away(|talk| talk.client == client && talk.id == id, THROWN_AWAY);
             }
             Ask::Left(client) => self.throw_away(|talk| talk.client == client, THROWN_AWAY),
-            Ask::End(why) => {
-                self.throw_away(|_| true, why);
-                self.let_go();
-            }
+            Ask::End(why) => self.fail_all(why),
             Ask::Gone(reply) => {
                 self.gone.push(reply);
                 self.tell_gone();
@@ -492,12 +489,17 @@ impl Work {
     /// The engine could not load its model: that is the end of it for
     /// everybody who waits.
     fn not_loaded(&mut self, why: &str) {
+        self.fail_all(why);
+        (self.unloaded)();
+    }
+
+    /// Ends the engine, and every text with it.
+    fn fail_all(&mut self, why: &str) {
         self.let_go();
-        let waiting: Vec<u64> = self.talks.iter().map(|talk| talk.id).collect();
-        for id in waiting {
+        let all: Vec<u64> = self.talks.iter().map(|talk| talk.id).collect();
+        for id in all {
             self.fail(id, why);
         }
-        (self.unloaded)();
     }
 
     /// There will be no text of this: whoever waits for it is told, or whoever

@@ -198,12 +198,50 @@ async fn an_engine_that_cannot_load_is_over_for_everybody_who_waits() {
     // One that ends without a word before it has loaded is such a one too.
     let last = talks.start(ME, SoundEncoding::Pcm16).await.unwrap();
     talks.end(TURNED_OFF);
-    assert_eq!(talks.finish(ME, last).await.unwrap_err(), UNKNOWN);
+    assert_eq!(talks.finish(ME, last).await.unwrap_err(), TURNED_OFF);
     let last = talks.start(ME, SoundEncoding::Pcm16).await.unwrap();
     let text = talks.finish(ME, last);
     drop(engines.recv().await.unwrap());
     assert_eq!(text.await.unwrap_err(), STOPPED);
     assert_eq!(unloaded.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_end_of_everything_keeps_the_reason_for_whoever_still_talks() {
+    let (talks, mut engines) = world();
+    let mine = talks.start(ME, SoundEncoding::Pcm16).await.unwrap();
+    let yours = talks.start(YOU, SoundEncoding::Pcm16).await.unwrap();
+    let your_text = talks.finish(YOU, yours);
+    let first = engines.recv().await.unwrap();
+    let why = "The model could not be read.";
+    first.say.try_send(FromEngine::Failed(why.into())).unwrap();
+    // Yours is answered once the failure was taken in, so the end comes after.
+    assert_eq!(your_text.await.unwrap_err(), why);
+    talks.end(TURNED_OFF);
+    assert_eq!(talks.sound(ME, mine, vec![1]).await.unwrap_err(), why);
+    assert_eq!(talks.finish(ME, mine).await.unwrap_err(), why);
+    assert_eq!(talks.finish(ME, mine).await.unwrap_err(), UNKNOWN);
+
+    // One nothing was wrong with is told why it was ended.
+    let mine = talks.start(ME, SoundEncoding::Pcm16).await.unwrap();
+    talks.sound(ME, mine, vec![1]).await.unwrap();
+    let second = engines.recv().await.unwrap();
+    talks.end(TURNED_OFF);
+    assert_eq!(
+        talks.sound(ME, mine, vec![2]).await.unwrap_err(),
+        TURNED_OFF
+    );
+    assert!(second.was_ended());
+    drop((first, second));
+    talks.gone().await.unwrap();
+    assert!(engines.try_recv().is_err(), "a lost text starts no engine");
+
+    // It goes as any other does: with its client's next one, or in time.
+    let next = talks.start(ME, SoundEncoding::Pcm16).await.unwrap();
+    assert_eq!(talks.finish(ME, mine).await.unwrap_err(), UNKNOWN);
+    talks.end(TURNED_OFF);
+    tokio::time::sleep(UNFINISHED + Duration::from_secs(1)).await;
+    assert_eq!(talks.finish(ME, next).await.unwrap_err(), UNKNOWN);
 }
 
 #[tokio::test(start_paused = true)]
