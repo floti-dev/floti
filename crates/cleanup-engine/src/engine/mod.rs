@@ -75,7 +75,9 @@ fn read(mut input: impl Read, order: &mpsc::Sender<Order>, stopped: &AtomicU32) 
         };
         if order.is_err() {
             // The other thread has ended, and says why.
-            return std::thread::park_forever();
+            loop {
+                std::thread::park();
+            }
         }
     }
     Ok(())

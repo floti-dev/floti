@@ -1,0 +1,285 @@
+[
+ {
+  "kind": "a word",
+  "said": "Put the new button in the header, scratch that, in the footer, and make it blue.",
+  "right": [
+   "Put the new button in the footer, and make it blue."
+  ]
+ },
+ {
+  "kind": "a number",
+  "said": "Set the timeout to 20 seconds, I mean 40 seconds, and run it again.",
+  "right": [
+   "Set the timeout to 40 seconds, and run it again."
+  ]
+ },
+ {
+  "kind": "a time",
+  "said": "Remind me at 845. I'll scratch that 915 because the call runs late.",
+  "right": [
+   "Remind me at 9:15 because the call runs late."
+  ]
+ },
+ {
+  "kind": "a name",
+  "said": "Send the draft to Martin, no, to Helen, and ask for comments by Friday.",
+  "right": [
+   "Send the draft to Helen, and ask for comments by Friday."
+  ]
+ },
+ {
+  "kind": "a sentence",
+  "said": "Delete the old branch. Scratch that. Keep the old branch and just lock it.",
+  "right": [
+   "Keep the old branch and just lock it."
+  ]
+ },
+ {
+  "kind": "a sentence, nothing instead",
+  "said": "The build is green again. Add a changelog entry too. Actually, strike that. Then push the branch.",
+  "right": [
+   "The build is green again. Then push the branch."
+  ]
+ },
+ {
+  "kind": "two corrections",
+  "said": "Open the second file, I mean the third, and set the width to 300, no, 320.",
+  "right": [
+   "Open the third file, and set the width to 320."
+  ]
+ },
+ {
+  "kind": "a correction of a correction",
+  "said": "Let's ship it on Monday, no, Tuesday, no wait, Wednesday, after the review.",
+  "right": [
+   "Let's ship it on Wednesday, after the review."
+  ]
+ },
+ {
+  "kind": "a cue run into the sentence",
+  "said": "Can you check the header and scratch that the sidebar on the small screen?",
+  "right": [
+   "Can you check the sidebar on the small screen?"
+  ]
+ },
+ {
+  "kind": "a clause",
+  "said": "The page is slow, or rather the first load is slow, so measure that first.",
+  "right": [
+   "The first load is slow, so measure that first."
+  ]
+ },
+ {
+  "kind": "a word further back",
+  "said": "Use a dropdown for the language, actually a list of buttons, that's quicker.",
+  "right": [
+   "Use a list of buttons for the language, that's quicker."
+  ]
+ },
+ {
+  "kind": "a number further back",
+  "said": "Order two monitors for the office, make that three, and one desk.",
+  "right": [
+   "Order three monitors for the office, and one desk."
+  ]
+ },
+ {
+  "kind": "in a long message",
+  "said": "So I looked at the upload again and it still fails on big files. I think the limit is on the server, scratch that, it's in the proxy, because small files go through fine. Can you raise it to 50 megabytes and write down where you changed it?",
+  "right": [
+   "So I looked at the upload again and it still fails on big files. I think the limit is in the proxy, because small files go through fine. Can you raise it to 50 megabytes and write down where you changed it?",
+   "So I looked at the upload again and it still fails on big files. I think it's in the proxy, because small files go through fine. Can you raise it to 50 megabytes and write down where you changed it?"
+  ]
+ },
+ {
+  "kind": "over two sentences",
+  "said": "The meeting is on Thursday at 2. Sorry, Friday at 2. Please tell the team.",
+  "right": [
+   "The meeting is on Friday at 2. Please tell the team."
+  ]
+ },
+ {
+  "kind": "none",
+  "said": "Actually, I like the way it looks now, so leave it.",
+  "right": [
+   "Actually, I like the way it looks now, so leave it."
+  ]
+ },
+ {
+  "kind": "none",
+  "said": "I mean that, so please don't change it back.",
+  "right": [
+   "I mean that, so please don't change it back."
+  ]
+ },
+ {
+  "kind": "none",
+  "said": "Sorry for the late answer, I was in a meeting. Go on with the second step.",
+  "right": [
+   "Sorry for the late answer, I was in a meeting. Go on with the second step."
+  ]
+ },
+ {
+  "kind": "none",
+  "said": "No, keep the old name, the new one is too long.",
+  "right": [
+   "No, keep the old name, the new one is too long."
+  ]
+ },
+ {
+  "kind": "none",
+  "said": "What does it actually do when the file is missing?",
+  "right": [
+   "What does it actually do when the file is missing?"
+  ]
+ },
+ {
+  "kind": "none",
+  "said": "Make that button a bit larger and move it up.",
+  "right": [
+   "Make that button a bit larger and move it up."
+  ]
+ },
+ {
+  "kind": "a word",
+  "said": "Rename the folder to drafts, no wait, to archive, and leave the files in it alone.",
+  "right": [
+   "Rename the folder to archive, and leave the files in it alone."
+  ]
+ },
+ {
+  "kind": "a number",
+  "said": "Keep the last 30 days of logs, sorry, 90 days, and delete the rest.",
+  "right": [
+   "Keep the last 90 days of logs, and delete the rest."
+  ]
+ },
+ {
+  "kind": "a time",
+  "said": "Move the standup to 10. We'll scratch that 1030 and tell the others.",
+  "right": [
+   "Move the standup to 10:30 and tell the others."
+  ]
+ },
+ {
+  "kind": "a name",
+  "said": "Assign the ticket to Priya, or rather to Tom, and set it to high.",
+  "right": [
+   "Assign the ticket to Tom, and set it to high."
+  ]
+ },
+ {
+  "kind": "a sentence",
+  "said": "Start with the settings page. No wait. Start with the login page, that one is broken.",
+  "right": [
+   "Start with the login page, that one is broken."
+  ]
+ },
+ {
+  "kind": "a sentence, nothing instead",
+  "said": "Fix the typo in the title. Also change the color to green. Scratch that. And run the tests when you are done.",
+  "right": [
+   "Fix the typo in the title. And run the tests when you are done.",
+   "Fix the typo in the title. Run the tests when you are done."
+  ]
+ },
+ {
+  "kind": "two corrections",
+  "said": "Copy the icons to the web folder, sorry, the app folder, and resize them to 64, make that 128.",
+  "right": [
+   "Copy the icons to the app folder, and resize them to 128."
+  ]
+ },
+ {
+  "kind": "a correction of a correction",
+  "said": "Use four workers, I mean six, actually no, eight workers for the import.",
+  "right": [
+   "Use eight workers for the import."
+  ]
+ },
+ {
+  "kind": "a cue run into the sentence",
+  "said": "We should cache the list for an hour. Uh, scratch that for a day, so it loads faster.",
+  "right": [
+   "We should cache the list for a day, so it loads faster."
+  ]
+ },
+ {
+  "kind": "a clause",
+  "said": "I want the menu on the left, or rather on the right, like on the old site.",
+  "right": [
+   "I want the menu on the right, like on the old site."
+  ]
+ },
+ {
+  "kind": "a word further back",
+  "said": "Put a warning above the form, actually a hint, so nobody is scared.",
+  "right": [
+   "Put a hint above the form, so nobody is scared."
+  ]
+ },
+ {
+  "kind": "a number further back",
+  "said": "Give me five ideas for the name, make that ten, and keep them short.",
+  "right": [
+   "Give me ten ideas for the name, and keep them short."
+  ]
+ },
+ {
+  "kind": "in a long message",
+  "said": "Okay, here is the plan for today. First you finish the export, then we look at the search together. I have time from two to four, no wait, from three to five, so have it ready by then. And please don't touch the database while I'm gone.",
+  "right": [
+   "Okay, here is the plan for today. First you finish the export, then we look at the search together. I have time from three to five, so have it ready by then. And please don't touch the database while I'm gone."
+  ]
+ },
+ {
+  "kind": "over two sentences",
+  "said": "The backup runs at 1 at night. I mean at 3. Nobody should be online then.",
+  "right": [
+   "The backup runs at 3 at night. Nobody should be online then.",
+   "The backup runs at 3. Nobody should be online then."
+  ]
+ },
+ {
+  "kind": "none",
+  "said": "I actually wanted to ask if the tests cover that case too.",
+  "right": [
+   "I actually wanted to ask if the tests cover that case too."
+  ]
+ },
+ {
+  "kind": "none",
+  "said": "You know what I mean, the thing with the two arrows.",
+  "right": [
+   "You know what I mean, the thing with the two arrows."
+  ]
+ },
+ {
+  "kind": "none",
+  "said": "No, that's not what I asked for, show me the list again.",
+  "right": [
+   "No, that's not what I asked for, show me the list again."
+  ]
+ },
+ {
+  "kind": "none",
+  "said": "I'm sorry, but this doesn't work on my phone.",
+  "right": [
+   "I'm sorry, but this doesn't work on my phone."
+  ]
+ },
+ {
+  "kind": "none",
+  "said": "I would rather have one big page than five small ones.",
+  "right": [
+   "I would rather have one big page than five small ones."
+  ]
+ },
+ {
+  "kind": "none",
+  "said": "Wait until the build is done, then scratch that old folder from the server.",
+  "right": [
+   "Wait until the build is done, then scratch that old folder from the server."
+  ]
+ }
+]

@@ -9,6 +9,7 @@ mod chunk;
 mod names;
 mod ordinary;
 mod rules;
+pub mod words;
 
 /// A word the user wants written their way.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

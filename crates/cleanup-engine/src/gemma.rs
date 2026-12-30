@@ -17,8 +17,12 @@ use llama_cpp_2::vocab::LlamaVocab;
 
 use crate::engine::{Model, STOPPED, draft};
 
-/// How many tokens it has in mind, of what it keeps and what it writes.
-const ROOM: u32 = 8192;
+/// How many tokens a beginning has at the most.
+const MOST_BEGINNING: usize = 2560;
+/// And what follows it, with what is written: some eight minutes of speech.
+const MOST_WRITING: usize = 5120;
+/// How many tokens it has in mind.
+const ROOM: usize = MOST_KEPT * MOST_BEGINNING + MOST_WRITING;
 /// How many it reads at once.
 const AT_ONCE: usize = 512;
 /// The sequence a prompt is gone on with. Those above it are the beginnings.
@@ -63,7 +67,7 @@ impl Gemma {
         let model: &'static LlamaModel = Box::leak(Box::new(model));
         let threads = cores::threads() as i32;
         let how = LlamaContextParams::default()
-            .with_n_ctx(NonZeroU32::new(ROOM))
+            .with_n_ctx(NonZeroU32::new(ROOM as u32))
             .with_n_batch(AT_ONCE as u32)
             .with_n_ubatch(AT_ONCE as u32)
             .with_n_threads(threads)
@@ -125,8 +129,7 @@ impl Gemma {
             return Ok(());
         }
         let tokens = self.vocabulary.tokenize(begins.as_bytes(), true, true);
-        // Half the room is for what is written, and the rest for all of these.
-        if tokens.is_empty() || tokens.len() > ROOM as usize / 2 / MOST_KEPT {
+        if tokens.is_empty() || tokens.len() > MOST_BEGINNING {
             return Err(TOO_LONG.into());
         }
         let sequence = if self.kept.len() == MOST_KEPT {
@@ -185,7 +188,7 @@ impl Model for Gemma {
             .tokenize(request.ends.as_bytes(), false, true);
         let most = request.most as usize;
         let prompt = [source.as_slice(), &ends].concat();
-        if prompt.is_empty() || prompt.len() + most + draft::MOST > ROOM as usize / 2 {
+        if prompt.is_empty() || prompt.len() + most + draft::MOST > MOST_WRITING {
             return Err(TOO_LONG.into());
         }
         self.forget(WRITING, 0)?;

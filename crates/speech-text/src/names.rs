@@ -327,7 +327,7 @@ fn letters(word: &str) -> impl Iterator<Item = char> {
 }
 
 /// How many letters to add, drop, change or swap to get from one to the other.
-fn distance(a: &str, b: &str) -> usize {
+pub fn distance(a: &str, b: &str) -> usize {
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
     let mut before_that = vec![0; b.len() + 1];
     let mut previous: Vec<usize> = (0..=b.len()).collect();
