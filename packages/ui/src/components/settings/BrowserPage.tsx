@@ -19,6 +19,7 @@ export const BROWSER_ROWS: readonly SettingRow[] = [
     page: 'browser',
     group: 'Browser',
     label: labelOf('browserReach'),
+    names: ['web access', 'localhost'],
     draw: ({ browserReach, onBrowserReachChange }) => (
       <Row label={labelOf('browserReach')} hint={hintOf('browserReach', browserReach)}>
         <Segmented
@@ -37,6 +38,7 @@ export const BROWSER_ROWS: readonly SettingRow[] = [
     page: 'browser',
     group: 'Browser',
     label: labelOf('browserSearch'),
+    names: ['Search from the address bar', 'search engine'],
     draw: ({ browserSearch, onBrowserSearchChange }) => (
       <Row label={labelOf('browserSearch')} hint={hintOf('browserSearch', browserSearch)}>
         <Segmented
@@ -55,6 +57,7 @@ export const BROWSER_ROWS: readonly SettingRow[] = [
     page: 'browser',
     group: 'Browser',
     label: labelOf('browserMcpLocalOnly'),
+    names: ['agents', 'local sites'],
     // Never disabled where a computer's browser tools are off: it is a
     // standing preference, and is found as it was left when they are on again.
     draw: ({ browserMcpLocalOnly, onBrowserMcpLocalOnlyChange }) => (
@@ -73,6 +76,7 @@ export const BROWSER_ROWS: readonly SettingRow[] = [
     page: 'browser',
     group: 'Files',
     label: labelOf('filesWrap'),
+    names: ['word wrap', 'line wrap'],
     draw: ({ filesWrap, onFilesWrapChange }) => (
       <SwitchRow label={labelOf('filesWrap')} hint={hintOf('filesWrap')} mark="data-settings-files-wrap" on={filesWrap} onChange={onFilesWrapChange} />
     )

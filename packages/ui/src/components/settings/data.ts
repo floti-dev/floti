@@ -11,6 +11,7 @@ import {
   type QuitSessions,
   type HostSystem,
   type LocalHostVersions,
+  type PluginInfo,
   type SessionView,
   type ThemeListing,
   type ThemeState
@@ -59,6 +60,8 @@ export interface SettingsPaneProps {
   onCopy: (text: string) => Promise<boolean>
   /** Speech dictation on this PC; absent where it does not run. */
   speech?: SpeechPageProps | undefined
+  /** The picked computer's plugins, for the search; null or absent while they are not read. */
+  plugins?: readonly PluginInfo[] | null | undefined
   /** What the host found of each of its agents, in its order. Null until the first read lands. */
   agents: readonly AgentSetup[] | null
   /** Why the agents could not be read, when they could not: shown as Unknown, never as not found. */
@@ -273,6 +276,8 @@ export interface SettingsPaneProps {
   onHostInstalled: (id: string, floti: string, system: HostSystem) => void
   /** Starts updating a host's floti from outside Settings, such as its sidebar row. */
   hostUpdateRequest?: { id: string; nonce: number } | null | undefined
+  /** That update has started, and is asked for no more. */
+  onHostUpdateStarted?: (() => void) | undefined
   /** A host's Reconnect now: its link tries at once rather than after the wait. */
   onReconnectHost?: ((id: string) => void) | undefined
   /** Whether this PC's host cannot be reached. */

@@ -1,4 +1,4 @@
-import type { JSX, ReactNode } from 'react'
+import type { ComponentType, JSX, ReactNode, SVGProps } from 'react'
 import { settingEntry, settingHint, type SettingKey } from '@floti/core/types'
 import { Row, RowPlace, UnknownValue } from '../SettingsKit'
 import type { SettingsSectionId } from '../SettingsSections'
@@ -17,6 +17,18 @@ export interface SettingRow {
   /** The group of the page it is in. */
   group: string
   label: string
+  /** What else it is called: words people look for, and the names it had. */
+  names?: readonly string[]
+  /** Its page's, unless it has its own. */
+  icon?: ComponentType<SVGProps<SVGSVGElement>>
+  /** Whether there is such a thing on the picked computer now. */
+  shown?: (data: SettingsPaneProps) => boolean
+  /** What a row that is not drawn says at its right; null is Unknown. */
+  value?: (data: SettingsPaneProps) => string | null | undefined
+  /** The page it leads to, where that is not its own. */
+  opens?: SettingsSectionId
+  /** The place on the page it leads to, where that is not its own id. */
+  place?: string
   /** The row with its control, or null while there is none. Absent for what is too large for a row: a list of folders, the themes. */
   draw?: (data: SettingsPaneProps) => JSX.Element | null
 }

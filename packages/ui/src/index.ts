@@ -239,7 +239,7 @@ export { StatusBar, type StatusBarProps, type StatusHostItem, type StatusPluginI
 export { SESSION_STATE_LABEL, type SessionState } from './lib/sessionstate'
 export { placePopup, POPUP_MARGIN, type PopupAnchor } from './lib/popup'
 export { TitleBar, type TitleBarProps } from './components/TitleBar'
-export { SettingsFrame, type SettingsFrameProps } from './components/SettingsFrame'
+export { focusSettingsSearch, SettingsFrame, type SettingsFrameProps } from './components/SettingsFrame'
 export {
   RestorePane,
   RestoreUnreadPane,

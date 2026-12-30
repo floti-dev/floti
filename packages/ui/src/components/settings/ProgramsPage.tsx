@@ -12,13 +12,32 @@ import { labelOf, hintOf, drawerOf, type SettingRow } from './rows'
 import { TypedPathField } from './TypedPathField'
 
 export const PROGRAMS_ROWS: readonly SettingRow[] = [
-  { id: 'backendPaths', keys: ['backendPaths'], page: 'programs', group: 'Program locations', label: labelOf('backendPaths') },
+  {
+    id: 'backendPaths',
+    keys: ['backendPaths'],
+    page: 'programs',
+    group: 'Program locations',
+    label: labelOf('backendPaths'),
+    names: ['Claude Code', 'Codex', 'Antigravity', 'Pi', 'version', 'path', 'install'],
+    value: (data) => (isUnknown(data) || data.agents === null ? null : `${String(data.agents.filter(isFound).length)} found`)
+  },
+  {
+    id: 'pi',
+    keys: [],
+    page: 'programs',
+    group: 'Program locations',
+    label: 'Pi settings',
+    names: ['providers', 'local servers', 'favorite models', 'packages', 'extensions'],
+    opens: 'pi',
+    shown: (data) => !isUnknown(data) && data.agents?.some(({ id, installed }) => id === 'pi' && installed) === true
+  },
   {
     id: 'terminalShell',
     keys: ['terminalShell'],
     page: 'programs',
     group: 'Terminal shell',
     label: labelOf('terminalShell'),
+    names: ['Shell', 'PowerShell', 'bash', 'zsh'],
     draw: (data) => (
       <ShellRow
         unknown={isUnknown(data)}

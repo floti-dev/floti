@@ -11,8 +11,35 @@ import { labelOf, count, type SettingRow } from './rows'
 import { TypedPathField } from './TypedPathField'
 
 export const WORKSPACE_ROWS: readonly SettingRow[] = [
-  { id: 'scanRoots', keys: ['scanRoots'], page: 'workspace', group: labelOf('scanRoots'), label: labelOf('scanRoots') },
-  { id: 'pinnedProjects', keys: ['pinnedProjects'], page: 'workspace', group: labelOf('pinnedProjects'), label: labelOf('pinnedProjects') }
+  {
+    id: 'scanRoots',
+    keys: ['scanRoots'],
+    page: 'workspace',
+    group: labelOf('scanRoots'),
+    label: labelOf('scanRoots'),
+    names: ['Folders Floti scans', 'scan', 'repositories', 'add folder'],
+    icon: FolderIcon,
+    value: (data) => (isUnknown(data) ? null : count(data.roots.length, 'folder'))
+  },
+  {
+    id: 'pinnedProjects',
+    keys: ['pinnedProjects'],
+    page: 'workspace',
+    group: labelOf('pinnedProjects'),
+    label: labelOf('pinnedProjects'),
+    names: ['favorites', 'unpin'],
+    value: (data) => (isUnknown(data) ? null : data.pinnedProjects.length === 0 ? 'None' : count(data.pinnedProjects.length, 'project'))
+  },
+  {
+    id: 'templates',
+    keys: [],
+    page: 'workspace',
+    group: 'Workspace templates',
+    label: 'Workspace templates',
+    names: ['Manage templates', 'new workspace'],
+    shown: (data) => !hostOf(data).remote,
+    value: ({ templateCount }) => (templateCount === 0 ? 'None' : count(templateCount, 'template'))
+  }
 ]
 
 /** Settings > Workspace: the folders the picked computer scans, its pinned projects, and this PC's templates. */

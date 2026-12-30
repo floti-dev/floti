@@ -24,6 +24,7 @@ export const TERMINAL_ROWS: readonly SettingRow[] = [
     page: 'terminal',
     group: 'Terminal',
     label: labelOf('terminalFontFamily'),
+    names: ['typeface'],
     draw: ({ terminal, onTerminalChange }) => <FontRow terminal={terminal} onChange={onTerminalChange} />
   },
   {
@@ -32,6 +33,7 @@ export const TERMINAL_ROWS: readonly SettingRow[] = [
     page: 'terminal',
     group: 'Terminal',
     label: labelOf('terminalFontSize'),
+    names: ['Size', 'text size', 'zoom'],
     draw: ({ terminal, onTerminalChange: onChange }) => (
       <Row label={labelOf('terminalFontSize')} hint={hintOf('terminalFontSize')}>
         <Stepper
@@ -51,6 +53,7 @@ export const TERMINAL_ROWS: readonly SettingRow[] = [
     page: 'terminal',
     group: 'Terminal',
     label: labelOf('terminalTextSmoothing'),
+    names: ['antialiasing', 'ClearType'],
     // A Mac smooths all text in gray, so there is nothing to choose.
     draw: ({ terminal, onTerminalChange: onChange }) => isMac() ? null : (
       <Row label={labelOf('terminalTextSmoothing')} hint={hintOf('terminalTextSmoothing')}>
@@ -70,6 +73,7 @@ export const TERMINAL_ROWS: readonly SettingRow[] = [
     page: 'terminal',
     group: 'Terminal',
     label: labelOf('terminalCursorStyle'),
+    names: ['Cursor', 'caret', 'block', 'bar', 'underline'],
     draw: ({ terminal, onTerminalChange: onChange }) => (
       <Row label={labelOf('terminalCursorStyle')} hint={hintOf('terminalCursorStyle')}>
         <Segmented
@@ -88,6 +92,7 @@ export const TERMINAL_ROWS: readonly SettingRow[] = [
     page: 'terminal',
     group: 'Terminal',
     label: labelOf('terminalCursorBlink'),
+    names: ['Blink the cursor', 'caret'],
     draw: ({ terminal, onTerminalChange: onChange }) => (
       <SwitchRow
         label={labelOf('terminalCursorBlink')}
@@ -104,6 +109,7 @@ export const TERMINAL_ROWS: readonly SettingRow[] = [
     page: 'terminal',
     group: 'Terminal',
     label: labelOf('terminalScrollback'),
+    names: ['Scrollback', 'history', 'buffer'],
     draw: ({ terminal, onTerminalChange: onChange }) => (
       <Row label={labelOf('terminalScrollback')} hint={hintOf('terminalScrollback')}>
         <NumberField

@@ -15,6 +15,7 @@ export const ARCHIVE_ROWS: readonly SettingRow[] = [
     page: 'archive',
     group: 'Session archive',
     label: labelOf('transcriptArchiveMaxBytes'),
+    names: ['disk space', 'storage', 'history'],
     draw: (data) => {
       const { transcriptArchiveMaxBytes: maxBytes, onTranscriptArchiveMaxBytesChange: onMaxBytesChange } = data
       // A limit set outside the offered sizes is added to them, so the one in

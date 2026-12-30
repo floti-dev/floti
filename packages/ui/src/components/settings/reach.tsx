@@ -3,7 +3,7 @@ import { REACH_SSH_PORT, type AppSettings } from '@floti/core/types'
 import { cn } from '../../lib/cn'
 import { Button } from '../Button'
 import { TextInput } from '../Field'
-import { WarnIcon } from '../icons'
+import { GlobeIcon, TerminalIcon, WarnIcon } from '../icons'
 import { NumberField, Row, UnknownValue, useDraft } from '../SettingsKit'
 import { Switch } from '../Switch'
 import { hostOf, isUnknown, type SettingsPaneProps } from './data'
@@ -52,19 +52,21 @@ export function Refused({ why }: { why: string | null }): JSX.Element | null {
 }
 
 export const REACH_ROWS: readonly SettingRow[] = [
-  reachRow('reachAnywhere', 'Phones', AnywhereRow),
-  reachRow('reachRelay', 'Connection', RelayRow),
-  reachRow('reachSshPort', 'Connection', SshPortRow)
+  reachRow('reachAnywhere', ['Reach this computer from anywhere', 'remote access', 'any network'], GlobeIcon, 'Phones', AnywhereRow),
+  reachRow('reachRelay', ['relay server', 'connection'], GlobeIcon, 'Connection', RelayRow),
+  reachRow('reachSshPort', ['port', 'connection'], TerminalIcon, 'Connection', SshPortRow)
 ]
 
 /** A row of how the picked computer is reached: Unknown while it is away, and none where its host does not say. */
-function reachRow(key: keyof ReachSettings, group: string, Draw: (props: { reach: HostReach }) => JSX.Element): SettingRow {
+function reachRow(key: keyof ReachSettings, names: readonly string[], icon: NonNullable<SettingRow['icon']>, group: string, Draw: (props: { reach: HostReach }) => JSX.Element): SettingRow {
   return {
     id: key,
     keys: [key],
     page: 'computers',
     group,
     label: labelOf(key),
+    names,
+    icon,
     draw: (data: SettingsPaneProps) =>
       isUnknown(data) ? (
         <Row label={labelOf(key)}>

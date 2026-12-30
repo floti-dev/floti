@@ -5,10 +5,10 @@ import { HostedPage } from './HostedPage'
 import { drawerOf, hintOf, labelOf, SwitchRow, type SettingRow } from './rows'
 
 export const PERMISSIONS_ROWS: readonly SettingRow[] = [
-  permission('sessionMcp', 'data-settings-session-mcp', ({ sessionMcp, onSessionMcpChange }) => [sessionMcp, onSessionMcpChange]),
-  permission('desktopMcp', 'data-settings-desktop-mcp', ({ desktopMcp, onDesktopMcpChange }) => [desktopMcp, onDesktopMcpChange]),
-  permission('artifacts', 'data-settings-artifacts', ({ artifacts, onArtifactsChange }) => [artifacts, onArtifactsChange]),
-  permission('browserMcp', 'data-settings-browser-mcp', ({ browserMcp, onBrowserMcpChange }) => [browserMcp, onBrowserMcpChange])
+  permission('sessionMcp', ['Let sessions see each other', 'messages between sessions'], 'data-settings-session-mcp', ({ sessionMcp, onSessionMcpChange }) => [sessionMcp, onSessionMcpChange]),
+  permission('desktopMcp', ['Let sessions open views and change settings'], 'data-settings-desktop-mcp', ({ desktopMcp, onDesktopMcpChange }) => [desktopMcp, onDesktopMcpChange]),
+  permission('artifacts', ['Let sessions make artifacts', 'pages'], 'data-settings-artifacts', ({ artifacts, onArtifactsChange }) => [artifacts, onArtifactsChange]),
+  permission('browserMcp', ['Let sessions drive the browser', 'browser tools'], 'data-settings-browser-mcp', ({ browserMcp, onBrowserMcpChange }) => [browserMcp, onBrowserMcpChange])
 ]
 
 /**
@@ -33,6 +33,7 @@ export function PermissionsPage({ data }: { data: SettingsPaneProps }): JSX.Elem
 /** One thing the picked computer's sessions may do. */
 function permission(
   key: 'sessionMcp' | 'desktopMcp' | 'artifacts' | 'browserMcp',
+  names: readonly string[],
   mark: `data-${string}`,
   read: (data: SettingsPaneProps) => [on: boolean, set: (next: boolean) => void]
 ): SettingRow {
@@ -43,6 +44,7 @@ function permission(
     page: 'permissions',
     group: 'Allow sessions to',
     label,
+    names,
     draw: (data) => {
       const [on, set] = read(data)
       return <SwitchRow label={label} hint={hintOf(key, on)} mark={mark} on={on} unknown={isUnknown(data)} onChange={set} />

@@ -1,4 +1,4 @@
-import { createContext } from 'react'
+import { createContext, type ComponentType, type SVGProps } from 'react'
 import type { HostChoice } from '../HostSwitch'
 import type { SettingsSectionId } from '../SettingsSections'
 
@@ -8,6 +8,20 @@ export interface SettingsPlace {
   choice?: HostChoice | undefined
   /** Opens another page. */
   onOpen?: ((id: SettingsSectionId) => void) | undefined
+  /** Whether the setting `id` is the one a result led to. Says so once. */
+  arrive?: ((id: string) => boolean) | undefined
 }
 
 export const SettingsPlaceContext = createContext<SettingsPlace>({})
+
+/** What a row is drawn with where it is a result of the search. */
+export interface SettingResult {
+  icon: ComponentType<SVGProps<SVGSVGElement>>
+  /** What was typed, word by word. */
+  terms: readonly string[]
+  /** Opens the row on its page. */
+  onOpen: () => void
+}
+
+/** Null on a page. */
+export const SettingResultContext = createContext<SettingResult | null>(null)

@@ -9,9 +9,9 @@ import {
   type QuitSessions
 } from '@floti/core/types'
 import { Button } from '../Button'
-import { BackendIcon, ChatIcon, HistoryIcon, PhoneIcon, TerminalIcon } from '../icons'
+import { BackendIcon, ChatIcon, HistoryIcon, MonitorIcon, PhoneIcon, TerminalIcon } from '../icons'
 import { Segmented } from '../Segmented'
-import { Group, Row, RowPlace, Select, UnknownValue } from '../SettingsKit'
+import { Group, Row, Select, UnknownValue } from '../SettingsKit'
 import { archiveSize } from './ArchivePage'
 import { isUnknown, type SettingsPaneProps } from './data'
 import { HostedPage } from './HostedPage'
@@ -32,6 +32,7 @@ export const SESSIONS_ROWS: readonly SettingRow[] = [
     page: 'sessions',
     group: 'Sessions',
     label: labelOf('defaultBackend'),
+    names: ['default agent', 'backend', 'Claude Code', 'Codex'],
     draw: (data) => {
       const { agents, defaultBackend, onDefaultBackendChange } = data
       const choices = defaultBackendChoices(agents, defaultBackend)
@@ -72,6 +73,7 @@ export const SESSIONS_ROWS: readonly SettingRow[] = [
     page: 'sessions',
     group: 'Sessions',
     label: labelOf('quitSessions'),
+    names: ['When you quit Floti', 'close', 'keep running'],
     // Kept on this device for each computer, so it is known while that one is away.
     draw: ({ quitSessions, onQuitSessionsChange }) => (
       <Row label={labelOf('quitSessions')} hint={hintOf('quitSessions', quitSessions)}>
@@ -80,11 +82,44 @@ export const SESSIONS_ROWS: readonly SettingRow[] = [
     )
   },
   {
+    id: 'archive',
+    keys: [],
+    page: 'sessions',
+    group: 'Sessions',
+    label: 'Session archive',
+    names: ['Archive', 'saved conversations', 'history'],
+    icon: HistoryIcon,
+    opens: 'archive',
+    draw: (data) => (
+      <Row label="Session archive">
+        {isUnknown(data) ? (
+          <UnknownValue />
+        ) : (
+          <span data-settings-archive-used className="font-mono text-code text-fg">
+            {data.archiveStats === null ? 'Loading…' : `${archiveSize(data.archiveStats.storedBytes)} of ${archiveSize(data.transcriptArchiveMaxBytes)}`}
+          </span>
+        )}
+        <Button
+          kind="quiet"
+          className="-mr-2"
+          data-settings-open="archive"
+          aria-label="Manage session archive"
+          icon={<HistoryIcon width={14} height={14} />}
+          onClick={() => data.onShowSection?.('archive')}
+        >
+          Manage
+        </Button>
+      </Row>
+    )
+  },
+  {
     id: 'notifyDefault',
+    icon: PhoneIcon,
     keys: ['notifyDefault'],
     page: 'sessions',
     group: 'Phone notifications',
     label: labelOf('notifyDefault'),
+    names: ['Phone notifications', 'phone alerts'],
     draw: (data) => (
       <Row label={labelOf('notifyDefault')} hint={hintOf('notifyDefault')}>
         {isUnknown(data) ? (
@@ -103,10 +138,12 @@ export const SESSIONS_ROWS: readonly SettingRow[] = [
   },
   {
     id: 'notifyFromComputer',
+    icon: MonitorIcon,
     keys: ['notifyFromComputer'],
     page: 'sessions',
     group: 'Phone notifications',
     label: labelOf('notifyFromComputer'),
+    names: ['phone alerts', 'quiet', 'notifications'],
     draw: (data) => (
       <SwitchRow
         label={labelOf('notifyFromComputer')}
@@ -124,6 +161,7 @@ export const SESSIONS_ROWS: readonly SettingRow[] = [
     page: 'sessions',
     group: 'On this device',
     label: labelOf('newSessionView'),
+    names: ['New sessions open in', 'chat', 'terminal'],
     draw: ({ newSessionView, onNewSessionViewChange }) => {
       if (newSessionView === undefined || onNewSessionViewChange === undefined) return null
       return (
@@ -149,6 +187,7 @@ export const SESSIONS_ROWS: readonly SettingRow[] = [
     page: 'sessions',
     group: 'On this device',
     label: labelOf('restoreWithoutAsking'),
+    names: ['Resume sessions after a crash without asking', 'restore', 'reopen'],
     draw: ({ restoreWithoutAsking, onRestoreWithoutAskingChange }) => (
       <Row label={labelOf('restoreWithoutAsking')} hint={hintOf('restoreWithoutAsking')}>
         <Segmented
@@ -168,34 +207,14 @@ export const SESSIONS_ROWS: readonly SettingRow[] = [
 
 /** Settings > Sessions: what the picked computer's start on and tell a phone, and what this device does with its own. */
 export function SessionsPage({ data }: { data: SettingsPaneProps }): JSX.Element {
-  const { onShowSection, archiveStats, transcriptArchiveMaxBytes } = data
+  const { onShowSection } = data
   const draw = drawerOf(SESSIONS_ROWS, data)
   return (
     <HostedPage data={data} section="sessions">
       <Group name="sessions" title="Sessions" untitled>
         {draw('defaultBackend')}
         {draw('quitSessions')}
-        <RowPlace id="archive">
-          <Row label="Session archive">
-            {isUnknown(data) ? (
-              <UnknownValue />
-            ) : (
-              <span data-settings-archive-used className="font-mono text-code text-fg">
-                {archiveStats === null ? 'Loading…' : `${archiveSize(archiveStats.storedBytes)} of ${archiveSize(transcriptArchiveMaxBytes)}`}
-              </span>
-            )}
-            <Button
-              kind="quiet"
-              className="-mr-2"
-              data-settings-open="archive"
-              aria-label="Manage session archive"
-              icon={<HistoryIcon width={14} height={14} />}
-              onClick={() => onShowSection?.('archive')}
-            >
-              Manage
-            </Button>
-          </Row>
-        </RowPlace>
+        {draw('archive')}
       </Group>
       <Group
         name="notifications"

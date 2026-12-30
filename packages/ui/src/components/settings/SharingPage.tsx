@@ -25,6 +25,7 @@ export const SHARING_ROWS: readonly SettingRow[] = [
     page: 'sharing',
     group: 'Web sharing',
     label: LABEL,
+    names: ['Share web pages', 'Tailscale', 'links', 'public link'],
     draw: (data) =>
       isUnknown(data) ? (
         <Row label={LABEL} hint={hintOf('sharePages')}>

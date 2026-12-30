@@ -136,6 +136,7 @@ import {
   ConfirmSessionDialog,
   DeleteProfileDialog,
   SettingsFrame,
+  focusSettingsSearch,
   TitlePath,
   ZoomTitle,
   FileView,
@@ -787,6 +788,10 @@ export function App(): JSX.Element {
   const [settingsSection, setSettingsSection] =
     useState<SettingsSectionId>(() => lastSettingsPage(settingsSectionNamed));
   useEffect(() => keepSettingsPage(settingsSection), [settingsSection]);
+  /** Whether Settings is searched, whose results are of every page. */
+  const [settingsSearching, setSettingsSearching] = useState(false);
+  /** How often a page of Settings was opened from outside it, which ends a search there. */
+  const [settingsOpened, setSettingsOpened] = useState(0);
   /** A host whose floti the sidebar asked to update, which Settings > Computers & phones starts on. */
   const [hostUpdateRequest, setHostUpdateRequest] = useState<{
     id: string;
@@ -1605,9 +1610,10 @@ export function App(): JSX.Element {
   /** The secrets of the host whose plugin asks for one, whichever host Settings shows. */
   const secretAsk = secretAsks[0] ?? null;
   const askSecrets = usePluginSettings(null, secretAsk?.host ?? LOCAL_HOST_KEY);
-  /** Whether `section` of Settings is on screen, and what only it shows is to be read. */
+  /** Whether one of `sections` of Settings is on screen, itself or in its search, and what only it shows is to be read. */
   const isSettingsShown = (...sections: SettingsSectionId[]): boolean =>
-    settingsOnScreen && sections.includes(settingsSection);
+    settingsOnScreen &&
+    (settingsSearching || sections.includes(settingsSection));
   /** Who reaches each computer, read only while it is on screen. */
   const devicesSettings = useDevicesSettings(
     DEVICES_DEPS,
@@ -1885,7 +1891,10 @@ export function App(): JSX.Element {
    */
   const openSettings = useCallback(
     (section?: SettingsSectionId, host?: string) => {
-      if (section !== undefined) setSettingsSection(section);
+      if (section !== undefined) {
+        setSettingsSection(section);
+        setSettingsOpened((count) => count + 1);
+      }
       if (host !== undefined) showHostOn("settings", host);
       openPane({ kind: "settings" });
     },
@@ -4742,7 +4751,7 @@ export function App(): JSX.Element {
         openTerminal(terminal.folder, host, terminal),
       undoable: (title, undo) => raiseAgentToast(title, null, undo),
     },
-    isSettingsShown("pi") && settingsHostReached
+    settingsOnScreen && settingsSection === "pi" && settingsHostReached
       ? settingsHost
       : null,
   );
@@ -5672,7 +5681,7 @@ export function App(): JSX.Element {
           }),
         ];
   /** Plugins, each plugin's page, Secrets and Pi settings; every other page is `SettingsPane`'s. */
-  const renderSettings = (): JSX.Element => {
+  const renderSettings = (data: SettingsPaneProps): JSX.Element => {
     if (settingsSection === "secrets") {
       return (
         <SecretsPage
@@ -5754,7 +5763,7 @@ export function App(): JSX.Element {
         />
       );
     }
-    return <SettingsPane {...settingsData()} />;
+    return <SettingsPane {...data} />;
   };
 
   /**
@@ -5774,6 +5783,7 @@ export function App(): JSX.Element {
         onPickHost: (host) => showHostOn("settings", host),
         onCopy: copyCommand,
         speech: isSpeechAvailable ? speechSettings : undefined,
+        plugins: shownPluginState.list,
         onShowSection: (section) => setSettingsSection(section),
         agentsOverview: {
           count: settingsAgents.listing?.agents.length ?? null,
@@ -5945,6 +5955,7 @@ export function App(): JSX.Element {
             ),
           }),
         hostUpdateRequest,
+        onHostUpdateStarted: () => setHostUpdateRequest(null),
         onReconnectHost: (id) => remoteHostLinks.reconnect(id),
         localHost: localVersions === null
             ? null
@@ -6087,9 +6098,13 @@ export function App(): JSX.Element {
       case "agent":
       case "agent-draft":
         return renderAgent(ref);
-      case "settings":
+      case "settings": {
+        const data = settingsData();
         return (
           <SettingsFrame
+            data={data}
+            onSearching={setSettingsSearching}
+            opened={settingsOpened}
             current={settingsSection}
             onSelect={setSettingsSection}
             speech={isSpeechAvailable}
@@ -6097,9 +6112,10 @@ export function App(): JSX.Element {
             // As a panel it has a panel's header.
             onClose={ref === page ? leavePage : undefined}
           >
-            {renderSettings()}
+            {renderSettings(data)}
           </SettingsFrame>
         );
+      }
       case "plugin": {
         const on = hostOf(ref);
         const plugin = pluginsOn(on).get(ref.plugin);
@@ -6761,6 +6777,16 @@ change(closePage)
     if (event.repeat) return;
     closing.close(frontId);
     if (apart === undefined) keyboardToPanel();
+  });
+
+  /** Ctrl+F is Settings' own search while Settings is in front; a panel's or a terminal's find has it otherwise. */
+  useWindowKeys((event, view) => {
+    if (front?.kind !== "settings") return;
+    if (!hasPrimaryModifier(event) || event.shiftKey || event.altKey) return;
+    if (event.key.toLowerCase() !== "f" || keysTaken(view)) return;
+    if (!focusSettingsSearch(view.document)) return;
+    event.preventDefault();
+    event.stopPropagation();
   });
 
   /**

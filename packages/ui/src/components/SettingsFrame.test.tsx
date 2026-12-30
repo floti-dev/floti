@@ -18,7 +18,7 @@ const CHOICE = {
 it('shows the sections in place of the one picked where there is no room for both, until one is picked', async () => {
   const onSelect = vi.fn()
   render(
-    <SettingsFrame current="keyboard" onSelect={onSelect}>
+    <SettingsFrame data={settingsData()} current="keyboard" onSelect={onSelect}>
       <p>Keyboard’s rows</p>
     </SettingsFrame>
   )
@@ -35,17 +35,17 @@ it('shows the sections in place of the one picked where there is no room for bot
 
 it('has a header with a way to close only as a page of its own', async () => {
   const onClose = vi.fn()
-  const { rerender } = render(<SettingsFrame current="keyboard" onSelect={vi.fn()} onClose={onClose}>rows</SettingsFrame>)
+  const { rerender } = render(<SettingsFrame data={settingsData()} current="keyboard" onSelect={vi.fn()} onClose={onClose}>rows</SettingsFrame>)
   expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy()
   await userEvent.click(screen.getByRole('button', { name: 'Close Settings' }))
   expect(onClose).toHaveBeenCalledTimes(1)
-  rerender(<SettingsFrame current="keyboard" onSelect={vi.fn()}>rows</SettingsFrame>)
+  rerender(<SettingsFrame data={settingsData()} current="keyboard" onSelect={vi.fn()}>rows</SettingsFrame>)
   expect(screen.queryByRole('heading', { level: 1 })).toBeNull()
 })
 
 it('has the computer picker on every page whose values a computer keeps, and on no other', async () => {
   const draw = (section: SettingsSectionId, choice?: typeof CHOICE) => (
-    <SettingsFrame current={section} onSelect={vi.fn()} choice={choice}>
+    <SettingsFrame data={settingsData()} current={section} onSelect={vi.fn()} choice={choice}>
       <SettingsPane {...settingsData({ section, host: BUILDBOX })} />
     </SettingsFrame>
   )
@@ -69,7 +69,7 @@ it('has the computer picker on every page whose values a computer keeps, and on 
 it('leads back from an inner page to the one it is opened from', async () => {
   const onSelect = vi.fn()
   render(
-    <SettingsFrame current="archive" onSelect={onSelect}>
+    <SettingsFrame data={settingsData()} current="archive" onSelect={onSelect}>
       <SettingsPane {...settingsData({ section: 'archive' })} />
     </SettingsFrame>
   )

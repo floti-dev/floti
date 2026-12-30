@@ -1,12 +1,13 @@
 import type { JSX, ReactNode } from 'react'
-import { useContext, useId, useState } from 'react'
+import { useContext, useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { cn } from '../lib/cn'
 import { Button } from './Button'
 import { FIELD } from './Field'
 import { iconButtonClass } from './IconButton'
 import { HostSwitch } from './HostSwitch'
 import { BackIcon, CheckIcon, WarnIcon } from './icons'
-import { SettingsPlaceContext } from './settings/place'
+import { SettingResultContext, SettingsPlaceContext } from './settings/place'
+import { matchedParts } from './settings/matching'
 import { settingsSection, type SettingsSectionId } from './SettingsSections'
 
 /**
@@ -42,9 +43,14 @@ export function SettingsPage({
   const { label, hosted, under } = settingsSection(section)
   const parent = under === undefined ? null : settingsSection(under)
   return (
-    <div data-settings-pane data-settings-section={section} {...rest} className="h-full overflow-y-auto">
-      <div className="w-full max-w-[776px] px-7 pt-[17px] pb-7">
-        {parent !== null && onOpen !== undefined && (
+    <SettingsSheet
+      data-settings-section={section}
+      {...rest}
+      title={title ?? label}
+      hint={hint}
+      above={
+        parent !== null &&
+        onOpen !== undefined && (
           <Button
             kind="quiet"
             size="sm"
@@ -55,14 +61,45 @@ export function SettingsPage({
           >
             {parent.label}
           </Button>
-        )}
-        <div data-settings-head className="mb-3 flex min-h-8 flex-wrap items-center gap-x-4 gap-y-2">
-          <div className="min-w-0 flex-1">
-            <h2 className="truncate text-page text-fg">{title ?? label}</h2>
-            {hint !== undefined && <p className="mt-1 text-secondary text-fg-muted">{hint}</p>}
-          </div>
+        )
+      }
+      aside={
+        <>
           {hosted === true && choice !== undefined && <HostSwitch surface="Settings" form="flat" {...choice} />}
           {aside !== undefined && <div className="flex shrink-0 items-center gap-2">{aside}</div>}
+        </>
+      }
+    >
+      {children}
+    </SettingsSheet>
+  )
+}
+
+/** What a page and the search's results are laid out on: a title, what is at its right, and the rows. */
+export function SettingsSheet({
+  title,
+  hint,
+  above,
+  aside,
+  children,
+  ...rest
+}: {
+  title: string
+  hint?: ReactNode | undefined
+  above?: ReactNode | undefined
+  aside?: ReactNode | undefined
+  children: ReactNode
+} & Record<`data-${string}`, unknown>): JSX.Element {
+  return (
+    <div data-settings-pane {...rest} className="h-full overflow-y-auto">
+      <div className="w-full max-w-[776px] px-7 pt-[17px] pb-7">
+        {above}
+        <div data-settings-head className="mb-3 flex min-h-8 flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-page text-fg">{title}</h2>
+            {hint !== undefined && <p className="mt-1 text-secondary text-fg-muted">{hint}</p>}
+          </div>
+          {aside}
         </div>
         {children}
       </div>
@@ -141,21 +178,64 @@ export function Row({
   hint?: ReactNode | undefined
   children?: ReactNode
 }): JSX.Element {
+  const result = useContext(SettingResultContext)
+  const Icon = result?.icon
+  const named = typeof label === 'string' ? <Marked text={label} /> : label
   return (
     <div className="flex min-h-[38px] flex-wrap items-center justify-between gap-x-4 gap-y-1 py-[3px]">
-      <div className="min-w-[180px] flex-1">
-        <p className="text-body text-fg">{label}</p>
-        {hint !== undefined && <p className="text-secondary text-fg-muted">{hint}</p>}
+      <div className="flex min-w-[180px] flex-1 items-center gap-2.5">
+        {Icon !== undefined && <Icon width={15} height={15} className="shrink-0 text-fg-muted" />}
+        <div className="min-w-0 flex-1">
+          {result === null ? (
+            <p className="text-body text-fg">{named}</p>
+          ) : (
+            <button type="button" data-settings-result-name onClick={result.onOpen} className="block max-w-full text-left text-body text-fg">
+              {named}
+            </button>
+          )}
+          {hint !== undefined && <p className="text-secondary text-fg-muted">{typeof hint === 'string' ? <Marked text={hint} /> : hint}</p>}
+        </div>
       </div>
       {children !== undefined && <div className="flex min-w-0 items-center justify-end gap-2">{children}</div>}
     </div>
   )
 }
 
+/** A setting's words: in a result of the search, with what was typed standing out. */
+export function Marked({ text }: { text: string }): ReactNode {
+  const terms = useContext(SettingResultContext)?.terms ?? []
+  return matchedParts(text, terms).map(({ text: part, matched }, at) =>
+    matched ? (
+      <mark key={at} className="bg-transparent font-medium text-fg underline underline-offset-[3px]">
+        {part}
+      </mark>
+    ) : (
+      part
+    )
+  )
+}
+
+/** Brings what it is given to on screen and focuses it once, where it is the setting a result led to. */
+export function useArrival<T extends HTMLElement>(id: string | undefined): RefObject<T | null> {
+  const { arrive } = useContext(SettingsPlaceContext)
+  const ref = useRef<T>(null)
+  useEffect(() => {
+    if (id === undefined || arrive?.(id) !== true) return
+    ref.current?.scrollIntoView({ block: 'center' })
+    ref.current?.focus({ preventScroll: true })
+  }, [id, arrive])
+  return ref
+}
+
 /** A setting's place on its page, by its id: where a link or a result of the search leads. */
 export function RowPlace({ id, children }: { id: string; children: ReactNode }): JSX.Element {
   return (
-    <div data-settings-row={id} tabIndex={-1} className="-mx-2.5 rounded-raised px-2.5 transition-colors focus:bg-chosen focus:outline-none">
+    <div
+      ref={useArrival<HTMLDivElement>(id)}
+      data-settings-row={id}
+      tabIndex={-1}
+      className="-mx-2.5 rounded-raised px-2.5 transition-colors focus:bg-chosen focus:outline-none"
+    >
       {children}
     </div>
   )

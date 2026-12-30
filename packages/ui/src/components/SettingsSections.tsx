@@ -56,6 +56,8 @@ export type SettingsGroup = 'preferences' | 'work' | 'system'
 export interface SettingsSection {
   id: SettingsSectionId
   label: string
+  /** The names its settings were under before, which the search finds it by. */
+  names?: readonly string[]
   group: SettingsGroup
   icon: ComponentType<SVGProps<SVGSVGElement>>
   /** The page it is opened from and leads back to. The sidebar lists none that has one. */
@@ -67,21 +69,21 @@ export interface SettingsSection {
 /** In the order the sidebar lists them, each inner page after its parent. */
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: 'appearance', label: 'Appearance', group: 'preferences', icon: SunIcon },
-  { id: 'keyboard', label: 'Keyboard', group: 'preferences', icon: KeyboardIcon },
+  { id: 'keyboard', label: 'Keyboard', names: ['General'], group: 'preferences', icon: KeyboardIcon },
   { id: 'speech', label: 'Speech dictation', group: 'preferences', icon: MicIcon },
   { id: 'terminal', label: 'Terminal', group: 'preferences', icon: TerminalIcon },
-  { id: 'browser', label: 'Browser & files', group: 'preferences', icon: GlobeIcon },
+  { id: 'browser', label: 'Browser & files', names: ['Files'], group: 'preferences', icon: GlobeIcon },
   { id: 'sessions', label: 'Sessions', group: 'work', icon: LayersIcon, hosted: true },
-  { id: 'archive', label: 'Session archive', group: 'work', icon: HistoryIcon, under: 'sessions', hosted: true },
+  { id: 'archive', label: 'Session archive', names: ['Archive'], group: 'work', icon: HistoryIcon, under: 'sessions', hosted: true },
   { id: 'agents', label: 'Agents', group: 'work', icon: AgentIcon, hosted: true },
-  { id: 'permissions', label: 'Session permissions', group: 'work', icon: SlidersIcon, under: 'agents', hosted: true },
+  { id: 'permissions', label: 'Session permissions', names: ['Tools'], group: 'work', icon: SlidersIcon, under: 'agents', hosted: true },
   { id: 'programs', label: 'Programs', group: 'work', icon: CommandIcon, hosted: true },
   { id: 'pi', label: 'Pi settings', group: 'work', icon: CommandIcon, under: 'programs', hosted: true },
   { id: 'workspace', label: 'Workspace', group: 'work', icon: WorkspaceIcon, hosted: true },
   { id: 'plugins', label: 'Plugins', group: 'work', icon: PlugIcon, hosted: true },
   { id: 'secrets', label: 'Secrets', group: 'work', icon: KeyIcon, under: 'plugins', hosted: true },
   // Its rows are the computers, and the one picked is the picker's.
-  { id: 'computers', label: 'Computers & phones', group: 'system', icon: MonitorIcon },
+  { id: 'computers', label: 'Computers & phones', names: ['Hosts', 'Devices'], group: 'system', icon: MonitorIcon },
   { id: 'sharing', label: 'Web sharing', group: 'system', icon: ShareIcon, under: 'computers', hosted: true },
   { id: 'updates', label: 'Updates', group: 'system', icon: RefreshIcon, hosted: true }
 ]
@@ -125,12 +127,15 @@ export interface SettingsSectionsProps {
   onSelect: (id: SettingsSectionId) => void
   /** Whether this computer runs Speech dictation, whose page is then listed. */
   speech?: boolean | undefined
+  /** While Settings is searched: how many results each page has, its inner pages' among them. */
+  found?: ReadonlyMap<SettingsSectionId, number> | undefined
 }
 
 /** The list of pages, in its groups. The page an inner one is opened from is the lit one. */
-export function SettingsSections({ current, onSelect, speech = false }: SettingsSectionsProps): JSX.Element {
+export function SettingsSections({ current, onSelect, speech = false, found }: SettingsSectionsProps): JSX.Element {
   const ids = useId()
-  const lit = settingsPageOf(current)
+  // While it is searched the page on show is the results, which are none of these.
+  const lit = found === undefined ? settingsPageOf(current) : null
   return (
     <nav aria-label="Settings sections" className="flex flex-col px-2 pt-0.5 pb-2">
       {GROUPS.map((group) => (
@@ -139,21 +144,29 @@ export function SettingsSections({ current, onSelect, speech = false }: Settings
             {group.label}
           </span>
           {SETTINGS_SECTIONS.filter(
-            (section) => section.group === group.id && section.under === undefined && (section.id !== 'speech' || speech || lit === 'speech')
+            (section) => section.group === group.id && section.under === undefined && (section.id !== 'speech' || speech || current === 'speech')
           ).map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               type="button"
               data-settings-section-link={id}
               aria-current={id === lit ? 'page' : undefined}
+              aria-label={found?.has(id) === true ? `${label} ${String(found.get(id))}` : undefined}
               onClick={() => onSelect(id)}
               className={cn(
                 'flex h-7 w-full shrink-0 items-center gap-2.5 rounded-raised px-2.5 text-left text-body transition-colors',
-                id === lit ? cn(ROW_SELECTED, 'text-fg') : 'text-fg-muted hover:bg-fill-faint hover:text-fg active:bg-fill'
+                id === lit
+                  ? cn(ROW_SELECTED, 'text-fg')
+                  : cn('hover:bg-fill-faint hover:text-fg active:bg-fill', found === undefined ? 'text-fg-muted' : found.has(id) ? 'text-fg' : 'text-off')
               )}
             >
-              <Icon width={14} height={14} className={cn('shrink-0', id !== lit && 'text-fg-subtle')} />
-              <span className="min-w-0 truncate">{label}</span>
+              <Icon width={14} height={14} className={cn('shrink-0', id !== lit && found === undefined && 'text-fg-subtle')} />
+              <span className="min-w-0 flex-1 truncate">{label}</span>
+              {found?.has(id) === true && (
+                <span data-settings-section-found className="text-fg-muted tabular-nums">
+                  {found.get(id)}
+                </span>
+              )}
             </button>
           ))}
         </div>

@@ -6,15 +6,15 @@ import { hostOs } from '../../lib/platform'
 import { formatWhen } from '../../lib/time'
 import { Button } from '../Button'
 import { Facts } from '../Facts'
-import { CopyIcon, MonitorIcon, PhoneIcon, PlusIcon, ShareIcon } from '../icons'
+import { CopyIcon, MonitorIcon, PhoneIcon, PlusIcon, ShareIcon, StopIcon } from '../icons'
 import type { MenuEntry } from '../Menu'
 import { MoreButton } from '../MoreButton'
-import { Fact, Group, Row, RowPlace, SettingsPage, UnknownValue } from '../SettingsKit'
+import { Fact, Group, Marked, Row, RowPlace, SettingsPage, UnknownValue, useArrival } from '../SettingsKit'
 import { hostOf, isUnknown, type SettingsPaneProps } from './data'
 import type { DevicesSettingsProps, SettingsAttachedDevice, SettingsDevicesHost, SettingsPhone } from './devices'
 import { ConnectionDetail, useInstallFlow, type SettingsHost } from './HostInstall'
 import { REACH_ROWS, RelayState } from './reach'
-import { drawerOf } from './rows'
+import { drawerOf, type SettingRow } from './rows'
 
 type Tone = 'ok' | 'warn' | 'danger' | 'none'
 
@@ -55,19 +55,17 @@ const OS_NAMES = { win32: 'Windows', darwin: 'macOS', linux: 'Linux' }
  * its connections and ends none of its sessions.
  */
 export function ComputersPage({ data }: { data: SettingsPaneProps }): JSX.Element {
-  const { hosts, onAddHost, onShowSection, sharing, reach } = data
+  const { hosts, reach } = data
   const host = hostOf(data)
   const unknown = isUnknown(data)
-  const draw = drawerOf(REACH_ROWS, data)
+  const draw = drawerOf([...REACH_ROWS, SHARING_ROW], data)
   const name = <Name name={host.name} remote={host.remote} />
   const relay = draw('reachRelay')
   return (
     <SettingsPage
       section="computers"
       aside={
-        <Button kind="main" data-settings-add-host icon={<PlusIcon width={14} height={14} />} onClick={onAddHost}>
-          Add computer
-        </Button>
+        <AddComputer kind="main" data={data} />
       }
     >
       <Group name="computers" title="Computers" untitled>
@@ -86,27 +84,7 @@ export function ComputersPage({ data }: { data: SettingsPaneProps }): JSX.Elemen
       <Reached key={host.id} data={data} name={name} />
       <Group name="access" title="Access" untitled>
         {draw('reachAnywhere')}
-        <RowPlace id="sharing">
-          <Row label={<>Web sharing on {name}</>}>
-            {unknown ? (
-              <UnknownValue />
-            ) : (
-              <span data-settings-sharing-state className="text-body text-fg-muted">
-                {sharing == null ? 'Unavailable' : sharing.on ? 'On' : 'Off'}
-              </span>
-            )}
-            <Button
-              kind="quiet"
-              className="-mr-2"
-              aria-label="Manage web sharing"
-              data-settings-open="sharing"
-              icon={<ShareIcon width={14} height={14} />}
-              onClick={() => onShowSection?.('sharing')}
-            >
-              Manage
-            </Button>
-          </Row>
-        </RowPlace>
+        {draw('sharing')}
       </Group>
       {relay !== null && (
         <Group name="connection" title="Connection">
@@ -116,6 +94,158 @@ export function ComputersPage({ data }: { data: SettingsPaneProps }): JSX.Elemen
         </Group>
       )}
     </SettingsPage>
+  )
+}
+
+const AddComputer = ({ kind, data }: { kind?: 'main'; data: SettingsPaneProps }): JSX.Element => (
+  <Button kind={kind} data-settings-add-host icon={<PlusIcon width={14} height={14} />} onClick={data.onAddHost}>
+    Add computer
+  </Button>
+)
+
+const SHARING_ROW: SettingRow = {
+  id: 'sharing',
+  keys: [],
+  page: 'computers',
+  group: 'Access',
+  label: 'Web sharing',
+  names: ['Share web pages', 'links'],
+  icon: ShareIcon,
+  opens: 'sharing',
+  draw: (data) => {
+    const { sharing, onShowSection } = data
+    const { name, remote } = hostOf(data)
+    return (
+      <Row
+        label={
+          <>
+            <Marked text="Web sharing on" /> <Name name={name} remote={remote} />
+          </>
+        }
+      >
+        {isUnknown(data) ? (
+          <UnknownValue />
+        ) : (
+          <span data-settings-sharing-state className="text-body text-fg-muted">
+            {sharing == null ? 'Unavailable' : sharing.on ? 'On' : 'Off'}
+          </span>
+        )}
+        <Button
+          kind="quiet"
+          className="-mr-2"
+          aria-label="Manage web sharing"
+          data-settings-open="sharing"
+          icon={<ShareIcon width={14} height={14} />}
+          onClick={() => onShowSection?.('sharing')}
+        >
+          Manage
+        </Button>
+      </Row>
+    )
+  }
+}
+
+/** Its host as the devices' lists have it; undefined while it cannot be read. */
+const devicesOf = (data: SettingsPaneProps): SettingsDevicesHost | undefined =>
+  isUnknown(data) ? undefined : data.devices.hosts.find(({ id }) => id === hostOf(data).id)
+
+/** The page's rows, which are there by what there is: its computers, the picked one's phones and devices, and what can be done. */
+export function computerRows(data: SettingsPaneProps): SettingRow[] {
+  const picked = hostOf(data)
+  const host = devicesOf(data)
+  const attached = host?.attached ?? []
+  const phones = host?.phones ?? []
+  const row = (id: string, label: string, more: Partial<SettingRow>): SettingRow => ({ id, label, keys: [], page: 'computers', group: 'Computers', ...more })
+  const list = (drawn: JSX.Element): JSX.Element => <ul className="m-0 list-none p-0">{drawn}</ul>
+  const known = host !== undefined && host.error === null && host.attached !== null
+  return [
+    row(`computer:${LOCAL_HOST_KEY}`, LOCAL_HOST_LABEL, {
+      names: ['computer', 'host log'],
+      draw: () => list(<ThisPcRow data={data} picked={!picked.remote} />)
+    }),
+    ...data.hosts.map((entry) =>
+      row(`computer:${entry.host.id}`, entry.host.name, {
+        names: ['computer', 'reconnect', 'remove computer', 'update host'],
+        draw: () => list(<ComputerRow data={data} entry={entry} picked={picked.id === entry.host.id} />)
+      })
+    ),
+    row('addComputer', 'Add computer', {
+      names: ['Add a host', 'connect', 'SSH', 'WSL'],
+      icon: PlusIcon,
+      draw: () => (
+        <Row label="Add computer">
+          <AddComputer data={data} />
+        </Row>
+      )
+    }),
+    row('stopHost', 'Stop host', {
+      names: ['shut down', 'quit'],
+      icon: StopIcon,
+      place: `computer:${LOCAL_HOST_KEY}`,
+      draw: () => (
+        <Row label="Stop host">
+          <Button data-settings-stop-host onClick={data.onStopHost}>
+            Stop host
+          </Button>
+        </Row>
+      )
+    }),
+    row('phones', `Phones on ${picked.name}`, {
+      names: ['devices'],
+      icon: PhoneIcon,
+      value: () =>
+        !known ? null : phones.length === 0 ? 'No phones' : `${String(phones.filter(({ id }) => attached.some((device) => device.fingerprint === id)).length)} connected`
+    }),
+    ...(host !== undefined && host.phones !== null
+      ? [
+          row('addPhone', 'Add phone', {
+            names: ['pair', 'code'],
+            icon: PlusIcon,
+            place: 'phones',
+            draw: () => (
+              <Row label="Add phone">
+                <AddPhoneButton host={host} actions={data.devices} />
+              </Row>
+            )
+          })
+        ]
+      : []),
+    ...(host === undefined || !known
+      ? []
+      : [
+          ...phones.map((phone) =>
+            row(`device:${phone.id}`, phone.name, {
+              names: ['phone', 'device', 'remove phone', 'disconnect'],
+              place: 'phones',
+              draw: () =>
+                list(<DeviceRow host={host} phone={phone} device={attached.find((device) => device.fingerprint === phone.id)} actions={data.devices} />)
+            })
+          ),
+          ...attached
+            .filter((device) => device.fingerprint !== host.thisDevice && !phones.some((phone) => phone.id === device.fingerprint))
+            .map((device) =>
+              row(`device:${device.fingerprint}`, device.name, {
+                names: ['device', 'disconnect'],
+                place: 'phones',
+                draw: () => list(<DeviceRow host={host} device={device} actions={data.devices} />)
+              })
+            )
+        ]),
+    ...REACH_ROWS,
+    SHARING_ROW
+  ]
+}
+
+/** Adds a phone to `host`, in its dialog. */
+function AddPhoneButton({ host, actions, className }: { host: SettingsDevicesHost; actions: DevicesSettingsProps; className?: string }): JSX.Element {
+  const [adding, setAdding] = useState(false)
+  return (
+    <>
+      <Button kind="quiet" className={className} data-settings-add-phone={host.id} icon={<PlusIcon width={14} height={14} />} onClick={() => setAdding(true)}>
+        Add phone
+      </Button>
+      {adding && actions.renderAddPhone(host.id, () => setAdding(false))}
+    </>
   )
 }
 
@@ -134,6 +264,7 @@ function ThingRow({
   picked,
   onPick,
   menu,
+  place,
   children,
   ...rest
 }: {
@@ -146,6 +277,8 @@ function ThingRow({
   picked?: boolean | undefined
   onPick?: (() => void) | undefined
   menu?: { entries: readonly MenuEntry[]; disabled?: boolean | undefined; onSelect: (id: string) => void } | undefined
+  /** Its id as a setting's place on the page. */
+  place?: string | undefined
   /** What is said under it. */
   children?: ReactNode
 } & Record<`data-${string}`, string | undefined>): JSX.Element {
@@ -153,7 +286,7 @@ function ThingRow({
     <>
       <span className="flex w-[17px] shrink-0 justify-center text-fg">{icon}</span>
       <span title={name} className={cn('w-[130px] shrink-0 truncate text-fg', mono ? 'font-mono text-code' : 'text-body')}>
-        {name}
+        <Marked text={name} />
       </span>
       {state !== null && (
         <span data-settings-state={state.tone} className="flex min-w-0 items-center gap-2 text-body text-fg-muted">
@@ -175,7 +308,13 @@ function ThingRow({
   )
   const row = 'flex h-10 min-w-0 flex-1 items-center gap-2.5 text-left'
   return (
-    <li {...rest} aria-label={name} className={cn('-mx-2.5 rounded-raised px-2.5 transition-colors', picked === true ? 'bg-chosen' : onPick !== undefined && 'hover:bg-fill-faint')}>
+    <li
+      ref={useArrival<HTMLLIElement>(place)}
+      tabIndex={-1}
+      {...rest}
+      aria-label={name}
+      className={cn('-mx-2.5 rounded-raised px-2.5 transition-colors focus:bg-chosen focus:outline-none', picked === true ? 'bg-chosen' : onPick !== undefined && 'hover:bg-fill-faint')}
+    >
       <div className="flex items-center gap-2.5">
         {onPick === undefined ? (
           <div className={row}>{line}</div>
@@ -205,6 +344,7 @@ function ThisPcRow({ data, picked }: { data: SettingsPaneProps; picked: boolean 
   return (
     <ThingRow
       data-settings-host={LOCAL_HOST_KEY}
+      place={`computer:${LOCAL_HOST_KEY}`}
       data-settings-local-host={older ?? undefined}
       icon={<MonitorIcon width={17} height={17} />}
       name={LOCAL_HOST_LABEL}
@@ -269,7 +409,10 @@ function ComputerRow({ data, entry, picked }: { data: SettingsPaneProps; entry: 
       if (floti !== undefined) onHostInstalled(host.id, floti, system)
       else onReconnect?.(host.id)
     })
-  const requested = useEffectEvent(startUpdate)
+  const requested = useEffectEvent(() => {
+    startUpdate()
+    data.onHostUpdateStarted?.()
+  })
   const updateRequest = hostUpdateRequest?.id === host.id ? hostUpdateRequest.nonce : null
   useEffect(() => {
     if (updateRequest !== null) requested()
@@ -284,6 +427,7 @@ function ComputerRow({ data, entry, picked }: { data: SettingsPaneProps; entry: 
   const state = connection === null ? null : older ? UPDATE_AVAILABLE : CONNECTION[connection.state]
   return (
     <ThingRow
+      place={`computer:${host.id}`}
       data-settings-host={host.id}
       data-settings-host-connection={connection?.state ?? 'unknown'}
       icon={<MonitorIcon width={17} height={17} />}
@@ -347,8 +491,7 @@ const osName = (os: string): string => (/^(darwin|macos)$/i.test(os) ? 'macOS' :
 function Reached({ data, name }: { data: SettingsPaneProps; name: ReactNode }): JSX.Element {
   const { devices } = data
   const picked = hostOf(data)
-  const [adding, setAdding] = useState(false)
-  const host = isUnknown(data) ? undefined : devices.hosts.find(({ id }) => id === picked.id)
+  const host = devicesOf(data)
   const attached = host?.attached ?? []
   const phones = host?.phones ?? []
   const others = attached.filter((device) => !phones.some((phone) => phone.id === device.fingerprint))
@@ -361,9 +504,7 @@ function Reached({ data, name }: { data: SettingsPaneProps; name: ReactNode }): 
         aside={
           host != null &&
           host.phones !== null && (
-            <Button kind="quiet" className="-mr-2 text-fg" data-settings-add-phone={host.id} icon={<PlusIcon width={14} height={14} />} onClick={() => setAdding(true)}>
-              Add phone
-            </Button>
+            <AddPhoneButton host={host} actions={devices} className="-mr-2 text-fg" />
           )
         }
       >
@@ -396,7 +537,6 @@ function Reached({ data, name }: { data: SettingsPaneProps; name: ReactNode }): 
             </ul>
           )}
         </RowPlace>
-        {adding && host !== undefined && devices.renderAddPhone(host.id, () => setAdding(false))}
       </Group>
       {host !== undefined && others.some((device) => device.fingerprint !== host.thisDevice) && (
         <Group name="devices" title="Connected devices">

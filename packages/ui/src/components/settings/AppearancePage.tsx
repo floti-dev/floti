@@ -26,16 +26,24 @@ import { labelOf, hintOf, drawerOf, SwitchRow, type SettingRow } from './rows'
 
 const MATCH_SYSTEM = 'Match system appearance'
 
+/** The name of the theme on screen, and of the one chosen for a kind. */
+const shownTheme: NonNullable<SettingRow['value']> = ({ themeState }) => themeState?.applied.name
+const themeNamed =
+  (slot: 'themeDark' | 'themeLight'): NonNullable<SettingRow['value']> =>
+  ({ themes, appearance }) =>
+    themes?.themes.find(({ id }) => id === appearance[slot])?.name
+
 export const APPEARANCE_ROWS: readonly SettingRow[] = [
-  { id: 'theme', keys: ['theme'], page: 'appearance', group: 'Appearance', label: labelOf('theme') },
-  { id: 'themeDark', keys: ['themeDark'], page: 'appearance', group: 'Appearance', label: labelOf('themeDark') },
-  { id: 'themeLight', keys: ['themeLight'], page: 'appearance', group: 'Appearance', label: labelOf('themeLight') },
+  { id: 'theme', keys: ['theme'], page: 'appearance', group: 'Appearance', label: labelOf('theme'), names: ['color scheme', 'dark mode', 'light mode', 'custom themes'], value: shownTheme },
+  { id: 'themeDark', keys: ['themeDark'], page: 'appearance', group: 'Appearance', label: labelOf('themeDark'), names: ['color scheme', 'dark mode'], place: 'theme', value: themeNamed('themeDark') },
+  { id: 'themeLight', keys: ['themeLight'], page: 'appearance', group: 'Appearance', label: labelOf('themeLight'), names: ['color scheme', 'light mode'], place: 'theme', value: themeNamed('themeLight') },
   {
     id: 'matchSystem',
     keys: ['theme'],
     page: 'appearance',
     group: 'Appearance',
     label: MATCH_SYSTEM,
+    names: ['theme', 'dark mode', 'light mode'],
     draw: ({ appearance: { theme }, onAppearanceChange, themeState }) => (
       <SwitchRow
         label={MATCH_SYSTEM}
@@ -53,6 +61,7 @@ export const APPEARANCE_ROWS: readonly SettingRow[] = [
     page: 'appearance',
     group: 'Appearance',
     label: labelOf('paneGap'),
+    names: ['Space between panels', 'gap', 'margin'],
     draw: ({ appearance: settings, onAppearanceChange: onChange }) => (
       <Row label={labelOf('paneGap')} hint={hintOf('paneGap')}>
         <Stepper
@@ -72,6 +81,7 @@ export const APPEARANCE_ROWS: readonly SettingRow[] = [
     page: 'appearance',
     group: 'Appearance',
     label: labelOf('cornerRadius'),
+    names: ['rounded corners'],
     draw: ({ appearance: settings, onAppearanceChange: onChange }) => (
       <Row label={labelOf('cornerRadius')} hint={hintOf('cornerRadius')}>
         <Stepper
@@ -91,6 +101,7 @@ export const APPEARANCE_ROWS: readonly SettingRow[] = [
     page: 'appearance',
     group: 'Appearance',
     label: labelOf('density'),
+    names: ['Density', 'compact', 'comfortable'],
     draw: ({ appearance: settings, onAppearanceChange: onChange }) => (
       <Row label={labelOf('density')} hint={hintOf('density')}>
         <Segmented
@@ -109,6 +120,7 @@ export const APPEARANCE_ROWS: readonly SettingRow[] = [
     page: 'appearance',
     group: 'Appearance',
     label: labelOf('accentColor'),
+    names: ['Accent', 'highlight'],
     draw: ({ appearance: settings, onAppearanceChange: onChange, themes, themeState: state }) => {
       const all = themes?.themes ?? []
       const showing = state?.applied ?? null
@@ -147,6 +159,7 @@ export const APPEARANCE_ROWS: readonly SettingRow[] = [
     page: 'appearance',
     group: 'Appearance',
     label: labelOf('messageColor'),
+    names: ['Your messages', 'message color', 'bubble'],
     draw: ({ appearance: settings, onAppearanceChange: onChange, themes, themeState: state }) => {
       const all = themes?.themes ?? []
       return (

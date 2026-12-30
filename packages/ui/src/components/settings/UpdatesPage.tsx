@@ -3,7 +3,7 @@ import { cn } from '../../lib/cn'
 import { formatAge } from '../../lib/time'
 import { Button } from '../Button'
 import { RefreshIcon } from '../icons'
-import { Actions, Fact, Group, Verdict } from '../SettingsKit'
+import { Actions, Fact, Group, RowPlace, Verdict } from '../SettingsKit'
 import { hostOf, isUnknown, type SettingsPaneProps, type UpdateView } from './data'
 import { HostedPage } from './HostedPage'
 import { drawerOf, hintOf, labelOf, SwitchRow, type SettingRow } from './rows'
@@ -15,6 +15,7 @@ export const UPDATES_ROWS: readonly SettingRow[] = [
     page: 'updates',
     group: 'Updates',
     label: labelOf('updateCheck'),
+    names: ['Update automatically', 'automatic updates'],
     draw: (data) => (
       <SwitchRow
         label={labelOf('updateCheck')}
@@ -25,6 +26,17 @@ export const UPDATES_ROWS: readonly SettingRow[] = [
         onChange={data.onUpdateCheckChange}
       />
     )
+  },
+  {
+    id: 'version',
+    keys: [],
+    page: 'updates',
+    group: 'Updates',
+    label: 'Check for updates',
+    names: ['version', 'release notes', 'update now', 'install update'],
+    // Another computer's floti is updated from its row in Computers & phones.
+    shown: (data) => !hostOf(data).remote,
+    value: ({ appVersion }) => appVersion
   }
 ]
 
@@ -69,7 +81,9 @@ export function UpdatesPage({ data }: { data: SettingsPaneProps }): JSX.Element 
   return (
     <HostedPage data={data} section="updates">
       <Group name="updates" title="Updates" untitled>
-        <Verdict data-settings-update-outcome={outcome.state} tone={outcome.tone} text={outcome.text} />
+        <RowPlace id="version">
+          <Verdict data-settings-update-outcome={outcome.state} tone={outcome.tone} text={outcome.text} />
+        </RowPlace>
         <dl className="mt-1.5">
           <Fact label="Installed version">
             <span data-settings-app-version>{appVersion ?? 'Unknown'}</span>

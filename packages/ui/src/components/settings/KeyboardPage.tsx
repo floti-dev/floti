@@ -1,9 +1,15 @@
 import { Fragment, type JSX } from 'react'
-import { KEY_SETTINGS, keysBeside, PanelKeySetting } from '../PanelKeySetting'
+import { KEY_SETTINGS, keysBeside, PanelKeySetting, type KeySetting } from '../PanelKeySetting'
 import { Button } from '../Button'
-import { Group, SettingsPage } from '../SettingsKit'
+import { Group, Row, SettingsPage } from '../SettingsKit'
 import type { SettingsPaneProps } from './data'
 import { drawerOf, labelOf, type SettingRow } from './rows'
+
+const OTHER_NAMES: Record<KeySetting, readonly string[]> = {
+  panelKey: ['prefix', 'leader'],
+  nextSessionKey: ['switch session'],
+  previousSessionKey: ['switch session']
+}
 
 export const KEYBOARD_ROWS: readonly SettingRow[] = [
   ...KEY_SETTINGS.map(
@@ -13,6 +19,7 @@ export const KEYBOARD_ROWS: readonly SettingRow[] = [
       page: 'keyboard',
       group: 'Keyboard',
       label: labelOf(setting),
+      names: ['shortcut', 'hotkey', ...OTHER_NAMES[setting]],
       draw: ({ keys }) => (
         <PanelKeySetting
           setting={setting}
@@ -24,8 +31,29 @@ export const KEYBOARD_ROWS: readonly SettingRow[] = [
         />
       )
     })
-  )
+  ),
+  {
+    id: 'walkthrough',
+    keys: [],
+    page: 'keyboard',
+    group: 'Keyboard',
+    label: 'Walkthrough',
+    names: ['General', 'tour', 'getting started', 'help'],
+    draw: (data) => (
+      <Row label="Walkthrough">
+        <ShowWalkthrough data={data} />
+      </Row>
+    )
+  }
 ]
+
+function ShowWalkthrough({ data }: { data: SettingsPaneProps }): JSX.Element {
+  return (
+    <Button kind="quiet" data-settings-show-walkthrough onClick={data.onShowWalkthrough}>
+      Show walkthrough
+    </Button>
+  )
+}
 
 /** Settings > Keyboard: Floti’s own keys, and the walkthrough. */
 export function KeyboardPage({ data }: { data: SettingsPaneProps }): JSX.Element {
@@ -33,15 +61,11 @@ export function KeyboardPage({ data }: { data: SettingsPaneProps }): JSX.Element
   return (
     <SettingsPage
       section="keyboard"
-      aside={
-        <Button kind="quiet" data-settings-show-walkthrough onClick={data.onShowWalkthrough}>
-          Show walkthrough
-        </Button>
-      }
+      aside={<ShowWalkthrough data={data} />}
     >
       <Group name="keyboard" title="Keyboard" untitled>
-        {KEYBOARD_ROWS.map((row) => (
-          <Fragment key={row.id}>{draw(row.id)}</Fragment>
+        {KEY_SETTINGS.map((setting) => (
+          <Fragment key={setting}>{draw(setting)}</Fragment>
         ))}
       </Group>
       <p className="mt-3 text-secondary text-fg-muted">
