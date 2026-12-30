@@ -161,7 +161,12 @@ async fn nothing_is_downloaded_until_it_is_turned_on_and_then_once() {
     let off = world.speech.state();
     assert_eq!(off.standing, SpeechStanding::Off);
     assert_eq!((off.bytes, off.here), (9, 0), "the size is said before");
-    assert!(world.speech.start(ClientId(1)).is_err());
+    assert!(
+        world
+            .speech
+            .start(ClientId(1), SoundEncoding::Pcm16)
+            .is_err()
+    );
     let turn = world.speech.follow();
     turn(false);
     assert_eq!(world.asked.load(Ordering::SeqCst), 0);
@@ -169,7 +174,12 @@ async fn nothing_is_downloaded_until_it_is_turned_on_and_then_once() {
 
     turn(true);
     world.told(|part| part.standing == SpeechStanding::Downloading && part.here == 4);
-    assert!(world.speech.start(ClientId(1)).is_err());
+    assert!(
+        world
+            .speech
+            .start(ClientId(1), SoundEncoding::Pcm16)
+            .is_err()
+    );
     // Any other setting is written: it is told again that it is on.
     turn(true);
     world.answer.send(true).unwrap();
@@ -248,7 +258,7 @@ async fn where_there_is_no_engine_it_is_not_available_on_or_off() {
         speech.available().unwrap_err(),
         "Speech dictation is not available on this computer."
     );
-    let refused = speech.start(ClientId(1)).map(|_| ());
+    let refused = speech.start(ClientId(1), SoundEncoding::Pcm16).map(|_| ());
     assert_eq!(
         refused.unwrap_err(),
         "Speech dictation is not available on this computer."
@@ -262,7 +272,12 @@ async fn an_engine_that_cannot_load_has_the_damaged_file_downloaded_again_once()
     // As long as the right one, so nothing shows until it is used.
     std::fs::write(world.file(), vec![b'x'; ENGINE.len()]).unwrap();
     let talks = world.speech.talks();
-    let id = world.speech.start(ClientId(1)).unwrap().await.unwrap();
+    let id = world
+        .speech
+        .start(ClientId(1), SoundEncoding::Pcm16)
+        .unwrap()
+        .await
+        .unwrap();
     let engine = world.engine();
     let why = || FromEngine::Failed("The model could not be read.".into());
     engine.say.send(why()).await.unwrap();
@@ -270,14 +285,24 @@ async fn an_engine_that_cannot_load_has_the_damaged_file_downloaded_again_once()
     assert_eq!(failed.unwrap_err(), "The model could not be read.");
     drop(engine);
     world.told(|part| part.standing == SpeechStanding::Downloading);
-    assert!(world.speech.start(ClientId(1)).is_err());
+    assert!(
+        world
+            .speech
+            .start(ClientId(1), SoundEncoding::Pcm16)
+            .is_err()
+    );
     world.answer.send(true).unwrap();
     world.told(|part| part.standing == SpeechStanding::Ready);
     assert_eq!(std::fs::read(world.file()).unwrap(), ENGINE);
     assert_eq!(world.asked.load(Ordering::SeqCst), asked + 1);
 
     // Another that cannot load finds nothing new to look for.
-    let id = world.speech.start(ClientId(1)).unwrap().await.unwrap();
+    let id = world
+        .speech
+        .start(ClientId(1), SoundEncoding::Pcm16)
+        .unwrap()
+        .await
+        .unwrap();
     world.engine().say.send(why()).await.unwrap();
     talks.finish(ClientId(1), id).await.unwrap_err();
     talks.gone().await.unwrap();
@@ -288,13 +313,21 @@ async fn an_engine_that_cannot_load_has_the_damaged_file_downloaded_again_once()
 #[tokio::test(flavor = "multi_thread")]
 async fn deleting_waits_for_the_engine_to_exit_and_nobody_waits_for_the_deleting() {
     let (world, turn) = World::ready();
-    let _begun = world.speech.start(ClientId(1)).unwrap().await.unwrap();
+    let _begun = world
+        .speech
+        .start(ClientId(1), SoundEncoding::Pcm16)
+        .unwrap()
+        .await
+        .unwrap();
     let engine = world.engine();
     turn(false);
     std::thread::scope(|threads| {
         let removing = threads.spawn(|| world.speech.remove());
         // The engine was told to end and has not: its file is still in use.
-        let refused = world.speech.start(ClientId(2)).map(|_| ());
+        let refused = world
+            .speech
+            .start(ClientId(2), SoundEncoding::Pcm16)
+            .map(|_| ());
         assert_eq!(refused.unwrap_err(), "Speech dictation is off.");
         assert!(world.file().exists());
         assert!(!removing.is_finished());
@@ -310,7 +343,7 @@ async fn nobody_begins_to_talk_past_its_being_turned_off() {
     let (world, turn) = World::ready();
     for _ in 0..200 {
         let begun = std::thread::scope(|threads| {
-            let begins = threads.spawn(|| world.speech.start(ClientId(1)));
+            let begins = threads.spawn(|| world.speech.start(ClientId(1), SoundEncoding::Pcm16));
             turn(false);
             begins.join().unwrap()
         });

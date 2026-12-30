@@ -93,6 +93,11 @@ fn something_else_is_a_fault() {
             "a number added",
         ),
         (
+            "Set the width to 300, and the height to 100, scratch that, 150.",
+            "Set the width to 150.",
+            "a number lost",
+        ),
+        (
             "Please ask Martin about the key.",
             "Please ask about the key.",
             "a name lost",

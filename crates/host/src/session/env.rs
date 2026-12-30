@@ -143,11 +143,7 @@ pub fn session_env(
     let mut env: Vec<(OsString, OsString)> = inherited
         .into_iter()
         .filter(|(name, _)| {
-            !STRIPPED_ENV
-                .iter()
-                .any(|stripped| same_name(name, stripped))
-                && !has_stripped_prefix(name)
-                && !TERMINAL_ENV.iter().any(|(set, _)| same_name(name, set))
+            !is_a_sessions(name) && !TERMINAL_ENV.iter().any(|(set, _)| same_name(name, set))
         })
         .collect();
     env.extend(
@@ -160,6 +156,30 @@ pub fn session_env(
         env.push((name, value));
     }
     env
+}
+
+/// Takes out of this process's environment what marks it as a session's:
+/// [`STRIPPED_ENV`] and [`STRIPPED_PREFIXES`]. What `floti update` and `floti
+/// restart` start (the host, the desktop app, floti itself) inherits their
+/// environment and is no session's, whatever shell they were typed in.
+///
+/// # Safety
+///
+/// Called while this process has only its main thread, so nothing reads the
+/// environment meanwhile.
+pub unsafe fn leave_session() {
+    let mine: Vec<OsString> = std::env::vars_os()
+        .map(|(name, _)| name)
+        .filter(|name| is_a_sessions(name))
+        .collect();
+    for name in mine {
+        // SAFETY: the caller's.
+        unsafe { std::env::remove_var(name) };
+    }
+}
+
+fn is_a_sessions(name: &OsStr) -> bool {
+    STRIPPED_ENV.iter().any(|own| same_name(name, own)) || has_stripped_prefix(name)
 }
 
 /// `env` without the variables `set` already names.

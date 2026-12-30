@@ -141,7 +141,8 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   in `eslint.config.js`). If core needs something from the host, the host passes
   it in.
 - A value import into the browser bundle comes from `@floti/core/types`, or
-  `@floti/core/chat` for a session's chat, never the package root. This
+  `@floti/core/chat` for a session's chat and `@floti/core/speech` for talking,
+  never the package root. This
   fails at rollup, not at typecheck.
 - Every channel a Floti page uses is declared in `shared/ipc.ts`. The preload
   exposes three generic functions on `window.desktop`; a feature adds a
@@ -166,8 +167,9 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   `crates/host/src/keeper`), so a host that crashes takes no session with it.
   Floti never stops the host on its own, except to restart an older local
   host onto a floti that speaks its protocol, whose keeper carries the
-  sessions over. What quitting, stopping and reconnecting end is in
-  [ARCHITECTURE.md](docs/ARCHITECTURE.md).
+  sessions over. `floti restart` does the same when asked, and names what
+  would end before it ends anything. What quitting, stopping and reconnecting
+  end is in [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - Nothing Floti runs in the background shows a window. On Windows nothing
   starts the host at sign-in; every host start goes through
   `process_tree::start_detached` (no console), and every console program the
@@ -254,7 +256,7 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   together. The host's update check is the only request Floti makes on its own
   initiative, but for the spelling dictionary the app downloads once where the
   system has no checker for the language.
-- What is said for voice typing (`crates/host/src/speech`) is never kept: no
+- What is said for Speech dictation (`crates/host/src/speech`) is never kept: no
   sound and no text of it is written to a disk or a log, put in an error or
   printed by `Debug`. What it downloads is pinned by size and SHA-256.
 - The push relay (`crates/host/src/push`) is contacted only while a phone is
@@ -331,7 +333,8 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   and add and remove plugins and profiles. It acts through what the user's own
   click calls, and a toast names it and undoes it (`agent_did`), shown by the
   next window where none is open. No stop key is pressed into a permission
-  prompt, and no agent answers one, stops the host, disconnects a device, adds
+  prompt, and no agent answers one, stops the host (it may restart it, with
+  `floti restart` or `desktop_restart`), disconnects a device, adds
   or removes a phone or clears the browser's cookies.
 - A session an agent starts or resumes for the user (`agents_start` with
   `standalone`, `sessions_resume`) is the user's: no parent, reached only by

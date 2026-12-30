@@ -4,9 +4,9 @@
 //! then set to exactly `0600`, so it is never wider than the user's own at
 //! any moment and never narrower once created.
 
-use std::fs::{File, OpenOptions, Permissions};
+use std::fs::{DirBuilder, File, OpenOptions, Permissions};
 use std::io;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
 use super::PrivateFiles;
@@ -14,6 +14,9 @@ use crate::{Error, Result};
 
 /// The mode of an owner-only file.
 pub(super) const FILE_MODE: u32 = 0o600;
+
+/// And of such a folder, which keeps everybody else from what is in it.
+const FOLDER_MODE: u32 = 0o700;
 
 /// The macOS and Linux implementation.
 #[derive(Debug, Clone, Copy, Default)]
@@ -30,6 +33,11 @@ impl PrivateFiles for Native {
         Ok(file)
     }
 
+    fn create_folder(&self, path: &Path) -> io::Result<()> {
+        DirBuilder::new().mode(FOLDER_MODE).create(path)?;
+        std::fs::set_permissions(path, Permissions::from_mode(FOLDER_MODE))
+    }
+
     /// A rename is an entry in the folder, made durable by syncing it.
     fn sync_folder(&self, folder: &Path) -> io::Result<()> {
         File::open(folder)?.sync_all()
@@ -40,7 +48,8 @@ impl PrivateFiles for Native {
             std::fs::symlink_metadata(path).map_err(|e| Error::path("check", path, e))?;
         // SAFETY: geteuid has no preconditions and cannot fail.
         let me = unsafe { libc::geteuid() };
-        Ok(metadata.is_file() && metadata.uid() == me && metadata.mode() & 0o077 == 0)
+        let is_kind = metadata.is_file() || metadata.is_dir();
+        Ok(is_kind && metadata.uid() == me && metadata.mode() & 0o077 == 0)
     }
 }
 

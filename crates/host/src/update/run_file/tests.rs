@@ -14,31 +14,24 @@ fn alive(answer: Knowable<bool>) -> impl Fn(u32) -> Knowable<bool> {
 }
 
 #[test]
-fn a_second_update_refuses_while_the_first_runs_and_takes_over_once_it_has_ended() {
+fn a_second_update_is_refused_until_the_first_is_all_done() {
     let dirs = TestDirs::new();
-    let first = RunLock::take(
-        &dirs.data,
-        OTHER,
-        "Starting.",
-        &alive(Knowable::Known(true)),
-    )
-    .unwrap();
-    let refused =
-        RunLock::take(&dirs.data, ME, "Starting.", &alive(Knowable::Known(true))).unwrap_err();
+    // Not by the process id: a lock the OS holds needs none.
+    let take = |pid| RunLock::take(&dirs.data, pid, "Starting.", &alive(Knowable::Known(false)));
+    let mut first = take(OTHER).unwrap();
+    let refused = take(ME).unwrap_err();
     assert!(
-        matches!(refused, UpdateError::AlreadyRunning { pid: OTHER }),
+        matches!(refused, UpdateError::AlreadyRunning { pid: Some(OTHER) }),
         "{refused:?}"
     );
-    // Unknown counts as running.
-    let refused =
-        RunLock::take(&dirs.data, ME, "Starting.", &alive(Knowable::Unknown)).unwrap_err();
+    first.end(Timestamp::now(), Ok("Done."));
+    let refused = take(ME).unwrap_err();
     assert!(
-        matches!(refused, UpdateError::AlreadyRunning { pid: OTHER }),
-        "{refused:?}"
+        matches!(refused, UpdateError::AlreadyRunning { pid: None }),
+        "the app is not open again yet: {refused:?}"
     );
-    // A run file whose process has ended is a leftover.
-    std::mem::forget(first);
-    let taken = RunLock::take(&dirs.data, ME, "Starting.", &alive(Knowable::Known(false))).unwrap();
+    drop(first);
+    let taken = take(ME).unwrap();
     assert_eq!(
         look(&dirs.data),
         Look::Running(RunRecord {
@@ -53,6 +46,44 @@ fn a_second_update_refuses_while_the_first_runs_and_takes_over_once_it_has_ended
         Look::Absent,
         "a dropped lock removes its file"
     );
+}
+
+#[test]
+fn an_earlier_flotis_run_file_refuses_too_until_its_process_has_ended() {
+    let dirs = TestDirs::new();
+    let record = RunRecord {
+        pid: OTHER,
+        line: "Downloading.".into(),
+        waiting_for_app: false,
+    };
+    std::fs::write(
+        dirs.data.join(RUN_FILE),
+        serde_json::to_vec(&record).unwrap(),
+    )
+    .unwrap();
+    // Unknown counts as running.
+    for running in [Knowable::Known(true), Knowable::Unknown] {
+        let refused = RunLock::take(&dirs.data, ME, "Starting.", &alive(running)).unwrap_err();
+        assert!(
+            matches!(refused, UpdateError::AlreadyRunning { pid: Some(OTHER) }),
+            "{refused:?}"
+        );
+    }
+    RunLock::take(&dirs.data, ME, "Starting.", &alive(Knowable::Known(false))).unwrap();
+}
+
+#[test]
+fn the_app_stays_open_for_the_run_it_was_said_of_alone() {
+    let dirs = TestDirs::new();
+    let take = |pid| RunLock::take(&dirs.data, pid, "Starting.", &alive(Knowable::Known(true)));
+    let run = take(ME).unwrap();
+    assert!(!run.app_stays());
+    keep_app_stays(&dirs.data, OTHER).unwrap();
+    assert!(!run.app_stays());
+    keep_app_stays(&dirs.data, ME).unwrap();
+    assert!(run.app_stays());
+    drop(run);
+    assert!(!take(ME).unwrap().app_stays(), "a later run of this id");
 }
 
 #[test]

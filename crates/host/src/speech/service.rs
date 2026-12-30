@@ -11,6 +11,7 @@
 
 use std::io;
 use std::path::Path;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
@@ -22,7 +23,7 @@ use crate::platform::downloads;
 use crate::session::ClientId;
 use crate::update::network::{Https, Resume, Stop};
 use floti_protocol::channel::Later;
-use floti_protocol::channels::speech::{SpeechPart, SpeechStanding};
+use floti_protocol::channels::speech::{SoundEncoding, SpeechPart, SpeechStanding};
 use tokio::sync::oneshot;
 
 /// Where the pieces are, in the data folder.
@@ -164,6 +165,11 @@ impl<U: Uses> Reports<U> {
     }
 }
 
+/// What a loaded model of so many bytes takes, with room to work.
+pub const fn takes(model: u64) -> u64 {
+    model / 5 * 7
+}
+
 /// The network a host downloads from.
 pub fn https() -> Networks {
     Box::new(|| Https::new().map(|network| Box::new(network) as Box<dyn Resume>))
@@ -209,13 +215,30 @@ impl Speech {
         })
     }
 
-    /// Begins a text of `client`'s.
-    pub fn start(&self, client: ClientId) -> Result<Later<u64>, String> {
+    /// Begins a text of `client`'s, whose sound comes in `encoding`.
+    pub fn start(&self, client: ClientId, encoding: SoundEncoding) -> Result<Later<u64>, String> {
         // Held until the talk is begun: whoever turns it off meanwhile ends
         // that talk too.
         let now = lock(&self.0.now);
         self.0.ready(&now)?;
-        Ok(self.0.uses.start(client))
+        Ok(self.0.uses.start(client, encoding))
+    }
+
+    /// How much memory its engine is still to take, whenever that is asked:
+    /// none once the model is loaded.
+    pub fn still_takes(&self) -> impl Fn() -> u64 + Send + Sync + use<> {
+        let model = self.0.pieces.iter().flatten();
+        let model = model
+            .filter(|piece| !piece.program)
+            .map(|piece| piece.bytes);
+        let (all, loaded) = (takes(model.sum()), self.0.uses.loaded());
+        move || {
+            if loaded.load(Ordering::Relaxed) {
+                0
+            } else {
+                all
+            }
+        }
     }
 
     /// The texts begun with [`Self::start`].
@@ -287,10 +310,11 @@ impl<U: Uses> Part<U> {
         }
     }
 
-    /// What uses the files, while they are ready to be used.
-    pub fn in_use(&self) -> Option<&U> {
+    /// What `with` makes of what uses the files, while they are ready to be
+    /// used: it is not turned off meanwhile.
+    pub fn in_use<T>(&self, with: impl FnOnce(&U) -> T) -> Option<T> {
         let now = lock(&self.0.now);
-        self.0.ready(&now).is_ok().then_some(&self.0.uses)
+        self.0.ready(&now).is_ok().then(|| with(&self.0.uses))
     }
 
     /// Goes on with a download that failed, if one did.

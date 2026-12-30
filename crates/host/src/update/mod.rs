@@ -217,8 +217,8 @@ pub enum UpdateError {
     NotPreview { version: String },
     #[error("{reason}.")]
     Disk { reason: String },
-    #[error("another floti update is running (process {pid})")]
-    AlreadyRunning { pid: u32 },
+    #[error("Floti is being updated or restarted already{}", by_process(*pid))]
+    AlreadyRunning { pid: Option<u32> },
     #[error("floti could not be replaced: {reason}")]
     Replace { reason: String },
     /// floti was replaced; the app was not.
@@ -416,7 +416,7 @@ impl Updater<'_> {
             self.is_alive,
         )?);
         let outcome = self.run_held();
-        if let Some(held) = self.held.take() {
+        if let Some(mut held) = self.held.take() {
             let line = outcome.as_ref().err().map(failure_line);
             held.end(
                 Timestamp::now(),
@@ -845,6 +845,7 @@ impl Updater<'_> {
         app: &Desktop,
         waited: &mut Option<Vec<(String, String)>>,
     ) -> Result<(), String> {
+        let mut stays = false;
         loop {
             let rows = self
                 .processes
@@ -873,6 +874,16 @@ impl Updater<'_> {
                         true,
                     );
                 }
+            }
+            if !stays && self.held.as_ref().is_some_and(RunLock::app_stays) {
+                stays = true;
+                self.report(
+                    &format!(
+                        "{0} has text that is not saved, so it stays open. Save it and quit {0} to finish the update.",
+                        app.name
+                    ),
+                    true,
+                );
             }
             (self.pause)(APP_POLL);
         }
@@ -1120,11 +1131,18 @@ pub fn run(
     relaunch_host: RelaunchHost<'_>,
     follow_in_host: FollowInHost<'_>,
 ) -> u8 {
+    // SAFETY: `main` calls this before it starts any thread.
+    unsafe { crate::session::leave_session() };
     let floti_only = options.floti_only;
     exit_status(
         run_native(options, relaunch_host, follow_in_host),
         floti_only,
     )
+}
+
+/// Names the process a run is, where it is known.
+pub(crate) fn by_process(pid: Option<u32>) -> String {
+    pid.map_or_else(String::new, |pid| format!(" (process {pid})"))
 }
 
 /// The status an update that ended with `ended` exits with: 0 when it went
@@ -1144,7 +1162,7 @@ fn exit_status(ended: Result<Outcome, String>, floti_only: bool) -> u8 {
 /// Opens the installed `app` as this OS does, alone, with the variables
 /// `display` over this process's: it outlives this process and whatever
 /// started it.
-fn open_native(app: &Desktop, display: &[(String, String)]) -> Result<(), String> {
+pub fn open_native(app: &Desktop, display: &[(String, String)]) -> Result<(), String> {
     let (program, args) = installs::Native.opener(app);
     let failed = |err: std::io::Error| format!("could not run {}: {err}", program.display());
     if display.is_empty() {

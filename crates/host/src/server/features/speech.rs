@@ -26,7 +26,7 @@ use crate::plugins::Registry;
 use crate::server::hosted::{Hosted, label_of, off_runtime};
 use crate::session::ClientId;
 use crate::speech::SpeechFrom;
-use crate::speech::cleanup::{Cleaner, Cleaning};
+use crate::speech::cleanup::{Cleaning, Ready};
 use crate::speech::service::{Speech, Tell};
 use crate::workspace::settings::SettingsService;
 
@@ -128,7 +128,7 @@ impl SpeechFeature {
         let settings = &context.workspace.settings;
         let words = Arc::clone(&context.workspace);
         let own = Box::new(move || own_words(&words.settings));
-        let cleaning = Cleaning::new(&from.cleanup, data, own, told).map(Arc::new);
+        let cleaning = Cleaning::new(&from.cleanup, data, &speech, own, told).map(Arc::new);
         let state = SpeechState {
             speech: speech.state(),
             cleanup: cleaning.as_ref().map(|cleaning| cleaning.state()),
@@ -161,7 +161,7 @@ impl SpeechFeature {
             }
             last.clone_from(&settings.speech_words);
             let cleaning = reads_anew.as_ref().and_then(Weak::upgrade);
-            if let Some(cleaner) = cleaning.as_ref().and_then(|cleaning| cleaning.in_use()) {
+            if let Some(cleaner) = cleaning.and_then(|cleaning| cleaning.ready()) {
                 cleaner.wake(as_own(&settings.speech_words));
             }
         });
@@ -175,8 +175,8 @@ impl SpeechFeature {
     }
 
     /// Who cleans up a text, while that is on and ready.
-    fn cleaner(&self) -> Option<Cleaner> {
-        self.cleaning.as_ref()?.in_use().cloned()
+    fn cleaner(&self) -> Option<Ready> {
+        self.cleaning.as_ref()?.ready()
     }
 
     /// Has the cleanup ready for when somebody who begins to talk is done.
@@ -238,7 +238,7 @@ impl Written {
     }
 
     /// What was meant with `heard`, or it where the cleanup says nothing.
-    async fn cleaned(&self, heard: &str, cleaner: Option<Cleaner>) -> String {
+    async fn cleaned(&self, heard: &str, cleaner: Option<Ready>) -> String {
         let cleaner = cleaner.filter(|_| is_for_cleanup(heard));
         let cleaned = match cleaner {
             Some(cleaner) => cleaner.clean(heard, &self.own).await,
@@ -300,10 +300,15 @@ impl Feature for SpeechFeature {
             // These begin as they are routed, so a text's sound stays in its
             // order, and only their answers are waited for.
             .handle_later::<SpeechStart>(move |request| {
-                if request.form != SoundForm::SPEECH {
+                let SoundForm { encoding, .. } = request.form;
+                let taken = SoundForm {
+                    encoding,
+                    ..SoundForm::SPEECH
+                };
+                if request.form != taken {
                     return Err("This computer takes sound at 16 kHz with one channel.".to_owned());
                 }
-                let begun = self.speech.start(client)?;
+                let begun = self.speech.start(client, encoding)?;
                 self.wake_cleaner();
                 Ok(Box::pin(async move {
                     begun.await.map(|id| SpeechStarted { id })

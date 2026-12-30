@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type JSX, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
+import { downloadedOf, downloadSize, type TalkHeard } from '@floti/core/speech'
 import { cn } from '../../lib/cn'
 import { isHTMLElement, useOwnWindow } from '../../lib/ownWindow'
 import { usePopup } from '../../lib/popup'
 import { Button } from '../Button'
 import { IconButton, iconButtonClass } from '../IconButton'
 import { CloseIcon, MicIcon } from '../icons'
-import { downloadedOf, downloadSize } from './size'
-import type { TalkHeard, TalkView } from './types'
+import type { TalkView } from './types'
 
 export interface TalkPartProps {
   talk: TalkView
@@ -191,7 +191,7 @@ function Says({ talk, says, anchorRef }: { talk: TalkView; says: NonNullable<Tal
     <div
       ref={ref}
       role={isOffer ? 'dialog' : 'alert'}
-      aria-label={isOffer ? 'Speech to text' : undefined}
+      aria-label={isOffer ? 'Speech dictation' : undefined}
       tabIndex={-1}
       data-talk-says={says.what}
       style={{ ...(place ?? { left: 0, top: 0 }), width: WIDTH }}
@@ -207,7 +207,7 @@ function Says({ talk, says, anchorRef }: { talk: TalkView; says: NonNullable<Tal
       {says.what === 'offer' ? (
         <>
           <div className="min-w-0 flex-1">
-            <p className="text-strong text-fg">Speech to text</p>
+            <p className="text-strong text-fg">Speech dictation</p>
             <p className="mt-0.5 flex gap-3 text-secondary text-fg-muted">
               {says.bytes !== null && <span>{downloadSize(says.bytes)}</span>}
               <span>Runs on this PC</span>

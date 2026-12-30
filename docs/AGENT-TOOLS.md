@@ -244,6 +244,18 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   be set. Signing in is the user's, on the page, which `desktop_open` opens.
   Each change is a toast, whose Undo is `piSetup:undo`, kept while the host
   runs.
+- `desktop_restart` restarts Floti as `floti restart` does, which it runs
+  (`restart.rs`, `for_agent`; [PACKAGING.md](PACKAGING.md#floti-restart)). It
+  asks first what would end. Where sessions would, it answers with their names
+  and restarts nothing until called with `endSessions`. Otherwise the host
+  starts the restart apart and holds the lock the restart waits for until the
+  answer is out.
+  The session runs on in the keeper, and the next host serves its tools at the
+  same address with the same token. Who restarted Floti is left in the data
+  folder (`restarted-by.json`: the session number, by the host the tool called,
+  or the SHA-256 of the token in the shell the command ran in), and the next host tells the next window, in a
+  toast. A session without agent tools has no token, so its restart is not
+  named.
 - No answer holds a token, key or credential. The logs hold none by
   design (a key is named by its fingerprint), and every line and string in
   the status, the logs and Pi's answers, the window's part included, also has what is shaped like a
@@ -308,16 +320,17 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   otherwise. Each reaches the family at `FLOTI_AGENT_DESKTOP_URL` with the
   session's token; `open` and `arrange` make a relative path absolute against
   the shell's own folder. Each prints the tool's sentence and exits 1 on a
-  refusal. All ten tools and all ten commands are allowed at launch, each
+  refusal. `desktop_restart`'s command is `floti restart [--end-sessions]`, which
+  needs no window. Every tool and command is allowed at launch, each
   named on its own (`mcp__floti-desktop__desktop_open`, `..._desktop_settings`,
   `..._desktop_set`, `..._desktop_status`, `..._desktop_log`,
   `..._desktop_panels`, `..._desktop_arrange`, `..._desktop_retry`, `..._desktop_plugin`,
-  `..._desktop_pi`,
+  `..._desktop_pi`, `..._desktop_restart`,
   `Bash(floti desktop open:*)`, `Bash(floti desktop settings:*)`,
   `Bash(floti desktop set:*)`, `Bash(floti desktop status:*)`,
   `Bash(floti desktop log:*)`, `Bash(floti desktop panels:*)`,
   `Bash(floti desktop arrange:*)`, `Bash(floti desktop retry:*)`,
-  `Bash(floti desktop plugin:*)`, `Bash(floti desktop pi:*)`); `desktop_settings`, `desktop_status`,
+  `Bash(floti desktop plugin:*)`, `Bash(floti desktop pi:*)`, `Bash(floti restart:*)`); `desktop_settings`, `desktop_status`,
   `desktop_log` and `desktop_panels` are marked `readOnlyHint`, and a user's deny rule still wins.
 
 ## floti-sessions

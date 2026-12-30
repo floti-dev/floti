@@ -8,6 +8,7 @@ use tokio::sync::mpsc::{
 use tokio::task::JoinHandle;
 
 use super::*;
+use crate::platform::links::{self, FolderLinks as _};
 use crate::testkit::TestDirs;
 
 const SAID: &str = "Open the the first page for me.";
@@ -80,6 +81,7 @@ impl World {
         let told = Arc::new(Shut::new(Vec::new()));
         let tell = Arc::clone(&told);
         let folder = dirs.data.join(CLEANUP_FOLDER);
+        std::fs::create_dir_all(&folder).unwrap();
         let read = folder.join(READ_FOLDER);
         let made = Made {
             pieces: Some(Vec::new()),
@@ -111,8 +113,13 @@ impl World {
         }
     }
 
-    fn cleaner(&self) -> Cleaner {
-        self.cleaning.in_use().expect("it is ready").clone()
+    fn cleaner(&self) -> Ready {
+        self.cleaning.ready().expect("it is ready")
+    }
+
+    /// Where the engine keeps the prompts it has read.
+    fn read(&self) -> PathBuf {
+        self.dirs.data.join(CLEANUP_FOLDER).join(READ_FOLDER)
     }
 
     fn cleans(&self) -> JoinHandle<Option<Cleaned>> {
@@ -235,18 +242,16 @@ async fn an_engine_that_says_nothing_any_more_is_ended() {
 #[tokio::test(start_paused = true)]
 async fn turned_off_nobody_waits_for_it_and_its_folder_is_let_go() {
     let mut world = World::new();
-    let read = world.dirs.data.join(CLEANUP_FOLDER).join(READ_FOLDER);
-    std::fs::create_dir_all(&read).unwrap();
-    std::fs::write(read.join("a beginning.read"), "tokens").unwrap();
-    let cleaner = world.cleaner();
+    let read = world.read();
     let begun = Instant::now();
     let cleaning = world.cleans();
     let mut engine = world.engine().await;
     engine.asked().await;
+    std::fs::write(read.join("00f1e2d3c4b5a697-0.1.0.read"), "tokens").unwrap();
     (world.turn)(false);
     assert_eq!(text_of(cleaning).await, None);
     assert_eq!(begun.elapsed(), Duration::ZERO);
-    assert!(world.cleaning.in_use().is_none());
+    assert!(world.cleaning.ready().is_none());
 
     // It waits for the engine, which holds its files.
     let part = Arc::clone(&world.cleaning);
@@ -258,7 +263,70 @@ async fn turned_off_nobody_waits_for_it_and_its_folder_is_let_go() {
     drop(engine);
     removing.await.unwrap().unwrap();
     assert!(!read.exists());
-    assert!(cleaner.0.held.lock().await.is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn whatever_waited_while_it_was_turned_off_starts_nothing() {
+    let mut world = World::new();
+    let waited = world.cleaner();
+    (world.turn)(false);
+    waited.wake(Vec::new());
+    assert!(waited.clean(SAID, &[]).await.is_none());
+    tokio::time::sleep(IDLE).await;
+    assert!(world.engines.try_recv().is_err());
+    assert!(!world.read().exists());
+
+    // Nor once it is on again, which is another time.
+    (world.turn)(true);
+    waited.wake(Vec::new());
+    assert!(waited.clean(SAID, &[]).await.is_none());
+    tokio::time::sleep(IDLE).await;
+    assert!(world.engines.try_recv().is_err());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_folder_of_the_prompts_is_the_users_alone_and_never_a_link() {
+    let mut world = World::new();
+    let read = world.read();
+    // One that others can open, from before.
+    std::fs::create_dir(&read).unwrap();
+    let old = read.join("00f1e2d3c4b5a697-0.1.0.read");
+    std::fs::write(&old, "tokens").unwrap();
+    world.cleaner().wake(Vec::new());
+    drop(world.engine().await);
+    assert!(private_files::Native.owner_only(&read).unwrap());
+    assert!(!old.exists());
+
+    let mut world = World::new();
+    let elsewhere = world.dirs.folder("elsewhere");
+    let theirs = elsewhere.join("00f1e2d3c4b5a697-0.1.0.read");
+    std::fs::write(&theirs, "theirs").unwrap();
+    links::Native
+        .link_folder(&elsewhere, &world.read())
+        .unwrap();
+    assert_eq!(text_of(world.cleans()).await, None);
+    assert!(world.engines.try_recv().is_err());
+    assert_eq!(world.cleaning.state().note.as_deref(), Some(NO_FOLDER));
+    forget(&world.read()).unwrap();
+    assert!(theirs.exists());
+}
+
+#[test]
+fn only_what_the_engine_wrote_is_deleted() {
+    let dirs = TestDirs::new();
+    let folder = dirs.folder("read");
+    let write = |name: &str| std::fs::write(folder.join(name), "").unwrap();
+    write("00f1e2d3c4b5a697-0.1.0.read");
+    write("being-written.part");
+    write("somebody else's.read");
+    forget(&folder).unwrap();
+    let left = std::fs::read_dir(&folder).unwrap();
+    let left: Vec<_> = left.map(|file| file.unwrap().file_name()).collect();
+    assert_eq!(left, ["somebody else's.read"]);
+
+    // One that cannot be deleted is said.
+    std::fs::create_dir(folder.join("being-written.part")).unwrap();
+    assert!(forget(&folder).is_err());
 }
 
 // It reads its prompts on a thread of its own, which a paused clock does not
@@ -341,5 +409,9 @@ async fn one_that_dies_at_a_text_costs_that_text_alone() {
 
 #[test]
 fn the_model_fits_where_four_gigabytes_are_free() {
-    assert!((3_900_000_000..4_100_000_000).contains(&takes(2_841_481_184)));
+    let more = takes(2_841_481_184);
+    assert!((3_900_000_000..4_100_000_000).contains(&more));
+    assert!(fits(Some(more), more));
+    assert!(!fits(Some(more - 1), more));
+    assert!(!fits(None, more), "it cannot be told");
 }

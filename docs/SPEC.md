@@ -1157,7 +1157,7 @@ traffic on and cannot read it. While a phone of yours has notifications on,
 the host sends each one to Floti's push relay, or to the one you set, which
 hands it to that phone's push service, Google's or Apple's. Both the relay
 and the push service see that a message was sent and when, and only the
-phone can read it. Voice typing, which is off until you turn it on,
+phone can read it. Speech dictation, which is off until you turn it on,
 downloads its speech model from Hugging Face and its engine from GitHub
 once, and then writes down what you say on that computer. Improved
 dictation, off until you turn it on too, downloads a language model and
@@ -1221,13 +1221,13 @@ about the user's own `gh`: Floti no longer runs it.
   ([SECURITY.md](SECURITY.md#notifications-sent-to-a-phone)).
 - **Hugging Face and GitHub** are contacted by a host whose `speech` setting is
   on, which it is not until the user or an agent of theirs turns it on, for the
-  files of voice typing it does not have: the speech model, 672 MB at a pinned
+  files of Speech dictation it does not have: the speech model, 672 MB at a pinned
   revision, and the engine built for that computer. With `speechCleanup` on,
   another setting of the same kind, they are for a language model of 2.8 GB
   and its engine too. Once they are there nothing
   is asked. A download that broke off goes on when the host starts again. No
   sound and no text goes anywhere but between the client and the host
-  ([SECURITY.md](SECURITY.md#voice-typing)).
+  ([SECURITY.md](SECURITY.md#speech-dictation)).
 - **No Claude or GitHub credential is stored, read or handled.** Claude's sign-in is
   detected from the *existence* of an artefact, and nothing opens it. The one
   secret store Floti has is the plugins' (below), and it holds only what the user

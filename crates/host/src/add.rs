@@ -76,7 +76,7 @@ use crate::update::release_file::{self, ReleaseFolder, signature_url};
 use crate::update::run_file::RunLock;
 use crate::update::signature;
 use crate::update::versions::Version;
-use crate::update::{UpdateError, run_install_self};
+use crate::update::{UpdateError, by_process, run_install_self};
 use crate::version::{FLOTI_VERSION, cpu_name, os_name};
 
 /// The clients `floti add` installs, each with what it is.
@@ -178,9 +178,10 @@ pub enum AddError {
     )]
     NotAnInstall { path: String, app: &'static str },
     #[error(
-        "another floti update or floti add desktop is running (process {pid}), so nothing was installed; run floti add desktop again once it has ended."
+        "another floti update or floti add desktop is running{}, so nothing was installed; run floti add desktop again once it has ended.",
+        by_process(*pid)
     )]
-    Busy { pid: u32 },
+    Busy { pid: Option<u32> },
     #[error(
         "floti {version} has no published release, so there is no {app} for it (this is a development build)."
     )]

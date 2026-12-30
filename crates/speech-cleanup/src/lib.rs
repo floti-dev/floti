@@ -111,6 +111,8 @@ impl Cleanup {
     /// `said` is a text after the rules and the own words. Whether it is one to
     /// clean up is [`is_for_cleanup`]'s to say.
     pub async fn clean(&self, said: &str, model: &mut impl Model) -> Cleaned {
+        // This stands where the text written anew does not: what was taken back is
+        // undone by an edit of the words that were said, checked by itself.
         let settled = corrections::settle(said, &self.corrections, model).await;
         let prompt = Prompt {
             begins: &self.rewriting,

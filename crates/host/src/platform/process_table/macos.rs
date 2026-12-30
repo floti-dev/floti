@@ -61,6 +61,15 @@ impl ProcessTable for Native {
         Ok(rows)
     }
 
+    fn is_mine(&self, pid: u32) -> bool {
+        // SAFETY: geteuid only answers.
+        let me = unsafe { libc::geteuid() };
+        c_int::try_from(pid)
+            .ok()
+            .and_then(bsd_info)
+            .is_some_and(|info| info.pbi_uid == me)
+    }
+
     fn started_at_ms(&self, pid: u32) -> Option<u64> {
         let info = bsd_info(c_int::try_from(pid).ok()?)?;
         Some(info.pbi_start_tvsec * 1000 + info.pbi_start_tvusec / 1000)
@@ -443,6 +452,14 @@ fn tcp_listener(pid: c_int, fd: c_int) -> Option<(u16, IpAddr)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_process_is_only_roots() {
+        // SAFETY: geteuid only answers.
+        let root = unsafe { libc::geteuid() } == 0;
+        assert!(Native.is_mine(std::process::id()));
+        assert_eq!(Native.is_mine(1), root);
+    }
 
     #[test]
     fn the_arguments_of_a_procargs_answer_are_joined_after_the_path_and_its_padding() {

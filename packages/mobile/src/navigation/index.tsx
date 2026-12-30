@@ -31,6 +31,7 @@ import { RouteOffSheet } from '../screens/RouteOffSheet'
 import { SessionMenuSheet } from '../screens/SessionMenuSheet'
 import { SessionsScreen } from '../screens/SessionsScreen'
 import { SettingsScreen } from '../screens/SettingsScreen'
+import { SpeechSheet } from '../screens/SpeechSheet'
 import { TerminalKeysSheet } from '../screens/TerminalKeysSheet'
 import { WelcomeScreen } from '../screens/WelcomeScreen'
 import { LinkMenuSheet } from '../session/LinkMenuSheet'
@@ -127,6 +128,7 @@ export function Navigation() {
         <Stack.Screen name="LinkMenu" component={LinkMenuSheet} options={sheet} />
         <Stack.Screen name="TerminalMenu" component={TerminalMenuSheet} options={sheet} />
         <Stack.Screen name="TerminalKeys" component={TerminalKeysSheet} options={sheet} />
+        <Stack.Screen name="Speech" component={SpeechSheet} options={sheet} />
         <Stack.Screen name="AddPictures" component={AddPicturesSheet} options={sheet} />
         <Stack.Screen name="Pictures" component={PicturesScreen} options={{ animation: reducedMotion ? 'none' : 'fade' }} />
       </Stack.Navigator>

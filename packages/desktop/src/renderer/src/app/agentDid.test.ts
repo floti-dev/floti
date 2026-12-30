@@ -60,6 +60,12 @@ const told = (args: unknown): Parameters<typeof showAgentDid>[0] => ({
 })
 
 describe('what an agent did for the user', () => {
+  it('names the session that restarted Floti, with nothing to undo', async () => {
+    const window = shown()
+    await showAgentDid(told({ did: 'restarted' }), window)
+    expect(window.raise).toHaveBeenCalledWith('buildbox 7 restarted Floti', null, null)
+  })
+
   it.each(['started', 'resumed'])('says a session was %s, and leads to it on its host', async (did) => {
     const window = shown()
     await showAgentDid(told({ did, session: 12 }), window)

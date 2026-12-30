@@ -316,6 +316,8 @@ struct World {
     preview: RefCell<Option<Preview>>,
     /// What asking this computer's host to follow the update answers.
     follow: RefCell<std::result::Result<(), String>>,
+    /// Whether the app says it stays open, for text that is not saved.
+    unsaved: Cell<bool>,
     /// What the update did to the host and the app, in order: `relaunch`,
     /// and `open <path>` for each time it opened the app.
     done: Rc<RefCell<Vec<String>>>,
@@ -340,6 +342,7 @@ impl World {
             desktop_to_floti: Cell::new(false),
             preview: RefCell::default(),
             follow: RefCell::new(Ok(())),
+            unsaved: Cell::new(false),
             done: Rc::default(),
             dirs,
         }
@@ -453,6 +456,9 @@ impl World {
             };
             assert!(run.waiting_for_app, "{}", run.line);
             self.done.borrow_mut().push("follow".into());
+            if self.unsaved.get() {
+                run_file::keep_app_stays(&self.dirs.data, run.pid).unwrap();
+            }
             self.follow.borrow().clone()
         };
         let started_by_host = self.from_desktop.get() || self.desktop_to_floti.get();
@@ -1540,6 +1546,26 @@ fn the_run_file_says_the_update_waits_for_the_app_while_it_does() {
 }
 
 #[test]
+fn an_app_with_text_that_is_not_saved_is_waited_for_and_the_user_told_once() {
+    let world = World::new();
+    world.unsaved.set(true);
+    let release = Published::new("2.1.0").with_desktop();
+    world.publish(&[("stable", &release)]);
+    let run = world.update(&world.installs(true), 4, None);
+    assert!(run.result.is_ok(), "{}", run.out);
+    let told = "Floti has text that is not saved, so it stays open. Save it and quit Floti to finish the update.";
+    assert_eq!(run.out.matches(told).count(), 1, "{}", run.out);
+    assert_eq!(
+        run.seen.last(),
+        Some(&Look::Running(RunRecord {
+            pid: std::process::id(),
+            line: told.into(),
+            waiting_for_app: true
+        }))
+    );
+}
+
+#[test]
 fn an_update_keeps_how_it_ended_and_leaves_no_run_file() {
     let world = World::new();
     let release = Published::new("2.1.0");
@@ -1588,12 +1614,12 @@ fn a_second_update_refuses_while_one_runs_and_touches_nothing() {
     let run = world.update(&world.installs(true), 0, None);
     let err = run.error();
     assert!(
-        matches!(err, UpdateError::AlreadyRunning { pid: 31_337 }),
+        matches!(err, UpdateError::AlreadyRunning { pid: Some(31_337) }),
         "{err:?}"
     );
     assert_eq!(
         failure_line(&err),
-        "another floti update is running (process 31337). Nothing was updated."
+        "Floti is being updated or restarted already (process 31337). Nothing was updated."
     );
     assert_eq!(world.binary(), b"old floti");
     assert_eq!(
@@ -1615,12 +1641,16 @@ fn a_run_file_left_by_an_update_that_ended_is_taken_over() {
     let world = World::new();
     let release = Published::new("2.1.0");
     world.publish(&[("stable", &release)]);
-    std::mem::forget(
-        RunLock::take(&world.dirs.data, 31_338, "Downloading.", &|_| {
-            Knowable::Known(true)
-        })
-        .unwrap(),
-    );
+    let left = RunRecord {
+        pid: 31_338,
+        line: "Downloading.".into(),
+        waiting_for_app: false,
+    };
+    std::fs::write(
+        world.dirs.data.join(run_file::RUN_FILE),
+        serde_json::to_vec(&left).unwrap(),
+    )
+    .unwrap();
     world
         .alive
         .borrow_mut()

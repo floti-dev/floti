@@ -126,7 +126,9 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   except to restart an older local host onto a floti that speaks its
   protocol, whose keeper carries the sessions over: its deliberate quit sends `host:quit`
   and lets go, only Settings' Stop host (after saying how many sessions it
-  ends) sends `host:stop`, and a host Floti started (`floti host --desktop`)
+  ends) sends `host:stop`, `floti restart` restarts it when the user or an agent
+  of theirs asks ([PACKAGING.md](PACKAGING.md#floti-restart)), and a host
+  Floti started (`floti host --desktop`)
   exits by itself once it runs nothing, no client is attached and it is not to
   be reached from anywhere (`reachAnywhere`). Installing
   the desktop app stops no host: the installed app runs floti from the user's
@@ -591,7 +593,7 @@ while the host's `sharePages` setting is on. The rules are in
 - `shares:state` has them in `artifacts`, apart from the servers in `shares`, so
   a client that does not know them reads the rest as it did.
 
-## Voice typing
+## Speech dictation
 
 `crates/host/src/speech` turns what is said to a client into text on the host's
 own computer, over `speech:*` (`server/features/speech.rs`).
@@ -604,7 +606,7 @@ own computer, over `speech:*` (`server/features/speech.rs`).
   `<name>.<hash>.part`, goes on where it broke off, and is renamed into place
   once its SHA-256 is right; `pieces.json` lists what is in place. It asks for
   the room on the disk first. When an engine ends before it has loaded the
-  model, the files are hashed, once until voice typing is turned off and on
+  model, the files are hashed, once until Speech dictation is turned off and on
   again, and a damaged one is downloaded again. Turned off, it stops, and what
   came stays unless `speech:turnOff` says to remove it.
 - The engine is a program of its own, so its memory (up to 1.6 GB) goes with it
@@ -632,7 +634,8 @@ own computer, over `speech:*` (`server/features/speech.rs`).
   begins to talk and ended after 5 minutes without a text. A slow computer reads
   its prompts for a minute, so that is done after the download, before the part
   is ready, and again when the user's own words change. It is not started
-  where less memory is free than the model takes, or on a processor it is not
+  where less memory is free than the model takes, with the speech model's share
+  while that is not loaded, or where that cannot be told, or on a processor it is not
   built for (`cleanup/processor.rs`), and `SpeechPart.note` says so.
 - What to ask the model and which answers to believe is `crates/speech-cleanup`'s.
   Where a phrase such as "scratch that" is heard, the model says how the sentence
@@ -643,11 +646,21 @@ own computer, over `speech:*` (`server/features/speech.rs`).
   seconds, and one more for each 25 words, stands as it was. `speech:finish`
   answers both, as `heard` and `text`.
 - What the engine heard goes through `floti_speech_text::tidy` with the user's
-  own words (`speechWords`) and the names of the running sessions, the projects,
+  custom words (`speechWords`) and the names of the running sessions, the projects,
   the plugins, the files open in panels and the pages plugins linked.
 
+- A client says in `speech:start` how its sound is written: as samples, or at a
+  quarter of their size as IMA ADPCM, which the host turns back into samples
+  (`adpcm.rs`) before the engine gets them. `test/speech/adpcm.json` holds both
+  ends to the same bytes.
+
+What the clients share is in `packages/core/src/speech`: `Talking`, which is one
+microphone and one text at a time, `saying.ts`, which sends the pieces one
+request after another and drops each as it is sent, and the ADPCM writer. A
+client passes in its microphone, its host and its places.
+
 On the desktop (`renderer/src/app/speech`) one `Talking` does the listening for
-the whole app, so there is one microphone and one text at a time.
+the whole app.
 
 - A message box and a terminal each add themselves as a place (`useTalk`,
   `TerminalTalk`), and the words go to the place the listening began at, wherever
@@ -660,6 +673,15 @@ the whole app, so there is one microphone and one text at a time.
   nothing when another run is in it, or its session waits on a question that was
   not there then. Words that go nowhere are kept in the window's memory, in the
   notice at the microphone and then in a toast, until the user copies or closes it.
+- Where Improved dictation changed the text, `speech:finish` answers both, as
+  `heard` and `text`, and `packages/core/src/speech/improved.ts` tells what
+  differs. A session's outbox holds a draft with each of the two until the draft
+  is changed or sent (`Outbox.swap`). A terminal has the last text taken out
+  again with a Backspace for each letter and the other pasted. It offers that
+  until something else is typed there, a question comes up or the agent gets to
+  work, and only for texts of one line and 500 letters at most: programs show a
+  longer paste as one mark, so a Backspace for each letter would take what stood
+  before it.
 - The sound goes to the host of the computer the desktop runs on
   (`host/speech.ts`), wherever the session is. While that host says
   `unavailable`, or is away, there is no microphone anywhere.
@@ -681,6 +703,24 @@ the whole app, so there is one microphone and one text at a time.
 - As the window that shows the place is minimized or hidden, and as the computer
   goes to sleep or is locked, main says so on the same channel and the listening
   ends and is written down. A window that another one covers goes on.
+
+On the phone (`packages/mobile/src/speech`) there is a `Talking` for each host,
+and the sound goes to the host of the session on show, as IMA ADPCM.
+
+- A session's message box is a place while its page is on show, and its words go
+  into the session's outbox, whatever became of the page. A host before 4.46
+  cannot read the phone's sound, and there is no microphone in its boxes.
+- `modules/microphone` opens the microphone, in Kotlin (`AudioRecord`) and Swift
+  (`AVAudioEngine`), and closes it by itself, on the system's word and with no
+  JavaScript, as the app goes behind, the phone is locked or a call comes in.
+  What was said until then is written down. It closes too as the JavaScript is
+  loaded again, and once five seconds of sound were not taken.
+- The first press that would listen asks for the phone's microphone
+  (`presses.ts`), and nothing before it does. A yes that comes once the user has
+  gone on to something else begins nothing.
+- The host holds a recording for its connection alone. While that is only silent
+  the pieces wait in the phone's memory; once there is another, what was said is
+  lost, and the box says so.
 
 ## Artifacts
 
@@ -1326,7 +1366,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   `panelKeys:heard`. A key an agent sends is never one of them. The list of keys is drawn in the window
   and, over a web page, in the menu layer, which hands the keyboard back for it
   as it does for the suggestions. The key to talk is recorded the same way, may
-  be a modifier alone, and is never one of these ("Voice typing").
+  be a modifier alone, and is never one of these ("Speech dictation").
 - The console is closed until it is asked for: nothing is drawn under the page,
   no row and no count. The More menu's Console item and Ctrl+Shift+J
   (Cmd+Option+J on macOS) open and close it, as the `console` command in

@@ -251,3 +251,10 @@ fn an_edit_of_the_same_kind_is_made() {
         assert_eq!(settled(said, &[answer]).0, answer, "{said}");
     }
 }
+
+#[test]
+fn a_no_that_answers_somebody_is_no_part_of_a_correction() {
+    let said = "No, I mean the one we talked about last week.";
+    let answer = "the one we talked about last week.";
+    assert_eq!(settled(said, &[answer]).0, said);
+}

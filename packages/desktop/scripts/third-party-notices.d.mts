@@ -87,6 +87,7 @@ export const APP_NOTICES_NAME: string
 export const LICENSE_FILE: RegExp
 export const FLOTI_TITLE: string
 export const SPEECH_ENGINE_TITLE: string
+export const GLIBC_VERSION: string
 export const CLEANUP_ENGINE_TITLE: string
 export const DESKTOP_TITLE: string
 export const VENDORED: Readonly<Record<string, { file: (version: string) => string; how: string }>>

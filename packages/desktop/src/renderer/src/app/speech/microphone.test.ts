@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { barsOf, loudness } from './loudness'
+import { barsOf, loudness } from '@floti/core/speech'
 import { microphoneNames, OPEN_WITHIN_MS, openMicrophone, whyNot } from './microphone'
 
 const input = (deviceId: string, label: string) => ({ kind: 'audioinput', deviceId, label })

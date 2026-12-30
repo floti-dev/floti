@@ -249,6 +249,7 @@ describe('desktop_set in the window', () => {
       transcriptArchiveMaxBytes: 4_294_967_296,
       sharePages: true,
       speech: true,
+      speechCleanup: true,
       speechWords: [{ word: 'Trackr', heard: ['tracker'], what: null }],
       reachAnywhere: true,
       reachRelay: 'https://relay.example.com',

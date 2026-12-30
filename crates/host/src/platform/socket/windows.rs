@@ -259,8 +259,18 @@ unsafe impl Sync for UserOnlyDescriptor {}
 
 impl UserOnlyDescriptor {
     pub(crate) fn for_current_user() -> io::Result<Self> {
+        Self::of(&user_only_sddl(&CurrentUser::query()?.sid_string()?))
+    }
+
+    /// The same for a folder, and for whatever is made in it: `OICI` hands
+    /// both entries down, and `FA` is what generic all means for files.
+    pub(crate) fn for_a_folder() -> io::Result<Self> {
         let sid = CurrentUser::query()?.sid_string()?;
-        let sddl: Vec<u16> = user_only_sddl(&sid).encode_utf16().chain(Some(0)).collect();
+        Self::of(&format!("D:P(A;OICI;FA;;;{sid})S:(ML;OICI;NW;;;ME)"))
+    }
+
+    fn of(sddl: &str) -> io::Result<Self> {
+        let sddl: Vec<u16> = sddl.encode_utf16().chain(Some(0)).collect();
         let mut descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
         // SAFETY: `sddl` is NUL-terminated; on success the API allocates the
         // descriptor with LocalAlloc, freed in Drop.

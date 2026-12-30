@@ -2,8 +2,9 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import { Cell } from '@floti/core/chat'
+import type { TalkHeard } from '@floti/core/speech'
 import { TalkMic, TalkWave } from './Talk'
-import type { TalkHeard, TalkView } from './types'
+import type { TalkView } from './types'
 
 const view = (more: Partial<TalkView> = {}): TalkView => ({
   doing: 'rest',
@@ -70,12 +71,12 @@ it('says how much of the download is here', () => {
   expect(mic().title).toBe('214 of 672 MB')
 })
 
-it('offers speech to text with its size, takes the keyboard for it and gives it back', async () => {
+it('offers Speech dictation with its size, takes the keyboard for it and gives it back', async () => {
   const talk = view({ says: { what: 'offer', bytes: 671_607_391 } })
   const { rerender } = render(both(view()))
   screen.getByLabelText('Message').focus()
   rerender(both(talk))
-  const offer = screen.getByRole('dialog', { name: 'Speech to text' })
+  const offer = screen.getByRole('dialog', { name: 'Speech dictation' })
   expect(offer.textContent).toContain('672 MB')
   expect(document.activeElement).toBe(offer)
   await userEvent.click(screen.getByRole('button', { name: 'Download' }))

@@ -126,7 +126,7 @@ const PLUGIN_PERMISSIONS = new Set(['clipboard-sanitized-write'])
  * geolocation, no opening of external URLs. An artifact's page gets nothing.
  *
  * The camera and the microphone are nobody's but one: Floti's own page may
- * listen, for voice typing, and only for sound alone. It is told by the frame
+ * listen, for Speech dictation, and only for sound alone. It is told by the frame
  * that asks, never by the web contents, which plugins' and artifacts' frames
  * share with it: the main frame, whose address and every origin given with it
  * are that page's.

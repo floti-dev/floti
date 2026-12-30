@@ -2358,8 +2358,8 @@
       }
     ],
     "said": "Set the width to 200, no, 300, and the height to 100, scratch that, 150.",
-    "text": "Set the width to 150.",
-    "turnedDown": null
+    "text": "Set the width to 300, and the height to 100, scratch that, 150.",
+    "turnedDown": "a number lost"
   },
   {
     "answers": [
@@ -4807,15 +4807,11 @@
       {
         "answer": "the one we talked about last week.",
         "asked": "No, [I mean] the one we talked about last week."
-      },
-      {
-        "answer": "The one we talked about last week.",
-        "asked": "The one we talked about last week."
       }
     ],
     "said": "No, I mean the one we talked about last week.",
-    "text": "The one we talked about last week.",
-    "turnedDown": null
+    "text": "No, I mean the one we talked about last week.",
+    "turnedDown": "nothing written"
   },
   {
     "answers": [

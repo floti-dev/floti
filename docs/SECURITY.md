@@ -120,7 +120,7 @@ together. The agent tools listener's token and origin rules are in
   `certificate-error` handler. Downloads are refused and handed to the system
   browser. Every permission is denied but clipboard writing and fullscreen,
   and those only to a web page that has the keyboard; the microphone never
-  ([Voice typing](#voice-typing)). Only the
+  ([Speech dictation](#speech-dictation)). Only the
   address bar searches, on Enter, with the engine in `browserSearch` (`off`
   refuses); nothing is sent while typing. Its suggestions are ranked in main
   from the history in `desktop.db` (`browser_history`), which records only the
@@ -413,9 +413,9 @@ rules of its own:
   same policy (`HEADERS`), on an opaque origin with no network, form or frame.
   Everything in the newest version's folder can be read by whoever has the link.
 
-## Voice typing
+## Speech dictation
 
-A host whose **Voice typing** is on, which it is not until the user or an agent
+A host whose **Basic dictation** is on, which it is not until the user or an agent
 of theirs turns it on, writes down what is said to a client
 (`crates/host/src/speech`).
 
@@ -428,6 +428,7 @@ of theirs turns it on, writes down what is said to a client
   over its standard input and back, in memory. The one thing that program writes
   to the disk is the start of its prompts, already read, in `speech-cleanup/read`:
   its instructions and the user's own words, which the settings have too. The
+  folder is the user's alone (`platform/private_files`), and never a link. The
   text cannot give it orders: it is never read as the model's own marks, and an
   answer that says something else than was said is turned down.
 - **A recording is its connection's.** No other client can add to it, finish it
@@ -452,6 +453,12 @@ of theirs turns it on, writes down what is said to a client
   hidden, and when the computer sleeps or is locked. The desktop sends the sound to the host of its own
   computer alone, also when the session is on another one, and keeps none of it.
   No agent tool starts it.
+- **A phone's microphone** is asked for at the first press that would listen, and
+  is open from a press until it is let go, or until the next. It closes at once
+  as the app goes behind, the phone is locked, a call comes in or another screen
+  opens (`packages/mobile/modules/microphone`). The sound goes over the phone's
+  own connection to the computer of the session on show and nowhere else. It is in the
+  phone's memory until it is sent, and never in a file, a log or an error.
 
 ## Artifacts
 

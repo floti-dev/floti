@@ -930,7 +930,7 @@ fn start_agent_tools(
         past: features.past().clone(),
         pi: features.pi().clone(),
         links: Arc::downgrade(features.links()),
-        folders,
+        folders: folders.clone(),
         tool_families: Box::new(move || listening.upgrade().map(|tools| tools.tool_families())),
     });
     tools.open_through(Arc::clone(&desktop) as Arc<_>);
@@ -972,6 +972,7 @@ fn start_agent_tools(
         Arc::downgrade(hosted),
     ));
     hosted.use_agent_tools(Arc::clone(&tools));
+    hosted.tell_who_restarted(&folders.data);
     // Parents that ended while no host was running left children behind.
     let sweeping = Arc::clone(hosted);
     tokio::task::spawn_blocking(move || sweeping.end_orphans());

@@ -490,7 +490,7 @@ mod unregistering {
     use super::super::register::{
         HandedOver, HostHandOver, LeftoverRemoved, Linger, OsCommand, Ran, SignInSystem, Started,
         WANTS_FOLDER, leftovers_at_start, leftovers_line, lingering_on, register_and_start,
-        remove_leftover_task, remove_leftovers, unregister,
+        remove_leftover_task, remove_leftovers, start_registered, unregister,
     };
     use super::super::{HostStart, StartupDefinition, linux, macos, windows};
     use super::UNIX_BINARY;
@@ -912,6 +912,30 @@ mod unregistering {
             .position(|line| line.contains("bootout"))
             .unwrap();
         assert!(asked < bootout, "{ran:?}");
+    }
+
+    #[test]
+    fn a_registered_service_starts_the_host_and_nothing_is_registered_for_it() {
+        let dirs = TestDirs::new();
+        let os = FakeOs::answering(&[("id -u", true, "501\n"), (LOADED_AGENT, false, "")]);
+        assert_eq!(start_registered(&os, &agent(), &dirs.home), Ok(false));
+        assert!(!plist(&dirs).exists());
+
+        write(
+            &plist(&dirs),
+            std::str::from_utf8(&agent().file_bytes()).unwrap(),
+        );
+        assert_eq!(start_registered(&os, &agent(), &dirs.home), Ok(true));
+        let ran = os.ran();
+        assert!(
+            ran.iter()
+                .any(|line| line.starts_with("launchctl bootstrap gui/501 ")),
+            "{ran:?}"
+        );
+        assert_eq!(
+            ran.last().unwrap(),
+            "launchctl kickstart gui/501/dev.floti.host"
+        );
     }
 
     #[test]

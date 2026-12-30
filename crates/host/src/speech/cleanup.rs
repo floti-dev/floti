@@ -27,9 +27,10 @@ use super::SpeechFrom;
 use super::download::Files;
 use super::engine::{Engines, Frames, Next, Program, Running};
 use super::pieces::Piece;
-use super::service::{Made, PAUSES, Part, Reports, Tell, Uses, https, program_in};
+use super::service::{Made, PAUSES, Part, Reports, Speech, Tell, Uses, https, program_in, takes};
 use super::talks::IDLE;
 use crate::platform::memory::{self, Memory as _};
+use crate::platform::private_files::{self, PrivateFiles as _};
 use crate::update::network::Stop;
 
 /// Where the pieces are, in the data folder.
@@ -40,6 +41,9 @@ const READ_FOLDER: &str = "read";
 
 const SHORT_OF_MEMORY: &str =
     "This computer is short of memory, so what you say is not improved now.";
+
+const NO_FOLDER: &str =
+    "Improved dictation cannot use its folder, so what you say is not improved now.";
 
 const PREPARING: &str = "Getting ready, which can take a minute.";
 
@@ -58,9 +62,13 @@ fn limit(said: &str) -> Duration {
     Duration::from_secs(4 + words as u64 / 25)
 }
 
-/// What a loaded model of so many bytes takes, with room to work.
-const fn takes(model: u64) -> u64 {
-    model / 5 * 7
+/// Whether so much more fits in the memory that is free. Where that cannot be
+/// told it does not: a computer that is out of memory stops altogether.
+fn fits(free: Option<u64>, more: u64) -> bool {
+    if free.is_none() {
+        log_line!("floti host: how much memory is free cannot be told, so what is said stands");
+    }
+    free.is_some_and(|free| free >= more)
 }
 
 /// The cleanup engine's frames.
@@ -90,8 +98,15 @@ pub type Cleaning = Part<Cleaner>;
 impl Cleaning {
     /// Off, telling every change to `tell`, or `None` where there is no program
     /// for this kind of computer. Call it from inside a Tokio runtime.
-    /// `own` reads the user's own words.
-    pub fn new(from: &SpeechFrom, data: &Path, own: Own, tell: Tell) -> Option<Self> {
+    /// It cleans up what `speech` writes down, and `own` reads the user's own
+    /// words.
+    pub fn new(
+        from: &SpeechFrom,
+        data: &Path,
+        speech: &Speech,
+        own: Own,
+        tell: Tell,
+    ) -> Option<Self> {
         let pieces = from.cleanup_pieces()?;
         let folder = data.join(CLEANUP_FOLDER);
         let is_model = |piece: &&Piece| !piece.program;
@@ -110,22 +125,36 @@ impl Cleaning {
             note: lacks.map(str::to_owned),
             tell,
         };
-        let has_room = move || {
-            let free = memory::Native.free();
-            free.is_none_or(|free| free >= takes(model.bytes))
-        };
+        let speech_takes = speech.still_takes();
+        let has_room = move || fits(memory::Native.free(), takes(model.bytes) + speech_takes());
         Some(Self::make(made, |reports| {
             Cleaner::new(Arc::new(engines), Box::new(has_room), own, read, reports)
         }))
+    }
+
+    /// It, while it is on and ready.
+    pub fn ready(&self) -> Option<Ready> {
+        self.in_use(|Cleaner(shared)| Ready {
+            shared: Arc::clone(shared),
+            count: *shared.ended.borrow(),
+        })
     }
 }
 
 /// Reads the user's own words, which may be on the disk.
 pub type Own = Box<dyn Fn() -> Vec<OwnWord> + Send + Sync>;
 
-/// Whoever has something to clean up.
-#[derive(Clone)]
+/// What cleans up a text.
 pub struct Cleaner(Arc<Shared>);
+
+/// It as it was found on and ready. Once it is turned off nothing more comes of
+/// this, whatever waited meanwhile, and also when it is on again.
+#[derive(Clone)]
+pub struct Ready {
+    shared: Arc<Shared>,
+    /// The count of [`Shared::ended`] then.
+    count: u64,
+}
 
 struct Shared {
     engines: Arc<dyn Engines<Asking>>,
@@ -217,16 +246,43 @@ impl Uses for Cleaner {
     }
 }
 
-/// Deletes the files in `folder` and it, if it is one: a link to another is
-/// left alone.
+/// Whether the engine writes files of this name (its `src/read.rs`).
+fn is_the_engines(name: &str) -> bool {
+    let hash = name.strip_suffix(".read").and_then(|name| name.get(..17));
+    let is_hash = |hash: &str| hash.ends_with('-') && u64::from_str_radix(&hash[..16], 16).is_ok();
+    name == "being-written.part" || hash.is_some_and(is_hash)
+}
+
+/// Deletes what the engine wrote in `folder`, and it where nothing else is in
+/// it. A link to another is left alone.
 fn forget(folder: &Path) -> io::Result<()> {
     if !std::fs::symlink_metadata(folder).is_ok_and(|found| found.is_dir()) {
         return Ok(());
     }
+    let mut is_empty = true;
     for file in std::fs::read_dir(folder)? {
-        std::fs::remove_file(file?.path())?;
+        let file = file?;
+        if file.file_name().to_str().is_some_and(is_the_engines) {
+            std::fs::remove_file(file.path())?;
+        } else {
+            is_empty = false;
+        }
     }
-    std::fs::remove_dir(folder)
+    if is_empty {
+        std::fs::remove_dir(folder)?;
+    }
+    Ok(())
+}
+
+/// Has `folder` there for the engine to keep the prompts in, which have the
+/// user's own words in them, so for this user alone. One that others can open
+/// is made anew.
+fn keep_private(folder: &Path) -> crate::Result<()> {
+    let files = private_files::Native;
+    files.private_folder(folder).or_else(|_| {
+        forget(folder).map_err(|source| crate::Error::path("delete", folder, source))?;
+        files.private_folder(folder)
+    })
 }
 
 impl Cleaner {
@@ -248,13 +304,14 @@ impl Cleaner {
             runtime: Handle::current(),
         }))
     }
+}
 
+impl Ready {
     /// Somebody with these words of their own begins to talk, or has just changed
     /// them.
     pub fn wake(&self, own: Vec<OwnWord>) {
-        let shared = Arc::clone(&self.0);
-        let count = *shared.ended.borrow();
-        self.0.runtime.spawn(async move {
+        let Self { shared, count } = self.clone();
+        self.shared.runtime.spawn(async move {
             let mut held = shared.hold().await;
             shared.start(&mut held, count, &Cleanup::new(&own));
         });
@@ -262,13 +319,12 @@ impl Cleaner {
 
     /// What was meant with `said`, or `None` when that cannot be told in time.
     pub async fn clean(&self, said: &str, own: &[OwnWord]) -> Option<Cleaned> {
-        let shared = &self.0;
-        let count = *shared.ended.borrow();
+        let Self { shared, count } = self;
         let mut ended = shared.ended.subscribe();
         let cleanup = Cleanup::new(own);
         let work = async {
             let mut held = shared.hold().await;
-            if !shared.start(&mut held, count, &cleanup) {
+            if !shared.start(&mut held, *count, &cleanup) {
                 return None;
             }
             let mut asked = Asked {
@@ -283,11 +339,11 @@ impl Cleaner {
         };
         tokio::select! {
             biased;
-            _ = ended.wait_for(|now| *now != count) => None,
+            _ = ended.wait_for(|now| now != count) => None,
             done = timeout(limit(said), work) => {
                 if done.is_err() {
                     let shared = Arc::clone(shared);
-                    self.0.runtime.spawn(async move { shared.too_late().await });
+                    self.shared.runtime.spawn(async move { shared.too_late().await });
                 }
                 done.ok().flatten()
             }
@@ -329,6 +385,11 @@ impl Shared {
         let has_room = (self.has_room)();
         self.reports.note((!has_room).then_some(SHORT_OF_MEMORY));
         if !has_room {
+            return false;
+        }
+        if let Err(err) = keep_private(&self.read) {
+            log_line!("floti host: the cleanup engine was not started: {err}");
+            self.reports.note(Some(NO_FOLDER));
             return false;
         }
         let started = held.insert(Held {

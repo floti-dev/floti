@@ -372,9 +372,9 @@ export function settingsWithHost(own: AppSettings, host: P.HostSettings | null):
     sharePages: host.sharePages ?? false,
     // Nor one older than 4.45 of these.
     speech: host.speech ?? false,
-    speechWords: host.speechWords ?? [],
     // Nor one older than 4.46 of this.
     speechCleanup: host.speechCleanup ?? false,
+    speechWords: host.speechWords ?? [],
     reachSshPort: host.reachSshPort,
     reachRelay: host.reachRelay,
     pushRelay: host.pushRelay,

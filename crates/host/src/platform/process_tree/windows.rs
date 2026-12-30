@@ -191,18 +191,31 @@ impl ProcessTree for Native {
     // end it; inside one that does not allow it, which it still outlives
     // unless that job ends what it holds.
     fn start_apart(&self, program: &Path, args: &[&str]) -> io::Result<Outliving> {
-        start_outliving(
-            &mut |breakaway| {
-                let flags = if breakaway {
-                    CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB
-                } else {
-                    CREATE_NO_WINDOW
-                };
-                create_alone(program, args, flags, None).map(drop)
-            },
-            &this_job_ends_what_it_holds,
-        )
+        apart(program, args).map(|started| started.outliving)
     }
+
+    fn start_lasting(&self, program: &Path, args: &[&str]) -> io::Result<()> {
+        apart(program, args)?.lasting().map(drop)
+    }
+}
+
+/// Starts `program` as [`ProcessTree::start_apart`] says.
+fn apart(program: &Path, args: &[&str]) -> io::Result<Detached> {
+    let mut started = None;
+    let outliving = start_outliving(
+        &mut |breakaway| {
+            let flags = if breakaway {
+                CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB
+            } else {
+                CREATE_NO_WINDOW
+            };
+            started = Some(create_alone(program, args, flags, None)?);
+            Ok(())
+        },
+        &this_job_ends_what_it_holds,
+    )?;
+    let process = started.ok_or_else(|| io::Error::other("the start answered with no process"))?;
+    Ok(Detached { process, outliving })
 }
 
 /// The environment block `CreateProcessW` takes for `vars` with each of

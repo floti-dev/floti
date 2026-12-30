@@ -17,6 +17,8 @@ mod install_self;
 mod phones;
 #[path = "it/remote.rs"]
 mod remote;
+#[path = "it/restart.rs"]
+mod restart;
 #[path = "it/route.rs"]
 mod route;
 #[path = "it/setup.rs"]

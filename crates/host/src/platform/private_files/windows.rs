@@ -26,7 +26,9 @@ use windows_sys::Win32::Security::{
     EqualSid, GetAce, GetAclInformation, GetSecurityDescriptorControl, PSECURITY_DESCRIPTOR,
     SE_DACL_PROTECTED, SECURITY_ATTRIBUTES,
 };
-use windows_sys::Win32::Storage::FileSystem::{CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL};
+use windows_sys::Win32::Storage::FileSystem::{
+    CREATE_NEW, CreateDirectoryW, CreateFileW, FILE_ATTRIBUTE_NORMAL,
+};
 
 use super::PrivateFiles;
 use crate::platform::socket::windows::{CurrentUser, UserOnlyDescriptor};
@@ -70,6 +72,21 @@ impl PrivateFiles for Native {
         Ok(File::from(unsafe {
             OwnedHandle::from_raw_handle(handle as RawHandle)
         }))
+    }
+
+    fn create_folder(&self, path: &Path) -> io::Result<()> {
+        let descriptor = UserOnlyDescriptor::for_a_folder()?;
+        let attributes = SECURITY_ATTRIBUTES {
+            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor.as_ptr(),
+            bInheritHandle: 0,
+        };
+        let wide = wide(path);
+        // SAFETY: as in `create_new`.
+        if unsafe { CreateDirectoryW(wide.as_ptr(), &attributes) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
     }
 
     /// NTFS journals the rename itself; a folder cannot be synced as a file.
@@ -225,6 +242,21 @@ mod tests {
         let (protected, entries) = access_list(&path).unwrap();
         assert!(!protected || entries.len() != 1, "{entries:?}");
         assert!(!Native.owner_only(&path).unwrap());
+    }
+
+    #[test]
+    fn what_is_made_in_an_owner_only_folder_is_the_users_alone_too() {
+        let dirs = TestDirs::new();
+        let folder = dirs.folder("keys").join("only mine");
+        Native.private_folder(&folder).unwrap();
+        // As another program makes it, which knows nothing of access lists.
+        let path = folder.join("plain.txt");
+        std::fs::write(&path, b"plain").unwrap();
+
+        let (_, entries) = access_list(&path).unwrap();
+        assert!(!entries.is_empty());
+        let is_mine = |entry: &AccessEntry| entry.is_current_user;
+        assert!(entries.iter().all(is_mine), "{entries:?}");
     }
 
     #[test]

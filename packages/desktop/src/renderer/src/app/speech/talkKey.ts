@@ -2,14 +2,14 @@ import type { Store } from '@floti/core/chat'
 import type { DesktopBridge } from '../../../../shared/ipc'
 import type { SpeechKeyNow } from '../../../../shared/speechKey'
 import { eachWindow, panelWindowName, windowNamed } from '../panels/flotiWindows'
-import type { Talking } from './talking'
+import type { WindowTalking } from './windowTalking'
 
 /**
  * Ties the key that is held to talk, which main hears (`main/speechKey.ts`), to
  * the talking: tells main in which windows a press of it is Floti's, and does
  * what main says the key did.
  */
-export function followTalkKey(desktop: Pick<DesktopBridge, 'on' | 'send'>, talking: Talking, standing: Store<unknown>): () => void {
+export function followTalkKey(desktop: Pick<DesktopBridge, 'on' | 'send'>, talking: WindowTalking, standing: Store<unknown>): () => void {
   const views = new Set<Window>()
   let said = ''
   const say = (): void => {

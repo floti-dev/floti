@@ -97,6 +97,8 @@ and its reviewer needs a computer to connect to.
 - Add a computer by scanning its code, and open a session.
 - Add a computer over SSH, close Floti and open it again: it still connects.
 - Take a picture for a session, and choose one from Photos.
+- Hold the microphone in a session and talk: the words come into the message box.
+  Lock the iPhone while it listens, and let a call come in: the microphone goes off.
 - Turn on notifications and close Floti. One arrives when a session needs you.
 - Answer it with Reply. On a permission question, use Allow and Deny.
 - Restart the iPhone and leave it locked until a notification arrives. Unlock
