@@ -6,6 +6,11 @@
 //! place and written down in [`RECORD`]; a file that is not in the record is
 //! never used.
 //!
+//! What comes is written and hashed on a thread of its own, behind a queue with
+//! a bound, so the network waits for the disk only when that is the slower, and
+//! is put on the disk as it comes: an OS left to itself keeps a gigabyte and
+//! more of it in memory, and the last flush then takes up to half a minute.
+//!
 //! Only files that the pieces or the record name are ever touched, each by its
 //! name in the folder: whatever else is there stays. The folder itself may be
 //! a link, for a user who keeps the model on another disk. A file of ours that
@@ -15,6 +20,8 @@ use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
+use std::thread;
 
 use super::pieces::Piece;
 use crate::platform::downloads::Downloads;
@@ -35,6 +42,13 @@ const RECORD_NEW: &str = "pieces.json.new";
 const ROOM_TO_SPARE: u64 = 200 * 1000 * 1000;
 
 const CHUNK: usize = 1024 * 1024;
+
+/// How many blocks of about [`CHUNK`] at most wait to be written.
+const QUEUE: usize = 8;
+
+/// How much is written before it is flushed to the disk. A disk that takes
+/// 100 MB in a second is done with it before the queue is full.
+const FLUSH: u64 = 8 * CHUNK as u64;
 
 /// How a download ended before its end.
 #[derive(Debug, PartialEq, Eq)]
@@ -58,8 +72,8 @@ pub struct Means<'a> {
     /// Whether to try again after so many tries in a row that brought nothing,
     /// having waited as long as it wants to.
     pub again: &'a mut dyn FnMut(u32) -> bool,
-    /// Told how many bytes of all the pieces are here, as they come.
-    pub came: &'a mut dyn FnMut(u64),
+    /// Told how many bytes of all the pieces are here, as they are written.
+    pub came: &'a mut (dyn FnMut(u64) + Send),
 }
 
 impl Files {
@@ -213,21 +227,28 @@ impl Files {
         let mut fruitless = 0;
         while part.length < piece.bytes {
             let from = part.length;
-            let came = &mut means.came;
-            let fetched = means.network.get_from(
-                &piece.url,
-                from,
-                piece.bytes,
-                means.stop,
-                &mut |at, bytes| {
-                    part.take(at, bytes)?;
-                    came(before + part.length);
-                    Ok(())
-                },
-            );
+            let (fetched, saved) = thread::scope(|scope| {
+                let (mut queue, blocks) = Queue::new();
+                let (part, disk, came) = (&mut part, means.disk, &mut *means.came);
+                let writer = scope
+                    .spawn(move || part.take_all(blocks, disk, &mut |here| came(before + here)));
+                let fetched = means.network.get_from(
+                    &piece.url,
+                    from,
+                    piece.bytes,
+                    means.stop,
+                    &mut |at, bytes| queue.add(at, bytes),
+                );
+                queue.close();
+                let saved = writer.join();
+                let saved = saved.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+                (fetched, saved)
+            });
             if means.stop.is_asked() {
                 return Err(Ended::Stopped);
             }
+            // The network knows only that the writing ended, not why.
+            saved.map_err(|err| unwritten(&err))?;
             let why = match fetched {
                 Ok(()) if part.length == piece.bytes => break,
                 Ok(()) => "it ended early".to_owned(),
@@ -330,10 +351,83 @@ fn hash_of(path: &Path, stop: &Stop) -> Result<Option<String>, Ended> {
     }
 }
 
+/// Bytes that follow one another, and where in the file they belong.
+struct Block {
+    at: u64,
+    bytes: Vec<u8>,
+}
+
+/// What came and is still to be written. A writer that keeps up gets each piece
+/// as it comes; for one that does not they are gathered into blocks.
+struct Queue {
+    blocks: SyncSender<Block>,
+    gathered: Block,
+}
+
+impl Queue {
+    fn new() -> (Self, Receiver<Block>) {
+        let (blocks, coming) = sync_channel(QUEUE);
+        let gathered = Block {
+            at: 0,
+            bytes: Vec::new(),
+        };
+        (Self { blocks, gathered }, coming)
+    }
+
+    /// Adds the bytes that belong at `at`, once there is room for them.
+    fn add(&mut self, at: u64, bytes: &[u8]) -> io::Result<()> {
+        if at != self.gathered.at + self.gathered.bytes.len() as u64 {
+            self.hand_over()?;
+            self.gathered.at = at;
+        }
+        self.gathered.bytes.extend_from_slice(bytes);
+        if self.gathered.bytes.len() >= CHUNK {
+            return self.hand_over();
+        }
+        let block = self.take_gathered();
+        match self.blocks.try_send(block) {
+            Ok(()) => Ok(()),
+            Err(TrySendError::Full(block)) => {
+                self.gathered = block;
+                Ok(())
+            }
+            Err(TrySendError::Disconnected(_)) => Err(no_writer()),
+        }
+    }
+
+    /// Hands over what is left. Whether it was written is the writer's to say.
+    fn close(mut self) {
+        let _ = self.hand_over();
+    }
+
+    fn hand_over(&mut self) -> io::Result<()> {
+        if self.gathered.bytes.is_empty() {
+            return Ok(());
+        }
+        let block = self.take_gathered();
+        self.blocks.send(block).map_err(|_| no_writer())
+    }
+
+    /// What is gathered, with nothing left of it and the next to follow it.
+    fn take_gathered(&mut self) -> Block {
+        let next = Block {
+            at: self.gathered.at + self.gathered.bytes.len() as u64,
+            bytes: Vec::new(),
+        };
+        std::mem::replace(&mut self.gathered, next)
+    }
+}
+
+fn no_writer() -> io::Error {
+    io::Error::other("the writing of it ended")
+}
+
 /// A file as it comes in, hashed as it is written.
 struct Part {
     file: File,
     length: u64,
+    /// How much of it was written since the last flush.
+    unflushed: u64,
     hash: Sha256,
 }
 
@@ -351,6 +445,7 @@ impl Part {
         let mut part = Self {
             file: open().map_err(|err| unwritten(&err))?,
             length: 0,
+            unflushed: 0,
             hash: Sha256::new(),
         };
         let mut chunk = vec![0; CHUNK];
@@ -379,6 +474,26 @@ impl Part {
         Ok(())
     }
 
+    /// Takes each block as it comes, tells `came` how much is in the file, and
+    /// has `disk` flush it every [`FLUSH`] bytes. Ends with the blocks, or with
+    /// the first that cannot be written.
+    fn take_all(
+        &mut self,
+        blocks: Receiver<Block>,
+        disk: &dyn Downloads,
+        came: &mut dyn FnMut(u64),
+    ) -> io::Result<()> {
+        for block in blocks {
+            self.take(block.at, &block.bytes)?;
+            came(self.length);
+            if self.unflushed >= FLUSH {
+                disk.flush(&self.file)?;
+                self.unflushed = 0;
+            }
+        }
+        Ok(())
+    }
+
     /// Takes the bytes that belong at `at`: after the last, or at the start
     /// when the server sends the whole of it again.
     fn take(&mut self, at: u64, bytes: &[u8]) -> io::Result<()> {
@@ -391,6 +506,7 @@ impl Part {
         self.file.write_all(bytes)?;
         self.hash.update(bytes);
         self.length += bytes.len() as u64;
+        self.unflushed += bytes.len() as u64;
         Ok(())
     }
 

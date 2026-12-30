@@ -18,6 +18,8 @@ enum Answer {
     /// This much of the rest of it, then the connection drops.
     Cut(&'static [u8], usize),
     Rest(&'static [u8]),
+    /// The rest of it in pieces as small as a network's.
+    Pieces(&'static [u8]),
     /// All of it, wherever it was asked to begin.
     Whole(&'static [u8]),
     Silence,
@@ -65,6 +67,14 @@ impl Resume for Server {
                 sink(from, first).map_err(FetchError::Sink)?;
                 sink(from + first.len() as u64, second).map_err(FetchError::Sink)
             }
+            Answer::Pieces(body) => {
+                let mut at = from;
+                for piece in body[start..].chunks(PIECE) {
+                    sink(at, piece).map_err(FetchError::Sink)?;
+                    at += piece.len() as u64;
+                }
+                Ok(())
+            }
             Answer::Whole(body) => sink(0, body).map_err(FetchError::Sink),
             Answer::Silence => cut(),
             Answer::NotThere => Err(FetchError::NotFound),
@@ -77,12 +87,32 @@ impl Resume for Server {
     }
 }
 
+/// What a network brings at a time.
+const PIECE: usize = 16 * 1024;
+
 /// A disk with this much room, which remembers what it let run.
-struct Disk(Option<u64>, Mutex<Vec<String>>);
+struct Disk(Option<u64>, Mutex<Vec<String>>, Flushes);
+
+/// How long the file was at each flush, and how many flushes work before one is
+/// refused, if any is.
+#[derive(Default)]
+struct Flushes {
+    lengths: Mutex<Vec<u64>>,
+    good: Option<usize>,
+}
 
 impl Downloads for Disk {
     fn free(&self, _folder: &Path) -> Option<u64> {
         self.0
+    }
+
+    fn flush(&self, file: &File) -> io::Result<()> {
+        let mut lengths = self.2.lengths.lock().unwrap();
+        if self.2.good == Some(lengths.len()) {
+            return Err(io::Error::other("the disk is full"));
+        }
+        lengths.push(file.metadata()?.len());
+        Ok(())
     }
 
     fn let_run(&self, path: &Path) -> io::Result<()> {
@@ -119,7 +149,7 @@ impl World {
         let dirs = TestDirs::new();
         Self {
             files: Files::new(dirs.root().join("speech files")),
-            disk: Disk(None, Mutex::default()),
+            disk: Disk(None, Mutex::default(), Flushes::default()),
             came: Vec::new(),
             patience: 0,
             dirs,
@@ -230,6 +260,72 @@ fn a_download_that_is_stopped_keeps_what_came() {
     let server = Server::answering([Answer::Stopped(MODEL)]);
     assert_eq!(world.complete(&server, &pieces), Err(Ended::Stopped));
     assert_eq!(world.files.here(&pieces), MODEL.len() as u64 - 1);
+}
+
+/// A body of some flushes and a bit, no two blocks of it alike.
+fn long_body() -> &'static [u8] {
+    let words = 0..(FLUSH * 5 / 2 / 4) as u32;
+    Vec::leak(words.flat_map(u32::to_le_bytes).collect())
+}
+
+#[test]
+fn a_long_file_is_put_on_the_disk_as_it_comes() {
+    let mut world = World::new();
+    let body = long_body();
+    let pieces = [piece("model", body, false)];
+    let server = Server::answering([Answer::Pieces(body)]);
+    world.complete(&server, &pieces).unwrap();
+
+    assert_eq!(fs::read(world.files.folder().join("model")).unwrap(), body);
+    assert!(world.came.is_sorted());
+    assert_eq!(world.came.last(), Some(&(body.len() as u64)));
+    let mut before = 0;
+    let most = FLUSH + (CHUNK + PIECE) as u64;
+    for length in world.disk.2.lengths.lock().unwrap().iter() {
+        assert!((FLUSH..=most).contains(&(length - before)), "{length}");
+        before = *length;
+    }
+    let left = body.len() as u64 - before;
+    assert!(left < FLUSH, "{left} bytes wait for the end");
+}
+
+#[test]
+fn a_disk_that_refuses_in_the_middle_ends_the_download_and_says_why() {
+    let mut world = World::new();
+    let body = long_body();
+    let pieces = [piece("model", body, false)];
+    world.disk.2.good = Some(1);
+    let server = Server::answering([Answer::Pieces(body)]);
+    let ended = world.complete(&server, &pieces);
+    let why = "The download could not be saved: the disk is full.";
+    assert_eq!(ended, Err(Ended::Failed(why.to_owned())));
+    let here = world.files.here(&pieces);
+    assert!(world.came.iter().all(|came| *came <= here), "{here}");
+
+    world.disk.2.good = None;
+    let server = Server::answering([Answer::Pieces(body)]);
+    world.complete(&server, &pieces).unwrap();
+    assert_eq!(server.asked(), [here], "it goes on with what is there");
+}
+
+#[test]
+fn what_waits_for_a_slow_disk_has_a_bound() {
+    let (mut queue, blocks) = Queue::new();
+    let (told, pieces) = std::sync::mpsc::channel();
+    let adding = thread::spawn(move || {
+        let mut at = 0;
+        while queue.add(at, &[7; PIECE]).is_ok() {
+            at += PIECE as u64;
+            told.send(at).unwrap();
+        }
+    });
+    // Nothing is written: a block of one piece in each place, and one more that
+    // is all but full.
+    let room = (QUEUE * PIECE + CHUNK - PIECE) as u64;
+    while pieces.recv().unwrap() < room {}
+    drop(blocks);
+    assert_eq!(pieces.iter().last(), None, "no more is taken in");
+    adding.join().unwrap();
 }
 
 #[test]

@@ -17,6 +17,7 @@ pub use macos::Native;
 #[cfg(target_os = "windows")]
 pub use windows::Native;
 
+use std::fs::File;
 use std::io;
 use std::path::Path;
 
@@ -25,6 +26,11 @@ pub trait Downloads: Send + Sync {
     /// How many bytes the user may still write to the disk `folder` is on, or
     /// `None` when the OS would not say.
     fn free(&self, folder: &Path) -> Option<u64>;
+
+    /// Waits until what was written to `file` is on the disk.
+    fn flush(&self, file: &File) -> io::Result<()> {
+        file.sync_data()
+    }
 
     /// Lets the program at `path`, just downloaded, be run.
     fn let_run(&self, path: &Path) -> io::Result<()>;
