@@ -332,9 +332,13 @@ export class Connector {
     const ask = (): void => {
       const asked = clock.now()
       const answered = (answers: boolean) => {
-        if (answers) live.roundTrip = clock.now() - asked
+        const took = clock.now() - asked
+        if (answers) live.roundTrip = took
         const isRacing = this.#asking === race && this.#live === live
-        if (isRacing && !answers && live.link.quiet() < PROBE) ask()
+        // One that has ended says no at once. Asked again it would say so
+        // without end, and nothing else in the app would have its turn.
+        const isOnlySlow = !answers && took >= PROBE && live.link.quiet() < PROBE
+        if (isRacing && isOnlySlow) ask()
         else settle(answers)
       }
       live.link.probe(PROBE).then(answered, () => settle(false))

@@ -102,7 +102,7 @@ export interface Link {
   way(): KnownWay | null
   /** Whether a relay passes it on now, which changes under it. */
   relayed(): boolean
-  /** Whether the host still answers, within `ms`. */
+  /** Whether the host still answers, within `ms`. Of a connection that has ended it says no at once. */
   probe(ms: number): Promise<boolean>
   /** Ends it. It is always called: dropping a link tells its listeners nothing. */
   close(): void
