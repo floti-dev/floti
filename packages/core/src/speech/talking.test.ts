@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { SpeechState } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { SpeechState, SpeechText } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { settle } from '../chat/chat.testkit'
 import { Cell } from '../chat/store'
 import { type HeardFrom, HOLD_MS, MOST_SECONDS, SHOWN_AFTER_MS, Talking, type TalkingTo, type TalkPlace } from './talking'
 
 type Standing = SpeechState['speech']['standing']
 const stands = (standing: Standing, here = 0): SpeechState => ({ speech: { standing, bytes: 672, here }, cleanup: null })
+/** What the host answers. */
+const written = (text: string, heard = text): SpeechText => ({ text, heard })
 
 function world(standing: Standing = { kind: 'ready' }) {
   let now = 0
@@ -14,7 +16,7 @@ function world(standing: Standing = { kind: 'ready' }) {
   const sent: number[][] = []
   const does = {
     sound: (piece: Int16Array): Promise<void> => (sent.push([...piece]), Promise.resolve()),
-    finish: (): Promise<string> => Promise.resolve('Load them. '),
+    finish: (): Promise<SpeechText> => Promise.resolve(written('Load them. ')),
     open: (): Promise<unknown> => Promise.resolve()
   }
   const cancel = vi.fn()
@@ -161,7 +163,7 @@ describe('the key', () => {
     expect(doing()).toBe('listening')
   })
 
-  it('does nothing with nowhere to talk, or while speech to text is off', () => {
+  it('does nothing with nowhere to talk, or while Dictation is off', () => {
     const { talking, state, open, says } = world()
     talking.press('key', null)
     state.set(stands({ kind: 'off' }))
@@ -200,7 +202,7 @@ describe('the microphone', () => {
     expect(chat.said).toEqual(['Load them.'])
   })
 
-  it('offers speech to text while that is off, with its size, and turns it on', () => {
+  it('offers Dictation while that is off, with its size, and turns it on', () => {
     const { talking, state, turnOn, says } = world({ kind: 'off' })
     talking.press('button', 'chat')
     expect(says()).toEqual({ what: 'offer', bytes: 672 })
@@ -224,7 +226,7 @@ describe('the microphone', () => {
     expect(says()).toBeNull()
   })
 
-  it('says why speech to text is not there, and that it was not turned on', async () => {
+  it('says why Dictation is not there, and that it was not turned on', async () => {
     const { talking, turnOn, says } = world({ kind: 'failed', why: 'The disk is full.' })
     talking.press('button', 'chat')
     expect(says()).toEqual({ what: 'trouble', text: 'The disk is full.', canRetry: true })
@@ -241,13 +243,13 @@ describe('what is said', () => {
     talking.toggle('chat')
     talking.discard()
     expect(doing()).toBe('rest')
-    let answer: (words: string) => void = () => undefined
+    let answer: (words: SpeechText) => void = () => undefined
     does.finish = () => new Promise((resolve) => (answer = resolve))
     talking.toggle('chat')
     talking.finish()
     await settle()
     talking.discard()
-    answer('Load them.')
+    answer(written('Load them.'))
     await settle()
     expect(cancel).toHaveBeenCalledTimes(2)
     expect(chat.said).toEqual([])
@@ -264,6 +266,23 @@ describe('what is said', () => {
     expect(doing()).toBe('rest')
     talking.toggle('chat')
     expect(open).toHaveBeenCalledTimes(2)
+  })
+
+  it('goes with the text before it was improved, from a host that improves', async () => {
+    const { talking, chat, state, does } = world()
+    const say = vi.spyOn(chat, 'say')
+    const talk = async (text: SpeechText): Promise<unknown> => {
+      does.finish = () => Promise.resolve(text)
+      talking.toggle('chat')
+      talking.finish()
+      await settle()
+      return say.mock.lastCall?.[2]
+    }
+    // There it is what the speech model wrote, before the rules.
+    expect(await talk(written('Load them.', 'um load them'))).toBeNull()
+    state.set({ ...stands({ kind: 'ready' }), cleanup: { standing: { kind: 'ready' }, bytes: 1, here: 1 } })
+    expect(await talk(written('Load them.', 'So load them. '))).toBe('So load them.')
+    expect(await talk(written('Load them. ', 'Load them.'))).toBeNull()
   })
 
   it('is one at a time: nothing begins while it is written down', async () => {
@@ -308,9 +327,9 @@ describe('what is said', () => {
 
   it.each([
     ['the microphone cannot be opened', (does: ReturnType<typeof world>['does']) => (does.open = () => Promise.reject(new Error('There is no microphone.'))), 'There is no microphone.'],
-    ['the host refuses the sound', (does: ReturnType<typeof world>['does']) => (does.sound = () => Promise.reject(new Error('Voice typing is off.'))), 'Voice typing is off.'],
-    ['the engine stops', (does: ReturnType<typeof world>['does']) => (does.finish = () => Promise.reject(new Error('Voice typing stopped working on that recording. Try again.'))), 'Voice typing stopped working on that recording. Try again.'],
-    ['nothing was heard', (does: ReturnType<typeof world>['does']) => (does.finish = () => Promise.resolve(' ')), 'Nothing was heard.']
+    ['the host refuses the sound', (does: ReturnType<typeof world>['does']) => (does.sound = () => Promise.reject(new Error('Dictation is off.'))), 'Dictation is off.'],
+    ['the engine stops', (does: ReturnType<typeof world>['does']) => (does.finish = () => Promise.reject(new Error('Dictation stopped working on that recording. Try again.'))), 'Dictation stopped working on that recording. Try again.'],
+    ['nothing was heard', (does: ReturnType<typeof world>['does']) => (does.finish = () => Promise.resolve(written(' '))), 'Nothing was heard.']
   ])('is not there when %s, which is said where it would have gone', async (_what, breaks, text) => {
     const { talking, does, chat, hear, says } = world()
     breaks(does)
@@ -346,7 +365,7 @@ describe('words that find no place', () => {
     const { talking, talk, say, says, copy, lost } = refused()
     await talk()
     // What the place was as the talking began goes with them.
-    expect(say).toHaveBeenCalledExactlyOnceWith('Load them.', 'then')
+    expect(say).toHaveBeenCalledExactlyOnceWith('Load them.', 'then', null)
     expect(says()).toEqual(NOTICE)
     expect(copy).not.toHaveBeenCalled()
     talking.copy()

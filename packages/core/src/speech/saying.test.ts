@@ -33,7 +33,7 @@ it('has one piece on its way at a time, and sends what is heard meanwhile as the
   await settle()
   expect(asked[3]).toMatchObject({ channel: 'speech:finish', payload: { id: 4 } })
   asked[3]?.answer({ heard: 'load them', text: 'Load them.' })
-  await expect(finished).resolves.toBe('Load them.')
+  await expect(finished).resolves.toEqual({ heard: 'load them', text: 'Load them.' })
 })
 
 it('sends no more once a piece did not get there', async () => {
