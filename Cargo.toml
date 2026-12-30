@@ -94,6 +94,11 @@ iroh-relay = { version = "=1.7.0", default-features = false, features = ["server
 # elevation or developer mode.
 junction = "1.4"
 libc = "0.2"
+# Core Foundation's types, for what macOS's I/O Registry answers.
+core-foundation = "0.10"
+# Metal, to list the graphics cards on macOS.
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString"] }
+objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLDevice"] }
 # Recursive folder watching for the Files view, on each OS's own events.
 notify = "8"
 # Reads the PE resources of the built floti.exe, for the test that it
@@ -211,6 +216,10 @@ uniffi = { version = "=0.31.0", default-features = false }
 unicode-normalization = "0.1"
 # WHATWG URLs, for a plugin isolate's URL and URLSearchParams.
 url = "=2.5.9"
+# DXCore, to list the graphics cards: windows-sys has none of its COM
+# interfaces. Renamed, as a crate called `windows` would make the host's
+# own `windows` modules ambiguous.
+windows-com = { package = "windows", version = "0.62", features = ["Win32_Graphics_DXCore"] }
 windows-sys = { version = "0.61", features = [
     "Wdk_System_SystemServices",
     "Wdk_System_Threading",
@@ -222,6 +231,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_Security_Authorization",
     "Win32_Security_Cryptography",
     "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+    "Win32_System_Performance",
     "Win32_System_Com",
     "Win32_System_Console",
     "Win32_System_Diagnostics_ToolHelp",
@@ -234,6 +246,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Shutdown",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    "Win32_System_WindowsProgramming",
     "Win32_UI_HiDpi",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
