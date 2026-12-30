@@ -1933,6 +1933,26 @@ through ConPTY, renderer-synthesized keystrokes, a resize verified inside the
 shell, and the real `claude` TUI reaching its version banner. It spawns a real
 session.
 
+## The speech engine
+
+`floti-speech-engine`, the program voice typing runs, is in no download of
+Floti. It has a version of its own, in `crates/speech-engine/Cargo.toml`, and a
+release of its own, `speech-engine-v<version>`, which is never GitHub's
+`latest`: the five programs, their SHA-256 list and their third-party notices.
+The host downloads it with the speech model, by the address, size and SHA-256
+that `crates/host/src/speech/pieces.rs` names.
+
+- `crates/speech-engine/scripts/runtime.sh` fetches sherpa-onnx's static libraries,
+  checks them, and writes the Cargo configuration to build with. Nothing but
+  the crate's `model` feature needs them, and no build of floti turns it on.
+- On Linux it needs glibc 2.34 or later, as the AppImage does. It is built on
+  Ubuntu 22.04 with glibc as a shared library, and the workflow
+  refuses a program that asks for a newer one or for any library but glibc's.
+  GCC's C++ library and libgcc are linked in.
+- `gh workflow run speech-engine.yml --ref <branch>` builds it for the five
+  systems and tries each with the real model (`scripts/check.mjs`). With
+  `-f publish=true`, on `main`, it then publishes them.
+
 ## Third-party notices
 
 Every download carries the license texts of the code from other projects
@@ -1941,7 +1961,8 @@ plain text, each distinct text once after the list of packages it covers.
 
 | Where | What it holds |
 |---|---|
-| `floti-<version>-THIRD-PARTY-NOTICES.txt`, a release file | Every Rust crate floti links for a target the release carries floti for: `floti-host`'s normal dependencies, as `cargo metadata --filter-platform` resolves them for each target; and the word list `crates/speech-text` holds, with SCOWL's copyright file (`third-party/scowl.txt`), and the speech model floti downloads when voice typing is turned on, with NVIDIA's credit (`third-party/parakeet.txt`). Written by `floti.yml` after the SHA-256 list, so `sums` still sees the five builds alone, and signed like every release file. |
+| `floti-<version>-THIRD-PARTY-NOTICES.txt`, a release file | Every Rust crate floti links for a target the release carries floti for: `floti-host`'s normal dependencies, as `cargo metadata --filter-platform` resolves them for each target; and the word list `crates/speech-text` holds, with SCOWL's copyright file (`third-party/scowl.txt`), and the speech model floti downloads when voice typing is turned on, with NVIDIA's credit (`third-party/parakeet.txt`), and the libraries in the speech engine it downloads then too (`third-party/sherpa-onnx-<version>.txt`). Written by `floti.yml` after the SHA-256 list, so `sums` still sees the five builds alone, and signed like every release file. |
+| `floti-speech-engine-<version>-THIRD-PARTY-NOTICES.txt`, in the speech engine's own release | Every Rust crate that program links, and the libraries of sherpa-onnx, and for Linux GCC's C++ library and libgcc (`third-party/gcc-runtime.txt`). Written by `speech-engine.yml`. |
 | `THIRD-PARTY-NOTICES.txt` in the desktop app's resources | Every npm package the app carries or bundles (the production dependencies of `packages/desktop`, through the workspace packages it bundles), then floti's notices whole, since the app carries floti. `stage-floti.mjs` writes it for every build; a release build must be handed the release's floti notices (`FLOTI_NOTICES`), and each desktop job checks the packaged copy holds them (`third-party-notices.mjs check`). |
 | `LICENSE.electron.txt`, `LICENSES.chromium.html` | Electron's license and Chromium's. On Windows and Linux electron-builder leaves them beside the app; on macOS it deletes them, so `scripts/after-extract.mjs` copies them into the bundle's `Contents/Resources` first. |
 | `node/LICENSE` beside floti | Node's, staged with the pinned Node runtime (`node-runtime.mjs`). |
@@ -1961,7 +1982,10 @@ A package that ships none gets, in order:
    chromium.googlesource.com. libc++, libc++abi, libunwind and LLVM's libc are
    linked too and left out: their LLVM exception waives the notice conditions
    for compiled object code. A v8 update fails the notices until
-   `vendor-v8` has written the file for the new version.
+   `vendor-v8` has written the file for the new version. The `sherpa-onnx-sys`
+   crate's static libraries hold ONNX Runtime and a dozen more:
+   `third-party/sherpa-onnx-<version>.txt` has their license files at the
+   versions sherpa-onnx's tag pins, written by `vendor-sherpa`.
 2. **A package from the same repository** under the same license that ships
    its files (`@xterm/addon-serialize` takes `@xterm/xterm`'s).
 3. **The MIT License text** with the copyright its manifest's authors name,
