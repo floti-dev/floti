@@ -44,7 +44,7 @@ use std::time::Duration;
 
 use floti_protocol::channels::route::{HostWire, RouteState, RouteWire};
 use floti_protocol::channels::workspace::{DEFAULT_REACH_SSH_PORT, HostSettings};
-use floti_route::{Connection, Host, Incoming, RecvStream, SendStream};
+use floti_route::{Connection, Host, Incoming, IncomingZeroRttConnection, RecvStream, SendStream};
 use tokio::net::TcpStream;
 use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinHandle;
@@ -472,27 +472,45 @@ struct Ways {
     closing: watch::Receiver<bool>,
 }
 
+/// Somebody who has connected, by what they came for.
+enum Arrived {
+    /// The handshake of QUIC may not be through yet, and what they say may be a
+    /// copy of what somebody else said.
+    ForHost(IncomingZeroRttConnection),
+    ForSsh(Connection),
+}
+
 /// Serves whoever `incoming` is from until they, or the host, end it.
 async fn serve_one(incoming: Incoming, mut place: Place, carried: Arc<Semaphore>, ways: Ways) {
     let deadline = Instant::now() + PROOF_WAIT;
+    let arrives = async {
+        let mut arriving = incoming.accept().ok()?;
+        if arriving.alpn().await.ok()? != HostWire::PROTOCOL {
+            return Some(Arrived::ForSsh(arriving.await.ok()?));
+        }
+        // Not waited for: what comes along with its first packet is read now.
+        Some(Arrived::ForHost(arriving.into_0rtt()))
+    };
     let arrived = tokio::select! {
-        arrived = timeout_at(deadline, incoming) => arrived,
+        arrived = timeout_at(deadline, arrives) => arrived,
         () = place.given_up() => return,
     };
-    let Ok(Ok(connection)) = arrived else {
-        return;
-    };
-    let code = if connection.alpn() == HostWire::PROTOCOL {
-        let Some(door) = ways.door else {
-            return connection.close(NO_REASON.into(), b"");
-        };
-        let closing = ways.closing;
-        door::serve(&connection, place, &*door, carried, closing, deadline).await
-    } else {
-        let Ways { term, port, .. } = ways;
-        serve_ssh(&connection, place, &term, port, &carried, deadline).await
-    };
-    connection.close(code.into(), b"");
+    match arrived {
+        Ok(Some(Arrived::ForHost(connection))) => {
+            let Some(door) = ways.door else {
+                return connection.close(NO_REASON.into(), b"");
+            };
+            let closing = ways.closing;
+            let served = door::serve(&connection, place, &*door, carried, closing, deadline);
+            connection.close(served.await.into(), b"");
+        }
+        Ok(Some(Arrived::ForSsh(connection))) => {
+            let Ways { term, port, .. } = ways;
+            let served = serve_ssh(&connection, place, &term, port, &carried, deadline);
+            connection.close(served.await.into(), b"");
+        }
+        Ok(None) | Err(_) => {}
+    }
 }
 
 /// Passes whoever `connection` is from on to the SSH server at `port`, once

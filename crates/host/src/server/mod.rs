@@ -1083,6 +1083,7 @@ impl Door for HostDoor {
         let came = Came::Door(AtDoor {
             phones: features.phones().clone(),
             secret: arrival.secret,
+            maybe_a_copy: arrival.maybe_a_copy,
             entrance: arrival.entrance,
         });
         let context = ConnectionContext {

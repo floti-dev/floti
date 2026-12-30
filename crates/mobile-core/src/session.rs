@@ -176,14 +176,26 @@ impl From<ConnectError> for Unfinished {
     }
 }
 
-/// Runs the handshake with the host at the other end of `through`, as
-/// `device`. What `early` says goes in the first message, where it is not empty
-/// ([`floti_protocol::early`]).
-pub async fn handshake(
-    through: impl Into<(Output, Input)>,
+/// Begins a handshake with `host` as `device`, and answers its first message
+/// too. `early` goes in that, where it is not empty ([`floti_protocol::early`]).
+pub fn begin(
     device: &KeyPair,
     host: &HostKey,
     early: &[u8],
+    at: &str,
+) -> Result<(Initiator, Vec<u8>), ConnectError> {
+    Initiator::start_early(device, &host.key(), early).map_err(|err| ConnectError::Failed {
+        at: at.to_owned(),
+        reason: err.to_string(),
+    })
+}
+
+/// Runs the handshake with the host at the other end of `through`, which
+/// `initiator` began. `first` is what is still to be said of its first message.
+pub async fn handshake(
+    through: impl Into<(Output, Input)>,
+    mut initiator: Initiator,
+    first: Vec<u8>,
     at: &str,
 ) -> Result<(Incoming, Outgoing), Unfinished> {
     let (mut output, mut input) = through.into();
@@ -191,10 +203,10 @@ pub async fn handshake(
         at: at.to_owned(),
         reason,
     };
-    let (mut initiator, first) = Initiator::start_early(device, &host.key(), early)
-        .map_err(|err| failed(err.to_string()))?;
-    // One that has already ended takes nothing; how it ended says why.
-    let _ = input.send(first).await;
+    if !first.is_empty() {
+        // One that has already ended takes nothing; how it ended says why.
+        let _ = input.send(first).await;
+    }
     loop {
         let Some(data) = output.next().await else {
             return Err(if output.closed_by_host() {

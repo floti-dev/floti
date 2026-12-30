@@ -9,30 +9,31 @@
 //! The host's own addresses go beside that relay. On the same network they
 //! lead there with no relay at all, and one that leads nowhere any more holds
 //! up nothing: the first packets go every way at once.
+//!
+//! A host the phone knows is dialled from the endpoint that led there last
+//! ([`Kept`]), which can take the phone's first bytes along in QUIC's own first
+//! packet. Anybody on the way can send that packet again, so nothing goes in it
+//! but what may come twice ([`dial_known`]).
 
 use std::fmt;
 use std::io;
 use std::net::SocketAddr;
 use std::pin::{Pin, pin};
-use std::sync::{Arc, LazyLock, OnceLock};
+use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use floti_protocol::channels::route::{HostWire, RouteAddress, RouteWire};
 use floti_protocol::phone_code::CODE_SECRET_LEN;
-use iroh::endpoint::{Connection, ConnectionError, RecvStream, SendStream, WeakConnectionHandle};
-use iroh::{Endpoint, EndpointAddr, EndpointId, RelayConfig, RelayUrl, TransportAddr};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf};
-use tokio::runtime::Handle;
-use tokio::sync::watch;
-use tokio::task::AbortHandle;
-
-use crate::endpoint::{
-    Asks, BadAddress, builder, from_hex, host_id, public_relays, relay_urls, transport,
+use iroh::endpoint::{
+    ConnectOptions, Connection, ConnectionError, RecvStream, SendStream, WeakConnectionHandle,
+    ZeroRttStatus,
 };
+use iroh::{EndpointAddr, EndpointId, RelayUrl, TransportAddr};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf};
 
-/// How long the relays have to be told that a connection ended.
-const GOODBYE: Duration = Duration::from_secs(2);
+use crate::endpoint::{BadAddress, from_hex, host_id, public_relays, relay_urls};
+use crate::kept::{InUse, Kept};
 
 /// How long after a host has ended the stream it may take to say why.
 const REASON_WAIT: Duration = Duration::from_secs(2);
@@ -42,14 +43,10 @@ const REASON_WAIT: Duration = Duration::from_secs(2);
 const HEAD_START: Duration = Duration::from_secs(2);
 const MOST_HEAD_START: Duration = Duration::from_secs(8);
 
-/// Counts the times the phone moved to another network.
-static NETWORK: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::Sender::new(0));
-
-/// Tells every connection there is that the phone moved to another network.
-/// An app on a phone is not told by the system in the way iroh listens for.
-pub fn network_changed() {
-    NETWORK.send_modify(|times| *times += 1);
-}
+/// How long the endpoint that is kept has to itself. After the app was away the
+/// way to its relay may be dead without the phone knowing, and a new endpoint
+/// knows of nothing that is.
+const KEPT_HEAD_START: Duration = Duration::from_millis(500);
 
 /// Why the host was not reached this way.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -148,7 +145,12 @@ pub async fn dial(address: &RouteAddress, trying: Trying<'_>) -> Result<RouteStr
     let relays = relay_urls(&address.relays)?;
     let host = host_id(address)?;
     let secret = from_hex(&address.secret)?;
-    let (open, connection, relay) = reach(host, relays, RouteWire::PROTOCOL, trying).await?;
+    let Reached {
+        open,
+        connection,
+        relay,
+        ..
+    } = reach(host, &relays, RouteWire::PROTOCOL, trying, None).await?;
     let answered = async {
         let (mut send, mut recv) = connection.open_bi().await.ok()?;
         send.write_all(&secret).await.ok()?;
@@ -182,48 +184,186 @@ pub async fn dial_host(
     code: Option<&[u8; CODE_SECRET_LEN]>,
     trying: Trying<'_>,
 ) -> Result<RouteStream, DialError> {
+    let (host, relays) = door(endpoint, relays)?;
+    let reached = reach(host, &relays, HostWire::PROTOCOL, trying, None).await?;
+    let mut opening = vec![HostWire::KNOWN];
+    if let Some(secret) = code {
+        opening = [&[HostWire::CODE][..], secret].concat();
+    }
+    reached.open(&opening).await
+}
+
+/// Reaches the door of a host that knows this phone, as [`dial_host`] does with
+/// no code, from the endpoint in `kept` that led there last, and keeps the one
+/// that leads there now.
+///
+/// `first` is what the phone says first, or empty. It goes along with QUIC's
+/// first packet where the host gave a ticket for it, and it may be said there
+/// only if it may come to the host twice. The answer is whether it has been said:
+/// where not, nothing has, and the host may still have had a copy of it, by a way
+/// that was given up. So say something new then.
+pub async fn dial_known(
+    endpoint: &[u8; 32],
+    relays: &[String],
+    first: &[u8],
+    kept: &Kept,
+    trying: Trying<'_>,
+) -> Result<(RouteStream, bool), DialError> {
+    let opening = if first.is_empty() {
+        Vec::new()
+    } else {
+        [&[HostWire::KNOWN], first].concat()
+    };
+    dial_opening(endpoint, relays, &opening, kept, trying).await
+}
+
+/// [`dial_known`], with all that goes along on the stream, from its first byte.
+pub(crate) async fn dial_opening(
+    endpoint: &[u8; 32],
+    relays: &[String],
+    opening: &[u8],
+    kept: &Kept,
+    trying: Trying<'_>,
+) -> Result<(RouteStream, bool), DialError> {
+    let (host, relays) = door(endpoint, relays)?;
+    let from = kept.of(&host, &relays).map(|open| (open, opening));
+    let mut reached = reach(host, &relays, HostWire::PROTOCOL, trying, from).await?;
+    kept.keep(host, &reached.open);
+    match reached.said.take() {
+        Some(streams) => Ok((reached.stream(streams), true)),
+        None => Ok((reached.open(&[HostWire::KNOWN]).await?, false)),
+    }
+}
+
+/// The host whose door proves `endpoint`, and its relays: `relays`, or the public
+/// ones.
+fn door(endpoint: &[u8; 32], relays: &[String]) -> Result<(EndpointId, Vec<RelayUrl>), DialError> {
     let host = EndpointId::from_bytes(endpoint).map_err(|_| BadAddress)?;
     let relays = if relays.is_empty() {
         relay_urls(&public_relays())?
     } else {
         relay_urls(relays)?
     };
-    let (open, connection, relay) = reach(host, relays, HostWire::PROTOCOL, trying).await?;
-    let opened = async {
-        let (mut send, recv) = connection.open_bi().await.ok()?;
-        match code {
-            Some(secret) => {
-                send.write_all(&[HostWire::CODE]).await.ok()?;
-                send.write_all(secret).await.ok()?;
-            }
-            None => send.write_all(&[HostWire::KNOWN]).await.ok()?,
-        }
-        Some((send, recv))
-    };
-    let (send, recv) = opened.await.ok_or(DialError::NotReached)?;
-    Ok(RouteStream {
-        send,
-        recv,
-        connection,
-        relay,
-        ended: Arc::default(),
-        _open: open,
-    })
+    Ok((host, relays))
 }
 
-/// An endpoint of its own, and its connection to `host` for `protocol`.
+type Streams = (SendStream, RecvStream);
+
+/// A connection to a host, and the endpoint it goes from.
+struct Reached {
+    open: InUse,
+    connection: Connection,
+    relay: Option<LastRelay>,
+    /// The stream it was given what comes first on, where that went along and the
+    /// host took it.
+    said: Option<Streams>,
+}
+
+impl Reached {
+    /// Its one stream, which begins with `opening`.
+    async fn open(self, opening: &[u8]) -> Result<RouteStream, DialError> {
+        let opened = async {
+            let (mut send, recv) = self.connection.open_bi().await.ok()?;
+            send.write_all(opening).await.ok()?;
+            Some((send, recv))
+        };
+        let streams = opened.await.ok_or(DialError::NotReached)?;
+        Ok(self.stream(streams))
+    }
+
+    fn stream(self, (send, recv): Streams) -> RouteStream {
+        RouteStream {
+            send,
+            recv,
+            connection: self.connection,
+            relay: self.relay,
+            ended: Arc::default(),
+            _open: self.open,
+        }
+    }
+}
+
+/// The ways to a host, those that go first and the others.
+struct Ways<'a> {
+    host: EndpointId,
+    protocol: &'a [u8],
+    first: Vec<RelayUrl>,
+    others: Vec<RelayUrl>,
+    direct: &'a [SocketAddr],
+    head_start: Duration,
+}
+
+impl Ways<'_> {
+    /// Goes them from `open`. `opening` goes along the first ways where `open`
+    /// has a ticket of the host's.
+    ///
+    /// What connects is some kilobytes, and tries of it lie within each other
+    /// here and in [`reach`]. So each is on the heap: a phone's threads have small
+    /// stacks.
+    async fn go(&self, open: &InUse, opening: &[u8]) -> Option<(Connection, Option<Streams>)> {
+        let by_first = async {
+            open.join(&self.first).await;
+            Box::pin(self.connect(open, &self.first, self.direct, opening)).await
+        };
+        if self.others.is_empty() {
+            return by_first.await;
+        }
+        let by_others = async {
+            open.join(&self.others).await;
+            // What went by the first ways may be there already.
+            Box::pin(self.connect(open, &self.others, &[], &[])).await
+        };
+        either(by_first, self.head_start, by_others).await
+    }
+
+    async fn connect(
+        &self,
+        open: &InUse,
+        relays: &[RelayUrl],
+        direct: &[SocketAddr],
+        opening: &[u8],
+    ) -> Option<(Connection, Option<Streams>)> {
+        let through = relays.iter().cloned().map(TransportAddr::Relay);
+        let beside = direct.iter().copied().map(TransportAddr::Ip);
+        let address = EndpointAddr::from_parts(self.host, through.chain(beside));
+        let options = ConnectOptions::default();
+        let connecting = open
+            .endpoint()
+            .connect_with_opts(address, self.protocol, options)
+            .await
+            .ok()?;
+        if opening.is_empty() {
+            return Some((connecting.await.ok()?, None));
+        }
+        let early = match connecting.into_0rtt() {
+            Ok(early) => early,
+            Err(connecting) => return Some((connecting.await.ok()?, None)),
+        };
+        let (mut send, recv) = early.open_bi().await.ok()?;
+        send.write_all(opening).await.ok()?;
+        match early.handshake_completed().await.ok()? {
+            ZeroRttStatus::Accepted(connection) => Some((connection, Some((send, recv)))),
+            // The host has not read it.
+            ZeroRttStatus::Rejected(connection) => Some((connection, None)),
+        }
+    }
+}
+
+/// A connection to `host` for `protocol`: from the endpoint in `from`, with what
+/// goes along there, or from a new one once that is late or fails.
 async fn reach(
     host: EndpointId,
-    relays: Vec<RelayUrl>,
+    relays: &[RelayUrl],
     protocol: &[u8],
     trying: Trying<'_>,
-) -> Result<(Open, Connection, Option<LastRelay>), DialError> {
+    from: Option<(InUse, &[u8])>,
+) -> Result<Reached, DialError> {
     let start = Instant::now();
-    let direct = trying.last.map_or(&[][..], |last| &last.direct);
     let last = trying.last.and_then(|last| last.relay.as_ref());
     let last = last.filter(|last| relays.iter().any(|relay| relay.as_str() == last.url));
     let (first, others): (Vec<_>, Vec<_>) = relays
-        .into_iter()
+        .iter()
+        .cloned()
         .partition(|relay| last.is_some_and(|last| relay.as_str() == last.url));
     // With none to go first, all do.
     let (first, others) = if first.is_empty() {
@@ -231,35 +371,30 @@ async fn reach(
     } else {
         (first, others)
     };
-    let endpoint = builder(first.clone(), transport(), Asks::Little)
-        .bind()
-        .await
-        .map_err(|_| DialError::NotReached)?;
-    // From here on dropping it closes the endpoint.
-    let open = Open::new(endpoint);
-    // Its own handle, as `open` is given on below.
-    let endpoint = open.endpoint.clone();
-    let connect = |relays: &[RelayUrl], direct: &[SocketAddr]| {
-        let through = relays.iter().cloned().map(TransportAddr::Relay);
-        let beside = direct.iter().copied().map(TransportAddr::Ip);
-        let address = EndpointAddr::from_parts(host, through.chain(beside));
-        let endpoint = &endpoint;
-        async move { endpoint.connect(address, protocol).await.ok() }
+    let ways = Ways {
+        host,
+        protocol,
+        first,
+        others,
+        direct: trying.last.map_or(&[][..], |last| &last.direct),
+        head_start: last.map_or(HEAD_START, LastRelay::head_start),
     };
-    let by_others = async {
-        for relay in &others {
-            let config = Arc::new(RelayConfig::from(relay.clone()));
-            endpoint.insert_relay(relay.clone(), config).await;
+    let by_new = async {
+        let open = Box::pin(InUse::bind(ways.first.clone())).await?;
+        let (connection, said) = Box::pin(ways.go(&open, &[])).await?;
+        Some((open, connection, said))
+    };
+    let reached = match from {
+        Some((open, opening)) => {
+            let by_kept = async {
+                let (connection, said) = Box::pin(ways.go(&open, opening)).await?;
+                Some((open, connection, said))
+            };
+            either(by_kept, KEPT_HEAD_START, by_new).await
         }
-        connect(&others, &[]).await
+        None => by_new.await,
     };
-    let connection = match last {
-        Some(last) if !others.is_empty() => {
-            either(connect(&first, direct), last.head_start(), by_others).await
-        }
-        _ => connect(&first, direct).await,
-    };
-    let connection = connection.ok_or(DialError::NotReached)?;
+    let (open, connection, said) = reached.ok_or(DialError::NotReached)?;
     if let Some(heard) = trying.heard {
         heard();
     }
@@ -273,7 +408,12 @@ async fn reach(
             took: start.elapsed(),
         }),
     };
-    Ok((open, connection, relay))
+    Ok(Reached {
+        open,
+        connection,
+        relay,
+        said,
+    })
 }
 
 /// What `first` comes to, or `then`, whichever is there first. `then` begins
@@ -392,45 +532,6 @@ impl Closing {
     }
 }
 
-/// An endpoint that is there for one connection.
-struct Open {
-    endpoint: Endpoint,
-    runtime: Handle,
-    following: AbortHandle,
-}
-
-impl Open {
-    fn new(endpoint: Endpoint) -> Self {
-        let runtime = Handle::current();
-        let following = {
-            let endpoint = endpoint.clone();
-            let mut network = NETWORK.subscribe();
-            let follow = async move {
-                while network.changed().await.is_ok() {
-                    endpoint.network_change().await;
-                }
-            };
-            runtime.spawn(follow).abort_handle()
-        };
-        Self {
-            endpoint,
-            runtime,
-            following,
-        }
-    }
-}
-
-impl Drop for Open {
-    fn drop(&mut self) {
-        self.following.abort();
-        let endpoint = self.endpoint.clone();
-        self.runtime.spawn(async move {
-            // One whose network has gone cannot tell anybody.
-            let _ = tokio::time::timeout(GOODBYE, endpoint.close()).await;
-        });
-    }
-}
-
 /// The way to a computer's SSH server or its host, as a TCP connection to it
 /// would be. Dropping it ends it.
 pub struct RouteStream {
@@ -441,7 +542,7 @@ pub struct RouteStream {
     /// Why it had ended when it was dropped, which itself ends it for a
     /// reason of this end's own.
     ended: Arc<OnceLock<Option<ConnectionError>>>,
-    _open: Open,
+    _open: InUse,
 }
 
 impl RouteStream {
@@ -505,6 +606,8 @@ mod tests {
     use tokio::io::AsyncWriteExt;
 
     use super::*;
+    use iroh::endpoint::IncomingZeroRttConnection;
+
     use crate::endpoint::{Host, bind_host};
     use crate::testkit::Relay;
 
@@ -685,6 +788,81 @@ mod tests {
         }
         accepting.abort();
         host.close().await;
+    }
+
+    /// Who came to a host's door, and what they said first.
+    struct Visit {
+        connection: IncomingZeroRttConnection,
+        from: EndpointId,
+        send: SendStream,
+        recv: RecvStream,
+        said: Vec<u8>,
+    }
+
+    /// The next to come to `host` and say `len` bytes, answered with one.
+    async fn visited(host: &Host, len: usize) -> Visit {
+        let arriving = host.accept().await.unwrap().accept().unwrap();
+        let connection = arriving.into_0rtt();
+        let (mut send, mut recv) = connection.accept_bi().await.unwrap();
+        let mut said = vec![0; len];
+        recv.read_exact(&mut said).await.unwrap();
+        send.write_all(&[1]).await.unwrap();
+        let from = connection.handshake_completed().await.unwrap().remote_id();
+        Visit {
+            connection,
+            from,
+            send,
+            recv,
+            said,
+        }
+    }
+
+    #[tokio::test]
+    async fn what_a_known_host_is_told_first_goes_along_from_the_endpoint_that_was_kept() {
+        let relay = Relay::start().await;
+        let relays = [relay.url().to_owned()];
+        let mut host = bind_host(&KEY, &relays).await.unwrap();
+        let endpoint = Host::public_key(&KEY);
+        let kept = Kept::default();
+        let first = b"noise";
+        let opening = [&[HostWire::KNOWN], &first[..]].concat();
+        let mut from = Vec::new();
+        // One that is new, one with the host's ticket, and one whose ticket the
+        // host does not know, as it was started again.
+        for (goes_along, restarted) in [(false, false), (true, false), (false, true)] {
+            if restarted {
+                host.close().await;
+                host = bind_host(&KEY, &relays).await.unwrap();
+            }
+            let phone = async {
+                let trying = Trying::default();
+                let dialled = dial_known(&endpoint, &relays, first, &kept, trying).await;
+                let (mut stream, said) = dialled.map_err(|err| err.to_string()).unwrap();
+                if !said {
+                    stream.write_all(first).await.unwrap();
+                }
+                assert_eq!(stream.read_u8().await.unwrap(), 1);
+                (stream, said)
+            };
+            let (visit, (stream, said)) = tokio::join!(visited(&host, opening.len()), phone);
+            assert_eq!((said, &visit.said), (goes_along, &opening));
+            from.push(visit.from);
+            drop(stream);
+            visit.connection.closed().await;
+            drop((visit.send, visit.recv));
+        }
+        assert_eq!(from[0], from[1]);
+        host.close().await;
+    }
+
+    #[test]
+    fn a_dial_leaves_a_small_stack_its_room() {
+        let (kept, relays) = (Kept::default(), []);
+        let known = dial_known(&KEY, &relays, &[], &kept, Trying::default());
+        let coded = dial_host(&KEY, &relays, Some(&SECRET), Trying::default());
+        for size in [size_of_val(&known), size_of_val(&coded)] {
+            assert!(size < 4 << 10, "{size} bytes");
+        }
     }
 
     #[test]

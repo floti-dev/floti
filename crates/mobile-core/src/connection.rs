@@ -16,7 +16,7 @@ use floti_protocol::channels::host::HostPing;
 use floti_protocol::channels::workspace::ReadAppInfo;
 use floti_protocol::early::Early;
 use floti_protocol::message::{Hello, Welcome};
-use floti_protocol::noise::{KEY_LEN, KeyPair, PrivateKey, PublicKey};
+use floti_protocol::noise::{Initiator, KEY_LEN, KeyPair, PrivateKey, PublicKey};
 use floti_protocol::{Capability, Message, Payload};
 use floti_route::{LastRelay, LastTime, RouteStream, Way};
 use floti_screen_resize::Console;
@@ -40,8 +40,8 @@ use crate::registry::OPEN;
 use crate::route::Route;
 use crate::router::Router;
 use crate::session::{
-    HostKey, Incoming, Input, Outgoing, Output, SendError, Unfinished, handshake, hello, say_hello,
-    say_it_is_here,
+    HostKey, Incoming, Input, Outgoing, Output, SendError, Unfinished, begin, handshake, hello,
+    say_hello, say_it_is_here,
 };
 use crate::ssh::{SshSession, SshSigner, SshTarget, fingerprint};
 use crate::steps::{Step, StepTimes, Steps};
@@ -1152,64 +1152,76 @@ impl Doorway<'_> {
         hello: Hello,
         early: bool,
     ) -> Result<(Proven, Welcome, Router), ConnectError> {
-        let mut stream = self.reach().await?;
-        self.shared.logged_in();
         if early {
             let mut router = Router::default();
             let asks = router.ask_early();
             let hello = hello.clone();
-            if let Some(first) = (Early { hello, asks }).write() {
-                if let Ok((proven, welcome)) = self.early(stream, &first).await {
-                    return Ok((proven, welcome, router));
-                }
-                stream = self.reach().await?;
+            if let Some(early) = (Early { hello, asks }).write()
+                && let Ok((proven, welcome)) = self.early(&early).await
+            {
+                return Ok((proven, welcome, router));
             }
         }
-        let mut proven = self.shake(stream, &[]).await?;
+        let (stream, _) = self.reach(&[]).await?;
+        let mut proven = self.shake(stream, self.begin(&[])?).await?;
         let welcome = proven.say_hello(hello, self.steps, door::AT).await?;
         Ok((proven, welcome, Router::default()))
     }
 
-    async fn reach(&self) -> Result<RouteStream, ConnectError> {
-        let last = self.last.last_time();
-        self.door.reach(&last, self.steps, self.heard).await
-    }
-
-    async fn early(
-        &self,
-        stream: RouteStream,
-        first: &[u8],
-    ) -> Result<(Proven, Welcome), ConnectError> {
-        let mut proven = self.shake(stream, first).await?;
+    async fn early(&self, early: &[u8]) -> Result<(Proven, Welcome), ConnectError> {
+        let (initiator, first) = self.begin(early)?;
+        let (stream, said) = self.reach(&first).await?;
+        let begun = if said {
+            (initiator, Vec::new())
+        } else {
+            self.begin(early)?
+        };
+        let mut proven = self.shake(stream, begun).await?;
         self.steps.begin(Step::Welcome);
         let (incoming, outgoing) = (&mut proven.incoming, &mut proven.outgoing);
         let welcome = say_it_is_here(incoming, outgoing, door::AT).await?;
         Ok((proven, welcome))
     }
 
-    /// The handshake over `stream`, with `early` in its first message. It is
-    /// the answer that says whether the phone is let in.
-    async fn shake(&self, stream: RouteStream, early: &[u8]) -> Result<Proven, ConnectError> {
+    async fn reach(&self, first: &[u8]) -> Result<(RouteStream, bool), ConnectError> {
+        let last = self.last.last_time();
+        let reached = self
+            .door
+            .reach(first, &last, self.steps, self.heard)
+            .await?;
+        self.shared.logged_in();
+        Ok(reached)
+    }
+
+    fn begin(&self, early: &[u8]) -> Result<(Initiator, Vec<u8>), ConnectError> {
+        begin(self.device, &HostKey::Pinned(self.host), early, door::AT)
+    }
+
+    /// The handshake over `stream`, with what of its first message is still to
+    /// be said. It is the answer that says whether the phone is let in.
+    async fn shake(
+        &self,
+        stream: RouteStream,
+        begun: (Initiator, Vec<u8>),
+    ) -> Result<Proven, ConnectError> {
         self.steps.begin(Step::Floti);
-        let device = self.device;
-        by_door(stream, self.host, device, early, self.heard).await
+        by_door(stream, self.host, begun, self.heard).await
     }
 }
 
 /// The handshake with the host with the key `host`, by its own door, which
-/// `stream` leads to.
+/// `stream` leads to, as `begun` began it.
 async fn by_door(
     stream: RouteStream,
     host: PublicKey,
-    device: &KeyPair,
-    early: &[u8],
+    (initiator, first): (Initiator, Vec<u8>),
     heard: &Arc<Heard>,
 ) -> Result<Proven, ConnectError> {
     let (way, relay) = (stream.way(), stream.relay().cloned());
     let (output, input) = halves(stream, Arc::clone(heard));
     let held = HostKey::Pinned(host);
     let through = (Output::Door(output), Input::Door(input));
-    let shaken = handshake(through, device, &held, early, door::AT).await;
+    let shaken = handshake(through, initiator, first, door::AT).await;
     let (incoming, outgoing) = shaken.map_err(|unfinished| match unfinished {
         Unfinished::Failed(error) => error,
         Unfinished::NotProven => held.not_proven(None, door::AT),
@@ -1254,7 +1266,8 @@ async fn reach_host(
         None => HostKey::Learned(learn_host_key(ssh, floti, at).await?),
     };
     let program = ssh.run(&floti.line(CONNECT)).await?;
-    match handshake(program, device, &host, &[], at).await {
+    let (initiator, first) = begin(device, &host, &[], at)?;
+    match handshake(program, initiator, first, at).await {
         Ok((incoming, outgoing)) => Ok((host, incoming, outgoing)),
         Err(Unfinished::Failed(error)) => Err(error),
         Err(Unfinished::NotProven) => {

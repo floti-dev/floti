@@ -43,8 +43,8 @@ use floti_protocol::message::{ClientInfo, ClientKind, Hello, Payload, Request, S
 use floti_protocol::noise::{Initiator, InitiatorStep, KeyPair, Transport};
 use floti_protocol::phone_code::PhoneCode;
 use floti_protocol::{Bytes, Capability, FrameDecoder, Message, PROTOCOL_VERSION, encode_frame};
-use floti_route::testkit::{Relay, Strangers};
-use floti_route::{Closing, DoorRefusal, RouteStream, Trying, dial_host};
+use floti_route::testkit::{HeldRelay, Relay, Strangers, go_with};
+use floti_route::{Closing, DoorRefusal, Kept, RouteStream, Trying, dial_host};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::watch;
 
@@ -591,6 +591,92 @@ async fn an_early_message_with_anything_else_or_from_anybody_else_is_not_answere
     world.is_alone().await;
     let (initiator, first) = stranger.first(&[]);
     let (stream, _) = stranger.sends(true, &first).await;
+    drop(Talk::begun(stream, initiator).await);
+    world.host.stop(HostStopReason::Stop).await;
+}
+
+/// What a phone says in QUIC's own first packet is there before the handshake is
+/// through, and until then whoever sends it may have it from somebody else.
+#[tokio::test(flavor = "multi_thread")]
+async fn before_the_ways_handshake_is_through_only_an_early_message_is_answered() {
+    let mut world = World::start().await;
+    let mut phone = Sender::added(&mut world).await;
+    let way = HeldRelay::to(&world._relay).await;
+    phone.code.relays = vec![way.url().to_owned()];
+    let (endpoint, relays) = (phone.code.endpoint, phone.code.relays.clone());
+    let kept = Kept::by_relays_alone(&endpoint, &relays).await;
+    let along = async |opening: &[u8]| {
+        let gone = go_with(&endpoint, &relays, opening, &kept).await;
+        gone.map_err(|err| err.to_string()).unwrap()
+    };
+    let known = |first: &[u8]| [&[HostWire::KNOWN], first].concat();
+
+    // A ticket goes along once, and the host gives new ones to who gets through.
+    let gets_tickets = async |world: &mut World| {
+        let (initiator, first) = phone.first(&[hello()]);
+        let (mut stream, said) = along(&known(&first)).await;
+        if !said {
+            stream.write_all(&first).await.unwrap();
+        }
+        let mut talk = Talk::begun(stream, initiator).await;
+        talk.say(&ask(1, HostPing::NAME)).await;
+        assert!(matches!(talk.next().await, Message::Welcome(_)));
+        world.until_listed(&[("Pixel", true)]).await;
+        drop(talk);
+        world.until_listed(&[("Pixel", false)]).await;
+    };
+
+    // Neither would be let in twice, so neither is once.
+    let code = world.code().await;
+    let newcomer = Sender {
+        pair: KeyPair::generate().unwrap(),
+        code: code.clone(),
+    };
+    let (_, first) = newcomer.first(&[]);
+    let coded = [&[HostWire::CODE][..], &code.secret, &first].concat();
+    let (_, first) = phone.first(&[]);
+    for opening in [coded, known(&first)] {
+        gets_tickets(&mut world).await;
+        way.hold(true);
+        // Another who comes and goes meanwhile: the host has had time for this.
+        tokio::select! {
+            _ = along(&opening) => panic!("nothing of the host's gets through"),
+            () = async {
+                let list = [hello(), ask(1, SessionList::NAME)];
+                let (initiator, first) = phone.first(&list);
+                // By the relay itself.
+                let (stream, _) = newcomer.sends(false, &first).await;
+                let mut talk = Talk::begun(stream, initiator).await;
+                assert!(matches!(talk.next().await, Message::Welcome(_)));
+                assert!(matches!(talk.next().await, Message::Response(_)));
+            } => {}
+        }
+        world.is_alone().await;
+        way.hold(false);
+    }
+
+    // What may come twice is answered, and is nobody's until the phone says more.
+    gets_tickets(&mut world).await;
+    way.hold(true);
+    let (initiator, first) = phone.first(&[hello()]);
+    let opening = known(&first);
+    let going = along(&opening);
+    let alone = async {
+        world.is_alone().await;
+        way.hold(false);
+    };
+    let ((stream, said), ()) = tokio::join!(going, alone);
+    assert!(said);
+    let mut talk = Talk::begun(stream, initiator).await;
+    assert!(matches!(talk.next().await, Message::Welcome(_)));
+    world.is_alone().await;
+    talk.say(&ask(1, HostPing::NAME)).await;
+    world.until_listed(&[("Pixel", true)]).await;
+    drop(talk);
+
+    // The code still lets one phone in.
+    let (initiator, first) = newcomer.first(&[]);
+    let (stream, _) = newcomer.sends(true, &first).await;
     drop(Talk::begun(stream, initiator).await);
     world.host.stop(HostStopReason::Stop).await;
 }

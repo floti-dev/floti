@@ -225,6 +225,8 @@ pub(crate) struct AtDoor {
     pub phones: Phones,
     /// The secret of the code they came with.
     pub secret: Option<Secret>,
+    /// What they say first may be a copy of what somebody else said.
+    pub maybe_a_copy: bool,
     pub entrance: Entrance,
 }
 
@@ -551,6 +553,10 @@ async fn admit(
                             return Err(Some(Refusal::NotLetIn));
                         }
                         None
+                    }
+                    // To be let in at once, it would have to be no copy.
+                    Some((door, _)) if door.maybe_a_copy => {
+                        return Err(Some(Refusal::NotLetIn));
                     }
                     Some((door, client)) => {
                         let inside = door.admit(key, *client).await;

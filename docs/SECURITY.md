@@ -323,6 +323,9 @@ together. The agent tools listener's token and origin rules are in
 - A relay sees the addresses that talk through it, when and how much. What it
   passes on is encrypted between the phone and the computer by iroh, and SSH is
   inside that.
+- An app that goes to a host's own door more than once does so with one iroh key
+  for each host, until the app is closed. So a relay can tell that those
+  connections are the same phone's. Each way for SSH has a key of its own.
 - With the public relays the host contacts all of them to find the nearest, and
   each sees the computer's address.
 - Connecting takes no secret. Whoever can send to the host's UDP port can
@@ -538,6 +541,10 @@ host show a code and scans it (`crates/host/src/phones`, the door in
   - A phone sends one only to the key it has pinned, once the host with that key
     has said that it takes them. If it is refused, it says the same things one
     after another.
+  - It may go along with QUIC's own first packet, before the two ends have
+    finished that handshake. What comes so may be a copy too, so the host takes
+    nothing else there: a code, or a first message with nothing early in it,
+    ends the connection.
 - This holds for that door alone. The local socket and `floti connect` let in
   any key, as [the login](#access-keys-and-devices) decides there.
 - A code holds the public key of the route, the host's public key, a 256-bit
