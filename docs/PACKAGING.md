@@ -106,7 +106,7 @@ Windows, `Contents/Resources/floti` on macOS and `resources/floti` on Linux.
 The installed app runs none of it there: that copy is only what is put in
 place as floti installed on its own (see
 [floti in your own folder](#floti-in-your-own-folder)), and the file
-Settings > Hosts sends a host of this computer's OS and CPU. The portable exe
+Settings > Computers & phones sends a host of this computer's OS and CPU. The portable exe
 runs the copy inside it. A release build carries the release's own floti
 instead of building it again (see [floti for every host](#floti-for-every-host)),
 with the release's SHA-256 list beside it as `floti-SHA256SUMS`; a local build
@@ -200,7 +200,7 @@ the same commit gives the same bytes.
 
 ### Installing floti on a host's computer
 
-Settings > Hosts installs floti on another computer over the transport the
+Settings > Computers & phones installs floti on another computer over the transport the
 user gave it, and only after the user says yes to an offer that names the
 computer's OS and CPU, the floti found there, and what will be done where. The app carries `scripts/install/install.sh` and `install.ps1` as
 `resources/install` (top-level `extraResources`). Each is one function, called
@@ -218,7 +218,7 @@ computer, nothing is offered. Then the app runs `<path> setup` there and keeps
 the installed path, which the host's bridge is given with `--floti`.
 
 An added host whose floti is older than this desktop's gets the same Update
-floti, in Settings > Hosts and on its line in the sidebar, whether or not this desktop can still talk to it (`checkUpdate` in
+floti, in Settings > Computers & phones and on its line in the sidebar, whether or not this desktop can still talk to it (`checkUpdate` in
 `packages/desktop/src/main/host/remote-install.ts`). Where the floti there
 has `floti update` (protocol 3.1 and later, `hasFlotiUpdate`), the update is
 that rather than an install, so it stops nothing first, and Update floti
@@ -428,7 +428,7 @@ folder (design I12, `src/main/dataFolder.ts`), so its Chromium profile and
   protocol; one that accepts it is restarted only onto this Floti's own
   floti, and only when the host's session keeper is one that floti takes
   back with every session and terminal, and is otherwise left running with
-  Restart host to update offered in Settings › Hosts.
+  Restart host to update offered in Settings › Computers & phones.
 - **It stops a host still running from inside the install, after saying
   what that ends.** Until `install-self` has worked, the desktop runs its
   host from `resources\floti.exe` inside the install folder, and the previous
@@ -742,7 +742,7 @@ on `main` cuts a preview from `main` as it is:
   (a Windows preview's `floti-<version>-windows-x64.exe`)
   from `releases/download/<tag>/` with no token at all, and fails unless each
   answers 200 with the bytes the run built: the desktop app as a new user
-  fetches it, and floti as Settings > Hosts has a computer of another OS or CPU
+  fetches it, and floti as Settings > Computers & phones has a computer of another OS or CPU
   fetch it. That floti's `.minisig` is fetched the same way, as
   `floti update` fetches a signature.
 
@@ -1522,7 +1522,7 @@ It goes with no other option.
 
 A host keeps floti up to date by itself (`crates/host/src/update/background.rs`)
 while its `updateCheck` setting is on: on by default, kept in `floti.db` and
-shown in Settings → Updates as "Update automatically". Only a host running
+shown in Settings → Updates as "Install updates automatically". Only a host running
 floti installed on its own does it; one run from a development build, from
 inside the desktop app, or with `FLOTI_CONFIG_READ_ONLY` set (every
 development run and check) never looks.
@@ -1838,8 +1838,8 @@ Everything else on the network happens because you asked for it: Check
 now and Update ask the host to check or to update, the browser pane
 fetches the page you navigate to, a plugin you added reaches the hosts
 its manifest names, and a host you added on another computer is reached
-through your own ssh, or the command you gave. With Reach this computer
-from anywhere on, which it is not until you turn it on, the host contacts
+through your own ssh, or the command you gave. With Allow phone access from
+any network on, which it is not until you turn it on, the host contacts
 all of iroh's public relays to find the nearest and stays connected to that
 one, or uses only your own relay if you set one. A relay passes your phone's
 traffic on and cannot read it. While a phone of yours has notifications on,
@@ -1863,7 +1863,7 @@ listens on `127.0.0.1` for its sessions' agent tools, behind a token minted for
 each session and revoked when it ends, and holds no port for them while no tool
 family is on. Floti's own process listens on `127.0.0.1` only for a port you
 forwarded from a session on another computer, and closes it when that session
-ends. With Reach this computer from anywhere on, the host also has a UDP port
+ends. With Allow phone access from any network on, the host also has a UDP port
 other computers can send to, so that your phone can connect directly: it leads
 to this computer's own SSH server, only for a phone that has the address the
 host gave it, and to the host itself, only for a phone you added with a code
@@ -1902,7 +1902,7 @@ hop at a time so that every hop is checked against the same list. A plugin's
 background may fetch on its own schedule, which is the plugin's doing
 rather than Floti's - the user added it - and is why the sentence above says
 so. A plugin never holds a secret: it writes `{{key}}`, and the host fills in
-a value the user typed into Settings > Secrets, only for an origin and a
+a value the user typed into Settings > Plugins > Secrets, only for an origin and a
 plugin the user allowed. Each value is sealed by this OS's store for the user
 (DPAPI on Windows, the Keychain on macOS, the Secret Service on Linux), and
 where none answers it refuses to store anything rather than fall back to

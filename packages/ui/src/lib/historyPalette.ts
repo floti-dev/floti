@@ -63,7 +63,7 @@ export function unresumableSentence(word: Unresumable, folder: string, agent: st
     case 'archived':
       return `${agent} deleted this conversation. You can read Floti’s copy, but not resume it.`
     case 'dropped':
-      return 'Deleted to stay under the limit in Settings › Archive. Only what you typed is left.'
+      return 'Deleted to stay under the limit in Settings › Sessions › Session archive. Only what you typed is left.'
     case 'prompts only':
       return `${agent} deleted this conversation before Floti kept a copy. Only what you typed is left.`
   }

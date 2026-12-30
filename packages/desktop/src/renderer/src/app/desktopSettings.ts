@@ -617,7 +617,7 @@ export async function setSettings(call: DesktopCall, window: DesktopSettingsWind
   const undoes = reversed(done).length > 0
   window.raise(
     done.length === 1 ? `${who} changed a setting` : `${who} changed ${String(done.length)} settings`,
-    done.map((change) => `${changeLabel(change)}: ${changeWords(change)}`).join(' · '),
+    done.map((change) => `${changeLabel(change)}: ${changeWords(change)}`).join(', '),
     undoes ? undo : null,
     JSON.stringify([host.id, ...done.map(changeName).sort()])
   )

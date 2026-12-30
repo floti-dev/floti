@@ -9,7 +9,7 @@ import type { Phones } from './host/phones'
 import type { RemoteHostView } from './host/remoteHosts'
 
 /**
- * Settings > Devices, wired: This PC's host first, then each host on another
+ * Settings > Computers & phones, wired: This PC's host first, then each host on another
  * computer that is connected now, in the order they were added; a host that
  * is not connected now is not listed. Who is attached to each comes from its
  * `devices:attached` subscription, held while the section is on screen, so a
@@ -28,7 +28,7 @@ export interface DevicesSettingsDeps {
   remoteConnection: (id: string) => Promise<HostConnection>
 }
 
-/** The hosts Settings > Devices lists: This PC, then each connected host on another computer, in the order added. */
+/** The hosts Settings > Computers & phones lists: This PC, then each connected host on another computer, in the order added. */
 export function devicesHosts(
   deps: Pick<DevicesSettingsDeps, 'localConnection' | 'remoteConnection'>,
   hosts: readonly RemoteHost[],

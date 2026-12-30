@@ -43,6 +43,19 @@ export function formatMoment(at: number): string {
   })
 }
 
+/** A moment as it is said in a sentence: "9:42 AM" today, "yesterday", and the date before that. */
+export function formatWhen(at: number, now = Date.now()): string {
+  const date = new Date(at)
+  if (Number.isNaN(date.getTime())) return 'unknown'
+  const today = new Date(now)
+  const yesterday = new Date(now)
+  yesterday.setDate(yesterday.getDate() - 1)
+  if (date.toDateString() === today.toDateString()) return date.toLocaleTimeString(undefined, { timeStyle: 'short' })
+  if (date.toDateString() === yesterday.toDateString()) return 'yesterday'
+  const year = date.getFullYear() === today.getFullYear() ? {} : ({ year: 'numeric' } as const)
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...year })
+}
+
 /** `1.2 MB`, for a transcript whose size is the evidence it still exists. */
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${String(bytes)} B`

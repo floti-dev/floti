@@ -288,7 +288,7 @@ export function flotiBinary(places: HostPlaces, deps: Pick<LauncherDeps, 'platfo
  * The `floti` this build carries: beside a packaged build's resources, or in
  * the checkout's debug build. In the installed app it is only what is put in
  * place of floti installed on its own (`floti install-self`), and the file
- * Settings > Hosts sends a host of this computer's OS and CPU.
+ * Settings > Computers & phones sends a host of this computer's OS and CPU.
  */
 export function carriedFloti(places: HostPlaces, deps: Pick<LauncherDeps, 'platform' | 'env'>): string {
   const paths = pathsFor(deps.platform)
@@ -912,7 +912,7 @@ export function failedTargetKey(path: string, versionLine: string | null): strin
  * The host is asked which keeper it runs (`restartAsk`, bounded by
  * `RESTART_ASK_DEADLINE_MS`) first, and one whose keeper that floti would not
  * take back, with every session and plain terminal in it, is left running,
- * with its offer in Settings › Hosts, as is one that does not answer. Otherwise the connection is closed, the host is
+ * with its offer in Settings › Computers & phones, as is one that does not answer. Otherwise the connection is closed, the host is
  * restarted as Restart host to update restarts it (`restartLocalHost`), and
  * the host it starts is connected to. One restart at most: a restart that
  * fails, or whose host still runs an older floti, puts that floti in

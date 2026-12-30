@@ -33,7 +33,7 @@ export function Anywhere({ host }: { host: HostRuntime }) {
     <Island>
       <View>
         <Toggle
-          label="Reach this computer from anywhere"
+          label="Allow phone access from any network"
           on={on}
           disabled={!online || asking}
           onChange={(reachAnywhere) => {

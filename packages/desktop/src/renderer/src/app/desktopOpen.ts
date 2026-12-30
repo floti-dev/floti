@@ -1,5 +1,5 @@
 import { LOCAL_HOST_KEY, pluginParamsProblem, type PanelRef, type PluginParams } from '@floti/core/types'
-import { SETTINGS_SECTIONS, type SettingsSectionId } from '@floti/ui'
+import { settingsSection, settingsSectionNamed } from '@floti/ui'
 import type * as P from '../../../shared/host/protocol'
 import type { AgentView } from './useAgentViews'
 import { artifactRef } from './artifacts'
@@ -53,8 +53,6 @@ const onHost = (host: string): { host?: string } => (host === LOCAL_HOST_KEY ? {
 /** The last part of a path, as a panel names it. */
 const baseName = (path: string): string => path.split(/[\\/]/).filter((part) => part !== '').at(-1) ?? path
 
-const SECTION_IDS: ReadonlySet<string> = new Set(SETTINGS_SECTIONS.map((section) => section.id))
-
 /** What the host sent, if it is a `DesktopOpen` the window knows how to show. */
 function targetOf(value: unknown): P.DesktopOpen | null {
   if (typeof value !== 'object' || value === null) return null
@@ -75,7 +73,7 @@ function targetOf(value: unknown): P.DesktopOpen | null {
     case 'history':
       return string('search') && (target.conversation === undefined || string('conversation')) ? (target as P.DesktopOpen) : null
     case 'settings':
-      return target.section === undefined || (string('section') && SECTION_IDS.has(target.section as string))
+      return target.section === undefined || (string('section') && settingsSectionNamed(target.section as string) !== null)
         ? (target as P.DesktopOpen)
         : null
     case 'artifact':
@@ -140,13 +138,13 @@ export function openForAgent(call: DesktopCall, window: DesktopOpenWindow): Prom
           { opened: 'history', search: target.search }
         )
       case 'settings': {
-        const section = target.section as SettingsSectionId | undefined
-        if (section !== undefined) show({ view: 'section', section })
+        // An older host may name a page by the id it had.
+        const section = target.section === undefined ? null : settingsSectionNamed(target.section)
+        if (section !== null) show({ view: 'section', section })
         openBeside({ kind: 'settings' })
-        const label = SETTINGS_SECTIONS.find((each) => each.id === section)?.label
-        return text(`Opened Settings${label === undefined ? '' : ` on ${label}`} beside your session.`, {
+        return text(`Opened Settings${section === null ? '' : ` on ${settingsSection(section).label}`} beside your session.`, {
           opened: 'settings',
-          ...(section === undefined ? {} : { section })
+          ...(section === null ? {} : { section })
         })
       }
       case 'artifact': {

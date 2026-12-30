@@ -16,7 +16,7 @@ describe('a session’s own menu', () => {
     expect(sessionMenu(record)).toContainEqual({ kind: 'heading', id: 'notify-heading', label: 'Notifications' })
     expect(rows(record)).toEqual([
       ['Every response', false, 'Default'],
-      ['Only when it needs me', false, undefined],
+      ['When I’m needed', false, undefined],
       ['Off', true, undefined]
     ])
   })

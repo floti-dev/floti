@@ -811,7 +811,7 @@ describe('browser host - security posture', () => {
     h.host.navigate(id, 'http://example.com/docs')
     expect(wc.loads).toEqual([])
     const refused = stateOf(h, id)
-    expect(refused.problem).toContain('Allowed sites is set to “Localhost only”. Change it in Settings › Browser.')
+    expect(refused.problem).toContain('Allowed sites is set to “Localhost only”. Change it in Settings › Browser & files.')
     expect(refused.problem).toContain('Localhost only')
     expect(h.host.entries(id).at(-1)?.level).toBe('error')
 
@@ -822,7 +822,7 @@ describe('browser host - security posture', () => {
 
     // A link the page follows goes through the same rule.
     expect(browserWillNavigate(wc.id, 'http://example.com/')).toBe(false)
-    expect(stateOf(h, id).problem).toContain('Allowed sites is set to “Localhost only”. Change it in Settings › Browser.')
+    expect(stateOf(h, id).problem).toContain('Allowed sites is set to “Localhost only”. Change it in Settings › Browser & files.')
     expect(browserWillNavigate(wc.id, 'http://localhost:3000/next')).toBe(true)
 
     // The setting is read per navigation, not when the tab was made.
@@ -875,7 +875,7 @@ describe('browser host - security posture', () => {
         loading: false,
         canGoBack: false
       })
-      expect(state?.problem).toContain('Allowed sites is set to “Localhost only”. Change it in Settings › Browser.')
+      expect(state?.problem).toContain('Allowed sites is set to “Localhost only”. Change it in Settings › Browser & files.')
     })
 
     it("opened beside a project whose remembered address is out of reach says that address", () => {
@@ -901,7 +901,7 @@ describe('browser host - security posture', () => {
       await vi.advanceTimersByTimeAsync(1000)
       const { state, problem } = await pending
       expect(wc.loads).toEqual([])
-      expect(problem).toContain('Allowed sites is set to “Localhost only”. Change it in Settings › Browser.')
+      expect(problem).toContain('Allowed sites is set to “Localhost only”. Change it in Settings › Browser & files.')
       expect(state).toMatchObject({
         url: '',
         refusedUrl: 'https://example.com/',
@@ -933,7 +933,7 @@ describe('browser host - security posture', () => {
 
       h.host.navigate(id, 'https://example.com/')
       expect(stateOf(h, id)).toMatchObject({ url: 'http://localhost:3000/', refusedUrl: null, host: 'localhost:3000' })
-      expect(stateOf(h, id).problem).toContain('Allowed sites is set to “Localhost only”. Change it in Settings › Browser.')
+      expect(stateOf(h, id).problem).toContain('Allowed sites is set to “Localhost only”. Change it in Settings › Browser & files.')
     })
   })
 
@@ -1017,7 +1017,7 @@ describe('browser host - security posture', () => {
     expect(verdict('localhost')).toBe(0)
     expect(verdict('::1')).toBe(0)
     expect(verdict('127.0.0.2')).toBe(-3)
-    expect(verdict('Allowed sites is set to “Localhost only”. Change it in Settings › Browser.')).toBe(-3)
+    expect(verdict('Allowed sites is set to “Localhost only”. Change it in Settings › Browser & files.')).toBe(-3)
     expect(verdict('localhost.example.com')).toBe(-3)
   })
 
@@ -1559,7 +1559,7 @@ describe('browser host - popups and pages that close themselves', () => {
     // A redirect inside it answers to the opener's reach, and is refused on the opener's tab.
     h.patch({ browserReach: 'local' })
     expect(browserWillNavigate(popup.webContents.id, 'http://example.com/oauth')).toBe(false)
-    expect(stateOf(h, id).problem).toContain('Allowed sites is set to “Localhost only”. Change it in Settings › Browser.')
+    expect(stateOf(h, id).problem).toContain('Allowed sites is set to “Localhost only”. Change it in Settings › Browser & files.')
     expect(browserWillNavigate(popup.webContents.id, 'http://localhost:9000/callback')).toBe(true)
 
     // It closes itself.
@@ -1730,7 +1730,7 @@ describe('browser host - popups and pages that close themselves', () => {
     h.patch({ browserReach: 'local' })
     expect(browserWillNavigate(second.webContents.id, 'http://localhost:9000/callback')).toBe(true)
     expect(browserWillNavigate(second.webContents.id, 'http://example.com/oauth')).toBe(false)
-    expect(stateOf(h, id).problem).toContain('Allowed sites is set to “Localhost only”. Change it in Settings › Browser.')
+    expect(stateOf(h, id).problem).toContain('Allowed sites is set to “Localhost only”. Change it in Settings › Browser & files.')
 
     // The person is in the provider's window; another tab is in front of the strip.
     first.loseKeyboard()

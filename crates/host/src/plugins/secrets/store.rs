@@ -110,7 +110,7 @@ pub fn is_plugin_id(id: &str) -> bool {
 /// The refusal for a key that is not stored.
 pub(crate) fn not_stored(key: &str) -> PluginCallError {
     refusal(format!(
-        "the secret \"{key}\" is not stored - add it in Settings > Secrets"
+        "the secret \"{key}\" is not stored - add it in Settings > Plugins > Secrets"
     ))
 }
 

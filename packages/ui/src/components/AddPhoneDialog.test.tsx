@@ -8,7 +8,8 @@ const CODE = { text: 'floti:1:abc', rows: ['1101', '0000', '0110', '1111'] }
 
 function show(overrides: Partial<AddPhoneDialogProps> = {}) {
   const props: AddPhoneDialogProps = {
-    title: 'Add a phone',
+    title: 'Add phone',
+    computer: 'This PC',
     code: CODE,
     turnsOnReach: false,
     problem: null,
@@ -44,8 +45,8 @@ it('says a copy the clipboard refused', async () => {
 
 it('says that reaching the computer is turned on, and what it waits for', async () => {
   const { onClose } = show({ code: null, turnsOnReach: true })
-  expect(screen.getByRole('status').textContent).toBe('Connecting to a relay…')
-  expect(screen.getByText('Adding a phone turns on Reach this computer from anywhere.')).toBeTruthy()
+  expect(screen.getByRole('status').textContent).toBe('Connecting…')
+  expect(screen.getByText('Adding a phone allows access to This PC from any network.')).toBeTruthy()
   await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
   expect(onClose).toHaveBeenCalledTimes(1)
 })

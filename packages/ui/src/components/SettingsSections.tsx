@@ -1,228 +1,176 @@
-import { useId, type JSX } from 'react'
+import { useId, type ComponentType, type JSX, type SVGProps } from 'react'
 import { cn } from '../lib/cn'
 import { ROW_SELECTED } from '../lib/rows'
-import { HostSwitch, type HostChoice } from './HostSwitch'
+import {
+  AgentIcon,
+  CommandIcon,
+  GlobeIcon,
+  HistoryIcon,
+  KeyboardIcon,
+  KeyIcon,
+  LayersIcon,
+  MicIcon,
+  MonitorIcon,
+  PlugIcon,
+  RefreshIcon,
+  ShareIcon,
+  SlidersIcon,
+  SunIcon,
+  TerminalIcon,
+  WorkspaceIcon
+} from './icons'
 
 /**
- * Settings, one section at a time: the sections listed in the sidebar, the one
- * picked drawn in the pane (the Appearance board's layout).
- *
- * The page it replaces was every group on one scroll, twelve of them, which
- * is a page you search rather than read. A section is a handful of related
- * groups, named for what somebody comes to change.
- *
- * The sections sit in two groups. Floti desktop is this computer's window and
- * what it keeps in its own store. Floti host is what each host keeps and
- * enforces for every session on it, whichever window started it: its label
- * carries the host switch, which picks for every section in the group, so a
- * change always lands on the host the page names.
+ * Settings' pages: the twelve the sidebar lists, in three groups, and the
+ * inner ones, each opened from its parent and leading back to it.
  */
 export type SettingsSectionId =
-  | 'general'
   | 'appearance'
-  | 'terminal'
-  | 'sessions'
+  | 'keyboard'
   /** Speech dictation, where this computer runs it. */
   | 'speech'
+  | 'terminal'
   | 'browser'
-  | 'files'
-  /** The hosts on other computers. */
-  | 'hosts'
-  /** The devices attached to each connected host. */
-  | 'devices'
-  /** The programs a host runs: its Claude CLI and the shell for project panes. */
-  | 'programs'
-  /** Pi's own configuration, under Programs, where the host has Pi. */
-  | 'pi'
-  /** Which of Floti's tools a host's sessions get. */
-  | 'tools'
-  /** A host's agents, and the limits on the sessions they start. */
+  | 'sessions'
+  /** What is kept of ended sessions, in Sessions. */
+  | 'archive'
   | 'agents'
+  /** What a computer's sessions may do, in Agents. */
+  | 'permissions'
+  | 'programs'
+  /** Pi's own configuration, in Programs. */
+  | 'pi'
   | 'workspace'
   | 'plugins'
+  /** What plugins sign in with, in Plugins. */
   | 'secrets'
-  | 'archive'
+  | 'computers'
+  /** Web pages shared from a computer, in Computers & phones. */
+  | 'sharing'
   | 'updates'
   /** One plugin's page, by its folder: a plugin whose manifest failed has no id. */
   | `plugin:${string}`
 
-/** Which group a section sits in: this desktop's own, or the picked host's. */
-export type SettingsGroup = 'desktop' | 'host'
+export type SettingsGroup = 'preferences' | 'work' | 'system'
 
 export interface SettingsSection {
   id: SettingsSectionId
   label: string
+  /** The names its settings were under before, which the search finds it by. */
+  names?: readonly string[]
   group: SettingsGroup
-  /** The section it is listed under, a step in, and only where the host has it. */
+  icon: ComponentType<SVGProps<SVGSVGElement>>
+  /** The page it is opened from and leads back to. The sidebar lists none that has one. */
   under?: SettingsSectionId
-  /**
-   * The line under the section's title. Only a section holding more than one
-   * group has one here; a section that is a single group says its group's own
-   * hint there instead.
-   */
-  hint?: string
+  /** Its values are kept by a computer, so it has the computer picker. */
+  hosted?: boolean
 }
 
-/** In the order the sidebar lists them: this desktop's first, then the host's; in each, the daily things first. */
+/** In the order the sidebar lists them, each inner page after its parent. */
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
-  { id: 'general', label: 'General', group: 'desktop' },
-  { id: 'appearance', label: 'Appearance', group: 'desktop' },
-  { id: 'terminal', label: 'Terminal', group: 'desktop' },
-  { id: 'sessions', label: 'Sessions', group: 'desktop' },
-  { id: 'speech', label: 'Speech dictation', group: 'desktop' },
-  {
-    id: 'browser',
-    label: 'Browser',
-    group: 'desktop',
-    hint: 'Downloads open in your default browser.'
-  },
-  { id: 'files', label: 'Files', group: 'desktop' },
-  { id: 'hosts', label: 'Hosts', group: 'desktop' },
-  { id: 'devices', label: 'Devices', group: 'desktop' },
-  { id: 'programs', label: 'Programs', group: 'host' },
-  { id: 'pi', label: 'Pi', group: 'host', under: 'programs' },
-  { id: 'tools', label: 'Tools', group: 'host' },
-  { id: 'agents', label: 'Agents', group: 'host' },
-  { id: 'workspace', label: 'Workspace', group: 'host' },
-  { id: 'plugins', label: 'Plugins', group: 'host' },
-  { id: 'secrets', label: 'Secrets', group: 'host' },
-  { id: 'archive', label: 'Archive', group: 'host' },
-  { id: 'updates', label: 'Updates', group: 'host' }
+  { id: 'appearance', label: 'Appearance', group: 'preferences', icon: SunIcon },
+  { id: 'keyboard', label: 'Keyboard', names: ['General'], group: 'preferences', icon: KeyboardIcon },
+  { id: 'speech', label: 'Speech dictation', group: 'preferences', icon: MicIcon },
+  { id: 'terminal', label: 'Terminal', group: 'preferences', icon: TerminalIcon },
+  { id: 'browser', label: 'Browser & files', names: ['Files'], group: 'preferences', icon: GlobeIcon },
+  { id: 'sessions', label: 'Sessions', group: 'work', icon: LayersIcon, hosted: true },
+  { id: 'archive', label: 'Session archive', names: ['Archive'], group: 'work', icon: HistoryIcon, under: 'sessions', hosted: true },
+  { id: 'agents', label: 'Agents', group: 'work', icon: AgentIcon, hosted: true },
+  { id: 'permissions', label: 'Session permissions', names: ['Tools'], group: 'work', icon: SlidersIcon, under: 'agents', hosted: true },
+  { id: 'programs', label: 'Programs', group: 'work', icon: CommandIcon, hosted: true },
+  { id: 'pi', label: 'Pi settings', group: 'work', icon: CommandIcon, under: 'programs', hosted: true },
+  { id: 'workspace', label: 'Workspace', group: 'work', icon: WorkspaceIcon, hosted: true },
+  { id: 'plugins', label: 'Plugins', group: 'work', icon: PlugIcon, hosted: true },
+  { id: 'secrets', label: 'Secrets', group: 'work', icon: KeyIcon, under: 'plugins', hosted: true },
+  // Its rows are the computers, and the one picked is the picker's.
+  { id: 'computers', label: 'Computers & phones', names: ['Hosts', 'Devices'], group: 'system', icon: MonitorIcon },
+  { id: 'sharing', label: 'Web sharing', group: 'system', icon: ShareIcon, under: 'computers', hosted: true },
+  { id: 'updates', label: 'Updates', group: 'system', icon: RefreshIcon, hosted: true }
 ]
 
-/** Which group `id` sits in; a plugin's page is in Plugins', the host's. */
-export function settingsGroupOf(id: SettingsSectionId): SettingsGroup {
-  if (id.startsWith('plugin:')) return 'host'
-  return SETTINGS_SECTIONS.find((section) => section.id === id)?.group ?? 'desktop'
+/**
+ * The ids pages had before, each with the page its settings are on now: what
+ * an older host, a link or an agent's `desktop_open` may still name.
+ */
+const FORMER_SECTIONS: Readonly<Record<string, SettingsSectionId>> = {
+  general: 'keyboard',
+  files: 'browser',
+  tools: 'permissions',
+  hosts: 'computers',
+  devices: 'computers'
 }
 
-/** A registered plugin, listed under Plugins with a page of its own. */
-export interface SettingsPluginLink {
-  path: string
-  name: string
-  /** Turned off, or failed to load: said beside its name. */
-  state: 'on' | 'off' | 'error'
-}
-
-/** The host the Floti host group shows, and the switch to the others. */
-export interface SettingsHostPick {
-  /** The picked host's name: beside the label, in mono, while there is no switch. */
-  name: string
-  /** This PC and each host on another computer, while there is more than one to pick from. */
-  choice?: HostChoice | undefined
-}
-
-export interface SettingsSectionsProps {
-  current: SettingsSectionId
-  onSelect: (id: SettingsSectionId) => void
-  plugins?: readonly SettingsPluginLink[] | undefined
-  /** Whether the picked host has Pi, whose page is then listed under Programs. */
-  pi?: boolean | undefined
-  /** Whether this computer runs Speech dictation, whose page is then listed. */
-  speech?: boolean | undefined
-  /** The host the Floti host group shows; This PC when not given. */
-  host?: SettingsHostPick | undefined
+/** The page `id` names, by the id it has or one it had; null when it names none. */
+export function settingsSectionNamed(id: string): SettingsSectionId | null {
+  return SETTINGS_SECTIONS.find((section) => section.id === id)?.id ?? (Object.hasOwn(FORMER_SECTIONS, id) ? FORMER_SECTIONS[id]! : null)
 }
 
 export const pluginSection = (path: string): SettingsSectionId => `plugin:${path}`
 
-const THIS_PC: SettingsHostPick = { name: 'This PC' }
+/** What is known of page `id`; a plugin's own is in Plugins. */
+export function settingsSection(id: SettingsSectionId): SettingsSection {
+  if (id.startsWith('plugin:')) return { id, label: 'Plugin', group: 'work', icon: PlugIcon, under: 'plugins', hosted: true }
+  return SETTINGS_SECTIONS.find((section) => section.id === id) ?? SETTINGS_SECTIONS[0]!
+}
 
-/** A group's label. */
-const GROUP_LABEL = 'shrink-0 text-label text-fg-subtle'
+/** The page of the sidebar that `id` is in: itself, or the one it is opened from. */
+export const settingsPageOf = (id: SettingsSectionId): SettingsSectionId => settingsSection(id).under ?? id
 
-/** The sidebar's list of sections, in its two groups, with the sidebar's own selected-row recipe. */
-export function SettingsSections({
-  current,
-  onSelect,
-  plugins = [],
-  pi = false,
-  speech = false,
-  host = THIS_PC
-}: SettingsSectionsProps): JSX.Element {
+const GROUPS: readonly { id: SettingsGroup; label: string }[] = [
+  { id: 'preferences', label: 'Preferences' },
+  { id: 'work', label: 'Work' },
+  { id: 'system', label: 'System' }
+]
+
+export interface SettingsSectionsProps {
+  current: SettingsSectionId
+  onSelect: (id: SettingsSectionId) => void
+  /** Whether this computer runs Speech dictation, whose page is then listed. */
+  speech?: boolean | undefined
+  /** While Settings is searched: how many results each page has, its inner pages' among them. */
+  found?: ReadonlyMap<SettingsSectionId, number> | undefined
+}
+
+/** The list of pages, in its groups. The page an inner one is opened from is the lit one. */
+export function SettingsSections({ current, onSelect, speech = false, found }: SettingsSectionsProps): JSX.Element {
   const ids = useId()
-  const row = (section: SettingsSection): JSX.Element => {
-    const selected = section.id === current
-    const link = (
-      <button
-        key={section.id}
-        type="button"
-        data-settings-section-link={section.id}
-        aria-current={selected ? 'page' : undefined}
-        onClick={() => onSelect(section.id)}
-        className={cn(
-          'flex h-line w-full items-center rounded-raised pr-2.5 text-left text-body transition-colors',
-          section.under === undefined ? 'pl-2.5' : 'pl-6',
-          selected ? cn(ROW_SELECTED, 'text-fg') : 'text-fg-muted hover:bg-fill-faint hover:text-fg active:bg-fill'
-        )}
-      >
-        {section.label}
-      </button>
-    )
-    if (section.id !== 'plugins' || plugins.length === 0) return link
-    // Each plugin's own page, under Plugins, a step in.
-    return (
-      <div key={section.id} className="contents">
-        {link}
-        {plugins.map((plugin) => {
-          const id = pluginSection(plugin.path)
-          const chosen = id === current
-          return (
+  // While it is searched the page on show is the results, which are none of these.
+  const lit = found === undefined ? settingsPageOf(current) : null
+  return (
+    <nav aria-label="Settings sections" className="flex flex-col px-2 pt-0.5 pb-2">
+      {GROUPS.map((group) => (
+        <div key={group.id} role="group" aria-labelledby={`${ids}-${group.id}`} data-settings-group-list={group.id} className="contents">
+          <span id={`${ids}-${group.id}`} className="flex h-[30px] shrink-0 items-center px-2.5 pt-1 text-body text-fg-muted">
+            {group.label}
+          </span>
+          {SETTINGS_SECTIONS.filter(
+            (section) => section.group === group.id && section.under === undefined && (section.id !== 'speech' || speech || current === 'speech')
+          ).map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               type="button"
-              data-settings-plugin-link={plugin.path}
-              aria-current={chosen ? 'page' : undefined}
-              title={plugin.path}
+              data-settings-section-link={id}
+              aria-current={id === lit ? 'page' : undefined}
+              aria-label={found?.has(id) === true ? `${label} ${String(found.get(id))}` : undefined}
               onClick={() => onSelect(id)}
               className={cn(
-                'flex h-line w-full items-center gap-2 rounded-raised pr-2.5 pl-6 text-left text-body transition-colors',
-                chosen ? cn(ROW_SELECTED, 'text-fg') : 'text-fg-muted hover:bg-fill-faint hover:text-fg active:bg-fill'
+                'flex h-7 w-full shrink-0 items-center gap-2.5 rounded-raised px-2.5 text-left text-body transition-colors',
+                id === lit
+                  ? cn(ROW_SELECTED, 'text-fg')
+                  : cn('hover:bg-fill-faint hover:text-fg active:bg-fill', found === undefined ? 'text-fg-muted' : found.has(id) ? 'text-fg' : 'text-off')
               )}
             >
-              <span className="min-w-0 flex-1 truncate">{plugin.name}</span>
-              {plugin.state === 'off' && <span className="shrink-0 text-meta font-normal text-fg-subtle">Off</span>}
-              {plugin.state === 'error' && (
-                <span className="shrink-0 text-meta font-normal text-danger">Not loaded</span>
+              <Icon width={15} height={15} className={cn('shrink-0', id !== lit && found === undefined && 'text-fg-subtle')} />
+              <span className="min-w-0 flex-1 truncate">{label}</span>
+              {found?.has(id) === true && (
+                <span data-settings-section-found className="-mr-1.5 -ml-1.5 shrink-0 text-fg-muted tabular-nums">
+                  {found.get(id)}
+                </span>
               )}
             </button>
-          )
-        })}
-      </div>
-    )
-  }
-  const desktop = SETTINGS_SECTIONS.filter(
-    (section) => section.group === 'desktop' && (section.id !== 'speech' || speech || current === 'speech')
-  )
-  const hosted = SETTINGS_SECTIONS.filter(
-    (section) => section.group === 'host' && (section.id !== 'pi' || pi || current === 'pi')
-  )
-
-  return (
-    <nav aria-label="Settings sections" className="flex flex-col gap-px px-1.5 pb-1.5">
-      <div role="group" aria-labelledby={`${ids}-desktop`} data-settings-group-list="desktop" className="contents">
-        <div className="flex items-center gap-2 px-2.5 pt-3 pb-1.5">
-          <span id={`${ids}-desktop`} className={GROUP_LABEL}>
-            Floti desktop
-          </span>
+          ))}
         </div>
-        {desktop.map(row)}
-      </div>
-      <div role="group" aria-labelledby={`${ids}-host`} data-settings-group-list="host" className="contents">
-        <div data-settings-host-label className="flex min-w-0 items-center gap-2 px-2.5 pt-3 pb-1.5">
-          <span id={`${ids}-host`} className={GROUP_LABEL}>
-            Floti host
-          </span>
-          {host.choice === undefined ? (
-            <span data-settings-host-name className="min-w-0 truncate font-mono text-meta text-fg-muted" title={host.name}>
-              {host.name}
-            </span>
-          ) : (
-            <HostSwitch surface="Settings" {...host.choice} size="small" />
-          )}
-        </div>
-        {hosted.map(row)}
-      </div>
+      ))}
     </nav>
   )
 }

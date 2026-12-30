@@ -495,8 +495,8 @@ export function HostStep({
             end={<Chip tone={chip.tone}>{chip.label}</Chip>}
           />
         </Rows>
-        <span className={dialogLabel}>When you quit Floti</span>
-        <div role="radiogroup" aria-label="When you quit Floti" className="-mx-2.5 grid gap-px">
+        <span className={dialogLabel}>When I quit Floti</span>
+        <div role="radiogroup" aria-label="When I quit Floti" className="-mx-2.5 grid gap-px">
           {HOST_QUIT.map((option) => (
             <Option
               key={option.value}
@@ -532,7 +532,7 @@ export function HostStep({
             data-walkthrough-add-host
             onClick={onAddHost}
           >
-            Add a host…
+            Add computer
           </Button>
         </div>
       </div>

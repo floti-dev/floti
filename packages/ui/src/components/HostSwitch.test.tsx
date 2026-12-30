@@ -97,7 +97,7 @@ describe('HostSwitch', () => {
       'lab-piout of reach'
     ])
     expect(options.map((option) => option.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false', 'false'])
-    // In Settings > Hosts' order with This PC first; a host on another computer's name in mono, out of reach in danger.
+    // In Settings > Computers & phones' order with This PC first; a host on another computer's name in mono, out of reach in danger.
     expect(options[1]?.querySelector('.font-mono')?.textContent).toBe('buildbox')
     expect(options[3]?.querySelector('[data-host-state]')?.getAttribute('data-host-state')).toBe('away')
     expect(within(options[3]!).getByText('out of reach').className).toContain('text-danger')
@@ -178,14 +178,6 @@ describe('HostSwitch', () => {
 })
 
 describe('Settings > Plugins on a host', () => {
-  it('has no switch of its own: it names the host Settings’ Floti host group shows', () => {
-    render(<PluginsPage plugins={[]} addError={null} onAdd={vi.fn()} onOpen={vi.fn()} hostName="build-box" />)
-    expect(screen.queryByRole('radiogroup')).toBeNull()
-    expect(document.querySelector('[data-settings-host-line="build-box"]')?.textContent).toBe(
-      'On build-box.'
-    )
-  })
-
   it('adds a folder on a host on another computer by its typed path, not this PC’s picker', async () => {
     const onAdd = vi.fn()
     render(
@@ -194,11 +186,10 @@ describe('Settings > Plugins on a host', () => {
         addError={null}
         onAdd={onAdd}
         onOpen={vi.fn()}
-        hostName="build-box"
         remoteHost="build-box"
       />
     )
-    await userEvent.click(screen.getByRole('button', { name: /Add folder/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add plugin' }))
     expect(onAdd).not.toHaveBeenCalled()
     await userEvent.type(screen.getByRole('textbox', { name: 'Plugin folder on build-box' }), '/srv/plugins/trackr{Enter}')
     expect(onAdd).toHaveBeenCalledWith('/srv/plugins/trackr')
@@ -209,7 +200,7 @@ describe('Settings > Plugins on a host', () => {
     const onAdd = vi.fn()
     render(<PluginsPage plugins={[]} addError={null} onAdd={onAdd} onOpen={vi.fn()} />)
     expect(screen.queryByRole('radiogroup')).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: /Add folder/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add plugin' }))
     expect(onAdd).toHaveBeenCalledWith()
   })
 })

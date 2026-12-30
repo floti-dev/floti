@@ -43,7 +43,7 @@ export interface DesktopRetryWindow extends Pick<DesktopDiagnosisWindow, 'hosts'
   reconnect(host: string): void
   sessionName(host: string, session: number): string
   /** Tells the user in a toast whose Show leads to that part of Settings. */
-  tell(title: string, detail: string, shows: 'plugins' | 'hosts'): void
+  tell(title: string, detail: string, shows: 'plugins' | 'computers'): void
 }
 
 /** How many lines of main's log are read when the host does not say. */
@@ -184,6 +184,6 @@ export function retryForAgent(call: DesktopCall, window: DesktopRetryWindow): Pr
   if (host.state === 'connected') return refuse(`${host.name} is connected already.`)
   if (host.id === LOCAL_HOST_KEY) return refuse('Floti starts this computer’s host again by itself.')
   window.reconnect(host.id)
-  window.tell(`${who} is connecting to a host again`, host.name, 'hosts')
+  window.tell(`${who} is connecting to a host again`, host.name, 'computers')
   return Promise.resolve(answered(`Connecting to ${host.name} again: desktop_status says how it went.`, { host: host.id }))
 }

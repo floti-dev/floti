@@ -401,7 +401,7 @@ function Body({
   if (conversation === null || conversation.state !== 'archived') {
     const why =
       conversation?.state === 'evicted'
-        ? 'Deleted to stay under the limit in Settings › Archive. Only what you typed is left.'
+        ? 'Deleted to stay under the limit in Settings › Sessions › Session archive. Only what you typed is left.'
         : 'Not archived. Only what you typed is left.'
     return (
       <div className="flex flex-col gap-3">

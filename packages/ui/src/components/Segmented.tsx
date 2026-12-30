@@ -7,6 +7,8 @@ export interface SegmentedOption<T extends string> {
   name: string
   /** Drawn in place of the name, which stays its label. */
   icon?: ReactNode | undefined
+  /** Drawn before the name. */
+  mark?: ReactNode | undefined
   disabled?: boolean | undefined
 }
 
@@ -57,9 +59,9 @@ export function Segmented<T extends string>({
   }
 
   return (
-    <div role="radiogroup" aria-label={label} title={title} onKeyDown={onKeyDown} className={cn('flex min-w-0 items-center gap-0.5', size === 'md' ? 'h-8' : 'h-6', className)}>
+    <div role="radiogroup" aria-label={label} title={title} onKeyDown={onKeyDown} className={cn('flex min-w-0 items-center gap-0.5', size === 'md' ? 'min-h-8' : 'h-6', className)}>
       {options.map((option) => {
-        const { id, name, icon } = option
+        const { id, name, icon, mark: before } = option
         return (
           <button
             key={id}
@@ -82,6 +84,7 @@ export function Segmented<T extends string>({
               id === chosen ? SEGMENT_ON : SEGMENT_OFF
             )}
           >
+            {before !== undefined && <span className="mr-1.5 shrink-0">{before}</span>}
             {icon ?? <span className="truncate">{name}</span>}
           </button>
         )

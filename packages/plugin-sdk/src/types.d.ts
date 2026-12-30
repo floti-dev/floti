@@ -59,7 +59,7 @@ export interface PluginManifest {
   settings?: SettingSpec[]
   /** The origins `floti.fetch` may reach: `https://api.example.com`, `https://*.example.com`, `http://127.0.0.1:8080`. */
   network?: string[]
-  /** The secret keys the plugin uses as `{{key}}`. The user stores the values in Settings > Secrets. */
+  /** The secret keys the plugin uses as `{{key}}`. The user stores the values in Settings > Plugins > Secrets. */
   secrets?: string[]
   /** Programs `floti.exec` may run, by the name the plugin calls them. */
   exec?: Record<string, ExecSpec>

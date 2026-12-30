@@ -84,8 +84,8 @@ and GitHub build attestations.
 
 Download the APK from
 [Floti for Android 0.2.0](https://github.com/floti-dev/floti/releases/tag/mobile-v0.2.0)
-on your phone and open it. Then, on your computer, open **Settings → Devices →
-Add a phone** and scan the code with the app.
+on your phone and open it. Then, on your computer, open **Settings → Computers & phones →
+Add phone** and scan the code with the app.
 
 ## Getting started
 
@@ -93,7 +93,7 @@ The first time Floti opens, a short walkthrough checks Claude Code, sets up a
 workspace and shows you around the window. `floti doctor` checks Claude Code
 from a terminal.
 
-To add a server or WSL distro later, open **Settings → Hosts**. Floti reaches
+To add a server or WSL distro later, open **Settings → Computers & phones**. Floti reaches
 a server through your own `ssh` login and can install `floti` there for you.
 
 ### Show what a script is doing
@@ -138,8 +138,8 @@ Everything else on the network happens because you asked for it: Check
 now and Update ask the host to check or to update, the browser pane
 fetches the page you navigate to, a plugin you added reaches the hosts
 its manifest names, and a host you added on another computer is reached
-through your own ssh, or the command you gave. With Reach this computer
-from anywhere on, which it is not until you turn it on, the host contacts
+through your own ssh, or the command you gave. With Allow phone access from
+any network on, which it is not until you turn it on, the host contacts
 all of iroh's public relays to find the nearest and stays connected to that
 one, or uses only your own relay if you set one. A relay passes your phone's
 traffic on and cannot read it. While a phone of yours has notifications on,
@@ -158,7 +158,7 @@ listens on `127.0.0.1` for its sessions' agent tools, behind a token minted for
 each session and revoked when it ends, and holds no port for them while no tool
 family is on. Floti's own process listens on `127.0.0.1` only for a port you
 forwarded from a session on another computer, and closes it when that session
-ends. With Reach this computer from anywhere on, the host also has a UDP port
+ends. With Allow phone access from any network on, the host also has a UDP port
 other computers can send to, so that your phone can connect directly: it leads
 to this computer's own SSH server, only for a phone that has the address the
 host gave it, and to the host itself, only for a phone you added with a code

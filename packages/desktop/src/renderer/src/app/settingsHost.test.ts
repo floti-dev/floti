@@ -57,7 +57,7 @@ describe('settingsHostFor', () => {
   it('reads null for a host out of reach, and never shows what it last said', () => {
     const away = settingsHostFor(deps({ reached: false }))
     expect(away.values).toBeNull()
-    expect(away.view).toEqual({ name: 'buildbox', remote: true, unknown: { kind: 'away' } })
+    expect(away.view).toEqual({ id: BOX, name: 'buildbox', remote: true, unknown: { kind: 'away' } })
     expect(settingsHostFor(deps({ host: LOCAL_HOST_KEY, reached: false })).values).toBeNull()
   })
 

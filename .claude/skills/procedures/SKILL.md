@@ -25,8 +25,10 @@ description: Fixed procedures in Floti - adding an app setting, changing the dat
    narrow-only. State the page does not show goes in
    `STATE_KEYS` instead. `settingsTable.test.ts` fails until one of the two
    holds the key, and when the values disagree with the validator.
-4. A row in the matching group of `ui/src/components/SettingsPane.tsx`, its
-   label and hint drawn from the table (`labelOf`, `hintOf`), with its test.
+4. Its row in the definitions of the page it is on
+   (`ui/src/components/settings/<Page>.tsx`), its label and hint drawn from
+   the table (`labelOf`, `hintOf`), with its test. The page and the search draw
+   the same row from there.
 5. Only if the value drives something outside the database: a branch in the
    `settings:write` handler in `main/ipc.ts`.
 

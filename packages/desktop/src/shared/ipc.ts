@@ -1208,7 +1208,7 @@ export interface IpcRequests {
    * (or brings the open one forward with the settings the setup window
    * wrote) and closes the setup window. `open` puts the walkthrough at a
    * step the setup window shows and opens it beside the shell: step 1 from
-   * Settings > General's Show the walkthrough, step 4 from Back on step 5.
+   * Settings > Keyboard's Show walkthrough, step 4 from Back on step 5.
    * A step past 4 is read as 1. The step itself is the `walkthrough` setting.
    */
   'walkthrough:openShell': { request: void; response: void }
@@ -1350,8 +1350,8 @@ export interface IpcRequests {
    * now and Update ask the host to check or to update, the browser pane
    * fetches the page you navigate to, a plugin you added reaches the hosts
    * its manifest names, and a host you added on another computer is reached
-   * through your own ssh, or the command you gave. With Reach this computer
-   * from anywhere on, which it is not until you turn it on, the host contacts
+   * through your own ssh, or the command you gave. With Allow phone access from
+   * any network on, which it is not until you turn it on, the host contacts
    * all of iroh's public relays to find the nearest and stays connected to that
    * one, or uses only your own relay if you set one. A relay passes your phone's
    * traffic on and cannot read it. While a phone of yours has notifications on,
@@ -1370,8 +1370,8 @@ export interface IpcRequests {
    * token minted for each session and revoked when it ends, and holds no port
    * for them while no tool family is on. Floti's own process listens on
    * `127.0.0.1` only for a port you forwarded from a session on another
-   * computer, and closes it when that session ends. With Reach this computer
-   * from anywhere on, the host also has a UDP port other computers can send
+   * computer, and closes it when that session ends. With Allow phone access from
+   * any network on, the host also has a UDP port other computers can send
    * to, so that your phone can connect directly: it leads to this computer's
    * own SSH server, only for a phone that has the address the host gave it,
    * and to the host itself, only for a phone you added with a code the host
@@ -2142,7 +2142,7 @@ export interface IpcRequests {
   'plugins:ownSecrets': { request: { path: string }; response: string[] }
 
   /**
-   * Settings > Secrets. Values cross this boundary in one direction only: in,
+   * Settings > Plugins > Secrets. Values cross this boundary in one direction only: in,
    * on `secrets:save`. Nothing here, or anywhere, sends one back.
    */
   'secrets:list': { request: void; response: SecretsState }

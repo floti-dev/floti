@@ -84,7 +84,7 @@ export interface StatusHostItem {
   roundTripMs?: number | null | undefined;
   /**
    * This PC's host only: which of it and this desktop is behind, said in warning
-   * tone; pressing it opens Settings > Hosts, which says what to do. A host
+   * tone; pressing it opens Settings > Computers & phones, which says what to do. A host
    * that cannot be used says so in the window's notice, with its action.
    */
   versions?: LocalHostVersions | null | undefined;

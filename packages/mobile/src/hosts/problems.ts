@@ -54,7 +54,7 @@ export function explain(problem: HostProblem, host: Host, retries = true): Expla
     case 'routeElsewhere':
       return {
         title: `${name} didn’t answer`,
-        todo: `The SSH port set in Floti on ${name}, in Settings › Hosts, leads to another server.`
+        todo: `The SSH port set in Floti on ${name}, in Settings › Computers & phones, leads to another server.`
       }
     case 'hostKeyChanged':
       return {

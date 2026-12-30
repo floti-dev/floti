@@ -49,18 +49,19 @@ it('shows the modifiers that are down, and says which key it refuses while it wa
   screen.getByRole('button', { name: 'Ctrl+…' })
   hear('Ctrl+', 'Ctrl+KeyC')
   hear('')
-  screen.getByText('Ctrl+C can’t be used')
+  expect(screen.getByRole('status').title).toBe('Ctrl+C can’t be used')
+  screen.getByText('Choose another key')
   screen.getByRole('button', { name: 'Press a key…' })
   expect(onChange).not.toHaveBeenCalled()
   press('Ctrl+KeyB')
   await screen.findByRole('button', { name: 'Ctrl+Space' })
   expect(onChange).toHaveBeenCalledExactlyOnceWith('Ctrl+KeyB')
-  expect(screen.queryByText('Ctrl+C can’t be used')).toBeNull()
+  expect(screen.queryByText('Choose another key')).toBeNull()
 })
 
 it.each([
-  ['nextSessionKey', 'Next session', 'Ctrl+Shift+↓'],
-  ['previousSessionKey', 'Previous session', 'Ctrl+Shift+↑']
+  ['nextSessionKey', 'Next session or group', 'Ctrl+Shift+↓'],
+  ['previousSessionKey', 'Previous session or group', 'Ctrl+Shift+↑']
 ] as const)('is each key that goes to a session too: %s', (setting, label, key) => {
   show(null, setting)
   screen.getByText(label)
@@ -79,7 +80,7 @@ it.each([
 ] as const)('does not go back to a default that is another of Floti’s keys: %s', async (setting, value, standard) => {
   const { onChange } = show(value, setting, [standard])
   await userEvent.click(screen.getByRole('button', { name: 'Reset' }))
-  screen.getByText(`${standard === 'ControlRight' ? 'Right Ctrl' : standard} can’t be used`)
+  screen.getByText(setting === 'speechKey' ? 'Right Ctrl can’t be used' : 'Choose another key')
   expect(onChange).not.toHaveBeenCalled()
 })
 

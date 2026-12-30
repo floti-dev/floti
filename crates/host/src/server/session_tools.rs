@@ -893,7 +893,7 @@ fn describe_artifact_stop(became: ShareLink, id: &str) -> Result<String, String>
 }
 
 /// The answer while the user has sharing off.
-const SHARING_OFF: &str = "Sharing is off. When the user wants this link, turn it on with desktop_set {\"sharePages\": true}, or they do: Share web pages, in Settings > Hosts.";
+const SHARING_OFF: &str = "Sharing is off. When the user wants this link, turn it on with desktop_set {\"sharePages\": true}, or they do, in Settings > Computers & phones > Web sharing.";
 
 /// The link an agent asked for, or why there is none and what it can change.
 fn describe_link(became: ShareLink, port: u16) -> Result<String, String> {

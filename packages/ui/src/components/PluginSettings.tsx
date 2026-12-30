@@ -14,11 +14,12 @@ import { Button, buttonClass } from './Button'
 import { DialogFooter, DialogHeader, dangerButton } from './DialogParts'
 import { EmptyState } from './EmptyState'
 import { FIELD } from './Field'
-import { PlugIcon, PlusIcon, RefreshIcon, TrashIcon } from './icons'
+import { KeyIcon, PlugIcon, PlusIcon, RefreshIcon, TrashIcon } from './icons'
 import { Overlay } from './Overlay'
 import { PluginIcon } from './PluginIcon'
 import { SecretDialog, type SecretPluginChoice } from './SecretsSettings'
-import { Action, Divider, Fact, Group, HostLine, Row, Select, SettingsPage, Verdict, useDraft } from './SettingsKit'
+import { Action, Fact, Group, ReachNotice, Row, Select, SettingsPage, UnknownValue, Verdict, useDraft } from './SettingsKit'
+import { pluginSection } from './SettingsSections'
 import { Switch } from './Switch'
 
 /**
@@ -30,6 +31,8 @@ import { Switch } from './Switch'
  * manifest asks for, the tools it offers sessions, what it is costing, and its
  * log - and the controls that switch it off, reload it and remove it.
  */
+
+const ADD_HINT = 'Choose a folder containing floti-plugin.json.'
 
 type SettingSpec = PluginInfo['settings'][number]
 type SettingValue = PluginInfo['settingValues'][string]
@@ -44,11 +47,11 @@ export interface PluginsPageProps {
   /** Add a folder: picked on this PC with no `path`, or the path typed for a host on another computer. */
   onAdd: (path?: string) => void
   onOpen: (path: string) => void
-  /**
-   * The host whose plugins these are, named under the title as every Floti
-   * host section names it; the group's switch in the sidebar picks it.
-   */
-  hostName?: string | undefined
+  /** That computer cannot be reached: its plugins are Unknown. */
+  away?: boolean | undefined
+  /** How many secrets are stored there; null while that is not known. */
+  secretCount?: number | null | undefined
+  onSecrets?: (() => void) | undefined
   /**
    * The name of the host on another computer whose plugins these are, or
    * absent for this PC's. Its folder is typed, as the picker browses this PC
@@ -63,7 +66,9 @@ export function PluginsPage({
   addError,
   onAdd,
   onOpen,
-  hostName,
+  away = false,
+  secretCount = null,
+  onSecrets,
   remoteHost
 }: PluginsPageProps): JSX.Element {
   /** The folder typed for a host on another computer; null while the field is not open. */
@@ -74,6 +79,8 @@ export function PluginsPage({
     setTypingOn(remoteHost)
     setTyping(null)
   }
+  // So does losing the computer: nothing can be added there.
+  if (away && typing !== null) setTyping(null)
   const addTyped = (): void => {
     const path = (typing ?? '').trim()
     if (path === '') return
@@ -87,27 +94,21 @@ export function PluginsPage({
   }
   return (
     <SettingsPage
-      data-settings-section="plugins"
-      title="Plugins"
-      onHost={hostName === undefined ? undefined : <HostLine name={hostName} />}
-      sole
+      section="plugins"
       aside={
-        <Action primary={plugins === null || plugins.length > 0} onClick={startAdding} data-plugin-add>
-          <span className="flex items-center gap-1.5">
-            <PlusIcon width={11} height={11} />
-            Add folder
-          </span>
-        </Action>
+        // With none, the empty page offers it in its own place.
+        plugins !== null && plugins.length === 0 ? undefined : (
+          <Button kind="main" icon={<PlusIcon width={14} height={14} />} disabled={away} title={ADD_HINT} onClick={startAdding} data-plugin-add>
+            Add plugin
+          </Button>
+        )
       }
     >
+      {away && <ReachNotice name={remoteHost ?? 'This PC'} />}
       <Group
         name="plugins"
         title="Plugins"
-        hint={
-          remoteHost === undefined
-            ? 'Choose a folder with a floti-plugin.json. It lists the addresses, programs and secrets the plugin can use.'
-            : `Choose a folder on ${remoteHost} with a floti-plugin.json. It lists the addresses, programs and secrets the plugin can use.`
-        }
+        untitled
       >
         {remoteHost !== undefined && typing !== null && (
           <form
@@ -122,7 +123,7 @@ export function PluginsPage({
               type="text"
               autoFocus
               aria-label={`Plugin folder on ${remoteHost}`}
-              placeholder={`The folder’s path on ${remoteHost}`}
+              placeholder="Full path to the folder containing floti-plugin.json"
               value={typing}
               spellCheck={false}
               onChange={(event) => setTyping(event.target.value)}
@@ -142,12 +143,14 @@ export function PluginsPage({
             <Verdict tone="warn" text={addError} data-plugin-add-error />
           </div>
         )}
-        {plugins === null && unavailable !== null ? (
+        {away ? (
+          <UnknownValue />
+        ) : plugins === null && unavailable !== null ? (
           <EmptyState
             size="list"
             name="plugins-unavailable"
             icon={<PlugIcon width={18} height={18} />}
-            title={remoteHost === undefined ? 'Could not reach this PC’s host' : `Couldn’t load plugins from ${remoteHost}.`}
+            title={`Couldn’t load plugins on ${remoteHost ?? 'this PC'}.`}
           >
             {unavailable}
           </EmptyState>
@@ -158,9 +161,9 @@ export function PluginsPage({
             icon={<PlugIcon width={18} height={18} />}
             title="No plugins yet"
             // Hidden while the path field is open: the field is the way on.
-            action={typing === null ? { label: 'Add a plugin', onClick: startAdding } : undefined}
+            action={typing === null ? { label: 'Add plugin', onClick: startAdding } : undefined}
           >
-            Plugins add panels and agent tools.
+            {ADD_HINT}
           </EmptyState>
         ) : (
           <div className="-mx-2.5 flex flex-col gap-px">
@@ -190,6 +193,14 @@ export function PluginsPage({
           </div>
         )}
       </Group>
+      {onSecrets !== undefined && (
+        <Group name="plugin-secrets-link" title="Secrets" untitled>
+          <Button kind="quiet" className="-ml-2 text-fg" data-settings-open="secrets" icon={<KeyIcon width={14} height={14} />} onClick={onSecrets}>
+            Secrets
+            {!away && secretCount !== null && <span className="text-fg-muted">{secretCount}</span>}
+          </Button>
+        </Group>
+      )}
     </SettingsPage>
   )
 }
@@ -233,11 +244,25 @@ export interface PluginPageProps {
   onSetSetting: (key: string, value: SettingValue) => Promise<string | null>
   onSaveSecret: (input: SecretInput) => Promise<string | null>
   onRemoveSecret: (key: string) => Promise<string | null>
-  /** The host the plugin is on, named under the title as every Floti host section names it. */
+  /** The computer the plugin is on. */
   hostName?: string | undefined
+  /** That computer cannot be reached: what was read of the plugin is no longer known, and nothing can be asked of it. */
+  away?: boolean | undefined
 }
 
-export function PluginPage({
+/** A plugin's own page. While its computer is away it is Unknown, and a dialog that was open is gone. */
+export function PluginPage({ away = false, ...props }: PluginPageProps): JSX.Element {
+  if (!away) return <PluginDetails {...props} />
+  const { plugin, hostName } = props
+  return (
+    <SettingsPage section={pluginSection(plugin.path)} data-plugin-page={plugin.id ?? plugin.path} title={plugin.name}>
+      <ReachNotice name={hostName ?? 'This PC'} />
+      <UnknownValue />
+    </SettingsPage>
+  )
+}
+
+function PluginDetails({
   plugin,
   plugins,
   metrics,
@@ -252,7 +277,7 @@ export function PluginPage({
   onSaveSecret,
   onRemoveSecret,
   hostName
-}: PluginPageProps): JSX.Element {
+}: Omit<PluginPageProps, 'away'>): JSX.Element {
   const [secretFor, setSecretFor] = useState<string | null>(null)
   const [removing, setRemoving] = useState<string[] | null>(null)
   const [settingProblem, setSettingProblem] = useState<string | null>(null)
@@ -279,20 +304,15 @@ export function PluginPage({
 
   return (
     <SettingsPage
-      data-settings-section={`plugin:${plugin.path}`}
+      section={pluginSection(plugin.path)}
       data-plugin-page={plugin.id ?? plugin.path}
       title={plugin.name}
-      onHost={hostName === undefined ? undefined : <HostLine name={hostName} />}
       hint={plugin.description ?? undefined}
-      sole={false}
       aside={
         <>
-          <Action onClick={onReload} data-plugin-reload>
-            <span className="flex items-center gap-1.5">
-              <RefreshIcon width={11} height={11} />
-              Reload
-            </span>
-          </Action>
+          <Button kind="quiet" icon={<RefreshIcon width={14} height={14} />} onClick={onReload} data-plugin-reload>
+            Reload
+          </Button>
           <Action primary={!plugin.enabled} onClick={() => onSetEnabled(!plugin.enabled)} data-plugin-toggle>
             {plugin.enabled ? 'Turn off' : 'Turn on'}
           </Action>
@@ -302,13 +322,18 @@ export function PluginPage({
       <Group name="plugin-status" title="Status">
         <div className="pb-2">
           {plugin.error !== null ? (
-            <Verdict tone="warn" text={`Not loaded: ${plugin.error}`} data-plugin-verdict="error" />
+            <Verdict tone="warn" text="Not loaded" data-plugin-verdict="error" />
           ) : !plugin.enabled ? (
             <Verdict tone="todo" text="Off" data-plugin-verdict="off" />
           ) : (
             <Verdict tone="ok" text="On" data-plugin-verdict="on" />
           )}
         </div>
+        {plugin.error !== null && (
+          <p data-plugin-error className="pb-2 pl-6 text-secondary text-warn">
+            {plugin.error}
+          </p>
+        )}
         {plugin.secrets.length > 0 && secrets?.notice !== undefined && (
           <div className="pb-2">
             <Verdict tone="warn" text={secrets.notice} data-plugin-secrets-notice />
@@ -323,28 +348,32 @@ export function PluginPage({
         )}
         <dl className="flex flex-col gap-1.5 pt-1 pl-6">
           <Fact label="Folder">{plugin.path}</Fact>
-          {plugin.id !== null && <Fact label="Id">{plugin.id}</Fact>}
+          {plugin.id !== null && <Fact label="Plugin ID">{plugin.id}</Fact>}
           {plugin.version !== null && <Fact label="Version">{plugin.version}</Fact>}
-          {live && <Fact label="Uses">{usage(metrics)}</Fact>}
+          {plugin.background !== null && live && (
+            <Fact label="Background">
+              <span data-plugin-background={plugin.background.state} className="font-sans">
+                {BACKGROUND_STATE[plugin.background.state]}
+              </span>
+            </Fact>
+          )}
+          {live && usage(metrics).map(([label, value]) => <Fact key={label} label={label}>{value}</Fact>)}
         </dl>
-        {plugin.background !== null && live && (
-          <p
-            data-plugin-background={plugin.background.state}
-            className={cn(
-              'pt-2 pl-6 text-secondary',
-              plugin.background.state === 'crashed' ? 'text-warn' : 'text-fg-muted'
-            )}
-          >
-            {backgroundSentence(plugin.background)}
-          </p>
+        {plugin.background?.state === 'crashed' && live && (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <Verdict tone="warn" text="Background stopped" />
+            {plugin.background.error !== null && <span className="min-w-0 text-secondary text-fg-muted">{plugin.background.error}</span>}
+            <Button kind="quiet" data-plugin-background-reload onClick={onReload}>
+              Reload plugin
+            </Button>
+          </div>
         )}
       </Group>
 
       {loaded && plugin.settings.length > 0 && (
         <Group name="plugin-settings" title="Settings">
-          {plugin.settings.map((spec, index) => (
+          {plugin.settings.map((spec) => (
             <div key={spec.key}>
-              {index > 0 && <Divider />}
               <SettingRow
                 spec={spec}
                 value={plugin.settingValues[spec.key] ?? null}
@@ -363,10 +392,9 @@ export function PluginPage({
       )}
 
       {loaded && looseSecrets.length > 0 && (
-        <Group name="plugin-secrets" title="Secrets" hint="The plugin uses these in requests and programs. Its pages cannot read them.">
-          {looseSecrets.map((entry, index) => (
+        <Group name="plugin-secrets" title="Secrets" hint="The plugin can use secrets in requests and programs, but its pages can’t read them.">
+          {looseSecrets.map((entry) => (
             <div key={entry.key}>
-              {index > 0 && <Divider />}
               <SecretRow
                 label={entry.key}
                 mono
@@ -381,8 +409,7 @@ export function PluginPage({
       {loaded && (
         <Group
           name="plugin-network"
-          title="Network"
-          hint="The plugin can contact only these addresses."
+          title="Allowed addresses"
         >
           {plugin.network.length === 0 ? (
             <p className="text-secondary text-fg-muted">None</p>
@@ -420,9 +447,9 @@ export function PluginPage({
                 <span className={cn('text-meta', serviceTone(plugin.service.state))}>{plugin.service.state}</span>
               </p>
               <dl className="mt-1.5 flex flex-col gap-1.5">
-                <Fact label="Runs">{plugin.service.command}</Fact>
-                <Fact label="Starts">{plugin.service.start === 'enable' ? 'when the plugin is turned on' : 'on its first request'}</Fact>
-                {plugin.service.pid !== null && <Fact label="Pid">{plugin.service.pid}</Fact>}
+                <Fact label="Command">{plugin.service.command}</Fact>
+                <Fact label="Starts">{plugin.service.start === 'enable' ? 'When enabled' : 'On first request'}</Fact>
+                {plugin.service.pid !== null && <Fact label="Process ID">{plugin.service.pid}</Fact>}
                 {plugin.service.port !== null && <Fact label="Port">{plugin.service.port}</Fact>}
                 {plugin.service.restarts > 0 && <Fact label="Crashes">{plugin.service.restarts}</Fact>}
               </dl>
@@ -435,19 +462,19 @@ export function PluginPage({
       )}
 
       {loaded && (plugin.startsSessions || plugin.seesSessions) && (
-        <Group name="plugin-sessions" title="Sessions">
+        <Group name="plugin-sessions" title="Session access">
           <div className="flex flex-col gap-2.5">
             {plugin.seesSessions && (
               <Verdict
                 tone="warn"
-                text="Can see the names, folders and status of sessions started in Floti."
+                text="Can see session names, folders and status in Floti."
                 data-plugin-sees-sessions
               />
             )}
             {plugin.startsSessions && (
               <Verdict
                 tone="warn"
-                text="Can request a new session. You review the folder and first message before it starts."
+                text="You review the folder and first message before a plugin starts a session."
                 data-plugin-starts-sessions
               />
             )}
@@ -459,19 +486,14 @@ export function PluginPage({
         <SessionTools agent={plugin.agent} onSetTools={onSetTools} />
       )}
 
-      <Group name="plugin-log" title="Log" hint="The last 1,000 lines.">
+      <Group name="plugin-log" title="Log" hint="Last 1,000 lines">
         <PluginLog log={log} />
       </Group>
 
-      <Group name="plugin-remove" title="Remove">
-        <Row label="Remove this plugin">
-          <button type="button" data-plugin-remove onClick={openRemove} className={dangerButton}>
-            <span className="flex items-center gap-1.5">
-              <TrashIcon width={11} height={11} />
-              Remove
-            </span>
-          </button>
-        </Row>
+      <Group name="plugin-remove" title="Remove plugin" untitled>
+        <Button kind="danger" data-plugin-remove icon={<TrashIcon width={14} height={14} />} onClick={openRemove}>
+          Remove plugin
+        </Button>
       </Group>
 
       {secretFor !== null && (
@@ -480,6 +502,7 @@ export function PluginPage({
           presetKey={secretFor}
           requester={plugin.id === null ? null : { id: plugin.id, name: plugin.name }}
           plugins={choices}
+          hostName={hostName}
           available={secrets?.available ?? true}
           onSave={onSaveSecret}
           onRemove={onRemoveSecret}
@@ -510,10 +533,10 @@ function SessionTools({
   onSetTools: (enabled: boolean) => void
 }): JSX.Element {
   const hint = agent.tools.some((tool) => tool.readOnly)
-    ? 'Read-only tools run without asking. The others ask first.'
+    ? 'Only read-only tools run without asking.'
     : undefined
   return (
-    <Group name="plugin-tools" title="Tools for sessions" hint={hint}>
+    <Group name="plugin-tools" title="Allow sessions to use these tools" untitled hint={hint}>
       <label className="flex items-center justify-between gap-4 py-1.5" data-plugin-tools-switch>
         <span className="min-w-[220px] flex-1">
           <span className="block text-body text-fg">Allow sessions to use these tools</span>
@@ -527,10 +550,10 @@ function SessionTools({
             {tool.readOnly && (
               <span
                 className="shrink-0 text-meta text-fg-subtle"
-                title="Sessions call it without asking"
+                title="Runs without asking"
                 data-plugin-tool-read-only
               >
-                read-only
+                Read-only
               </span>
             )}
             <span className="min-w-0 flex-1 truncate text-fg-muted" title={tool.description}>
@@ -543,32 +566,22 @@ function SessionTools({
   )
 }
 
-function backgroundSentence(background: NonNullable<PluginInfo['background']>): string {
-  switch (background.state) {
-    case 'running':
-      return 'Its background is running.'
-    case 'starting':
-      return 'Its background is starting.'
-    case 'stopped':
-      return 'Its background is not running.'
-    case 'crashed':
-      return background.error === null
-        ? 'Its background stopped. Reload the plugin to restart it.'
-        : `Its background stopped: ${clause(background.error)}. Reload the plugin to restart it.`
-  }
+const BACKGROUND_STATE: Record<NonNullable<PluginInfo['background']>['state'], string> = {
+  running: 'Running',
+  starting: 'Starting…',
+  stopped: 'Stopped',
+  crashed: 'Stopped'
 }
 
-/** A sentence made a clause: no capital to open it, no full stop to close it. */
-function clause(sentence: string): string {
-  const trimmed = sentence.trim().replace(/\.$/, '')
-  return trimmed.charAt(0).toLowerCase() + trimmed.slice(1)
-}
-
-function usage(metrics: PluginMetrics | null): string {
-  if (metrics === null || metrics.memoryKb === null || metrics.cpuPercent === null) return 'Unknown'
-  if (metrics.processes === 0) return 'Nothing running'
-  const processes = `${String(metrics.processes)} ${metrics.processes === 1 ? 'process' : 'processes'}`
-  return `${formatBytes(metrics.memoryKb * 1024)} memory · ${metrics.cpuPercent.toFixed(1)}% CPU · ${processes}`
+/** What it costs now, each figure a fact of its own. */
+function usage(metrics: PluginMetrics | null): [label: string, value: string][] {
+  if (metrics === null || metrics.memoryKb === null || metrics.cpuPercent === null) return [['Processes', 'Unknown']]
+  if (metrics.processes === 0) return [['Processes', 'Nothing running']]
+  return [
+    ['Memory', formatBytes(metrics.memoryKb * 1024)],
+    ['CPU', `${metrics.cpuPercent.toFixed(1)}%`],
+    ['Processes', String(metrics.processes)]
+  ]
 }
 
 function serviceTone(state: NonNullable<PluginInfo['service']>['state']): string {
@@ -673,7 +686,7 @@ function SecretRow({
   onEdit: () => void
 }): JSX.Element {
   const said =
-    state === 'ready' ? 'Stored' : state === 'missing' ? 'Not stored yet' : 'Saved. This plugin doesn’t have permission to use it.'
+    state === 'ready' ? 'Saved' : state === 'missing' ? 'Missing' : 'Saved without access for this plugin'
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-1.5" data-plugin-secret={label}>
       <div className="min-w-[220px] flex-1">
@@ -683,7 +696,7 @@ function SecretRow({
         </p>
       </div>
       <Action primary={state !== 'ready'} onClick={onEdit} data-plugin-secret-edit={label}>
-        {state === 'missing' ? 'Add value' : 'Change'}
+        {state === 'missing' ? 'Add value' : 'Edit'}
       </Action>
     </div>
   )
@@ -784,8 +797,8 @@ function PluginLog({ log }: { log: PluginLogLine[] | null }): JSX.Element {
     const element = box.current
     if (element !== null && pinned.current) element.scrollTop = element.scrollHeight
   }, [log])
-  if (log === null) return <p className="text-secondary text-fg-subtle">Reading…</p>
-  if (log.length === 0) return <p className="text-secondary text-fg-muted">Nothing yet.</p>
+  if (log === null) return <p className="text-secondary text-fg-subtle">Loading…</p>
+  if (log.length === 0) return <p className="text-secondary text-fg-muted">No entries</p>
   return (
     <div
       ref={box}
@@ -843,11 +856,11 @@ function RemovePluginDialog({
       <DialogHeader icon={<TrashIcon width={13} height={13} />} title={`Remove ${name}?`} onClose={onCancel} />
       <div className="px-[22px] pt-2 pb-1">
         <p className="text-secondary text-fg-muted">
-          Its panels close. The folder stays on disk.
+          Removing the plugin closes its panels and keeps its folder.
         </p>
         {ownSecrets.length > 0 && (
           <fieldset className="mt-4">
-            <legend className="mb-1.5 text-meta text-fg">Also delete secrets used only by this plugin</legend>
+            <legend className="mb-1.5 text-meta text-fg">Also delete these secrets used only by {name}</legend>
             <div className="flex flex-col gap-1">
               {ownSecrets.map((key) => (
                 <label key={key} className="flex items-center gap-2.5 py-0.5">

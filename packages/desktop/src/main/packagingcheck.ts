@@ -1674,9 +1674,9 @@ async function versionGroup(ctx: CheckContext, shotDir: string, fixtures: Fixtur
         .find((b) => b.textContent.trim() === 'Programs');
       if (!el) return false; el.click(); return true })()`
   )
-  const rowSelector = `[data-settings-agent="claude-code"] [data-settings-version-warning]`
+  const rowSelector = `[data-settings-version-warning]`
   const warned = await pollJs(win, `document.querySelector(${JSON.stringify(rowSelector)})`, 20_000)
-  const warningText = warned ? (await text(win, rowSelector)).replace(/\s+/g, ' ').trim() : ''
+  const warningText = warned ? (await text(win, `[data-settings-group="program-details"]`)).replace(/\s+/g, ' ').trim() : ''
   const shot = await screenshot(win, shotDir, 'packaging-version-settings.png')
 
   await js<unknown>(win, `window.desktop.invoke('settings:write', { backendPaths: { 'claude-code': null } })`)

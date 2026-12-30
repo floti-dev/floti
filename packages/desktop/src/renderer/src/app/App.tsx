@@ -65,7 +65,6 @@ import {
   describeFileChanges,
   panelKeyIn,
   panelKeyLabel,
-  type AgentSetup,
   type Profile,
   type ProfileDraft,
   type Project,
@@ -137,6 +136,7 @@ import {
   ConfirmSessionDialog,
   DeleteProfileDialog,
   SettingsFrame,
+  focusSettingsSearch,
   TitlePath,
   ZoomTitle,
   FileView,
@@ -196,6 +196,8 @@ import {
   type RailItem,
   type RestorePick,
   type HistoryRunning,
+  type SettingsPaneProps,
+  settingsSectionNamed,
   type SettingsSectionId,
   type SessionState,
   OpenPicker,
@@ -287,7 +289,8 @@ import {
   shellNumber,
   terminalShellKey,
 } from "./pterms";
-import { SpeechSettings } from "./speech/SpeechSettings";
+import { keepSettingsPage, lastSettingsPage } from "./settingsPage";
+import { useSpeechSettings } from "./speech/useSpeechSettings";
 import { copyWords, given as speechGiven } from "./speech";
 import { TerminalTalk } from "./speech/TerminalTalk";
 import { useSpeechSetup } from "./speech/useTalk";
@@ -619,7 +622,7 @@ const HISTORY_COMMAND = "history";
 /** The command palette's entry for redrawing every terminal, Floti's own as History's is. */
 const REDRAW_COMMAND = "redraw-terminal";
 
-/** `settings` is Settings' Floti host group: Programs through Updates, Plugins and Secrets among them. */
+/** `settings` is every page of Settings whose values a computer keeps, Plugins and Secrets among them. */
 type HostSurface = "history" | "settings" | "agents";
 const LOCAL_SURFACES: Readonly<Record<HostSurface, string>> = {
   history: LOCAL_HOST_KEY,
@@ -692,7 +695,7 @@ const folderName = (path: string): string =>
     .filter((part) => part !== "")
     .at(-1) ?? path;
 
-/** Settings > Devices' reach: the devices and phones stores and the window's own connection to each host. */
+/** Settings > Computers & phones' reach: the devices and phones stores and the window's own connection to each host. */
 const DEVICES_DEPS = {
   devices,
   phones,
@@ -718,10 +721,6 @@ const connectionTo = (host: string): ReturnType<typeof localHostConnection> =>
   host === LOCAL_HOST_KEY
     ? localHostConnection()
     : remoteHostLinks.connection(host);
-
-/** Whether a host has Pi, whose configuration then has a page of its own. */
-const hasPi = (agents: readonly AgentSetup[] | null): boolean =>
-  agents?.some((agent) => agent.id === "pi" && agent.path !== null) === true;
 
 export function App(): JSX.Element {
   const launcher = useLauncher();
@@ -787,13 +786,18 @@ export function App(): JSX.Element {
   const [linkProblem, setLinkProblem] = useState<string | null>(null);
   /** The section of Settings in the panel; the sidebar lists the rest. */
   const [settingsSection, setSettingsSection] =
-    useState<SettingsSectionId>("general");
-  /** A host whose floti the sidebar asked to update, which Settings > Hosts starts on. */
+    useState<SettingsSectionId>(() => lastSettingsPage(settingsSectionNamed));
+  useEffect(() => keepSettingsPage(settingsSection), [settingsSection]);
+  /** Whether Settings is searched, whose results are of every page. */
+  const [settingsSearching, setSettingsSearching] = useState(false);
+  /** How often a page of Settings was opened from outside it, which ends a search there. */
+  const [settingsOpened, setSettingsOpened] = useState(0);
+  /** A host whose floti the sidebar asked to update, which Settings > Computers & phones starts on. */
   const [hostUpdateRequest, setHostUpdateRequest] = useState<{
     id: string;
     nonce: number;
   } | null>(null);
-  /** Whether the add-a-host dialog is open, from Settings > Hosts or the sidebar. */
+  /** Whether the add-a-host dialog is open, from Settings > Computers & phones or the sidebar. */
   const [addingHost, setAddingHost] = useState(false);
   /** Where each file panel's caret is, so VS Code opens at the same line. */
   const fileCarets = useRef(new Map<string, number>());
@@ -968,7 +972,7 @@ export function App(): JSX.Element {
     hostWaiting: localHostWaiting,
   });
   /**
-   * The host History, Agents and Settings' Floti host group each show:
+   * The host History, Agents and the pages of Settings a computer keeps each show:
    * kept in this window only and sent to no host, This PC until switched. A
    * host removed from this device's list falls back to This PC; one that is
    * listed but not connected stays chosen, and its surface says why it cannot
@@ -989,7 +993,7 @@ export function App(): JSX.Element {
     setHistoryErrorHost(historyHost);
     setHistoryError(null);
   }
-  /** The host Settings' Floti host group shows: every section in it, Plugins and Secrets included. */
+  /** The computer Settings' picker picks, for every page whose values a computer keeps. */
   const settingsHost = shownHostOf("settings");
   const showHostOn = useCallback(
     (surface: HostSurface, host: string) =>
@@ -1002,7 +1006,7 @@ export function App(): JSX.Element {
   const localReached = hostLink.lost === null && !localHostWaiting;
   /**
    * Every host a surface can show: This PC, then each host on another
-   * computer this device lists, in Settings > Hosts' order, each saying
+   * computer this device lists, in Settings' order, each saying
    * whether the window can reach it now. One out of reach can still be
    * shown: its surface says why it cannot be read.
    */
@@ -1038,6 +1042,15 @@ export function App(): JSX.Element {
           onHostChange: (next) => showHostOn(surface, next),
         };
   };
+  /** Settings' computers: one out of reach is picked too, its values Unknown. Absent with one computer. */
+  const settingsChoice: HostChoice | undefined =
+    choiceHosts.length < 2
+      ? undefined
+      : {
+          hosts: choiceHosts,
+          host: settingsHost,
+          onHostChange: (next) => showHostOn("settings", next),
+        };
   const history = useHistoryPalette(historyHost, historyOpen, historySeed);
   const check = useUpdate(UPDATE_DEPS, info?.version ?? null);
   const ownData = useOwnDataCopy();
@@ -1578,7 +1591,7 @@ export function App(): JSX.Element {
       : connectedHostIds.includes(host)
         ? (remotePlugins.get(host)?.error ?? null)
         : `${hostName(host)} is not connected, so its plugins cannot be read.`;
-  /** A plugin's Settings page, with Settings' Floti host group showing the plugin's host. */
+  /** A plugin's Settings page, with the plugin's host picked. */
   const openPluginSettings = (host: string, path: string): void => {
     showHostOn("settings", host);
     openSettings(pluginSection(path));
@@ -1597,10 +1610,14 @@ export function App(): JSX.Element {
   /** The secrets of the host whose plugin asks for one, whichever host Settings shows. */
   const secretAsk = secretAsks[0] ?? null;
   const askSecrets = usePluginSettings(null, secretAsk?.host ?? LOCAL_HOST_KEY);
-  /** Settings > Devices, read only while it is on screen. */
+  /** Whether one of `sections` of Settings is on screen, itself or in its search, and what only it shows is to be read. */
+  const isSettingsShown = (...sections: SettingsSectionId[]): boolean =>
+    settingsOnScreen &&
+    (settingsSearching || sections.includes(settingsSection));
+  /** Who reaches each computer, read only while it is on screen. */
   const devicesSettings = useDevicesSettings(
     DEVICES_DEPS,
-    settingsOnScreen && settingsSection === "devices",
+    isSettingsShown("computers"),
     listedHosts,
     remoteView,
   );
@@ -1873,11 +1890,15 @@ export function App(): JSX.Element {
    * more thing to dismiss before looking at what a setting changed.
    */
   const openSettings = useCallback(
-    (section?: SettingsSectionId) => {
-      if (section !== undefined) setSettingsSection(section);
+    (section?: SettingsSectionId, host?: string) => {
+      if (section !== undefined) {
+        setSettingsSection(section);
+        setSettingsOpened((count) => count + 1);
+      }
+      if (host !== undefined) showHostOn("settings", host);
       openPane({ kind: "settings" });
     },
-    [openPane],
+    [openPane, showHostOn],
   );
 
   /**
@@ -4051,6 +4072,7 @@ export function App(): JSX.Element {
           return;
         case "section":
           setSettingsSection(view.section);
+          setSettingsOpened((count) => count + 1);
       }
     },
   });
@@ -4564,9 +4586,9 @@ export function App(): JSX.Element {
     [openSession, openTreeTerminal],
   );
 
-  /** A host's older floti or floti too old, pressed in the tree: its yes-first update, in Settings > Hosts. */
+  /** A host's older floti or floti too old, pressed in the tree: its yes-first update, in Settings > Computers & phones. */
   const updateFlotiOn = (id: string): void => {
-    openSettings("hosts");
+    openSettings("computers", id);
     setHostUpdateRequest((last) => ({
       id,
       nonce: (last?.nonce ?? 0) + 1,
@@ -4685,11 +4707,11 @@ export function App(): JSX.Element {
   /** Settings > Agents: the agents of the host Settings shows, read while it is on screen. */
   const settingsAgents = useAgentList(
     settingsHost,
-    front?.kind === "settings" && settingsSection === "agents",
+    isSettingsShown("agents"),
   );
   /**
-   * Settings' Floti host group (the design's S1-S8): whether the window can
-   * reach the host it shows, that host's settings as it keeps them (null is
+   * The computer Settings' picker picks: whether the window can
+   * reach it, its settings as it keeps them (null is
    * Unknown: out of reach, or not answered yet), and the writer that sends a
    * change to that host alone. Every window attached to it hears the change
    * on `settings:changed`.
@@ -4737,17 +4759,17 @@ export function App(): JSX.Element {
   const settingsShells = useShells(
     settingsHostLocal || settingsHostReached ? settingsHost : null,
   );
-  /** Settings > Hosts: how each host's computer is reached from anywhere, followed while it is on screen. */
+  /** How the picked computer is reached from anywhere, followed while it is on screen. */
   const hostReach = useHostReach(
-    settingsOnScreen && settingsSection === "hosts"
-      ? [LOCAL_HOST_KEY, ...connectedHostIds]
+    isSettingsShown("computers") && settingsHostReached
+      ? [settingsHost]
       : NO_HOST_IDS,
     (host) =>
       host === LOCAL_HOST_KEY
         ? settings
         : (hostWork.byHost.get(host)?.settings ?? null),
   );
-  /** Settings > Hosts: whether a host shares web pages; null while it does not say. */
+  /** Whether a host shares web pages; null while it does not say. */
   const hostSharing = (host: string): HostSharing | null => {
     const status = shares.get(host);
     const kept =
@@ -4764,8 +4786,13 @@ export function App(): JSX.Element {
           .then(() => null, readable),
     };
   };
-  /** Settings > Archive: what the archive on the host Settings shows holds. */
+  /** What the archive on the picked computer holds. */
   const settingsArchiveStats = useArchiveStats(settingsHost);
+  const speechSettings = useSpeechSettings({
+    settings: settings ?? DEFAULT_SETTINGS,
+    onChange: writeSettings,
+    shown: isSettingsShown("speech"),
+  });
   /**
    * A shell's path typed in Settings > Programs: the host Settings shows
    * checks it as it checks the shells it finds, and only a path it kept
@@ -5636,7 +5663,7 @@ export function App(): JSX.Element {
             versions: localVersions,
             updating: localHostUpdating,
             onOpen: () =>
-              openSettings(localVersions === null ? "sessions" : "hosts"),
+              openSettings(localVersions === null ? "sessions" : "computers", LOCAL_HOST_KEY),
           },
           ...remoteHosts.map((host) => {
             const lastLine = failedLastLine(
@@ -5650,30 +5677,23 @@ export function App(): JSX.Element {
               roundTripMs: remoteView[host.id]?.roundTripMs ?? null,
               // Its ssh or command could not get in: what it said.
               unreachable: lastLine === null ? null : { lastLine },
-              onOpen: () => openSettings("hosts"),
+              onOpen: () => openSettings("computers", host.id),
             };
           }),
         ];
-  /** Settings > Plugins, Secrets, Pi and each plugin's page; every other section is `SettingsPane`'s. */
-  const renderSettings = (): JSX.Element => {
+  /** Plugins, each plugin's page, Secrets and Pi settings; every other page is `SettingsPane`'s. */
+  const renderSettings = (data: SettingsPaneProps): JSX.Element => {
     if (settingsSection === "secrets") {
       return (
         <SecretsPage
+          // A secret open for one computer is not another's.
+          key={settingsHost}
           state={pluginSettings.secrets}
           plugins={secretChoicesOn(settingsHost, pluginsOn)}
           onSave={pluginSettings.saveSecret}
           onRemove={pluginSettings.removeSecret}
           hostName={hostName(settingsHost)}
           away={settingsHostView.unknown?.kind === "away"}
-          onShowHosts={() => setSettingsSection("hosts")}
-        />
-      );
-    }
-    if (settingsSection === "speech") {
-      return (
-        <SpeechSettings
-          settings={currentSettings}
-          onChange={writeSettings}
         />
       );
     }
@@ -5685,7 +5705,6 @@ export function App(): JSX.Element {
           {...piSettings}
           hostName={hostName(settingsHost)}
           away={settingsHostView.unknown?.kind === "away"}
-          onShowHosts={() => setSettingsSection("hosts")}
           onOpenFile={(path, line) =>
             openFileAt(
               path.replace(/[\\/][^\\/]*$/, ""),
@@ -5702,7 +5721,8 @@ export function App(): JSX.Element {
       const { path, id } = settingsPlugin;
       return (
         <PluginPage
-          key={path}
+          // The same folder on another computer is another plugin.
+          key={JSON.stringify([settingsHost, path])}
           plugin={settingsPlugin}
           plugins={shownPluginState.list ?? []}
           metrics={pluginSettings.metrics}
@@ -5724,6 +5744,7 @@ export function App(): JSX.Element {
           onSaveSecret={pluginSettings.saveSecret}
           onRemoveSecret={pluginSettings.removeSecret}
           hostName={hostName(settingsHost)}
+          away={settingsHostView.unknown?.kind === "away"}
         />
       );
     }
@@ -5738,75 +5759,67 @@ export function App(): JSX.Element {
           addError={pluginSettings.addError}
           onAdd={pluginSettings.add}
           onOpen={(path) => setSettingsSection(pluginSection(path))}
-          hostName={hostName(settingsHost)}
+          away={settingsHostView.unknown?.kind === "away"}
+          secretCount={pluginSettings.secrets?.secrets.length ?? null}
+          onSecrets={() => setSettingsSection("secrets")}
           {...(settingsHost === LOCAL_HOST_KEY
             ? {}
             : { remoteHost: hostName(settingsHost) })}
         />
       );
     }
-    return renderFlotiSettings();
+    return <SettingsPane {...data} />;
   };
 
   /**
-   * Every other section. The Floti host group's values are the host Settings
-   * shows (`settingsHostValues`, written with `writeHostSettings`); this
+   * What every other page is drawn from. What a computer keeps is the picked
+   * one's (`settingsHostValues`, written with `writeHostSettings`); this
    * desktop's own are `settings`. While the host's are Unknown, the panel draws
    * Unknown in their place, so the defaults laid under here are never shown.
    */
-  const renderFlotiSettings = (): JSX.Element => {
+  const settingsData = (): SettingsPaneProps => {
     const kept = settingsHostValues ?? DEFAULT_SETTINGS;
     const remoteWork = settingsHostLocal
       ? undefined
       : hostWork.byHost.get(settingsHost);
-    return (
-      <SettingsPane
-        section={settingsSection}
-        host={settingsHostView}
-        onShowSection={(section) => setSettingsSection(section)}
-        agentsOverview={{
+    return {
+        section: settingsSection,
+        host: settingsHostView,
+        onPickHost: (host) => showHostOn("settings", host),
+        onCopy: copyCommand,
+        speech: isSpeechAvailable ? speechSettings : undefined,
+        plugins: shownPluginState.list,
+        onShowSection: (section) => setSettingsSection(section),
+        agentsOverview: {
           count: settingsAgents.listing?.agents.length ?? null,
-          hostName: hostName(settingsHost),
-          folder: settingsAgents.listing?.folder ?? null,
           onOpen: () => {
             showHostOn("agents", settingsHost);
             setSidebarView("agents");
             setSidebarHidden(false);
           },
-        }}
-        agents={settingsHostLocal ? setup.agents : settingsAgentsOn.agents}
-        statusError={
-          settingsHostLocal ? setup.statusError : settingsAgentsOn.statusError
-        }
-        checking={
-          settingsHostLocal ? setup.checking : settingsAgentsOn.checking
-        }
-        onRecheck={settingsHostLocal ? setup.recheck : settingsAgentsOn.recheck}
+        },
+        agents: settingsHostLocal ? setup.agents : settingsAgentsOn.agents,
+        statusError: settingsHostLocal ? setup.statusError : settingsAgentsOn.statusError,
+        checking: settingsHostLocal ? setup.checking : settingsAgentsOn.checking,
+        onRecheck: settingsHostLocal ? setup.recheck : settingsAgentsOn.recheck,
         // This PC's picker browses this PC: a host on another computer finds its own.
-        onLocateAgent={settingsHostLocal ? setup.locateAgent : undefined}
-        onClearAgentOverride={
-          settingsHostLocal
+        onLocateAgent: settingsHostLocal ? setup.locateAgent : undefined,
+        onClearAgentOverride: settingsHostLocal
             ? launcher.clearAgentPath
             : (backend) => {
                 void writeSettingsOn(settingsHost, {
                   backendPaths: { [backend]: null },
                 }).then(settingsAgentsOn.recheck);
-              }
-        }
-        onShowWalkthrough={() => void desktop.invoke("walkthrough:open", { step: 1 })}
-        roots={kept.scanRoots}
-        projectCount={
-          settingsHostLocal
+              },
+        onShowWalkthrough: () => void desktop.invoke("walkthrough:open", { step: 1 }),
+        roots: kept.scanRoots,
+        projectCount: settingsHostLocal
             ? (discovery?.projects.length ?? 0)
-            : (remoteWork?.discovery?.projects.length ?? 0)
-        }
-        scanning={
-          settingsHostLocal ? launcher.scanning : (remoteWork?.scanning ?? false)
-        }
-        onAddRoot={launcher.addRoot}
-        onAddRootPath={settingsHostLocal ? undefined : addRootOn}
-        onRemoveRoot={
-          settingsHostLocal
+            : (remoteWork?.discovery?.projects.length ?? 0),
+        scanning: settingsHostLocal ? launcher.scanning : (remoteWork?.scanning ?? false),
+        onAddRoot: launcher.addRoot,
+        onAddRootPath: settingsHostLocal ? undefined : addRootOn,
+        onRemoveRoot: settingsHostLocal
             ? launcher.removeRoot
             : (path) => {
                 void bridgeFor(settingsHost)
@@ -5815,13 +5828,12 @@ export function App(): JSX.Element {
                     () => rescanOn(settingsHost),
                     () => undefined,
                   );
-              }
-        }
-        pinnedProjects={kept.pinnedProjects}
+              },
+        pinnedProjects: kept.pinnedProjects,
         // The same writer the tree's star goes through, so the two surfaces
         // cannot hold different ideas of what is pinned.
-        onUnpinProject={(path) => togglePinOn(settingsHost, path)}
-        appearance={{
+        onUnpinProject: (path) => togglePinOn(settingsHost, path),
+        appearance: {
           theme: settings?.theme ?? DEFAULT_SETTINGS.theme,
           themeDark: settings?.themeDark ?? DEFAULT_SETTINGS.themeDark,
           themeLight: settings?.themeLight ?? DEFAULT_SETTINGS.themeLight,
@@ -5830,163 +5842,133 @@ export function App(): JSX.Element {
           density: settings?.density ?? DEFAULT_SETTINGS.density,
           accentColor: settings?.accentColor ?? DEFAULT_SETTINGS.accentColor,
           messageColor: settings?.messageColor ?? DEFAULT_SETTINGS.messageColor,
-        }}
-        onAppearanceChange={writeSettings}
-        themes={themes.listing}
-        themeState={themes.state}
-        onOpenThemesFolder={themes.openFolder}
-        onDuplicateTheme={themes.duplicate}
-        updateCheck={kept.updateCheck}
-        onUpdateCheckChange={(updateCheck) => writeHostSettings({ updateCheck })}
-        appVersion={info?.version ?? null}
+        },
+        onAppearanceChange: writeSettings,
+        themes: themes.listing,
+        themeState: themes.state,
+        onOpenThemesFolder: themes.openFolder,
+        onDuplicateTheme: themes.duplicate,
+        updateCheck: kept.updateCheck,
+        onUpdateCheckChange: (updateCheck) => writeHostSettings({ updateCheck }),
+        appVersion: info?.version ?? null,
         // From `app:info` rather than from a check's result: the states that
         // produce no result are exactly the ones where somebody wants this link.
-        releasesUrl={info?.releasesUrl ?? null}
-        update={check.view}
-        updateError={check.error}
-        updateChecking={check.checking}
-        onCheckForUpdate={check.check}
-        onInstallUpdate={check.install}
-        onOpenReleases={() => {
+        releasesUrl: info?.releasesUrl ?? null,
+        update: check.view,
+        updateError: check.error,
+        updateChecking: check.checking,
+        onCheckForUpdate: check.check,
+        onInstallUpdate: check.install,
+        onOpenReleases: () => {
           if (info?.releasesUrl !== undefined)
             void desktopOpenExternal(info.releasesUrl);
-        }}
-        terminal={terminalSettings}
-        onTerminalChange={launcher.writeSettings}
+        },
+        terminal: terminalSettings,
+        onTerminalChange: launcher.writeSettings,
         // The stack the terminals are actually running, so the preview well
         // cannot show a font the panes are not using.
-        terminalFontStack={terminalFontStack(terminalSettings.terminalFontFamily)}
-        terminalShell={kept.terminalShell}
-        onTerminalShellChange={(terminalShell) =>
-          writeHostSettings({ terminalShell })
-        }
-        shells={settingsShells}
-        onLocateShell={settingsHostLocal ? locateShell : undefined}
-        onShellPath={chooseShellPathOn}
+        terminalFontStack: terminalFontStack(terminalSettings.terminalFontFamily),
+        terminalShell: kept.terminalShell,
+        onTerminalShellChange: (terminalShell) =>
+          writeHostSettings({ terminalShell }),
+        shells: settingsShells,
+        onLocateShell: settingsHostLocal ? locateShell : undefined,
+        onShellPath: chooseShellPathOn,
         // What the archive on the host Settings shows holds, kept current by
         // that host's `archive:changed`.
-        archiveStats={settingsArchiveStats}
-        transcriptArchiveMaxBytes={kept.transcriptArchiveMaxBytes}
+        archiveStats: settingsArchiveStats,
+        transcriptArchiveMaxBytes: kept.transcriptArchiveMaxBytes,
         // The authored templates, so the built-in Starter row does not make an
         // empty templates folder read as one that has something in it.
-        templateCount={
-          templates.templates.filter((choice) => !choice.builtIn).length
-        }
-        templatesDir={templates.templatesDir}
-        onManageTemplates={templates.openManager}
-        onRevealTemplates={() => launcher.reveal(templates.templatesDir)}
-        browserReach={settings?.browserReach ?? DEFAULT_SETTINGS.browserReach}
-        onBrowserReachChange={(browserReach) => writeSettings({ browserReach })}
-        browserSearch={settings?.browserSearch ?? DEFAULT_SETTINGS.browserSearch}
-        onBrowserSearchChange={(browserSearch) =>
-          writeSettings({ browserSearch })
-        }
-        browserMcp={kept.browserMcp}
-        onBrowserMcpChange={(browserMcp) => writeHostSettings({ browserMcp })}
-        browserMcpLocalOnly={
-          settings?.browserMcpLocalOnly ?? DEFAULT_SETTINGS.browserMcpLocalOnly
-        }
-        onBrowserMcpLocalOnlyChange={(browserMcpLocalOnly) =>
-          writeSettings({ browserMcpLocalOnly })
-        }
-        sessionMcp={kept.sessionMcp}
-        onSessionMcpChange={(sessionMcp) => writeHostSettings({ sessionMcp })}
-        sessionAgents={kept.sessionAgents}
-        onSessionAgentsChange={(sessionAgents) =>
-          writeHostSettings({ sessionAgents })
-        }
-        desktopMcp={kept.desktopMcp}
-        onDesktopMcpChange={(desktopMcp) => writeHostSettings({ desktopMcp })}
-        artifacts={kept.artifacts}
-        onArtifactsChange={(artifacts) => writeHostSettings({ artifacts })}
-        agentLimits={{
+        templateCount: templates.templates.filter((choice) => !choice.builtIn).length,
+        templatesDir: templates.templatesDir,
+        onManageTemplates: templates.openManager,
+        onRevealTemplates: () => launcher.reveal(templates.templatesDir),
+        browserReach: settings?.browserReach ?? DEFAULT_SETTINGS.browserReach,
+        onBrowserReachChange: (browserReach) => writeSettings({ browserReach }),
+        browserSearch: settings?.browserSearch ?? DEFAULT_SETTINGS.browserSearch,
+        onBrowserSearchChange: (browserSearch) =>
+          writeSettings({ browserSearch }),
+        browserMcp: kept.browserMcp,
+        onBrowserMcpChange: (browserMcp) => writeHostSettings({ browserMcp }),
+        browserMcpLocalOnly: settings?.browserMcpLocalOnly ?? DEFAULT_SETTINGS.browserMcpLocalOnly,
+        onBrowserMcpLocalOnlyChange: (browserMcpLocalOnly) =>
+          writeSettings({ browserMcpLocalOnly }),
+        sessionMcp: kept.sessionMcp,
+        onSessionMcpChange: (sessionMcp) => writeHostSettings({ sessionMcp }),
+        sessionAgents: kept.sessionAgents,
+        onSessionAgentsChange: (sessionAgents) =>
+          writeHostSettings({ sessionAgents }),
+        desktopMcp: kept.desktopMcp,
+        onDesktopMcpChange: (desktopMcp) => writeHostSettings({ desktopMcp }),
+        artifacts: kept.artifacts,
+        onArtifactsChange: (artifacts) => writeHostSettings({ artifacts }),
+        agentLimits: {
           agentChildrenPerParent: kept.agentChildrenPerParent,
           agentCommandsPerParent: kept.agentCommandsPerParent,
           agentSessionsPerHost: kept.agentSessionsPerHost,
           agentDepth: kept.agentDepth,
           agentStartsPerParent: kept.agentStartsPerParent,
-        }}
-        onAgentLimitsChange={(limits) => writeHostSettings(limits)}
-        defaultBackend={kept.defaultBackend}
-        onDefaultBackendChange={(defaultBackend) =>
-          writeHostSettings({ defaultBackend })
-        }
-        newSessionView={(settings ?? DEFAULT_SETTINGS).newSessionView}
-        onNewSessionViewChange={(newSessionView) =>
-          writeSettings({ newSessionView })
-        }
-        notifyDefault={kept.notifyDefault}
-        onNotifyDefaultChange={(notifyDefault) =>
-          writeHostSettings({ notifyDefault })
-        }
-        notifyFromComputer={kept.notifyFromComputer}
-        onNotifyFromComputerChange={(notifyFromComputer) =>
-          writeHostSettings({ notifyFromComputer })
-        }
-        restoreWithoutAsking={
-          settings?.restoreWithoutAsking ?? DEFAULT_SETTINGS.restoreWithoutAsking
-        }
-        onRestoreWithoutAskingChange={(restoreWithoutAsking) =>
-          writeSettings({ restoreWithoutAsking })
-        }
-        quitSessions={
-          quitEndsSessions(settings ?? DEFAULT_SETTINGS) ? "end" : "keep"
-        }
-        // Only this PC's entry: a later host's is its own, and Settings keeps it.
-        onQuitSessionsChange={(choice) =>
+        },
+        onAgentLimitsChange: (limits) => writeHostSettings(limits),
+        defaultBackend: kept.defaultBackend,
+        onDefaultBackendChange: (defaultBackend) =>
+          writeHostSettings({ defaultBackend }),
+        newSessionView: (settings ?? DEFAULT_SETTINGS).newSessionView,
+        onNewSessionViewChange: (newSessionView) =>
+          writeSettings({ newSessionView }),
+        notifyDefault: kept.notifyDefault,
+        onNotifyDefaultChange: (notifyDefault) =>
+          writeHostSettings({ notifyDefault }),
+        notifyFromComputer: kept.notifyFromComputer,
+        onNotifyFromComputerChange: (notifyFromComputer) =>
+          writeHostSettings({ notifyFromComputer }),
+        restoreWithoutAsking: settings?.restoreWithoutAsking ?? DEFAULT_SETTINGS.restoreWithoutAsking,
+        onRestoreWithoutAskingChange: (restoreWithoutAsking) =>
+          writeSettings({ restoreWithoutAsking }),
+        quitSessions: quitChoice(currentSettings, settingsHost),
+        // Kept on this device for each computer; the picked one's alone changes.
+        onQuitSessionsChange: (choice) =>
           writeSettings({
             quitSessions: {
-              ...(settings ?? DEFAULT_SETTINGS).quitSessions,
-              [LOCAL_HOST_KEY]: choice,
+              ...currentSettings.quitSessions,
+              [settingsHost]: choice,
             },
-          })
-        }
-        onStopHost={askStopHost}
-        hostLogFile={info?.hostLogFile ?? null}
-        // Each host's own quit choice, Keep sessions running until set, and where
-        // main's link to it stands.
-        hosts={remoteHosts.map((host) => ({
+          }),
+        onStopHost: askStopHost,
+        hostLogFile: info?.hostLogFile ?? null,
+        hosts: remoteHosts.map((host) => ({
           host,
-          quit: quitChoice(currentSettings, host.id),
           connection: remoteView[host.id]?.connection ?? null,
-          reach: hostReach.get(host.id) ?? null,
-          sharing: hostSharing(host.id),
-        }))}
-        localReach={hostReach.get(LOCAL_HOST_KEY) ?? null}
-        localSharing={hostSharing(LOCAL_HOST_KEY)}
-        onAddHost={() => setAddingHost(true)}
+        })),
+        reach: hostReach.get(settingsHost) ?? null,
+        sharing: hostSharing(settingsHost),
+        localAway: !localReached,
+        onAddHost: () => setAddingHost(true),
         // Forgets it on this device with its quit choice; nothing on it ends.
-        onRemoveHost={(id) =>
-          writeSettings(withoutRemoteHost(currentSettings, id))
-        }
-        onHostQuitChange={(id, choice) =>
-          writeSettings({
-            quitSessions: { ...currentSettings.quitSessions, [id]: choice },
-          })
-        }
+        onRemoveHost: (id) =>
+          writeSettings(withoutRemoteHost(currentSettings, id)),
         // Main checks, installs and updates floti there, after the yes the
         // window asks for; the window never says what to run.
-        hostInstall={hostInstall}
+        hostInstall,
         // The path the desktop installed floti at there, which every line run there
         // starts with from now on.
-        onHostInstalled={(id, floti, system) =>
+        onHostInstalled: (id, floti, system) =>
           writeSettings({
             hosts: currentSettings.hosts.map((host) =>
               host.id === id ? { ...host, floti, system } : host,
             ),
-          })
-        }
-        hostUpdateRequest={hostUpdateRequest}
-        onReconnectHost={(id) => remoteHostLinks.reconnect(id)}
-        localHost={
-          localVersions === null
+          }),
+        hostUpdateRequest,
+        onHostUpdateStarted: () => setHostUpdateRequest(null),
+        onReconnectHost: (id) => remoteHostLinks.reconnect(id),
+        localHost: localVersions === null
             ? null
-            : { versions: localVersions, onRestart: askRestartHost }
-        }
-        devices={devicesSettings}
-        filesWrap={filesWrap}
-        onFilesWrapChange={setFilesWrap}
-        keys={{
+            : { versions: localVersions, onRestart: askRestartHost },
+        devices: devicesSettings,
+        filesWrap,
+        onFilesWrapChange: setFilesWrap,
+        keys: {
           values: settings ?? DEFAULT_SETTINGS,
           onChange: (setting, next) => writeSettings({ [setting]: next }),
           record: (setting, onHeard) => {
@@ -5998,12 +5980,10 @@ export function App(): JSX.Element {
               .finally(off);
           },
           onGiveUp: () => desktop.send("panelKeys:leave"),
-        }}
-        onTranscriptArchiveMaxBytesChange={(transcriptArchiveMaxBytes) =>
-          writeHostSettings({ transcriptArchiveMaxBytes })
-        }
-      />
-    );
+        },
+        onTranscriptArchiveMaxBytesChange: (transcriptArchiveMaxBytes) =>
+          writeHostSettings({ transcriptArchiveMaxBytes }),
+      };
   };
 
   /** The page in front of a plugin's panel of pages. */
@@ -6123,32 +6103,24 @@ export function App(): JSX.Element {
       case "agent":
       case "agent-draft":
         return renderAgent(ref);
-      case "settings":
+      case "settings": {
+        const data = settingsData();
         return (
           <SettingsFrame
+            data={data}
+            onSearching={setSettingsSearching}
+            opened={settingsOpened}
             current={settingsSection}
-            host={{
-              name: hostName(settingsHost),
-              choice: hostChoiceFor("settings"),
-            }}
-            plugins={(shownPluginState.list ?? []).map((plugin) => ({
-              path: plugin.path,
-              name: plugin.name,
-              state: !plugin.enabled
-                ? "off"
-                : plugin.error !== null
-                  ? "error"
-                  : "on",
-            }))}
             onSelect={setSettingsSection}
             speech={isSpeechAvailable}
-            pi={hasPi(
-              settingsHostLocal ? setup.agents : settingsAgentsOn.agents,
-            )}
+            choice={settingsChoice}
+            // As a panel it has a panel's header.
+            onClose={ref === page ? leavePage : undefined}
           >
-            {renderSettings()}
+            {renderSettings(data)}
           </SettingsFrame>
         );
+      }
       case "plugin": {
         const on = hostOf(ref);
         const plugin = pluginsOn(on).get(ref.plugin);
@@ -6741,7 +6713,7 @@ change(closePage)
             status: shares.get(host),
             onOpen: openLink,
             onCopy: copyCommand,
-            onSettings: () => openSettings("hosts"),
+            onSettings: () => openSettings("sharing", host),
           }),
         };
       default:
@@ -6810,6 +6782,16 @@ change(closePage)
     if (event.repeat) return;
     closing.close(frontId);
     if (apart === undefined) keyboardToPanel();
+  });
+
+  /** Ctrl+F is Settings' own search while Settings is in front; a panel's or a terminal's find has it otherwise. */
+  useWindowKeys((event, view) => {
+    if (front?.kind !== "settings") return;
+    if (!hasPrimaryModifier(event) || event.shiftKey || event.altKey) return;
+    if (event.key.toLowerCase() !== "f" || keysTaken(view)) return;
+    if (!focusSettingsSearch(view.document)) return;
+    event.preventDefault();
+    event.stopPropagation();
   });
 
   /**
@@ -7067,7 +7049,10 @@ change(closePage)
         aria-label={panelName(pageHeader)}
         className="absolute inset-0 flex flex-col overflow-clip card"
       >
-        <PageHeader {...pageHeader} onClose={leavePage} />
+        {/* Settings has its own, with the search in it. */}
+        {page.kind !== "settings" && (
+          <PageHeader {...pageHeader} onClose={leavePage} />
+        )}
         <div className="pane-body relative min-h-0 flex-1 overflow-clip">
           <div className="absolute inset-0">{renderPage(page, false)}</div>
         </div>
@@ -7839,7 +7824,7 @@ change(closePage)
               hostName={LOCAL_HOST_NAME}
               notice={hostNotice}
               onTryAgain={reconnectLocalHost}
-              onUpdateFloti={() => openSettings("hosts")}
+              onUpdateFloti={() => openSettings("computers", LOCAL_HOST_KEY)}
             />
           ) : null}
         </>

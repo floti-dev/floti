@@ -27,6 +27,7 @@ import {
 import { cn } from '../lib/cn'
 import { ROW_SELECTED } from '../lib/rows'
 import { Button } from './Button'
+import { Facts } from './Facts'
 import { Chip, type ChipTone } from './Chip'
 import {
   DialogFooter,
@@ -36,7 +37,7 @@ import {
   dialogLabel,
   primaryButton
 } from './DialogParts'
-import { installButtonLabel, installQuestion } from './HostsSettings'
+import { installButtonLabel, installQuestion } from './settings/HostInstall'
 import { CheckIcon, RefreshIcon, ServerIcon } from './icons'
 import { Overlay } from './Overlay'
 
@@ -59,7 +60,7 @@ import { Overlay } from './Overlay'
  *
  * The user's login is the access: there is no pairing code, approval, role or
  * prompt, and Floti never asks for a password or accepts a host key. Every
- * failure says what went wrong the one way Settings > Hosts says it
+ * failure says what went wrong the one way Settings > Computers & phones says it
  * (`classifyHostFailure`), with the last line written, unedited, and the fix.
  */
 
@@ -405,7 +406,7 @@ export function AddHostDialog({
   }
 
   const name = subject?.name ?? ''
-  let title = 'Add a host'
+  let title = 'Add computer'
   let body: ReactNode
   let footer: ReactNode
   if (screen.step === 'pick' || subject === null) {
@@ -431,7 +432,7 @@ export function AddHostDialog({
       </>
     )
   } else if (screen.step === 'checking') {
-    title = `Checking ${name}`
+    title = `Checking ${name}…`
     body = <CheckingScreen subject={subject} phase={screen.phase} />
     footer = (
       <>
@@ -467,7 +468,7 @@ export function AddHostDialog({
       </>
     )
   } else if (screen.step === 'added') {
-    title = `${screen.host.name} is added`
+    title = `${screen.host.name} connected`
     const { host } = screen
     body = (
       <AddedScreen
@@ -517,7 +518,7 @@ export function AddHostDialog({
 
   return (
     <Overlay
-      aria-label="Add a host"
+      aria-label="Add computer"
       data-add-host-dialog={screen.step}
       className="max-w-[520px]"
       // Closing is Cancel until the host is added; then it is Done.
@@ -550,7 +551,7 @@ function GhostButton({
 // Pick
 // ---------------------------------------------------------------------------
 
-const COMMAND_HINT = `Floti adds ${REMOTE_CONNECT_LINE} to the end. The command must not prompt, or change what passes through it.`
+const COMMAND_HINT = `Floti appends ${REMOTE_CONNECT_LINE}. The command must pass data unchanged without prompting.`
 
 function PickScreen({
   draft,
@@ -582,12 +583,12 @@ function PickScreen({
       }}
     >
       <p className="text-secondary text-fg-muted">
-        {ssh ? 'Pick a computer you reach with ssh.' : 'Enter the command that connects to the computer.'}
+        {ssh ? 'Connect over SSH' : 'Connection command'}
       </p>
       {ssh ? (
         <>
           <div className="flex flex-col gap-1.5">
-            <span className={dialogLabel}>From your SSH config</span>
+            <span className={dialogLabel}>Saved computers</span>
             <SshHostList
               list={list}
               picked={typed || draft.via === 'wsl' ? null : draft.picked}
@@ -605,11 +606,11 @@ function PickScreen({
           ))}
           <div className="flex gap-3">
             <label className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <span className={dialogLabel}>Or type a target</span>
+              <span className={dialogLabel}>SSH target</span>
               <input
                 type="text"
                 data-add-host-target
-                aria-label="ssh target"
+                aria-label="SSH target"
                 placeholder="user@host"
                 spellCheck={false}
                 value={draft.target}
@@ -646,7 +647,7 @@ function PickScreen({
         onClick={() => onEdit({ via: ssh ? 'command' : 'ssh', distro: null })}
         className="w-fit text-meta text-fg-muted underline-offset-2 transition-colors hover:text-fg hover:underline"
       >
-        {ssh ? 'Use a command instead' : 'Use ssh instead'}
+        {ssh ? 'Use command' : 'Use SSH'}
       </button>
       {problem !== null && <DialogProblem>{problem}</DialogProblem>}
       {/* Enter in a field connects. */}
@@ -656,7 +657,7 @@ function PickScreen({
 }
 
 /**
- * "What does the other computer need?": two lines opened in place, read before
+ * "SSH requirements": two lines opened in place, read before
  * anything connects. The same on every surface that opens the dialog.
  */
 function WhatItNeeds({ target }: { target: string }): JSX.Element {
@@ -670,15 +671,15 @@ function WhatItNeeds({ target }: { target: string }): JSX.Element {
         onClick={() => setOpen(!open)}
         className="w-fit text-meta text-accent-text underline-offset-2 hover:underline"
       >
-        What does the other computer need?
+        SSH requirements
       </button>
       {open && (
         <div data-add-host-needs className="flex flex-col gap-1 text-secondary text-fg-muted">
           <p>
-            <span className="font-mono">ssh {target}</span> must work in a terminal without asking anything.
+            <span className="font-mono">ssh {target}</span> must connect without prompting.
           </p>
           <p>
-            A Windows computer needs OpenSSH Server, with an administrator’s key in{' '}
+            On Windows, install OpenSSH Server and add the administrator’s key to{' '}
             <span className="font-mono break-all">C:\ProgramData\ssh\administrators_authorized_keys</span>.
           </p>
         </div>
@@ -706,7 +707,7 @@ function NameField({ draft, onEdit }: { draft: Draft; onEdit: (patch: Partial<Dr
 }
 
 /**
- * One PC's WSL distros: `WSL distros on this PC`, or on a Windows host. Each
+ * One PC's WSL distros: `WSL distributions on this PC`, or on a Windows host. Each
  * row in mono; a distro already added shows an Added chip and is not offered
  * again. A PC with none, or no WSL, says so with the line wsl.exe wrote.
  */
@@ -721,7 +722,7 @@ function WslDistroPicks({
   picked: PickedDistro | null
   onPick: (distro: PickedDistro) => void
 }): JSX.Element {
-  const title = `WSL distros on ${list.pcName}`
+  const title = `WSL distributions on ${list.pcName}`
   const through = list.through ?? undefined
   const added = (distro: string): boolean =>
     hosts.some((host) =>
@@ -739,7 +740,7 @@ function WslDistroPicks({
           data-add-host-wsl-none
           className="text-secondary text-fg-muted"
         >
-          {list.through === null ? 'This PC has no WSL distros to add.' : `${list.pcName} has no WSL distros to add.`}
+          No WSL distributions to add
           {list.said !== null && (
             <span
               data-add-host-wsl-said
@@ -801,7 +802,7 @@ function SshHostList({
   if (list === null) {
     return (
       <p data-add-host-ssh-reading className="text-meta text-fg-subtle">
-        Reading ~/.ssh/config…
+        Reading SSH config…
       </p>
     )
   }
@@ -811,16 +812,14 @@ function SshHostList({
         data-add-host-ssh-empty={list.found ? 'wildcards' : 'none'}
         className="text-secondary text-fg-muted"
       >
-        {list.found
-          ? 'Your SSH config names no computers. Type a target below.'
-          : 'No SSH config found. Type a target below, such as you@build-box.'}
+        No saved computers. Enter an SSH target such as you@build-box.
       </p>
     )
   }
   return (
     <div
       role="radiogroup"
-      aria-label="From your SSH config"
+      aria-label="Saved computers"
       data-add-host-ssh-list
       className="-mx-2 flex max-h-[152px] flex-col gap-px overflow-y-auto"
     >
@@ -867,10 +866,10 @@ function CheckingScreen({
   }
   return (
     <ol data-add-host-steps className="flex flex-col gap-2.5">
-      <Step state={state('check')} step="check" title="Check for the Floti host" />
-      <Step state={state('install')} step="install" title="Install it if needed" />
+      <Step state={state('check')} step="check" title="Check for Floti" />
+      <Step state={state('install')} step="install" title="Install if needed" />
       <Step state={state('connect')} step="connect" title={`Connect to ${name}`} />
-      <Step state="wait" step="quit" title="Choose what quitting does" />
+      <Step state="wait" step="quit" title="Choose what happens when you quit" />
     </ol>
   )
 }
@@ -905,7 +904,7 @@ function HostLine({
   chip
 }: {
   name: string
-  detail: string
+  detail: readonly string[]
   mono: boolean
   chip: { tone: ChipTone; label: string }
 }): JSX.Element {
@@ -915,7 +914,7 @@ function HostLine({
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate font-mono text-code text-fg">{name}</span>
         <span data-add-host-detail className={cn('truncate text-meta text-fg-subtle', mono && 'font-mono')}>
-          {detail}
+          <Facts facts={detail} />
         </span>
       </span>
       <Chip tone={chip.tone}>{chip.label}</Chip>
@@ -924,8 +923,8 @@ function HostLine({
 }
 
 const QUIT_OPTIONS: readonly { value: QuitSessions; title: string }[] = [
-  { value: 'keep', title: 'Keep sessions running' },
-  { value: 'end', title: 'End sessions started from this PC' }
+  { value: 'keep', title: 'Keep running' },
+  { value: 'end', title: 'End sessions' }
 ]
 
 /**
@@ -935,15 +934,9 @@ const QUIT_OPTIONS: readonly { value: QuitSessions; title: string }[] = [
  */
 function InstallScreen({ name, offer }: { name: string; offer: InstallOffer }): JSX.Element {
   const { found, system, action, talks } = offer
-  const lead =
-    action === 'install'
-      ? `The Floti host is not on ${name} yet. Floti installs it in your user folder, without administrator access.`
-      : talks
-        ? `${name} runs host ${found?.version ?? ''}. This app includes ${offer.version}.`
-        : `${name} runs host ${found?.version ?? ''}, which is too old to connect.`
   return (
     <div data-add-host-install={action} className="flex flex-col gap-3.5">
-      <p className="text-secondary text-fg-muted">{lead}</p>
+      <p className="text-secondary text-fg-muted">Installs for your account on {name}.</p>
       <div className="flex items-center gap-2.5 rounded-field bg-field px-3 py-2">
         <ServerIcon width={14} height={14} className="shrink-0 text-fg-subtle" />
         <span className="flex min-w-0 flex-1 flex-col">
@@ -954,10 +947,13 @@ function InstallScreen({ name, offer }: { name: string; offer: InstallOffer }): 
         </span>
         <Chip tone="warn">
           <span data-settings-host-offer-found>
-            {found === null ? 'Host not installed' : `Host ${found.version}`}
+            {found === null ? 'Host missing' : `Installed ${found.version}`}
           </span>
         </Chip>
       </div>
+      {found !== null && (
+        <p className="text-secondary text-fg-muted">{talks ? `Available ${offer.version}` : 'Update required to connect'}</p>
+      )}
     </div>
   )
 }
@@ -975,14 +971,14 @@ function AddedScreen({
     <div data-add-host-added={host.id} className="flex flex-col gap-3.5">
       <HostLine
         name={host.name}
-        detail={[`Host ${version}`, ...(os === null ? [] : [os])].join(' · ')}
+        detail={[`Host ${version}`, ...(os === null ? [] : [os])]}
         mono
         chip={{ tone: 'success', label: 'Connected' }}
       />
       <Agents name={host.name} rows={agents} error={agentsError} />
       <div className="flex flex-col gap-1.5">
-        <span className={dialogLabel}>When you quit Floti, on {host.name}</span>
-        <div role="radiogroup" aria-label={`When you quit Floti, on ${host.name}`} className="-mx-2.5 flex flex-col gap-px">
+        <span className={dialogLabel}>When I quit Floti</span>
+        <div role="radiogroup" aria-label="When I quit Floti" className="-mx-2.5 flex flex-col gap-px">
           {QUIT_OPTIONS.map((option) => (
             <button
               key={option.value}
@@ -1010,7 +1006,7 @@ function AddedScreen({
 
 const SIGN_IN_CHIP: Record<AgentRow['signIn'], { tone: ChipTone; label: string }> = {
   signedIn: { tone: 'success', label: 'Signed in' },
-  notSignedIn: { tone: 'warn', label: 'Not signed in' },
+  notSignedIn: { tone: 'warn', label: 'Signed out' },
   unknown: { tone: 'neutral', label: 'Unknown' }
 }
 
@@ -1022,7 +1018,7 @@ function Agents({ name, rows, error }: { name: string; rows: AgentRow[] | null; 
       {rows === null || rows.length === 0 ? (
         <p data-add-host-agents-unknown className="text-secondary text-fg-muted">
           {rows === null
-            ? `Floti could not check the programs on ${name}${error === null ? '.' : `: ${error}`}`
+            ? `Couldn’t check programs on ${name}.${error === null ? '' : ` ${error}`}`
             : `No programs on ${name}.`}
         </p>
       ) : (
@@ -1039,7 +1035,7 @@ function Agents({ name, rows, error }: { name: string; rows: AgentRow[] | null; 
                     </span>
                   )}
                   <span className="flex-1" />
-                  <Chip tone={row.installed ? 'success' : 'warn'}>{row.installed ? 'Installed' : 'Not installed'}</Chip>
+                  <Chip tone={row.installed ? 'success' : 'warn'}>{row.installed ? 'Installed' : 'Not found'}</Chip>
                   {signIn !== null && <Chip tone={signIn.tone}>{signIn.label}</Chip>}
                 </span>
                 {row.fix !== null && (
@@ -1059,7 +1055,7 @@ function Agents({ name, rows, error }: { name: string; rows: AgentRow[] | null; 
 function FailedScreen({ subject, failure }: { subject: Subject; failure: HostFailure }): JSX.Element {
   return (
     <div role="alert" data-add-host-failed={failure.kind} className="flex flex-col gap-3.5">
-      <HostLine name={subject.name} detail="Not added" mono={false} chip={{ tone: 'danger', label: failure.chip }} />
+      <HostLine name={subject.name} detail={['Not added']} mono={false} chip={{ tone: 'danger', label: failure.chip }} />
       <div className="flex flex-col gap-1.5">
         <span className={dialogLabel}>{failure.saidBy}</span>
         <p
@@ -1070,7 +1066,7 @@ function FailedScreen({ subject, failure }: { subject: Subject; failure: HostFai
         </p>
       </div>
       <div className="flex flex-col gap-1.5">
-        <span className={dialogLabel}>To fix it</span>
+        <span className={dialogLabel}>How to fix it</span>
         <p data-add-host-fix className="text-secondary text-fg-muted select-text">
           {failure.fix}
         </p>

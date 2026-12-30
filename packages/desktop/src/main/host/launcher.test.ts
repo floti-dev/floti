@@ -189,7 +189,7 @@ describe('the local host launcher', { timeout: PATIENCE }, () => {
       expect(flotiBinary({ ...installed, useStandalone: true }, { platform: 'win32', env })).toBe(
         'C:\\Users\\Me Too\\AppData\\Local\\Programs\\Floti\\bin\\floti.exe'
       )
-      // The carried one stays what Settings > Hosts sends and install-self copies.
+      // The carried one stays what Settings > Computers & phones sends and install-self copies.
       expect(carriedFloti({ ...installed, useStandalone: true }, { platform: 'win32', env })).toBe(carried)
       // With no folder of the user's to name, the carried one.
       expect(flotiBinary({ ...installed, useStandalone: true }, { platform: 'win32', env: {} })).toBe(carried)
@@ -1337,7 +1337,7 @@ describe('a local host that welcomes this Floti with an older floti', { timeout:
       expect(asked).toEqual(['restartAsk'])
       expect(world.programs()).toEqual([`bridge ${folder}`, `bridge ${folder}`])
       expect(heard.said).toEqual([JSON.stringify({ step: 'connecting' })])
-      expect(world.log.join('\n')).toContain('so its sessions and terminals would end. You can restart the host from Settings › Hosts.')
+      expect(world.log.join('\n')).toContain('so its sessions and terminals would end. You can restart the host in Computers & phones.')
     }
   })
 

@@ -13,7 +13,7 @@ export interface ShellWalkthroughProps {
 /**
  * Step 5 of the guided first run, the last, in the shell's main area beside
  * the rail and sidebar it names. Continue and Skip both mark the walkthrough
- * done, so it shows again only from Settings > General, and leave the shell
+ * done, so it shows again only from Settings > Keyboard, and leave the shell
  * on its home screen; it starts no session. Any step the shell is handed is
  * drawn as this one.
  */

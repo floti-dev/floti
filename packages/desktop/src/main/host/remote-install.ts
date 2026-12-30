@@ -93,7 +93,7 @@ import { failureForLog, runsAsWritten, systemWsl, transportArgv, type TransportP
  * (`cancel`), or after `UPDATE_PATIENCE_MS`. Either says it stopped
  * waiting, and the update may still run there.
  *
- * A `floti update` offer starts at once: Settings > Hosts runs it as the
+ * A `floti update` offer starts at once: Settings > Computers & phones runs it as the
  * check answers, with no question, and shows it running. Only an install,
  * which stops the host there and ends its sessions, says first what it does
  * and waits for a yes. The offer carries how many sessions a `floti update`

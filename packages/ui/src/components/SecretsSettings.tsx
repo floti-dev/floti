@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import type { SecretInfo, SecretInput, SecretsState } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import { formatAge } from '../lib/time'
-import { buttonClass } from './Button'
+import { Button, buttonClass } from './Button'
 import { Checkbox } from './Checkbox'
 import {
   DialogFooter,
@@ -18,10 +18,10 @@ import {
 import { EmptyState } from './EmptyState'
 import { KeyIcon, PlusIcon } from './icons'
 import { Overlay } from './Overlay'
-import { Action, Group, HostLine, ReachNotice, SettingsPage, UnknownValue, Verdict } from './SettingsKit'
+import { Group, ReachNotice, SettingsPage, UnknownValue, Verdict } from './SettingsKit'
 
 /**
- * Settings > Secrets, and the dialog every secret is typed into.
+ * Settings > Plugins > Secrets, and the dialog every secret is typed into.
  *
  * A secret is a value a plugin can put in a request as `{{key}}` without its
  * pages ever seeing it. Each is bound twice: to the hosts it may be sent to and
@@ -52,7 +52,9 @@ export interface SecretDialogProps {
    */
   requester?: { id: string; name: string } | null | undefined
   plugins: readonly SecretPluginChoice[]
-  /** Whether this computer can encrypt. When it cannot, nothing can be saved. */
+  /** The computer the secret is kept on. */
+  hostName?: string | undefined
+  /** Whether that computer can encrypt. When it cannot, nothing can be saved. */
   available: boolean
   /** Resolves null when it was saved, or main's sentence when it was not. */
   onSave: (input: SecretInput) => Promise<string | null>
@@ -66,6 +68,7 @@ export function SecretDialog({
   presetKey = null,
   requester = null,
   plugins,
+  hostName,
   available,
   onSave,
   onRemove,
@@ -118,7 +121,7 @@ export function SecretDialog({
     const host = hostDraft.trim().replace(/\/+$/, '')
     if (host === '') return
     if (!/^https?:\/\/[^\s/]+$/i.test(host)) {
-      setProblem('Enter an address with a scheme, such as https://api.example.com or https://*.example.com.')
+      setProblem('Include the scheme, as in https://api.example.com or https://*.example.com.')
       return
     }
     setProblem(null)
@@ -152,10 +155,10 @@ export function SecretDialog({
 
   const title =
     existing !== null
-      ? `Change ${existing.key}`
+      ? `Edit ${existing.key}`
       : requester !== null && fixedKey !== null
         ? `${requester.name} needs ${fixedKey}`
-        : 'Add a secret'
+        : 'Add secret'
 
   return (
     <Overlay aria-label={title} data-secret-dialog className="max-w-[520px]" onDismiss={onClose}>
@@ -163,12 +166,11 @@ export function SecretDialog({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-[22px] pt-2 pb-1">
         <p className="text-meta leading-[1.5] text-fg-muted">
-          Stored encrypted where the plugin runs. The plugins you pick can use it in requests to the addresses you
-          allow and in programs they run.
+          Allowed plugins can use this secret in programs and requests to approved addresses.
         </p>
 
         {!available && (
-          <DialogProblem>This host cannot encrypt, so Floti stores no secrets there.</DialogProblem>
+          <DialogProblem>{noEncryption(hostName)}</DialogProblem>
         )}
 
         <label className="mt-4 block">
@@ -181,7 +183,7 @@ export function SecretDialog({
             spellCheck={false}
             aria-label="Key"
             data-secret-key
-            placeholder="e.g. github-token"
+            placeholder="github-token"
             className={cn(dialogInput, 'font-mono text-code', fixedKey !== null && 'text-fg-muted')}
           />
         </label>
@@ -200,15 +202,15 @@ export function SecretDialog({
             spellCheck={false}
             aria-label="Value"
             data-secret-value
-            placeholder={existing === null ? 'Paste the value' : 'Leave empty to keep the stored value'}
+            placeholder={existing === null ? 'Paste value' : 'Leave blank to keep the saved value'}
             className={cn(dialogInput, 'font-mono text-code')}
           />
         </label>
 
         <fieldset className="mt-[14px]">
-          <legend className={cn(dialogLabel, 'mb-1.5')}>Plugins that may use it</legend>
+          <legend className={cn(dialogLabel, 'mb-1.5')}>Allowed plugins</legend>
           {pluginChoices.length === 0 ? (
-            <p className="text-meta text-fg-subtle">No plugin is loaded.</p>
+            <p className="text-meta text-fg-subtle">No plugins loaded</p>
           ) : (
             <div className="flex flex-col gap-1">
               {pluginChoices.map((plugin) => {
@@ -224,7 +226,7 @@ export function SecretDialog({
                     />
                     <span className="min-w-0 truncate">{plugin.name}</span>
                     {plugin.secrets.includes(trimmedKey) && (
-                      <span className="shrink-0 text-meta text-fg-subtle">declares it</span>
+                      <span className="shrink-0 text-meta text-fg-subtle">Requests this secret</span>
                     )}
                   </label>
                 )
@@ -234,9 +236,9 @@ export function SecretDialog({
         </fieldset>
 
         <fieldset className="mt-[14px]">
-          <legend className={cn(dialogLabel, 'mb-1.5')}>Allowed destinations for requests</legend>
+          <legend className={cn(dialogLabel, 'mb-1.5')}>Allowed addresses</legend>
           {hostChoices.length === 0 ? (
-            <p className="text-meta text-fg-subtle">No addresses selected. Allowed plugins can still use this secret in programs they run.</p>
+            <p className="text-meta text-fg-subtle">Without addresses, plugins can still use this secret in programs.</p>
           ) : (
             <div className="flex flex-col gap-1">
               {hostChoices.map((host) => (
@@ -263,7 +265,7 @@ export function SecretDialog({
                 }
               }}
               spellCheck={false}
-              aria-label="Another address"
+              aria-label="Address"
               placeholder="https://api.example.com"
               className={cn(dialogInput, 'font-mono text-code')}
             />
@@ -281,14 +283,14 @@ export function SecretDialog({
           <>
             {confirmRemove ? (
               <span className="flex items-center gap-2">
-                <span className="text-meta text-fg-muted">Plugins that use it stop working.</span>
+                <span className="text-meta text-fg-muted">Plugins that use this secret will stop working.</span>
                 <button type="button" data-secret-remove-confirm onClick={() => void remove()} className={dangerButton}>
-                  Remove
+                  Remove secret
                 </button>
               </span>
             ) : (
               <button type="button" data-secret-remove onClick={() => setConfirmRemove(true)} className={dangerButton}>
-                Remove
+                Remove secret
               </button>
             )}
             <span className="flex-1" />
@@ -311,6 +313,8 @@ export function SecretDialog({
   )
 }
 
+const noEncryption = (computer = 'this PC'): string => `Floti can’t save secrets on ${computer} without encryption.`
+
 function unique(items: readonly string[]): string[] {
   return [...new Set(items)]
 }
@@ -321,29 +325,28 @@ export interface SecretsPageProps {
   plugins: readonly SecretPluginChoice[]
   onSave: (input: SecretInput) => Promise<string | null>
   onRemove: (key: string) => Promise<string | null>
-  /** The host whose secret store this is, named under the title as every Floti host section names it. */
+  /** The computer whose secret store this is. */
   hostName?: string | undefined
   /**
    * That host cannot be reached (S5). Its secrets are Unknown under the
    * notice, never an empty list, and nothing can be added.
    */
   away?: boolean | undefined
-  /** Opens Settings > Hosts, which says more about a host out of reach. */
-  onShowHosts?: (() => void) | undefined
 }
 
-/** Settings > Secrets: every stored secret, where it may go and who may send it. */
+/** Settings > Plugins > Secrets: every stored secret, where it may go and who may send it. */
 export function SecretsPage({
   state,
   plugins,
   onSave,
   onRemove,
   hostName,
-  away = false,
-  onShowHosts
+  away = false
 }: SecretsPageProps): JSX.Element {
   const [editing, setEditing] = useState<SecretInfo | 'new' | null>(null)
   const unknown = away
+  // Nothing can be kept or removed on a computer that is lost.
+  if (away && editing !== null) setEditing(null)
   const available = state?.available ?? true
   const notice = state?.notice ?? null
   const names = new Map(plugins.map((plugin) => [plugin.id, plugin.name]))
@@ -351,26 +354,21 @@ export function SecretsPage({
 
   return (
     <SettingsPage
-      data-settings-section="secrets"
-      title="Secrets"
-      onHost={hostName === undefined ? undefined : <HostLine name={hostName} />}
-      sole
+      section="secrets"
       aside={
-        <Action primary disabled={!available || unknown} onClick={() => setEditing('new')} data-secret-add>
-          <span className="flex items-center gap-1.5">
-            <PlusIcon width={11} height={11} />
-            Add secret
-          </span>
-        </Action>
+        <Button kind="main" icon={<PlusIcon width={14} height={14} />} disabled={!available || unknown} onClick={() => setEditing('new')} data-secret-add>
+          Add secret
+        </Button>
       }
     >
       {unknown && (
-        <ReachNotice name={hostName ?? 'This host'} onShowHosts={onShowHosts} />
+        <ReachNotice name={hostName ?? 'This PC'} />
       )}
       <Group
         name="secrets"
         title="Secrets"
-        hint="Tokens and keys for plugins, stored encrypted."
+        untitled
+        hint="Encrypted tokens and keys for plugins"
       >
         {unknown ? (
           <p className="pb-1">
@@ -380,7 +378,7 @@ export function SecretsPage({
           <div className="pb-3">
             <Verdict
               tone="warn"
-              text="This host cannot encrypt, so Floti stores no secrets there."
+              text={noEncryption(hostName)}
               data-secrets-unavailable
             />
           </div>
@@ -410,17 +408,17 @@ export function SecretsPage({
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-mono text-code text-fg">{secret.key}</span>
                   <span className="block truncate font-mono text-meta text-fg-subtle">
-                    {secret.hosts.length === 0 ? 'Programs only · no addresses selected' : secret.hosts.join(', ')}
+                    {secret.hosts.length === 0 ? 'Programs only' : secret.hosts.join(', ')}
                   </span>
                 </span>
                 <span className="flex shrink-0 flex-col items-end">
                   <span className="max-w-[200px] truncate text-meta text-fg-muted">
                     {secret.plugins.length === 0
-                      ? 'No plugin'
+                      ? 'No plugins'
                       : secret.plugins.map((id) => names.get(id) ?? id).join(', ')}
                   </span>
                   <span className="text-meta text-fg-subtle tabular-nums">
-                    {formatAge(Date.parse(secret.updatedAt))}
+                    Updated {formatAge(Date.parse(secret.updatedAt))}
                   </span>
                 </span>
               </button>
@@ -432,6 +430,7 @@ export function SecretsPage({
         <SecretDialog
           existing={editing === 'new' ? null : editing}
           plugins={plugins}
+          hostName={hostName}
           available={available}
           onSave={onSave}
           onRemove={onRemove}

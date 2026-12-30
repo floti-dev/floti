@@ -1,7 +1,7 @@
 /**
  * The hosts this device reaches on other computers, as this device keeps them.
  *
- * Pure by construction and re-exported through `types.ts`: Settings > Hosts
+ * Pure by construction and re-exported through `types.ts`: Settings > Computers & phones
  * checks what is typed into its add form in the window, and the settings
  * validator checks the stored list again on the main side. Nothing here
  * connects to anything; the links are the desktop's.

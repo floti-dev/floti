@@ -221,7 +221,7 @@ describe('Step 3, The host on this computer', () => {
     expect(within(host).getByText('Host 3.0.0')).toBeTruthy()
     expect(within(host).getByText('Running')).toBeTruthy()
 
-    const quit = screen.getByRole('radiogroup', { name: 'When you quit Floti' })
+    const quit = screen.getByRole('radiogroup', { name: 'When I quit Floti' })
     const end = within(quit).getByRole('radio', { name: /End sessions/ })
     expect(end.getAttribute('aria-checked')).toBe('true')
     expect(end.textContent).toContain('Default')
@@ -231,10 +231,10 @@ describe('Step 3, The host on this computer', () => {
     expect(props.onQuit).toHaveBeenCalledWith('keep')
   })
 
-  it('offers Add a host…, and lists a host added beside this PC', async () => {
+  it('offers Add computer, and lists a host added beside this PC', async () => {
     const props = renderHost({ others: [{ id: 'h1', name: 'build-box', quit: 'keep' }] })
     expect(screen.getByText('Run sessions on a server or another PC.')).toBeTruthy()
-    await userEvent.click(button('Add a host…'))
+    await userEvent.click(button('Add computer'))
     expect(props.onAddHost).toHaveBeenCalledTimes(1)
     const added = document.querySelector('[data-walkthrough-other-host="h1"]') as HTMLElement
     expect(within(added).getByText('build-box')).toBeTruthy()

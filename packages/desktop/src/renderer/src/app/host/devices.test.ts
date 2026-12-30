@@ -42,7 +42,7 @@ function watch(host: FakeConnection): {
   return { heard, stop, subscribed }
 }
 
-describe('Settings > Devices, over each host', () => {
+describe('Settings > Computers & phones, over each host', () => {
   it('S12: lists who is attached to a host, marking this device by its welcome', async () => {
     const host = new FakeConnection()
     Object.assign(host.welcome, { device: ME.fingerprint })

@@ -242,7 +242,7 @@
       "type": "array",
       "maxItems": 50,
       "uniqueItems": true,
-      "description": "The secret keys the plugin uses as {{key}}. The user stores the values in Settings > Secrets.",
+      "description": "The secret keys the plugin uses as {{key}}. The user stores the values in Settings > Plugins > Secrets.",
       "items": {
         "type": "string",
         "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"

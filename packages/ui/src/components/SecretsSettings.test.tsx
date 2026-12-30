@@ -4,7 +4,7 @@ import type { SecretInfo, SecretInput, SecretsState } from '@floti/core/types'
 import { SecretDialog, SecretsPage, type SecretPluginChoice } from './SecretsSettings'
 
 /**
- * The dialog every secret is typed into, and Settings > Secrets.
+ * The dialog every secret is typed into, and Settings > Plugins > Secrets.
  *
  * What matters here is what goes to main: a secret bound to the plugins and
  * hosts the user left ticked, a value only when one was typed, and nothing at
@@ -74,7 +74,7 @@ describe('SecretDialog', () => {
 
   it('keeps the plugin asking ticked and fixed, even on a secret stored for another plugin, and adds its hosts', async () => {
     const { onSave } = dialog({ existing: stored() })
-    expect(screen.getByRole('dialog', { name: 'Change sample-token' })).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: 'Edit sample-token' })).toBeTruthy()
     expect(checkbox('Sample').checked).toBe(true)
     expect(checkbox('Sample').disabled).toBe(true)
     expect(checkbox('Other').checked).toBe(true)
@@ -105,7 +105,7 @@ describe('SecretDialog', () => {
 
   it('says why it cannot save when this computer cannot encrypt, and does not let it', () => {
     const { onSave } = dialog({ available: false })
-    expect(screen.getByRole('alert').textContent).toContain('This host cannot encrypt')
+    expect(screen.getByRole('alert').textContent).toContain('without encryption')
     fireEvent.change(screen.getByLabelText('Value'), { target: { value: 's3cret' } })
     expect(save()).toHaveProperty('disabled', true)
     fireEvent.click(save())
@@ -114,10 +114,10 @@ describe('SecretDialog', () => {
 
   it('takes a typed host only when it is an origin, ticked, without its trailing slash', async () => {
     const { onSave } = dialog()
-    const host = screen.getByRole('textbox', { name: 'Another address' })
+    const host = screen.getByRole('textbox', { name: 'Address' })
     fireEvent.change(host, { target: { value: 'api.example.com/path' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add address' }))
-    expect(screen.getByRole('alert').textContent).toContain('Enter an address with a scheme')
+    expect(screen.getByRole('alert').textContent).toContain('Include the scheme')
     fireEvent.change(host, { target: { value: 'https://*.example.com/' } })
     fireEvent.keyDown(host, { key: 'Enter' })
     expect(screen.queryByRole('alert')).toBeNull()
@@ -139,29 +139,29 @@ describe('SecretDialog', () => {
 
   it('takes a key typed in when nothing named one', () => {
     dialog({ presetKey: null, requester: null })
-    expect(screen.getByRole('dialog', { name: 'Add a secret' })).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: 'Add secret' })).toBeTruthy()
     const key = screen.getByRole('textbox', { name: 'Key' }) as HTMLInputElement
     expect(key.readOnly).toBe(false)
     fireEvent.change(key, { target: { value: 'sample-token' } })
     // A plugin that declares the key is offered first, and says so.
-    const plugins = within(screen.getByRole('group', { name: 'Plugins that may use it' })).getAllByRole('checkbox')
+    const plugins = within(screen.getByRole('group', { name: 'Allowed plugins' })).getAllByRole('checkbox')
     expect(plugins.map((box) => box.getAttribute('aria-label'))).toEqual(['Sample', 'Other'])
-    expect(screen.getByText('declares it')).toBeTruthy()
+    expect(screen.getByText('Requests this secret')).toBeTruthy()
   })
 
   it('removes a stored secret only after a second press', async () => {
     const { onRemove, onClose } = dialog({ existing: stored() })
-    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove secret' }))
     expect(onRemove).not.toHaveBeenCalled()
-    expect(screen.getByText('Plugins that use it stop working.')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    expect(screen.getByText('Plugins that use this secret will stop working.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove secret' }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(onRemove).toHaveBeenCalledWith('sample-token')
   })
 
   it('offers no remove for a secret not stored yet', () => {
     dialog()
-    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Remove secret' })).toBeNull()
   })
 })
 
@@ -182,24 +182,24 @@ describe('SecretsPage', () => {
     expect(row.textContent).toContain('https://a.example.test')
     // A plugin no longer loaded is named by its id.
     expect(row.textContent).toContain('Sample, gone')
-    expect(row.textContent).toContain('3m')
+    expect(row.textContent).toMatch(/Updated 3m/)
     const programOnly = screen.getByRole('button', { name: /^program-only/ })
-    expect(programOnly.textContent).toContain('Programs only · no addresses selected')
-    expect(programOnly.textContent).toContain('No plugin')
+    expect(programOnly.textContent).toContain('Programs only')
+    expect(programOnly.textContent).toContain('No plugins')
     fireEvent.click(row)
-    expect(screen.getByRole('dialog', { name: 'Change sample-token' })).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: 'Edit sample-token' })).toBeTruthy()
   })
 
   it('says when there are none, and adds one', () => {
     page({ available: true, secrets: [] })
     expect(screen.getByText('No secrets')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Add secret' }))
-    expect(screen.getByRole('dialog', { name: 'Add a secret' })).toBeTruthy()
+    expect(screen.getByRole('dialog', { name: 'Add secret' })).toBeTruthy()
   })
 
   it('says this computer cannot encrypt, and offers no add', () => {
     page({ available: false, secrets: [] })
-    expect(screen.getByText('This host cannot encrypt, so Floti stores no secrets there.')).toBeTruthy()
+    expect(screen.getByText('Floti can’t save secrets on this PC without encryption.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Add secret' })).toHaveProperty('disabled', true)
   })
 
@@ -216,8 +216,18 @@ describe('SecretsPage', () => {
     expect(screen.queryAllByRole('button', { name: /sample-token/ })).toHaveLength(0)
   })
 
+  it('closes an open form when its computer is lost, and does not bring it back', () => {
+    const props = { state: { available: true, secrets: [stored()] }, plugins: [SAMPLE], onSave: vi.fn(), onRemove: vi.fn(), hostName: 'buildbox' }
+    const { rerender } = render(<SecretsPage {...props} />)
+    fireEvent.click(screen.getByRole('button', { name: /^sample-token/ }))
+    expect(screen.getByRole('dialog', { name: 'Edit sample-token' })).toBeTruthy()
+    rerender(<SecretsPage {...props} away />)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    rerender(<SecretsPage {...props} />)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
   it('S5: shows the secrets of a host out of reach as Unknown under the notice, never an empty list, with Add off', () => {
-    const onShowHosts = vi.fn()
     render(
       <SecretsPage
         state={null}
@@ -226,21 +236,12 @@ describe('SecretsPage', () => {
         onRemove={vi.fn()}
         hostName="buildbox"
         away
-        onShowHosts={onShowHosts}
       />
     )
     const notice = screen.getByRole('status')
-    expect(notice.textContent).toContain('Can’t reach buildbox')
+    expect(notice.textContent).toContain('Can’t connect to buildbox')
     expect(within(screen.getByRole('region', { name: 'Secrets' })).getByText('Unknown')).toBeTruthy()
     expect(screen.queryByText('No secrets')).toBeNull()
     expect(screen.getByRole('button', { name: 'Add secret' })).toHaveProperty('disabled', true)
-    fireEvent.click(within(notice).getByRole('button', { name: 'Settings › Hosts' }))
-    expect(onShowHosts).toHaveBeenCalledOnce()
-  })
-
-  it('names the host whose secrets these are under the title', () => {
-    render(<SecretsPage state={{ available: true, secrets: [] }} plugins={[]} onSave={vi.fn()} onRemove={vi.fn()} hostName="buildbox" />)
-    expect(document.querySelector('[data-settings-host-line="buildbox"]')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Add secret' })).toHaveProperty('disabled', false)
   })
 })

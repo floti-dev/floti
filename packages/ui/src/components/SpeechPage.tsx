@@ -7,7 +7,8 @@ import { TextInput } from './Field'
 import { IconButton } from './IconButton'
 import { CloseIcon } from './icons'
 import { PanelKeySetting, type PanelKeySettingProps } from './PanelKeySetting'
-import { Divider, Group, Row, Select, SettingsPage } from './SettingsKit'
+import { labelOf, type SettingRow } from './settings/rows'
+import { Group, Row, RowPlace, Select, SettingsPage } from './SettingsKit'
 import { TurnOffDialog, TurnOnDialog } from './speech/PartDialogs'
 import { Switch } from './Switch'
 
@@ -46,18 +47,103 @@ export interface SpeechPageProps {
 
 const isOn = (part: SpeechStands | null): boolean => part !== null && part.standing.kind !== 'off' && part.standing.kind !== 'unavailable'
 
+type SpeechRow = Omit<SettingRow, 'draw' | 'shown'> & { draw?: (props: SpeechPageProps) => JSX.Element | null }
+
+const isReady = ({ speech }: SpeechPageProps): boolean => speech?.standing.kind === 'ready'
+
+const ROWS: readonly SpeechRow[] = [
+  {
+    id: 'speech',
+    keys: ['speech'],
+    page: 'speech',
+    group: 'Speech dictation',
+    label: labelOf('speech'),
+    names: ['voice typing', 'talk'],
+    draw: (page) =>
+      page.speech === null || page.speech.standing.kind === 'unavailable' ? null : (
+        <Part {...page} part="speech" stands={page.speech} along={page.improved?.here} />
+      )
+  },
+  {
+    id: 'speechKey',
+    keys: ['speechKey'],
+    page: 'speech',
+    group: 'Speech dictation',
+    label: labelOf('speechKey'),
+    names: ['dictation key', 'shortcut', 'hotkey'],
+    draw: (page) => (isReady(page) ? <PanelKeySetting setting="speechKey" {...page.speechKey} /> : null)
+  },
+  {
+    id: 'speechMicrophone',
+    keys: ['speechMicrophone'],
+    page: 'speech',
+    group: 'Speech dictation',
+    label: labelOf('speechMicrophone'),
+    names: ['input device'],
+    draw: (page) => (isReady(page) ? <MicrophoneRow {...page} /> : null)
+  },
+  {
+    id: 'speechCleanup',
+    keys: ['speechCleanup'],
+    page: 'speech',
+    group: 'Speech dictation',
+    label: labelOf('speechCleanup'),
+    names: ['voice typing', 'talk'],
+    draw: (page) => (isReady(page) && page.improved !== null ? <Part {...page} part="cleanup" stands={page.improved} /> : null)
+  },
+  { id: 'speechWords', keys: ['speechWords'], page: 'speech', group: 'Custom words', label: labelOf('speechWords'), names: ['vocabulary', 'dictionary'] }
+]
+
+/** The page's settings, as the search finds them: those this PC's Speech dictation has now. */
+export const SPEECH_ROWS: readonly SettingRow[] = ROWS.map(({ draw, ...row }) => ({
+  ...row,
+  isThisPcs: true,
+  shown: ({ speech }) => speech !== undefined && (draw !== undefined || isReady(speech)),
+  ...(draw !== undefined && { draw: ({ speech }) => (speech === undefined ? null : draw(speech)) })
+}))
+
 /** Settings > Speech dictation: talking in place of typing, on this PC. */
-export function SpeechPage({ speech, improved, problem, onTurnOn, onTurnOff, speechKey, microphone, microphones, onMicrophone, words, onWords }: SpeechPageProps): JSX.Element {
+export function SpeechPage(props: SpeechPageProps): JSX.Element {
+  const { speech, improved, words, onWords } = props
   if (speech === null || speech.standing.kind === 'unavailable') {
     return (
-      <SettingsPage data-settings-section="speech" title="Speech dictation" sole={false}>
-        <p className="mt-6 text-secondary text-fg-muted">{speech?.note ?? 'Speech dictation does not run on this PC.'}</p>
+      <SettingsPage section="speech">
+        <p className="text-secondary text-fg-muted">{speech?.note ?? 'Speech dictation does not run on this PC.'}</p>
       </SettingsPage>
     )
   }
-  const isReady = speech.standing.kind === 'ready'
-  const isGone = microphone !== null && !microphones.includes(microphone)
-  const row = (part: SpeechPartOf, stands: SpeechStands, along = 0): JSX.Element => (
+  return (
+    <SettingsPage section="speech">
+      <Group name="speech" title="Speech dictation" untitled>
+        {ROWS.map(({ id, draw }) => {
+          const drawn = draw?.(props) ?? null
+          return drawn && (
+            <RowPlace key={id} id={id}>
+              {drawn}
+            </RowPlace>
+          )
+        })}
+      </Group>
+      {isReady(props) && (
+        <Group name="speech-words" title="Custom words">
+          <RowPlace id="speechWords">
+            <CustomWords words={words} onWords={onWords} hasMeaning={isOn(improved)} />
+          </RowPlace>
+        </Group>
+      )}
+    </SettingsPage>
+  )
+}
+
+function Part({
+  part,
+  stands,
+  along = 0,
+  problem,
+  onTurnOn,
+  onTurnOff
+}: Pick<PartRowProps, 'part' | 'stands'> & { along?: number | undefined } & Pick<SpeechPageProps, 'problem' | 'onTurnOn' | 'onTurnOff'>): JSX.Element {
+  return (
     <PartRow
       part={part}
       stands={stands}
@@ -67,37 +153,21 @@ export function SpeechPage({ speech, improved, problem, onTurnOn, onTurnOff, spe
       onTurnOff={(remove) => onTurnOff(part, remove)}
     />
   )
+}
+
+function MicrophoneRow({ microphone, microphones, onMicrophone }: Pick<SpeechPageProps, 'microphone' | 'microphones' | 'onMicrophone'>): JSX.Element {
   return (
-    <SettingsPage data-settings-section="speech" title="Speech dictation" sole={false}>
-      <Group name="speech" title="Speech dictation" untitled>
-        {row('speech', speech, improved?.here)}
-        {isReady && (
-          <>
-            <Divider />
-            <PanelKeySetting setting="speechKey" {...speechKey} />
-            <Divider />
-            <Row label="Microphone">
-              <Select value={microphone ?? ''} label="Microphone" onChange={(name) => onMicrophone(name === '' ? null : name)}>
-                <option value="">System default</option>
-                {microphones.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-                {isGone && <option value={microphone}>{microphone}, not connected</option>}
-              </Select>
-            </Row>
-            {improved !== null && (
-              <>
-                <Divider />
-                {row('cleanup', improved)}
-              </>
-            )}
-          </>
-        )}
-      </Group>
-      {isReady && <CustomWords words={words} onWords={onWords} hasMeaning={isOn(improved)} />}
-    </SettingsPage>
+    <Row label="Microphone">
+      <Select value={microphone ?? ''} label="Microphone" onChange={(name) => onMicrophone(name === '' ? null : name)}>
+        <option value="">System default</option>
+        {microphones.map((name) => (
+          <option key={name} value={name}>
+            {name}
+          </option>
+        ))}
+        {microphone !== null && !microphones.includes(microphone) && <option value={microphone}>{microphone}, not connected</option>}
+      </Select>
+    </Row>
   )
 }
 
@@ -227,42 +297,40 @@ function CustomWords({ words, onWords, hasMeaning }: CustomWordsProps): JSX.Elem
     />
   )
   return (
-    <Group name="speech-words" title="Custom words">
-      <div className="@container">
-        <div aria-hidden className={cn(columns, 'h-7 text-label text-fg-subtle')}>
-          <span>Word</span>
-          <span>Sounds like</span>
-          {hasMeaning && <span>Meaning</span>}
-        </div>
-        <ul aria-label="Custom words" className="m-0 list-none p-0">
-          {words.map(({ word: name, heard, what }) => (
-            <li key={name} className={cn(columns, 'min-h-8 text-body')}>
-              <span title={name} className="truncate text-fg">
-                {name}
-              </span>
-              <span title={heard.join(', ')} className="truncate text-fg-muted">
-                {heard.join(', ')}
-              </span>
-              {hasMeaning && (
-                <span title={what ?? undefined} className="truncate text-fg-muted">
-                  {what}
-                </span>
-              )}
-              <IconButton size="sm" label={`Remove ${name}`} className="justify-self-end" onClick={() => onWords(words.filter((each) => each.word !== name))}>
-                <CloseIcon width={12} height={12} />
-              </IconButton>
-            </li>
-          ))}
-        </ul>
-        <form className={cn(columns, 'pt-2')} onSubmit={add}>
-          {field('word', 'Word', '-ml-2.5 w-[calc(100%+10px)]')}
-          {field('heard', 'Sounds like')}
-          {hasMeaning && field('what', 'Meaning')}
-          <Button type="submit" disabled={!canAdd} className="justify-self-end">
-            Add
-          </Button>
-        </form>
+    <div className="@container">
+      <div aria-hidden className={cn(columns, 'h-7 text-label text-fg-subtle')}>
+        <span>Word</span>
+        <span>Sounds like</span>
+        {hasMeaning && <span>Meaning</span>}
       </div>
-    </Group>
+      <ul aria-label="Custom words" className="m-0 list-none p-0">
+        {words.map(({ word: name, heard, what }) => (
+          <li key={name} className={cn(columns, 'min-h-8 text-body')}>
+            <span title={name} className="truncate text-fg">
+              {name}
+            </span>
+            <span title={heard.join(', ')} className="truncate text-fg-muted">
+              {heard.join(', ')}
+            </span>
+            {hasMeaning && (
+              <span title={what ?? undefined} className="truncate text-fg-muted">
+                {what}
+              </span>
+            )}
+            <IconButton size="sm" label={`Remove ${name}`} className="justify-self-end" onClick={() => onWords(words.filter((each) => each.word !== name))}>
+              <CloseIcon width={12} height={12} />
+            </IconButton>
+          </li>
+        ))}
+      </ul>
+      <form className={cn(columns, 'pt-2')} onSubmit={add}>
+        {field('word', 'Word', '-ml-2.5 w-[calc(100%+10px)]')}
+        {field('heard', 'Sounds like')}
+        {hasMeaning && field('what', 'Meaning')}
+        <Button type="submit" disabled={!canAdd} className="justify-self-end">
+          Add
+        </Button>
+      </form>
+    </div>
   )
 }

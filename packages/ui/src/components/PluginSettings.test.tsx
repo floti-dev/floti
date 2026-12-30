@@ -45,26 +45,35 @@ const plugin = (overrides: Partial<PluginInfo> = {}): PluginInfo => ({
 })
 
 describe('PluginsPage', () => {
-  it('says No plugins yet, and Add a plugin picks a folder as Add folder does', () => {
+  it('says No plugins yet, and Add plugin picks a folder there as at the top', () => {
     const onAdd = vi.fn()
     render(<PluginsPage plugins={[]} addError={null} onAdd={onAdd} onOpen={vi.fn()} />)
     const empty = document.querySelector<HTMLElement>('[data-empty-state="plugins"]')!
     expect(within(empty).getByText('No plugins yet')).toBeTruthy()
-    expect(within(empty).getByText('Plugins add panels and agent tools.')).toBeTruthy()
-    fireEvent.click(within(empty).getByRole('button', { name: 'Add a plugin' }))
+    fireEvent.click(within(empty).getByRole('button', { name: 'Add plugin' }))
     expect(onAdd).toHaveBeenCalledTimes(1)
-    fireEvent.click(screen.getByRole('button', { name: 'Add folder' }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add plugin' })[0]!)
     expect(onAdd).toHaveBeenCalledTimes(2)
   })
 
-  it('on another computer, Add a plugin opens the path field, and the empty state offers it no second time', () => {
+  it('on another computer, Add plugin opens the path field, and the empty state offers it no second time', () => {
     const onAdd = vi.fn()
     render(<PluginsPage plugins={[]} addError={null} onAdd={onAdd} onOpen={vi.fn()} remoteHost="build-box" />)
     const empty = (): HTMLElement => document.querySelector<HTMLElement>('[data-empty-state="plugins"]')!
-    fireEvent.click(within(empty()).getByRole('button', { name: 'Add a plugin' }))
+    fireEvent.click(within(empty()).getByRole('button', { name: 'Add plugin' }))
     expect(onAdd).not.toHaveBeenCalled()
     expect(document.querySelector('[data-plugin-add-confirm]')).not.toBeNull()
-    expect(within(empty()).queryByRole('button', { name: 'Add a plugin' })).toBeNull()
+    expect(within(empty()).queryByRole('button', { name: 'Add plugin' })).toBeNull()
+  })
+
+  it('puts the path field away when that computer is lost', () => {
+    const props = { plugins: [plugin()], addError: null, onAdd: vi.fn(), onOpen: vi.fn(), remoteHost: 'build-box' }
+    const { rerender } = render(<PluginsPage {...props} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add plugin' }))
+    expect(document.querySelector('[data-plugin-add-path]')).not.toBeNull()
+    rerender(<PluginsPage {...props} away />)
+    expect(document.querySelector('[data-plugin-add-path]')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Add plugin' })).toHaveProperty('disabled', true)
   })
 
   it('says nothing about plugins before main has answered', () => {
@@ -75,7 +84,7 @@ describe('PluginsPage', () => {
   it('says the local host could not be reached and why, rather than that there are no plugins', () => {
     const why = 'Floti could not reach the local host (it is not running); turn it off.'
     render(<PluginsPage plugins={null} unavailable={why} addError={null} onAdd={vi.fn()} onOpen={vi.fn()} />)
-    expect(screen.getByText('Could not reach this PC’s host')).toBeTruthy()
+    expect(screen.getByText('Couldn’t load plugins on this PC.')).toBeTruthy()
     expect(screen.getByText(why)).toBeTruthy()
     expect(document.querySelector('[data-empty-state="plugins"]')).toBeNull()
   })
@@ -128,7 +137,7 @@ describe('PluginPage: what it is', () => {
     expect(status).toContain('C:\\plugins\\sample')
     expect(status).toContain('sample')
     expect(status).toContain('1.0.0')
-    expect(status).toContain('2.0 MB memory · 1.3% CPU · 2 processes')
+    expect(status).toContain('Memory2.0 MBCPU1.3%Processes2')
   })
 
   it('says Unknown when it could not look', () => {
@@ -136,10 +145,18 @@ describe('PluginPage: what it is', () => {
     expect(group('plugin-status').textContent).toContain('Unknown')
   })
 
+  it('is Unknown, with nothing to press, while its computer is away', () => {
+    renderPage({ away: true, hostName: 'build-box' })
+    expect(screen.getByRole('status').textContent).toContain('Can’t connect to build-box.')
+    expect(screen.getByText('Unknown')).toBeTruthy()
+    expect(screen.queryAllByRole('button')).toHaveLength(0)
+    expect(document.body.textContent).not.toContain('C:\\plugins\\sample')
+  })
+
   it('is off: says so, and says nothing of what it uses', () => {
     renderPage({ plugin: plugin({ enabled: false }) })
     expect(document.querySelector('[data-plugin-verdict="off"]')?.textContent).toContain('Off')
-    expect(group('plugin-status').textContent).not.toContain('Uses')
+    expect(group('plugin-status').textContent).not.toContain('Memory')
     expect(screen.getByRole('button', { name: 'Turn on' })).toBeTruthy()
   })
 
@@ -147,7 +164,8 @@ describe('PluginPage: what it is', () => {
     renderPage({
       plugin: plugin({ error: 'apiVersion 2 is not supported', settings: [{ key: 'a', type: 'toggle', label: 'A' }], runsPrograms: true })
     })
-    expect(document.querySelector('[data-plugin-verdict="error"]')?.textContent).toBe('Not loaded: apiVersion 2 is not supported')
+    expect(document.querySelector('[data-plugin-verdict="error"]')?.textContent).toBe('Not loaded')
+    expect(group('plugin-status').textContent).toContain('apiVersion 2 is not supported')
     expect(document.querySelector('[data-settings-group="plugin-settings"]')).toBeNull()
     expect(document.querySelector('[data-settings-group="plugin-network"]')).toBeNull()
     expect(document.querySelector('[data-settings-group="plugin-programs"]')).toBeNull()
@@ -162,15 +180,15 @@ describe('PluginPage: what it is', () => {
     ])
   })
 
-  it('says how its background is, a crash with its reason as a clause', () => {
+  it('says how its background is, a crash with its reason and what restarts it', () => {
     renderPage({
       plugin: plugin({
         background: { url: 'floti-plugin://sample/bg.js', state: 'crashed', error: 'The module ended unexpectedly.' }
       })
     })
-    expect(document.querySelector('[data-plugin-background="crashed"]')?.textContent).toBe(
-      'Its background stopped: the module ended unexpectedly. Reload the plugin to restart it.'
-    )
+    const status = group('plugin-status')
+    expect(status.textContent).toContain('Background stoppedThe module ended unexpectedly.')
+    expect(within(status).getByRole('button', { name: 'Reload plugin' })).toBeTruthy()
   })
 
   it('reloads and turns off from its own buttons', () => {
@@ -201,11 +219,11 @@ describe('PluginPage: what it may reach', () => {
     expect(document.querySelector('[data-settings-group="plugin-sessions"]')).toBeNull()
     cleanup()
     renderPage({ plugin: plugin({ startsSessions: true }) })
-    expect(group('plugin-sessions').textContent).toContain('Can request a new session.')
+    expect(group('plugin-sessions').textContent).toContain('You review the folder and first message before a plugin starts a session.')
     expect(document.querySelector('[data-plugin-sees-sessions]')).toBeNull()
     cleanup()
     renderPage({ plugin: plugin({ seesSessions: true }) })
-    expect(group('plugin-sessions').textContent).toContain('Can see the names, folders and status of sessions')
+    expect(group('plugin-sessions').textContent).toContain('Can see session names, folders and status in Floti.')
     expect(document.querySelector('[data-plugin-starts-sessions]')).toBeNull()
   })
 
@@ -231,7 +249,7 @@ describe('PluginPage: what it may reach', () => {
     expect(programs.querySelector('[data-plugin-exec] li')?.textContent).toBe('echonode programs/echo.mjs')
     const service = programs.querySelector('[data-plugin-service="crashed"]')!
     expect(service.textContent).toContain('service/main.mjs')
-    expect(service.textContent).toContain('on its first request')
+    expect(service.textContent).toContain('On first request')
     expect(service.textContent).toContain('4100')
     expect(service.textContent).toContain('51234')
     expect(service.textContent).toContain('Crashes2')
@@ -259,7 +277,7 @@ describe('PluginPage: its tools for sessions', () => {
     renderPage({ plugin: plugin({ agent }) })
     const tools = group('plugin-tools')
     expect([...tools.querySelectorAll('[data-plugin-tools] li')].map((li) => li.textContent)).toEqual([
-      'list_itemsread-onlyLists the items.',
+      'list_itemsRead-onlyLists the items.',
       'create_itemAdds an item.'
     ])
     expect(within(tools).getByRole('switch', { name: 'Allow sessions to use these tools' }).getAttribute('aria-checked')).toBe('true')
@@ -271,7 +289,7 @@ describe('PluginPage: its tools for sessions', () => {
     expect([...tools.querySelectorAll('[data-plugin-tool-read-only]')].map((mark) => mark.closest('li')?.dataset['pluginTool'])).toEqual([
       'list_items'
     ])
-    expect(tools.textContent).toContain('Read-only tools run without asking. The others ask first.')
+    expect(tools.textContent).toContain('Only read-only tools run without asking.')
 
     document.body.innerHTML = ''
     renderPage({ plugin: plugin({ agent: { ...agent, tools: agent.tools.map((tool) => ({ ...tool, readOnly: false })) } }) })
@@ -376,7 +394,7 @@ describe('PluginPage: its settings', () => {
   it('draws a secret setting with its state, and its button opens the dialog for this plugin', () => {
     renderPage({ plugin: withSettings })
     const row = document.querySelector('[data-plugin-secret="Token"]')!
-    expect(row.textContent).toContain('Not stored yet. Sent as a bearer token.')
+    expect(row.textContent).toMatch(/Missing.*Sent as a bearer token\.|Sent as a bearer token\..*Missing/)
     fireEvent.click(within(row as HTMLElement).getByRole('button', { name: 'Add value' }))
     expect(screen.getByRole('dialog', { name: 'Sample needs sample-token' })).toBeTruthy()
     // A secret drawn as a setting is not drawn again under Secrets.
@@ -393,20 +411,20 @@ describe('PluginPage: its settings', () => {
     expect(document.querySelector('[data-plugin-secrets-notice]')).toBeNull()
   })
 
-  it('lists a declared secret no setting names under Secrets, as stored', () => {
+  it('lists a declared secret no setting names under Secrets, as saved', () => {
     renderPage({ plugin: plugin({ secrets: [{ key: 'api-key', state: 'ready' }] }) })
     const row = group('plugin-secrets').querySelector('[data-plugin-secret="api-key"]')!
-    expect(row.textContent).toContain('Stored')
-    expect(within(row as HTMLElement).getByRole('button', { name: 'Change' })).toBeTruthy()
+    expect(row.textContent).toContain('Saved')
+    expect(within(row as HTMLElement).getByRole('button', { name: 'Edit' })).toBeTruthy()
   })
 })
 
 describe('PluginPage: its log', () => {
   it('says it is reading, then that there is nothing, then the lines with a time each', () => {
     const { rerender } = render(<PluginPage {...pageProps({ log: null })} />)
-    expect(group('plugin-log').textContent).toContain('Reading…')
+    expect(group('plugin-log').textContent).toContain('Loading…')
     rerender(<PluginPage {...pageProps({ log: [] })} />)
-    expect(group('plugin-log').textContent).toContain('Nothing yet.')
+    expect(group('plugin-log').textContent).toContain('No entries')
     const log: PluginLogLine[] = [
       { at: '2026-10-05T16:14:46.000Z', stream: 'floti', text: 'reloaded from Settings' },
       { at: '2026-10-05T16:14:47.000Z', stream: 'out', text: 'listening on 51384' },
@@ -427,7 +445,7 @@ describe('PluginPage: its log', () => {
 describe('PluginPage: removing it', () => {
   it('asks first, offering the secrets only it uses unticked, and passes on the ones ticked', async () => {
     const props = renderPage({ ownSecrets: vi.fn(async () => ['sample-token', 'other-key']) })
-    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove plugin' }))
     const confirm = await screen.findByRole('alertdialog', { name: 'Remove Sample' })
     // The safe answer has the focus.
     expect(document.activeElement).toBe(within(confirm).getByRole('button', { name: 'Cancel' }))
@@ -444,7 +462,7 @@ describe('PluginPage: removing it', () => {
 
   it('removes nothing when cancelled, and asks without secrets when it has none', async () => {
     const props = renderPage()
-    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove plugin' }))
     const confirm = await screen.findByRole('alertdialog', { name: 'Remove Sample' })
     expect(within(confirm).queryAllByRole('checkbox')).toHaveLength(0)
     fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }))

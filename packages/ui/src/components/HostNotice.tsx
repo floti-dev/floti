@@ -66,7 +66,7 @@ function noticeText(notice: HostNoticeState, hostName: string): string {
 export function HostNotice({ hostName, notice, onTryAgain, onUpdateFloti }: HostNoticeProps): JSX.Element {
   const action =
     notice.kind === 'refused' && notice.fix === 'update-floti'
-      ? { label: 'Update Floti…', run: onUpdateFloti, busy: false, title: 'Opens Settings › Hosts' }
+      ? { label: 'Update Floti…', run: onUpdateFloti, busy: false, title: 'Opens Settings › Computers & phones' }
       : notice.kind === 'refused' || notice.kind === 'unreachable'
         ? {
             label: notice.retrying ? 'Trying again…' : 'Try again',

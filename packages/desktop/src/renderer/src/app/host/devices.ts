@@ -2,7 +2,7 @@ import type { HostConnection } from '../../../../shared/host/client'
 import type * as P from '../../../../shared/host/protocol'
 
 /**
- * Settings > Devices: who is attached to each host the window is connected
+ * Settings > Computers & phones: who is attached to each host the window is connected
  * to, and Disconnect, over the window's own connection to each host.
  *
  * - Who is attached comes from a `devices:attached` subscription, which the
@@ -18,7 +18,7 @@ import type * as P from '../../../../shared/host/protocol'
  * full: the login is the access.
  */
 
-/** A host whose attached devices Settings > Devices lists. */
+/** A host whose attached devices Settings > Computers & phones lists. */
 export interface DevicesHostRef {
   id: string
   name: string

@@ -11,7 +11,6 @@ import {
   hostUpdatePlan,
   welcomedHostUpdatePlan,
   flotiUpdateWorkingLine,
-  olderHostSentence,
   parseProtocol,
   installFolderFor,
   parseStandaloneProbe,
@@ -49,12 +48,12 @@ describe('what a host’s computer answers', () => {
   })
 
   it('S8: names the OS and CPU uname or Windows’ cmd gives, in that computer’s own words', () => {
-    expect(parseSystemLine('Linux x86_64\n')).toEqual({ os: 'linux', cpu: 'x64', label: 'Linux · x86_64' })
-    expect(parseSystemLine('Darwin arm64')).toEqual({ os: 'macos', cpu: 'arm64', label: 'macOS · arm64' })
-    expect(parseSystemLine('Linux aarch64')).toEqual({ os: 'linux', cpu: 'arm64', label: 'Linux · aarch64' })
-    expect(parseSystemLine('Windows_NT AMD64\r\n')).toEqual({ os: 'windows', cpu: 'x64', label: 'Windows · AMD64' })
+    expect(parseSystemLine('Linux x86_64\n')).toEqual({ os: 'linux', cpu: 'x64', label: 'Linux x86_64' })
+    expect(parseSystemLine('Darwin arm64')).toEqual({ os: 'macos', cpu: 'arm64', label: 'macOS arm64' })
+    expect(parseSystemLine('Linux aarch64')).toEqual({ os: 'linux', cpu: 'arm64', label: 'Linux aarch64' })
+    expect(parseSystemLine('Windows_NT AMD64\r\n')).toEqual({ os: 'windows', cpu: 'x64', label: 'Windows AMD64' })
     expect(parseSystemLine('MINGW64_NT-10.0-26100 x86_64')?.os).toBe('windows')
-    expect(parseSystemLine('FreeBSD arm64')).toEqual({ os: null, cpu: 'arm64', label: 'FreeBSD · arm64' })
+    expect(parseSystemLine('FreeBSD arm64')).toEqual({ os: null, cpu: 'arm64', label: 'FreeBSD arm64' })
     // A shell that is neither leaves cmd's variables as they are.
     expect(parseSystemLine('%OS% %PROCESSOR_ARCHITECTURE%')).toBeNull()
     expect(parseSystemLine('')).toBeNull()
@@ -100,7 +99,7 @@ describe('which floti goes to a computer', () => {
       'not a sum line'
     ].join('\n')
   )
-  const linux = { os: 'linux' as const, cpu: 'x64', label: 'Linux · x86_64' }
+  const linux = { os: 'linux' as const, cpu: 'x64', label: 'Linux x86_64' }
 
   it('reads sha256sum’s list, in text or binary mode', () => {
     expect([...sums]).toEqual([
@@ -119,24 +118,24 @@ describe('which floti goes to a computer', () => {
     expect(
       chooseSource({ system: linux, desktop: { platform: 'win32', arch: 'x64' }, ownBuild: true, version: '2.6.0', sums })
     ).toEqual({ how: 'download', file: 'floti-2.6.0-linux-x64', sha256: 'a'.repeat(64) })
-    const windowsArm = { os: 'windows' as const, cpu: 'arm64', label: 'Windows · ARM64' }
+    const windowsArm = { os: 'windows' as const, cpu: 'arm64', label: 'Windows ARM64' }
     expect(
       chooseSource({ system: windowsArm, desktop: { platform: 'darwin', arch: 'arm64' }, ownBuild: true, version: '2.6.0', sums })
     ).toEqual({ how: 'download', file: 'floti-2.6.0-windows-arm64.exe', sha256: 'b'.repeat(64) })
   })
 
   it('S12: none for an OS or CPU no floti is built for, or with no published floti and a computer this build does not fit', () => {
-    const freebsd = { os: null, cpu: 'arm64', label: 'FreeBSD · arm64' }
+    const freebsd = { os: null, cpu: 'arm64', label: 'FreeBSD arm64' }
     const none = chooseSource({ system: freebsd, desktop: { platform: 'linux', arch: 'arm64' }, ownBuild: true, version: '2.6.0', sums })
-    expect(none).toEqual({ how: 'none', reason: 'The Floti host isn’t available for FreeBSD · arm64 yet.' })
-    const macX64 = { os: 'macos' as const, cpu: 'x64', label: 'macOS · x86_64' }
+    expect(none).toEqual({ how: 'none', reason: 'Floti can’t run a host on FreeBSD arm64.' })
+    const macX64 = { os: 'macos' as const, cpu: 'x64', label: 'macOS x86_64' }
     expect(chooseSource({ system: macX64, desktop: { platform: 'win32', arch: 'x64' }, ownBuild: true, version: '2.6.0', sums }).how).toBe(
       'none'
     )
     const dev = chooseSource({ system: linux, desktop: { platform: 'win32', arch: 'x64' }, ownBuild: true, version: '2.6.0', sums: null })
     expect(dev).toEqual({
       how: 'none',
-      reason: 'No Floti host 2.6.0 is published for Linux · x86_64.'
+      reason: 'No Floti host 2.6.0 is published for Linux x86_64.'
     })
   })
 
@@ -168,7 +167,7 @@ describe('which floti goes to a computer', () => {
 
   it('S15: names the step that failed, and says a floti that was there still works', () => {
     expect(describeInstallFailure('install', 'build-box', '~/.local/bin')).toEqual({
-      title: 'Installing the Floti host on build-box failed',
+      title: 'Couldn’t install on build-box',
       fix: 'Check that ~/.local/bin on build-box can be written to, then try again.'
     })
     expect(describeInstallFailure('stop', 'build-box', '~/.local/bin').fix).toBe(
@@ -191,8 +190,8 @@ describe('a download that answers 404', () => {
     ].join('\n')
     const words = describeInstallFailure('install', 'build-box', folder, { said, version: '3.0.0' })
     expect(words).toEqual({
-      title: 'The Floti host 3.0.0 has no published build to download',
-      fix: 'Update Floti desktop, then try again.'
+      title: 'Host 3.0.0 has no published build to download',
+      fix: 'Update Floti on this PC, then try again.'
     })
     expect(JSON.stringify(words)).not.toMatch(/github|reaches/i)
   })
@@ -200,20 +199,20 @@ describe('a download that answers 404', () => {
   it('reads PowerShell’s 404 the same way', () => {
     const said = 'Exception calling "DownloadFile": "The remote server returned an error: (404) Not Found."'
     expect(describeInstallFailure('install', 'win-box', folder, { said, version: '3.0.0' }).title).toBe(
-      'The Floti host 3.0.0 has no published build to download'
+      'Host 3.0.0 has no published build to download'
     )
   })
 
   it('reads the last line when nothing more was written, as install.ps1 writes one line on Windows', () => {
     const lastLine = 'Exception calling "DownloadFile": "The remote server returned an error: (404) Not Found."'
     expect(describeInstallFailure('install', 'win-box', folder, { lastLine, version: '3.0.0' })).toEqual({
-      title: 'The Floti host 3.0.0 has no published build to download',
-      fix: 'Update Floti desktop, then try again.'
+      title: 'Host 3.0.0 has no published build to download',
+      fix: 'Update Floti on this PC, then try again.'
     })
     // What was said wins over the last line.
     expect(
       describeInstallFailure('install', 'win-box', folder, { said: 'curl: (6) no', lastLine, version: '3.0.0' }).title
-    ).toBe('Installing the Floti host on win-box failed')
+    ).toBe('Couldn’t install on win-box')
   })
 
   it('reads wget’s 404, GNU’s ERROR 404 and busybox’s 404 Not Found', () => {
@@ -231,7 +230,7 @@ describe('a download that answers 404', () => {
       said: 'curl: (6) Could not resolve host: github.com',
       version: '3.0.0'
     })
-    expect(other.title).toBe('Installing the Floti host on build-box failed')
+    expect(other.title).toBe('Couldn’t install on build-box')
   })
 
   it('applies to the install step only', () => {
@@ -262,27 +261,21 @@ describe('an older floti on another computer, and floti update there', () => {
   it('says how a floti update that ended unsettled ended, never as a failure', () => {
     expect(UPDATE_UP_TO_DATE_EXIT).toBe(4)
     expect(describeUnsettledUpdate('upToDate', 'build-box')).toEqual({
-      title: 'The Floti host on build-box is up to date on its channel',
+      title: 'Host on build-box is up to date',
       fix: 'To use this app’s version instead, install it on build-box.'
     })
     expect(describeUnsettledUpdate('stoppedWaiting', 'build-box').title).toBe(
-      'Floti stopped waiting for the update on build-box'
+      'Stopped waiting for the update on build-box'
     )
     expect(describeUnsettledUpdate('stoppedWaiting', 'build-box').fix).toContain('The update may still be running.')
     expect(describeUnsettledUpdate('unconfirmed', 'build-box').title).toBe(
-      'Floti couldn’t confirm the update on build-box'
-    )
-  })
-
-  it('names both versions for a connected host whose floti is older', () => {
-    expect(olderHostSentence('build-box', '2.5.0', '2.6.0')).toBe(
-      'build-box runs host 2.5.0. This app includes 2.6.0.'
+      'Couldn’t confirm the update on build-box'
     )
   })
 
   it('starts a floti update with the floti it replaces, the one it installs and the sessions it ends', () => {
     const offer: InstallOffer = {
-      system: { os: 'linux', cpu: 'x64', label: 'Linux · x86_64' },
+      system: { os: 'linux', cpu: 'x64', label: 'Linux x86_64' },
       found: { version: '2.5.0', protocol: '3.1' },
       action: 'update',
       how: 'flotiUpdate',
@@ -486,7 +479,7 @@ describe('whether Floti restarts this PC’s host onto the floti it would start'
   describe('a host that welcomed this Floti', () => {
     const restartable = { kind: 'restart', to: '3.2.0-preview.4' } as const
     const older = { remote: false, hostVersion: '3.2.0-preview.3', desktopVersion: '3.2.0-preview.4', keeperLink: 1 }
-    const offered = 'You can restart the host from Settings › Hosts.'
+    const offered = 'You can restart the host in Computers & phones.'
 
     it('asks for the floti a restart starts, then the host’s keeper, then restarts an older host whose keeper that floti takes back', () => {
       expect(welcomedHostUpdatePlan(older)).toEqual({ kind: 'askTarget' })

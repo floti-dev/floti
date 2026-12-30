@@ -183,10 +183,10 @@ describe('ProfileEditor', () => {
     })
   })
 
-  describe('Let sessions start other agents', () => {
+  describe('Let sessions start agents', () => {
     it('is on for a new profile, and a profile saved with it on has no choice stored', () => {
       const props = renderEditor({ initial: { ...BLANK, name: 'Hub', root: HUB } })
-      expect(checked('Let sessions start other agents')).toBe(true)
+      expect(checked('Let sessions start agents')).toBe(true)
       fireEvent.click(screen.getByRole('button', { name: 'Save and start' }))
       expect(props.onSave).toHaveBeenCalledTimes(1)
       expect(vi.mocked(props.onSave).mock.calls[0]?.[0]).not.toHaveProperty('sessionAgents')
@@ -194,27 +194,27 @@ describe('ProfileEditor', () => {
 
     it('S3: saves the choice to turn it off, and no other field changes with it', () => {
       const props = renderEditor({ initial: { ...BLANK, name: 'Hub', root: HUB } })
-      tick('Let sessions start other agents')
-      expect(checked('Let sessions start other agents')).toBe(false)
+      tick('Let sessions start agents')
+      expect(checked('Let sessions start agents')).toBe(false)
       fireEvent.click(screen.getByRole('button', { name: 'Save and start' }))
       expect(props.onSave).toHaveBeenCalledWith({ ...BLANK, name: 'Hub', root: HUB, sessionAgents: false })
     })
 
     it('shows a profile that turned it off as off, keeps the choice when saved again, and drops it when turned on', () => {
       const props = renderEditor({ initial: { ...BLANK, name: 'No agents', root: HUB, sessionAgents: false } })
-      expect(checked('Let sessions start other agents')).toBe(false)
+      expect(checked('Let sessions start agents')).toBe(false)
       fireEvent.click(screen.getByRole('button', { name: 'Save and start' }))
       expect(props.onSave).toHaveBeenLastCalledWith(expect.objectContaining({ sessionAgents: false }))
 
-      tick('Let sessions start other agents')
-      expect(checked('Let sessions start other agents')).toBe(true)
+      tick('Let sessions start agents')
+      expect(checked('Let sessions start agents')).toBe(true)
       fireEvent.click(screen.getByRole('button', { name: 'Save and start' }))
       expect(vi.mocked(props.onSave).mock.calls.at(-1)?.[0]).not.toHaveProperty('sessionAgents')
     })
 
     it('says what it covers, and that Settings can turn the tools off for every session', () => {
       renderEditor()
-    expect(screen.getByText('Only while it is on in Settings › Tools.')).toBeTruthy()
+    expect(screen.getByText('Only while it is on in Settings › Agents › Session permissions.')).toBeTruthy()
     })
   })
 
@@ -246,10 +246,10 @@ describe('ProfileEditor', () => {
       expect(vi.mocked(props.onSave).mock.calls.at(-1)?.[0]).not.toHaveProperty('remoteControl')
     })
 
-    it('does not change Let sessions start other agents', () => {
+    it('does not change Let sessions start agents', () => {
       renderEditor()
       tick('Remote Control')
-      expect(checked('Let sessions start other agents')).toBe(true)
+      expect(checked('Let sessions start agents')).toBe(true)
     })
   })
 

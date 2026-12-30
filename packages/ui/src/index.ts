@@ -135,45 +135,37 @@ export {
   type WorkspaceChoice,
   type WorkspaceStepProps
 } from './components/Walkthrough'
-export {
-  SettingsPane,
-  updateOutcome,
-  type AgentLimitSettings,
-  type SettingsHostView,
-  type SettingsPaneProps,
-  type TerminalSettings,
-  type UpdateOutcome,
-  type UpdateOutcomeState,
-  type UpdateView
-} from './components/SettingsPane'
+export { SettingsPane } from './components/SettingsPane'
+export { updateOutcome, type UpdateOutcome, type UpdateOutcomeState } from './components/settings/UpdatesPage'
+export type {
+  AgentLimitSettings,
+  SettingsHostView,
+  SettingsPaneProps,
+  TerminalSettings,
+  UpdateView
+} from './components/settings/data'
 export {
   SETTINGS_SECTIONS,
   SettingsSections,
   pluginSection,
-  settingsGroupOf,
+  settingsPageOf,
+  settingsSection,
+  settingsSectionNamed,
   type SettingsGroup,
-  type SettingsHostPick,
-  type SettingsPluginLink,
   type SettingsSection,
   type SettingsSectionId,
   type SettingsSectionsProps
 } from './components/SettingsSections'
 export { AddHostDialog, type AddHostActions, type AddHostDialogProps } from './components/AddHostDialog'
-export {
-  HostsSettings,
-  type HostInstallActions,
-  type HostsSettingsProps,
-  type SettingsHost
-} from './components/HostsSettings'
-export type { HostReach } from './components/HostReach'
-export type { HostSharing } from './components/HostSharing'
-export {
-  DevicesSettings,
-  type DevicesSettingsProps,
-  type SettingsAttachedDevice,
-  type SettingsDevicesHost,
-  type SettingsPhone
-} from './components/DevicesSettings'
+export type { HostInstallActions, SettingsHost } from './components/settings/HostInstall'
+export type { HostReach } from './components/settings/reach'
+export type { HostSharing } from './components/settings/SharingPage'
+export type {
+  DevicesSettingsProps,
+  SettingsAttachedDevice,
+  SettingsDevicesHost,
+  SettingsPhone
+} from './components/settings/devices'
 export { AddPhoneDialog, type AddPhoneDialogProps } from './components/AddPhoneDialog'
 export { VersionBanner, type VersionBannerProps } from './components/VersionBanner'
 export { agentBanner, type AgentBannerKind } from './lib/agentBanner'
@@ -247,7 +239,7 @@ export { StatusBar, type StatusBarProps, type StatusHostItem, type StatusPluginI
 export { SESSION_STATE_LABEL, type SessionState } from './lib/sessionstate'
 export { placePopup, POPUP_MARGIN, type PopupAnchor } from './lib/popup'
 export { TitleBar, type TitleBarProps } from './components/TitleBar'
-export { SettingsFrame, type SettingsFrameProps } from './components/SettingsFrame'
+export { focusSettingsSearch, SettingsFrame, type SettingsFrameProps } from './components/SettingsFrame'
 export {
   RestorePane,
   RestoreUnreadPane,

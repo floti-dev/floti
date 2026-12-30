@@ -3,7 +3,7 @@ import type * as P from '../../../../shared/host/protocol'
 import type { DeviceActionResult, DevicesHostRef } from './devices'
 
 /**
- * Settings > Devices: the phones a host lets in by its own door, and the code
+ * Settings > Computers & phones: the phones a host lets in by its own door, and the code
  * that adds one, over the window's own connection to that host.
  *
  * - The phones come from a `phones:state` subscription, whole on every

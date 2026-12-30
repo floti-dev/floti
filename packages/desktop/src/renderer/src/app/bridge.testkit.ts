@@ -266,7 +266,7 @@ export const remoteHosts: RemoteHostsStore = {
   watch: () => undefined
 }
 
-/** No devices anywhere, unless a test says otherwise (Settings > Devices). */
+/** No devices anywhere, unless a test says otherwise (Settings > Computers & phones). */
 export const devices: Devices = {
   watchAttached: (_host, listener) => {
     listener({ ok: true, devices: [], thisDevice: null })
@@ -275,7 +275,7 @@ export const devices: Devices = {
   disconnect: () => Promise.resolve({ ok: true })
 }
 
-/** Hosts that know no phones added by a code, unless a test says otherwise (Settings > Devices). */
+/** Hosts that know no phones added by a code, unless a test says otherwise (Settings > Computers & phones). */
 export const phones: Phones = {
   watch: () => () => undefined,
   add: () => ({ retry: () => undefined, close: () => undefined }),

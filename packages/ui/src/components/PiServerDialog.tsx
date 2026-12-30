@@ -113,7 +113,7 @@ export function PiServerDialog({ server, presets, onProbe, onSave, onClose }: Pi
     }
     // An address that is shown without its password is left as it is.
     if (server === null) setBaseUrl(answer.baseUrl)
-    if (answer.models.length === 0) setProblem('The server has no models.')
+    if (answer.models.length === 0) setProblem('No models on this server.')
     setRows((current) => withFound(current, answer.models, server === null))
   }
 
@@ -160,7 +160,7 @@ export function PiServerDialog({ server, presets, onProbe, onSave, onClose }: Pi
     else setProblem(refused)
   }
 
-  const title = server === null ? 'Add a server' : `Change ${server.name}`
+  const title = server === null ? 'Add server' : `Edit ${server.name}`
   const apis = PI_APIS.some((each) => each.id === api) || api === '' ? PI_APIS : [...PI_APIS, { id: api, name: api }]
 
   return (
@@ -169,7 +169,7 @@ export function PiServerDialog({ server, presets, onProbe, onSave, onClose }: Pi
       <div className="min-h-0 flex-1 overflow-y-auto px-[22px] pt-4 pb-1">
         <div className="grid gap-x-4 gap-y-[14px] min-[560px]:grid-cols-2">
           {server === null && (
-            <Field label="Server">
+            <Field label="Server type">
               {(control) => (
                 <Picker {...control} value={preset?.id ?? ''} onChange={choosePreset} data-pi-preset>
                   {presets.map((each) => (
@@ -216,15 +216,15 @@ export function PiServerDialog({ server, presets, onProbe, onSave, onClose }: Pi
               <Picker {...control} value={keyKind} onChange={(kind) => setKeyKind(kind as KeyKind)} data-pi-server-key>
                 <option value="none">None</option>
                 {(had.kind === 'set' || had.kind === 'command') && (
-                  <option value="keep">{had.kind === 'set' ? 'Set in models.json' : 'The command it has'}</option>
+                  <option value="keep">{had.kind === 'set' ? 'Keep saved key' : 'Keep current command'}</option>
                 )}
                 <option value="variable">Environment variable</option>
-                <option value="command">{had.kind === 'command' ? 'Another command' : 'Command'}</option>
+                <option value="command">{had.kind === 'command' ? 'Change command' : 'Command'}</option>
               </Picker>
             )}
           </Field>
           {keyKind === 'variable' && (
-            <Field label="Variable">
+            <Field label="Variable name">
               {(control) => (
                 <TextInput
                   {...control}
@@ -239,7 +239,7 @@ export function PiServerDialog({ server, presets, onProbe, onSave, onClose }: Pi
             </Field>
           )}
           {keyKind === 'command' && (
-            <Field label="Command that prints it">
+            <Field label="Command that prints the key">
               {(control) => (
                 <TextInput
                   {...control}
@@ -260,7 +260,7 @@ export function PiServerDialog({ server, presets, onProbe, onSave, onClose }: Pi
           <div className="flex items-center gap-2 pb-1.5">
             <span className="flex-1 text-label text-fg-muted">Models</span>
             <Button data-pi-find-models disabled={busy !== null || baseUrl.trim() === '' || !hasKey} onClick={() => void find()}>
-              {busy === 'asking' ? 'Asking the server…' : 'Find models'}
+              {busy === 'asking' ? 'Looking for models…' : 'Find models'}
             </Button>
           </div>
           {rows.length > 0 && (
@@ -295,8 +295,8 @@ export function PiServerDialog({ server, presets, onProbe, onSave, onClose }: Pi
           <TextInput
             mono
             spellCheck={false}
-            aria-label="Add a model by its id"
-            placeholder="Add a model by its id"
+            aria-label="Add model by ID"
+            placeholder="Add model by ID"
             data-pi-add-model
             className="mt-1.5 placeholder:font-sans"
             value={typed}
@@ -312,7 +312,7 @@ export function PiServerDialog({ server, presets, onProbe, onSave, onClose }: Pi
 
         {api !== 'anthropic-messages' && (
           <fieldset className="mt-4">
-            <legend className="mb-1 text-label text-fg-muted">Supports</legend>
+            <legend className="mb-1 text-label text-fg-muted">Supported features</legend>
             <label className="flex items-center gap-2 py-1 text-secondary text-fg">
               <Checkbox checked={developerRole} onChange={() => setDeveloperRole((on) => !on)} label="Developer role" mark="data-pi-developer-role" />
               Developer role

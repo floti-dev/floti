@@ -249,7 +249,7 @@ export function AgentForm(props: AgentFormProps): JSX.Element {
       <Flag
         field="can_start"
         label="Can start agents of its own"
-        hint="Only while “Let sessions start other agents” is on in Settings."
+        hint="Only while “Let sessions start agents” is on in Settings."
         checked={fields.canStart}
         readOnly={readOnly}
         problems={problemOf('can_start')}

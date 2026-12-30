@@ -128,7 +128,7 @@ pub struct ToolFamiliesStatus {
 }
 
 /// What sessions may start, as Settings sets it: whether they may at all
-/// (Floti host › Tools) and the limits (Floti host › Agents).
+/// (Settings › Agents › Session permissions) and the limits (Settings › Agents).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentLimits {

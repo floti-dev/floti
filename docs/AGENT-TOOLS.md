@@ -30,16 +30,15 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   `crates/host/src/server/browser_tools.json`, `desktop_tools.json`,
   `session_tools.json`, `artifact_tools.json` and `floti_agents.json`. Main reads the browser table
   too, for the tools it answers.
-- `browserMcp`, `desktopMcp` ("Let sessions open views and change settings"),
-  `artifacts` ("Let sessions make artifacts"), `sessionMcp`, `sessionAgents` ("Let sessions start other agents"), the four agent
+- `browserMcp`, `desktopMcp` ("Open views and change settings"),
+  `artifacts` ("Create and edit artifacts"), `sessionMcp`, `sessionAgents` ("Let sessions start agents"), the four agent
   limits (`agentChildrenPerParent`, `agentSessionsPerHost`, `agentDepth`,
   `agentStartsPerParent`) and the command-children limit
   (`agentCommandsPerParent`, counted apart from the agent limits) are each
   host's own settings, kept in its `floti.db` and changed from any window
-  attached to it (Settings > Floti host > Tools and Agents); the families and
+  attached to it (Settings > Agents > Session permissions and Agents); the families and
   limits follow a change on that host at once, with no client attached.
-  `browserMcpLocalOnly` ("Limit agents to localhost", Settings > Floti desktop >
-  Browser) is the desktop's, because it limits the desktop's browser pane:
+  `browserMcpLocalOnly` ("Limit sessions to localhost", Settings > Browser & files) is the desktop's, because it limits the desktop's browser pane:
   main applies it to every agent navigation, from whichever host's session.
 - Agent tools are registered per launch for every backend that takes them,
   never through an
@@ -159,7 +158,7 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   folder in Files, the section of Settings and the notice wait until the user
   goes to it (`app/useAgentViews.ts`). The answer says that it waits.
 - A launch is given the family only while a window that takes its calls is
-  attached, and only while `desktopMcp` is on (Settings > Floti host > Tools, kept
+  attached, and only while `desktopMcp` is on (Settings > Agents > Session permissions, kept
   per host, on by default). A call with none attached, or waiting on a window that leaves,
   fails at once saying no window is attached. Nothing waits on a timer.
 - `desktop_settings` lists every setting the Settings page shows and

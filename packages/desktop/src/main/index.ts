@@ -1033,7 +1033,7 @@ function startApp(options: AppOptions = {}): void {
 
   /**
    * The setup window opened beside the shell at `step`: 1 from Settings >
-   * General's Show the walkthrough, 4 from Back on step 5, which keeps the
+   * Keyboard's Show walkthrough, 4 from Back on step 5, which keeps the
    * workspace it chose.
    */
   function walkthroughOpen(step: WalkthroughStep): void {

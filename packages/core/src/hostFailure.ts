@@ -1,7 +1,7 @@
 /**
  * What went wrong reaching a host on another computer, said the one way every
  * surface says it: the add-a-host dialog's failure screen and a host's row in
- * Settings > Hosts. A title naming what went wrong, a short chip, the last
+ * Settings > Computers & phones. A title naming what went wrong, a short chip, the last
  * line ssh, the command, floti or the install script wrote, unedited, and the
  * fix.
  *
@@ -191,26 +191,26 @@ export function classifyHostFailure(input: HostFailureInput): HostFailure {
       return failure(
         'newer',
         cause.by === 'version'
-          ? `The Floti host on ${name} is version ${cause.host}, newer than this Floti desktop (${cause.ours})`
-          : `The Floti host on ${name} is newer than this Floti desktop`,
-        'Host is newer',
-        'Update Floti desktop, then try again.',
+          ? `Host ${cause.host} needs a newer desktop app`
+          : `The host on ${name} needs a newer desktop app`,
+        'Desktop app needs an update',
+        'Update Floti on this PC.',
         'floti said'
       )
     case 'tooOld':
       return failure(
         'tooOld',
-        `The Floti host on ${name} is too old for this Floti desktop`,
-        'Host too old',
-        `Update the Floti host on ${name}, then try again.`,
+        `Host needs an update on ${name}`,
+        'Host needs an update',
+        `Update host on ${name}, then try again.`,
         'floti said'
       )
     case 'noBuild':
       return failure(
         'noBuild',
-        `The Floti host isn’t available for ${cause.system.replace(' · ', ' on ')} yet`,
+        `Floti can’t run a host on ${cause.system}`,
         'No build',
-        'Floti can’t run a host on that computer yet.',
+        'Choose another computer.',
         'Floti said'
       )
     case 'install': {
@@ -219,7 +219,7 @@ export function classifyHostFailure(input: HostFailureInput): HostFailure {
         const said404 = saysDownloadNotFound(cause.said ?? lastLine) && cause.version !== undefined
         const words = said404
           ? describeInstallFailure('install', name, cause.folder, { said: cause.said ?? lastLine, version: cause.version })
-          : { title: `Installing the Floti host on ${name} failed`, fix: 'Run the install command there to see its full output.' }
+          : { title: `Couldn’t install on ${name}`, fix: 'Run the install command there to see its full output.' }
         return failure('installFailed', words.title, 'Install failed', words.fix, 'The install script said')
       }
       const words = describeInstallFailure(cause.step, name, cause.folder)
@@ -294,15 +294,15 @@ export function classifyHostFailure(input: HostFailureInput): HostFailure {
   if (saysNotFound(null, lastLine)) {
     return failure(
       'missing',
-      `The Floti host isn’t installed on ${name}`,
-      'Host not installed',
+      `Host missing on ${name}`,
+      'Host missing',
       'Try again to install it.'
     )
   }
   return failure(
     'other',
-    input.step === 'check' ? `Floti could not check ${name}` : `Floti could not connect to ${name}`,
-    'Cannot connect',
+    input.step === 'check' ? `Couldn’t check ${name}` : `Can’t connect to ${name}`,
+    'Can’t connect',
     transportFix(transport)
   )
 }

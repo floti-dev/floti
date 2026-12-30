@@ -63,7 +63,7 @@ pub fn problem(spec: &PluginSettingSpec, value: &PluginSettingValue) -> Option<S
         }
         (PluginSettingSpec::Select { .. }, _) => Some(format!("{label} is one of its options")),
         (PluginSettingSpec::Secret { .. }, _) => Some(format!(
-            "{label} is a secret, stored in Settings \u{203a} Secrets"
+            "{label} is a secret, stored in Settings \u{203a} Plugins \u{203a} Secrets"
         )),
     }
 }

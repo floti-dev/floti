@@ -176,13 +176,13 @@ describe('the settings table', () => {
   })
 
   it('gives the page a hint per value where the page has one, and none where it shows none', () => {
-    expect(settingHint('browserMcp', false)).toMatch(/^Off\./)
+    expect(settingHint('browserMcp', false)).toBe('Sessions can use their own pages and any you share with them.')
     expect(settingHint('browserSearch', 'duckduckgo')).toBeUndefined()
     expect(settingHint('terminalCursorStyle')).toBeUndefined()
-    expect(settingHint('sessionAgents')).toBe(settingEntry('sessionAgents').description)
+    expect(settingHint('defaultBackend')).toBeUndefined()
     expect(() => settingEntry('paneLayout')).toThrow()
     expect(findSettingEntry('paneLayout')).toBeNull()
-    expect(findSettingEntry('agentDepth')?.label).toBe('Levels of agents')
+    expect(findSettingEntry('agentDepth')?.label).toBe('Agent levels')
   })
 
   it('says a value as the page would', () => {

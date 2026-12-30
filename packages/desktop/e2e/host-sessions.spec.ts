@@ -125,15 +125,19 @@ test('Settings’ Stop host says how many sessions end; Cancel changes nothing, 
   const [host] = flotiHostsAmong(flotiChildren(await mainPid(desktop)))
 
   await destination(window, 'Settings').click()
-  await window.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Sessions', exact: true }).click()
+  await window.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Computers & phones', exact: true }).click()
+  const stop = async (): Promise<void> => {
+    await window.getByRole('button', { name: 'More for This PC' }).click()
+    await window.getByRole('menuitem', { name: 'Stop host' }).click()
+  }
   const ask = window.getByRole('alertdialog', { name: 'Stopping this PC’s host ends 2 sessions.' })
 
-  await window.locator('[data-settings-stop-host]').click()
+  await stop()
   await ask.getByRole('button', { name: 'Cancel' }).click()
   await expect(ask).toHaveCount(0)
   expect([host!, ...pids].every(processAlive)).toBe(true)
 
-  await window.locator('[data-settings-stop-host]').click()
+  await stop()
   await ask.getByRole('button', { name: 'Stop host' }).click()
   await expect.poll(() => [host!, ...pids].filter(processAlive)).toEqual([])
 })

@@ -279,7 +279,7 @@ export function ServerIcon(props: IconProps): JSX.Element {
   )
 }
 
-/** A phone: Settings > Devices' Add a phone. */
+/** A phone: Settings > Computers & phones' Add phone. */
 export function PhoneIcon(props: IconProps): JSX.Element {
   return (
     <Icon {...props}>

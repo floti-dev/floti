@@ -107,7 +107,7 @@ describe('SessionsSidebar', () => {
     const props = show()
     const open = () => userEvent.pointer({ keys: '[MouseRight]', target: screen.getByRole('button', { name: /^payroll/ }) })
     await open()
-    expect(screen.queryByRole('menuitem', { name: 'Add a host…' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: 'Add computer' })).toBeNull()
     await userEvent.click(screen.getByRole('menuitem', { name: 'End session' }))
     expect(props.menus.onSelect).toHaveBeenCalledWith('local', 'session:1', 'end-session', undefined)
     await open()
@@ -157,10 +157,10 @@ describe('SessionsSidebar', () => {
     expect(onRelist).toHaveBeenCalled()
   })
 
-  it('has no line for a computer that is live and current, and ends with Add a host', async () => {
+  it('has no line for a computer that is live and current, and ends with Add computer', async () => {
     const props = show({ hosts: [box()] })
     expect(screen.queryByText('build-box')).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: 'Add a host' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add computer' }))
     expect(props.onAddHost).toHaveBeenCalled()
   })
 
@@ -184,10 +184,10 @@ describe('SessionsSidebar', () => {
     expect(screen.getByText('Host is newer').tagName).toBe('SPAN')
   })
 
-  it('offers Add a host in its right-click menu while this PC is the only one', async () => {
+  it('offers Add computer in its right-click menu while this PC is the only one', async () => {
     const props = show()
     await userEvent.pointer({ keys: '[MouseRight]', target: screen.getByRole('navigation') })
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Add a host…' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Add computer' }))
     expect(props.onAddHost).toHaveBeenCalled()
   })
 })
