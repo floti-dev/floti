@@ -142,10 +142,10 @@ its own:
 | `floti-<version>-linux-x64` | Linux on x64, statically linked: it needs no C library of the computer's own. |
 | `floti-<version>-linux-arm64` | Linux on arm64, statically linked. |
 | `floti-<version>-SHA256SUMS` | The SHA-256 of each of the five, in `sha256sum` format; `sha256sum --check` reads it. |
-| `floti-<version>-THIRD-PARTY-NOTICES.txt` | The license texts of the Rust crates the five link (see [Third-party notices](#third-party-notices)). |
+| `floti-<version>-THIRD-PARTY-NOTICES.txt` | The license texts of the Rust crates the five link, and of the glibc in the two for Linux (see [Third-party notices](#third-party-notices)). |
 
 `.github/workflows/floti.yml` builds them, each on its own native runner
-(`windows-latest`, `windows-11-arm`, `macos-latest`, `ubuntu-latest`,
+(`windows-latest`, `windows-11-arm`, `macos-latest`, `ubuntu-24.04`,
 `ubuntu-24.04-arm`): from `release.yml` on every push to `main`, on every pull
 request that touches the host, its build or the workflows, and by hand with
 `gh workflow run floti.yml --ref <branch>`. A Windows preview builds the two
@@ -1991,7 +1991,7 @@ plain text, each distinct text once after the list of packages it covers.
 
 | Where | What it holds |
 |---|---|
-| `floti-<version>-THIRD-PARTY-NOTICES.txt`, a release file | Every Rust crate floti links for a target the release carries floti for: `floti-host`'s normal dependencies, as `cargo metadata --filter-platform` resolves them for each target; and the word list `crates/speech-text` holds, with SCOWL's copyright file (`third-party/scowl.txt`), and the speech model floti downloads when voice typing is turned on, with NVIDIA's credit (`third-party/parakeet.txt`), and the libraries in the speech engine it downloads then too (`third-party/sherpa-onnx-<version>.txt`). Written by `floti.yml` after the SHA-256 list, so `sums` still sees the five builds alone, and signed like every release file. |
+| `floti-<version>-THIRD-PARTY-NOTICES.txt`, a release file | Every Rust crate floti links for a target the release carries floti for: `floti-host`'s normal dependencies, as `cargo metadata --filter-platform` resolves them for each target; and the glibc in the programs for Linux (`third-party/glibc-<version>.txt`); and the word list `crates/speech-text` holds, with SCOWL's copyright file (`third-party/scowl.txt`), and the speech model floti downloads when voice typing is turned on, with NVIDIA's credit (`third-party/parakeet.txt`), and the libraries in the speech engine it downloads then too (`third-party/sherpa-onnx-<version>.txt`). Written by `floti.yml` after the SHA-256 list, so `sums` still sees the five builds alone, and signed like every release file. |
 | `floti-speech-engine-<version>-THIRD-PARTY-NOTICES.txt`, in the speech engine's own release | Every Rust crate that program links, and the libraries of sherpa-onnx, and for Linux GCC's C++ library and libgcc (`third-party/gcc-runtime.txt`). Written by `speech-engine.yml`. |
 | `THIRD-PARTY-NOTICES.txt` in the desktop app's resources | Every npm package the app carries or bundles (the production dependencies of `packages/desktop`, through the workspace packages it bundles), then floti's notices whole, since the app carries floti. `stage-floti.mjs` writes it for every build; a release build must be handed the release's floti notices (`FLOTI_NOTICES`), and each desktop job checks the packaged copy holds them (`third-party-notices.mjs check`). |
 | `LICENSE.electron.txt`, `LICENSES.chromium.html` | Electron's license and Chromium's. On Windows and Linux electron-builder leaves them beside the app; on macOS it deletes them, so `scripts/after-extract.mjs` copies them into the bundle's `Contents/Resources` first. |
@@ -2025,6 +2025,36 @@ A package that ships none gets, in order:
 A package none of these covers fails the command, naming it, before it
 reaches a release: `floti.yml` runs on every push to `main` and every pull
 request that touches the crates, and by hand on a branch.
+
+### Another glibc in floti for Linux
+
+floti for Linux holds glibc, which is under the LGPL: whoever has the program
+may put another version of the library in it. `third-party/glibc-<version>.txt`
+has its license files, written by hand from glibc's tag. `GLIBC_VERSION` in
+`third-party-notices.mjs` names the version, and `floti.yml` refuses to build
+on a runner with another, so a newer Ubuntu there is the change that brings
+the new file.
+
+To build a release again with another glibc, take the source at its tag. The
+compiler links the glibc of the system it runs on, so on a distribution that
+has the one you want, with git, rustup and a C compiler:
+
+```sh
+git clone --depth 1 --branch v<version> https://github.com/floti-dev/floti
+cd floti
+RUSTFLAGS="-C target-feature=+crt-static" \
+  cargo build --release --locked -p floti-host --bin floti --target x86_64-unknown-linux-gnu
+```
+
+On arm64 the target is `aarch64-unknown-linux-gnu`. For a glibc you built
+yourself, installed in `/opt/glibc`, add its folder to the flags:
+
+```sh
+RUSTFLAGS="-C target-feature=+crt-static -C link-arg=-B/opt/glibc/lib"
+```
+
+The program is `target/<target>/release/floti`. Put it in place of the
+installed one.
 
 ## License
 

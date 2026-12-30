@@ -6,6 +6,7 @@ import afterExtract, { ELECTRON_LICENSES, bundleResources } from '../../scripts/
 import {
   DESKTOP_TITLE,
   FLOTI_TITLE,
+  GLIBC_VERSION,
   SHERPA_LIBRARIES,
   SPEECH_ENGINE_TITLE,
   V8_LIBRARIES,
@@ -303,6 +304,10 @@ describe('the notices', () => {
     expect(text).toContain('  alpha 1.0.0 (MIT)\n  beta 1.0.0 (MIT)\n')
     expect(text).toContain('alpha license')
     expect(text).toContain('beta license')
+    expect(text).toContain(`  glibc ${GLIBC_VERSION} (LGPL-2.1-or-later, in the programs for Linux)\n`)
+    expect(text).toContain(`The GNU C Library (glibc) ${GLIBC_VERSION}\n`)
+    expect(text).toMatch(/GNU LESSER GENERAL PUBLIC LICENSE\s+Version 2\.1, February 1999/)
+    expect(text).toContain('Copyright (C) 1991 Regents of the University of California.')
     expect(text).toContain('  SCOWL 2020.12.07 (')
     expect(text).toContain('  Parakeet TDT 0.6B v3 (CC-BY-4.0')
     expect(text).toContain('NVIDIA')
@@ -336,6 +341,7 @@ describe('the speech engine’s notices', () => {
     expect(text).toContain('what its libraries ask for')
     expect(text).toContain('GCC RUNTIME LIBRARY EXCEPTION')
     expect(text).not.toContain('Kevin Atkinson')
+    expect(text).not.toContain('GNU C Library')
     expect(text).not.toContain('  tar 1.0.0')
   })
 

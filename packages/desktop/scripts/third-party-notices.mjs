@@ -98,6 +98,13 @@ export const FLOTI_TITLE = 'Third-party notices: floti'
 export const SPEECH_ENGINE_TITLE = 'Third-party notices: floti-speech-engine'
 export const DESKTOP_TITLE = 'Third-party notices: Floti'
 
+/**
+ * The glibc floti's programs for Linux hold: the one of the Ubuntu floti.yml
+ * builds them on, which refuses a runner with another. Its license files are
+ * vendored as `glibc-<version>.txt`.
+ */
+export const GLIBC_VERSION = '2.39'
+
 const RULE = '='.repeat(80)
 const THIN_RULE = '-'.repeat(80)
 
@@ -493,6 +500,11 @@ function bundledForSpeech() {
   ]
 }
 
+/** The C library linked into floti's programs for Linux, with its license files. */
+function bundledGlibc() {
+  return { pkg: { name: 'glibc', version: GLIBC_VERSION, license: 'LGPL-2.1-or-later, in the programs for Linux' }, texts: vendoredText(`glibc-${GLIBC_VERSION}.txt`) }
+}
+
 /** floti's notices, from `cargo metadata` output. Throws naming every crate with no notice. */
 export function flotiNotices({ metadata = cargoMetadata(), vendoredDir = VENDORED_DIR, apacheText = repositoryApacheText() } = {}) {
   const { resolved, missing } = resolveNotices(crateClosure(metadata), { vendoredDir, apacheText })
@@ -502,10 +514,10 @@ export function flotiNotices({ metadata = cargoMetadata(), vendoredDir = VENDORE
     intro: [
       "floti, Floti's host program, is built from the Rust crates and the word list below,",
       'and downloads the speech model and the speech engine below when voice typing is',
-      'turned on.',
+      'turned on. The programs for Linux also hold glibc.',
       'Each license text appears once, after the list of what it covers.'
     ].join('\n'),
-    resolved: [...resolved, ...bundledForSpeech()]
+    resolved: [...resolved, bundledGlibc(), ...bundledForSpeech()]
   })
 }
 
