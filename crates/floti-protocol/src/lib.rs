@@ -39,6 +39,7 @@ pub mod capability;
 pub mod channel;
 pub mod channels;
 pub mod delivery;
+pub mod early;
 pub mod error;
 pub mod flow;
 pub mod frame;

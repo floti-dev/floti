@@ -3,8 +3,9 @@
 
 use floti_protocol::message::{ClientInfo, ClientKind, Hello, StreamData};
 use floti_protocol::noise::{
-    Initiator, InitiatorStep, KeyPair, MAX_MESSAGE_LEN, MAX_PLAINTEXT_LEN, NoiseError, Opener,
-    PendingDevice, PrivateKey, PublicKey, Responder, ResponderStep, Sealer, TAG_LEN, Transport,
+    Initiator, InitiatorStep, KeyPair, MAX_EARLY_LEN, MAX_MESSAGE_LEN, MAX_PLAINTEXT_LEN,
+    NoiseError, Opener, PendingDevice, PrivateKey, PublicKey, Responder, ResponderStep, Sealer,
+    TAG_LEN, Transport,
 };
 use floti_protocol::{Bytes, FrameDecoder, Message, ProtocolVersion, encode_frame};
 
@@ -351,6 +352,42 @@ fn a_first_message_carries_no_payload_and_has_one_length() {
     let (_, message_1) = Initiator::start(&keys(), &host.public()).unwrap();
     assert_eq!(message_1.len(), 2 + 96);
     receive(&host, &message_1).unwrap();
+}
+
+#[test]
+fn an_early_message_is_read_only_by_a_host_that_takes_one_and_a_copy_opens_nothing() {
+    let (device, host) = (keys(), keys());
+    let taken = |message: &[u8]| {
+        let responder = Responder::taking_early(&host).unwrap();
+        match responder.push(message).expect("it is taken") {
+            ResponderStep::Received { device, .. } => device,
+            ResponderStep::Pending(_) => panic!("it is whole"),
+        }
+    };
+    let longest = vec![7; MAX_EARLY_LEN];
+    for early in [&b"hello"[..], &longest, b""] {
+        let (initiator, first) = Initiator::start_early(&device, &host.public(), early).unwrap();
+        let pending = taken(&first);
+        assert_eq!(pending.device_key(), device.public());
+        assert_eq!(pending.early(), early);
+        // The same message again is told by its one-time key alone.
+        let copy = taken(&first);
+        assert_eq!(copy.one_time_key(), pending.one_time_key());
+        assert_eq!(first[2..34], pending.one_time_key());
+
+        let (mut host_side, answer) = pending.accept().unwrap();
+        let mut device_side = finish(initiator, &answer).unwrap();
+        let said = device_side.seal(b"I am here").unwrap();
+        assert_eq!(host_side.open(&said).unwrap(), b"I am here");
+        let (mut to_the_copy, _) = copy.accept().unwrap();
+        assert_eq!(to_the_copy.open(&said), Err(NoiseError::Unauthenticated));
+
+        let refused = receive(&host, &first).err();
+        let expected = (!early.is_empty()).then_some(NoiseError::FirstMessageUnreadable);
+        assert_eq!(refused, expected);
+    }
+    let too_long = vec![7; MAX_EARLY_LEN + 1];
+    assert!(Initiator::start_early(&device, &host.public(), &too_long).is_err());
 }
 
 #[test]

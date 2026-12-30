@@ -13,21 +13,28 @@
 //!   once, those that have not said `hello` yet too, and its notifications
 //!   forgotten.
 //!
+//! - A phone on the list may say more in its first message
+//!   ([`floti_protocol::early`]), which anybody on the way can send again. It
+//!   is in only once it has proven that it is there itself, and is in no list
+//!   and no count until then ([`Phones::early`]).
+//!
 //! No code is logged, and a log line names a phone by its key's fingerprint.
 
 mod codes;
 mod list;
+mod seen;
 #[cfg(test)]
 mod tests;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
 use floti_protocol::channels::phones::AddedPhone;
 #[cfg(doc)]
 use floti_protocol::channels::phones::CODE_MINUTES;
-use floti_protocol::noise::PublicKey;
+use floti_protocol::noise::{KEY_LEN, PublicKey};
 use jiff::Timestamp;
 use tokio::runtime::Handle;
 use tokio::sync::oneshot;
@@ -35,6 +42,7 @@ use tokio::sync::oneshot;
 pub use codes::{Asked, Secret};
 use codes::{Codes, Live};
 use list::List;
+use seen::Seen;
 
 use crate::session::ClientId;
 
@@ -59,6 +67,7 @@ struct Shared {
     inside: Mutex<Inner>,
     /// On its own, so that no connection waits here for the list's disk.
     codes: Mutex<Codes>,
+    seen: Mutex<Seen>,
     tell: Tell,
     gone: Gone,
 }
@@ -86,6 +95,8 @@ pub enum NotLetIn {
     /// It could not be put on the list. It may try again: its code still
     /// works.
     NotKept,
+    /// Its early message was answered before.
+    Again,
 }
 
 /// A phone's place inside, for one connection. Dropping it says the
@@ -109,6 +120,7 @@ impl Phones {
                     told: Vec::new(),
                 }),
                 codes: Mutex::default(),
+                seen: Mutex::default(),
                 tell,
                 gone,
             }),
@@ -191,6 +203,28 @@ impl Phones {
             key,
             removed: Some(removed),
         })
+    }
+
+    /// Whether an early message of the phone with `key`, in a handshake with
+    /// the key `one_time`, is answered at `now`. It is not in yet: that is for
+    /// [`let_in`](Self::let_in), once it has proven that it is there.
+    ///
+    /// # Errors
+    ///
+    /// Why it is not answered.
+    pub fn early(
+        &self,
+        key: PublicKey,
+        one_time: [u8; KEY_LEN],
+        now: Instant,
+    ) -> Result<(), NotLetIn> {
+        if key == self.shared.host || !self.inner().list.has(&key) {
+            return Err(NotLetIn::Unknown);
+        }
+        if !lock(&self.shared.seen).first(one_time, now) {
+            return Err(NotLetIn::Again);
+        }
+        Ok(())
     }
 
     /// The phone `client` is has said it is called `name`.

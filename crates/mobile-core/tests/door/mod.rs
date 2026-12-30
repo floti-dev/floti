@@ -4,8 +4,17 @@ use floti_mobile_core::{
     CloseReason, ConnectError, ConnectOptions, ConnectionState, Door, HostCode, Pins, Reach,
     read_code,
 };
-use floti_protocol::noise::{KeyPair, PrivateKey};
+use floti_protocol::channel::RequestChannel as _;
+use floti_protocol::channels::host::HostPing;
+use floti_protocol::channels::route::HostWire;
+use floti_protocol::early::{EARLY_EVENTS, EARLY_REQUESTS, Early, EarlyAsk};
+use floti_protocol::message::{Hello, Response};
+use floti_protocol::noise::{KeyPair, PrivateKey, Responder, ResponderStep};
+use floti_protocol::{
+    Capability, FrameDecoder, HostIdentity, Message, PROTOCOL_VERSION, Payload, encode_frame,
+};
 use floti_route::testkit::Relay;
+use floti_route::{Connection as RouteConnection, Host, RecvStream, SendStream, bind_host};
 use serde_json::{Value, json};
 
 use super::support::World;
@@ -23,6 +32,7 @@ impl Phone {
         let pins = Pins {
             ssh_host_key: None,
             floti_host_key: Some(floti_host_key.to_owned()),
+            ..Pins::default()
         };
         ConnectOptions {
             reach: Reach::Door {
@@ -103,8 +113,14 @@ async fn a_phone_is_added_by_a_code_and_comes_back_by_its_key_until_it_is_remove
     assert_eq!(sessions, json!([]));
     first.close().await;
 
-    let (again, mut told) = phone.connection_with(phone.at_the_door(&door, &key, None));
-    again.connect().await.unwrap();
+    // The host said that it takes the first asks in the first message.
+    let mut known = phone.at_the_door(&door, &key, None);
+    known.pins = connected.pins;
+    assert!(known.pins.takes_early);
+    let (again, mut told) = phone.connection_with(known);
+    assert!(again.connect().await.unwrap().pins.takes_early);
+    let sessions = request(&again, "session:list", Value::Null).await;
+    assert_eq!(sessions, json!([]));
     assert!(again.probe(20_000).await);
     assert_eq!(world.ssh().times_asked("connect"), 0);
 
@@ -132,4 +148,160 @@ async fn a_phone_is_added_by_a_code_and_comes_back_by_its_key_until_it_is_remove
     assert_eq!(refused, Some(ConnectError::NotLetIn { at: at() }));
     drop(asked_by);
     world.stop().await;
+}
+
+/// The key of a stand-in host's endpoint.
+const ENDPOINT: [u8; 32] = [7; 32];
+
+/// The door of a host of this test's own, which `relay` leads to.
+struct StandIn {
+    host: Host,
+    pair: KeyPair,
+    door: Door,
+}
+
+impl StandIn {
+    async fn at(relay: &Relay) -> Self {
+        let relays = vec![relay.url().to_owned()];
+        let id = Host::public_key(&ENDPOINT);
+        Self {
+            host: bind_host(&ENDPOINT, &relays).await.unwrap(),
+            pair: KeyPair::generate().unwrap(),
+            door: Door {
+                endpoint: id.iter().map(|byte| format!("{byte:02x}")).collect(),
+                relays,
+            },
+        }
+    }
+
+    /// The next to come, who says that it is a phone the host knows.
+    async fn comes(&self) -> (RouteConnection, SendStream, RecvStream) {
+        let connection = self.host.accept().await.unwrap().await.unwrap();
+        let (send, mut recv) = connection.accept_bi().await.unwrap();
+        let mut said = [0];
+        recv.read_exact(&mut said).await.unwrap();
+        assert_eq!(said, [HostWire::KNOWN]);
+        (connection, send, recv)
+    }
+
+    /// The welcome to `hello`, with the capabilities `capable` keeps.
+    fn welcome(hello: &Hello, capable: impl Fn(Capability) -> bool) -> Message {
+        let identity = HostIdentity {
+            protocol: PROTOCOL_VERSION,
+            host_version: "1.0.0".to_owned(),
+            backends: Vec::new(),
+            computer: None,
+        };
+        let (mut welcome, _) = identity.answer(hello);
+        if let Message::Welcome(welcome) = &mut welcome {
+            welcome.capabilities.retain(|each| capable(*each));
+        }
+        welcome
+    }
+}
+
+/// One Noise message, with its length before it.
+async fn noise(recv: &mut RecvStream) -> Vec<u8> {
+    let mut len = [0; 2];
+    recv.read_exact(&mut len).await.unwrap();
+    let mut message = vec![0; u16::from_be_bytes(len).into()];
+    recv.read_exact(&mut message).await.unwrap();
+    [&len[..], &message].concat()
+}
+
+/// A phone that knows `host`, which said that it takes an early message.
+fn known_to(phone: &Phone, host: &StandIn) -> ConnectOptions {
+    let mut options = phone.at_the_door(&host.door, &host.pair.public().to_hex(), None);
+    options.pins.takes_early = true;
+    options
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_app_asks_for_first_comes_by_the_first_message() {
+    let relay = Relay::start().await;
+    let host = StandIn::at(&relay).await;
+    let phone = Phone::new(1);
+    let (connection, _) = phone.connection_with(known_to(&phone, &host));
+
+    // It takes one connection and no more.
+    let answers = async {
+        let (connection, mut send, mut recv) = host.comes().await;
+        let first = noise(&mut recv).await;
+        let responder = Responder::taking_early(&host.pair).unwrap();
+        let Ok(ResponderStep::Received { device, .. }) = responder.push(&first) else {
+            panic!("a first message");
+        };
+        let early = Early::read(device.early()).unwrap();
+        assert_eq!(early.asks.len(), EARLY_REQUESTS.len() + EARLY_EVENTS.len());
+        let list = early.asks.iter().find_map(|ask| match ask {
+            EarlyAsk::Request(request) => Some(request.id),
+            EarlyAsk::Subscribe(_) => None,
+        });
+        let (mut transport, answer) = device.accept().unwrap();
+        let answered = [
+            StandIn::welcome(&early.hello, |each| each == Capability::Early),
+            Message::Response(Response {
+                id: list.unwrap(),
+                payload: Payload::Array(vec!["the list".into()]),
+            }),
+        ];
+        let answered = answered.map(|each| encode_frame(&each).unwrap()).concat();
+        send.write_all(&answer).await.unwrap();
+        send.write_all(&transport.seal(&answered).unwrap())
+            .await
+            .unwrap();
+        // It says at once that it is there itself.
+        let said = transport.open(&noise(&mut recv).await).unwrap();
+        let mut decoder = FrameDecoder::new();
+        decoder.push(&said);
+        let said = decoder.next_message().unwrap();
+        assert!(matches!(said, Some(Message::Request(ping)) if ping.channel == HostPing::NAME));
+        (connection, send, recv)
+    };
+    let (_open, connected) = tokio::join!(answers, connection.connect());
+    assert!(connected.unwrap().pins.takes_early);
+    let sessions = request(&connection, "session:list", Value::Null).await;
+    assert_eq!(sessions, json!(["the list"]));
+    connection.close().await;
+    host.host.close().await;
+}
+
+/// A host that took an early message once and is an older one now closes the
+/// connection as it reads one's length. The phone comes again as it does to any
+/// older host, and no error is told.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_host_that_no_longer_takes_an_early_message_is_come_to_without_one() {
+    let relay = Relay::start().await;
+    let host = StandIn::at(&relay).await;
+    let phone = Phone::new(1);
+    let (connection, _) = phone.connection_with(known_to(&phone, &host));
+
+    let older = async {
+        let (first, _send, mut recv) = host.comes().await;
+        assert!(noise(&mut recv).await.len() > 2 + 96);
+        first.close(HostWire::OTHER_KEY.into(), b"");
+
+        let (second, mut send, mut recv) = host.comes().await;
+        let first = noise(&mut recv).await;
+        let responder = Responder::new(&host.pair).unwrap();
+        let Ok(ResponderStep::Received { device, .. }) = responder.push(&first) else {
+            panic!("a first message with nothing in it");
+        };
+        let (mut transport, answer) = device.accept().unwrap();
+        send.write_all(&answer).await.unwrap();
+        let said = transport.open(&noise(&mut recv).await).unwrap();
+        let mut decoder = FrameDecoder::new();
+        decoder.push(&said);
+        let Some(Message::Hello(hello)) = decoder.next_message().unwrap() else {
+            panic!("hello comes next");
+        };
+        let welcome = StandIn::welcome(&hello, |each| each != Capability::Early);
+        let welcome = transport.seal(&encode_frame(&welcome).unwrap()).unwrap();
+        send.write_all(&welcome).await.unwrap();
+        (second, send, recv)
+    };
+    let (_open, connected) = tokio::join!(older, connection.connect());
+    assert!(!connected.unwrap().pins.takes_early);
+    connection.close().await;
+    host.host.close().await;
 }

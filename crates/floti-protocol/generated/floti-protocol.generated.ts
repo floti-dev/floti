@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 46 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 47 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -1201,7 +1201,7 @@ export type CancelledMessage = {
  */
 cancelled: boolean, };
 
-export type Capability = "terminal" | "files" | "pluginPages" | "browser" | "desktop" | "compressed";
+export type Capability = "terminal" | "files" | "pluginPages" | "browser" | "desktop" | "compressed" | "early";
 
 /**
  * An archived conversation's row as the client kept it.

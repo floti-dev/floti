@@ -107,6 +107,7 @@ impl Kept {
             pins: Pins {
                 ssh_host_key,
                 floti_host_key: Some(host.floti_host_key.clone()),
+                takes_early: false,
             },
             host_id: None,
             last: LastWay::default(),

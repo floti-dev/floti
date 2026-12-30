@@ -4,7 +4,9 @@
 //! What `floti-host`'s own client does over a transport, without its files.
 
 use bytes::Bytes;
-use floti_protocol::message::{ClientInfo, ClientKind, Hello, Welcome};
+use floti_protocol::channel::RequestChannel as _;
+use floti_protocol::channels::host::HostPing;
+use floti_protocol::message::{ClientInfo, ClientKind, Hello, Payload, Request, Welcome};
 use floti_protocol::noise::{
     Initiator, InitiatorStep, KeyPair, NoiseError, Opener, PublicKey, Sealer,
 };
@@ -175,11 +177,13 @@ impl From<ConnectError> for Unfinished {
 }
 
 /// Runs the handshake with the host at the other end of `through`, as
-/// `device`.
+/// `device`. What `early` says goes in the first message, where it is not empty
+/// ([`floti_protocol::early`]).
 pub async fn handshake(
     through: impl Into<(Output, Input)>,
     device: &KeyPair,
     host: &HostKey,
+    early: &[u8],
     at: &str,
 ) -> Result<(Incoming, Outgoing), Unfinished> {
     let (mut output, mut input) = through.into();
@@ -187,8 +191,8 @@ pub async fn handshake(
         at: at.to_owned(),
         reason,
     };
-    let (mut initiator, first) =
-        Initiator::start(device, &host.key()).map_err(|err| failed(err.to_string()))?;
+    let (mut initiator, first) = Initiator::start_early(device, &host.key(), early)
+        .map_err(|err| failed(err.to_string()))?;
     // One that has already ended takes nothing; how it ended says why.
     let _ = input.send(first).await;
     loop {
@@ -238,22 +242,12 @@ pub enum SendError {
     Ended,
 }
 
-/// Says `hello` as the phone called `device_name`, which draws what
-/// `capabilities` name, and is welcomed. What follows is compressed, where the
-/// host can.
-pub async fn say_hello(
-    incoming: &mut Incoming,
-    outgoing: &mut Outgoing,
-    device_name: Option<String>,
-    mut capabilities: Vec<String>,
-    at: &str,
-) -> Result<Welcome, ConnectError> {
-    let failed = |reason: String| ConnectError::Failed {
-        at: at.to_owned(),
-        reason,
-    };
-    capabilities.push(Capability::Compressed.name().to_owned());
-    let hello = Message::Hello(Hello {
+/// The `hello` of the phone called `device_name`, which draws what
+/// `capabilities` name.
+pub fn hello(device_name: Option<String>, mut capabilities: Vec<String>) -> Hello {
+    let own = [Capability::Compressed, Capability::Early];
+    capabilities.extend(own.map(|each| each.name().to_owned()));
+    Hello {
         protocol: PROTOCOL_VERSION,
         client: ClientInfo {
             name: CLIENT_NAME.to_owned(),
@@ -261,12 +255,59 @@ pub async fn say_hello(
             device_name,
         },
         capabilities,
-    });
-    match outgoing.send(&hello).await {
+    }
+}
+
+/// Says `hello`, and is [`welcomed`].
+pub async fn say_hello(
+    incoming: &mut Incoming,
+    outgoing: &mut Outgoing,
+    hello: Hello,
+    at: &str,
+) -> Result<Welcome, ConnectError> {
+    match outgoing.send(&Message::Hello(hello)).await {
         // How it ended says why.
         Ok(()) | Err(SendError::Ended) => {}
-        Err(SendError::NoFrame(reason)) => return Err(failed(reason)),
+        Err(SendError::NoFrame(reason)) => {
+            return Err(ConnectError::Failed {
+                at: at.to_owned(),
+                reason,
+            });
+        }
     }
+    welcomed(incoming, outgoing, at).await
+}
+
+/// Says something on the session whose first message had `hello` in it, and is
+/// [`welcomed`]. That first message may have been anybody's copy: the phone is in
+/// only once the host has this.
+pub async fn say_it_is_here(
+    incoming: &mut Incoming,
+    outgoing: &mut Outgoing,
+    at: &str,
+) -> Result<Welcome, ConnectError> {
+    let ping = Message::Request(Request {
+        // No request of the app's has this number, so nobody hears the answer.
+        id: 0,
+        channel: HostPing::NAME.to_owned(),
+        payload: Payload::Null,
+    });
+    // How it ended, where it has, the welcome says.
+    let _ = outgoing.send(&ping).await;
+    welcomed(incoming, outgoing, at).await
+}
+
+/// Waits for the host's welcome. What follows is compressed, where the host
+/// can.
+async fn welcomed(
+    incoming: &mut Incoming,
+    outgoing: &mut Outgoing,
+    at: &str,
+) -> Result<Welcome, ConnectError> {
+    let failed = |reason: String| ConnectError::Failed {
+        at: at.to_owned(),
+        reason,
+    };
     match incoming.next(|| {}).await {
         Ok(Some(Message::Welcome(welcome))) => {
             outgoing.framing = Framing::agreed(&welcome.capabilities);

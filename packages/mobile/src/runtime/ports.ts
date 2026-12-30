@@ -22,6 +22,8 @@ export interface KnownHost {
   /** Null for a host by its own door. */
   readonly sshHostKey: string | null
   readonly flotiHostKey: string
+  /** Whether the host with that key said that it takes the first asks in the first message. Absent in what an older app kept. */
+  readonly takesEarly?: boolean | undefined
   readonly flotiPath: string | null
   readonly facts: HostFacts
   /** Its address from anywhere, as the host last said it. A secret, never logged. */

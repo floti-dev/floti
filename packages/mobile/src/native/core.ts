@@ -130,6 +130,7 @@ function madeOf({ pins, fingerprints, flotiPath, welcomeJson, way }: Connected):
     known: {
       sshHostKey: pins.sshHostKey ?? null,
       flotiHostKey: pins.flotiHostKey ?? '',
+      takesEarly: pins.takesEarly,
       flotiPath: flotiPath ?? null,
       way: wayOf(way),
       facts: {
@@ -164,7 +165,8 @@ class CoreLink implements Link {
           capabilities: CAPABILITIES,
           pins: {
             sshHostKey: this.known?.sshHostKey ?? this.first.sshHostKey ?? undefined,
-            flotiHostKey: this.known?.flotiHostKey ?? this.first.code?.flotiHostKey
+            flotiHostKey: this.known?.flotiHostKey ?? this.first.code?.flotiHostKey,
+            takesEarly: this.known?.takesEarly ?? false
           },
           hostId: this.host.id,
           last: lastOf(this.known)

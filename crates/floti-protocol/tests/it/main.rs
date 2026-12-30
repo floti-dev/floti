@@ -63,6 +63,7 @@ mod minor_4_43;
 mod minor_4_44;
 mod minor_4_45;
 mod minor_4_46;
+mod minor_4_47;
 mod minor_4_5;
 mod minor_4_6;
 mod minor_4_7;

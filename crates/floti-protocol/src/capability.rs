@@ -31,16 +31,20 @@ pub enum Capability {
     /// something it draws: a client on a slow way to the host names it. Added
     /// in 4.36.
     Compressed,
+    /// Sends an early message ([`crate::early`]), and the host takes one at its
+    /// own door. Not something it draws. Added in 4.47.
+    Early,
 }
 
 impl Capability {
-    pub const ALL: [Capability; 6] = [
+    pub const ALL: [Capability; 7] = [
         Capability::Terminal,
         Capability::Files,
         Capability::PluginPages,
         Capability::Browser,
         Capability::Desktop,
         Capability::Compressed,
+        Capability::Early,
     ];
 
     /// The wire name, as a client writes it in `hello`.
@@ -52,6 +56,7 @@ impl Capability {
             Capability::Browser => "browser",
             Capability::Desktop => "desktop",
             Capability::Compressed => "compressed",
+            Capability::Early => "early",
         }
     }
 

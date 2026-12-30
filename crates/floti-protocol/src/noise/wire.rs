@@ -5,6 +5,8 @@
 //! cover exactly, so no length a prefix can claim is too large and the most
 //! either side ever holds of a message still arriving is one message.
 
+use std::ops::RangeInclusive;
+
 use super::MAX_MESSAGE_LEN;
 
 /// The length prefix in front of every Noise message.
@@ -22,25 +24,24 @@ fn declared_len(prefix: [u8; PREFIX_LEN]) -> usize {
     usize::from(u16::from_be_bytes(prefix))
 }
 
-/// One handshake message, of one of the few lengths the pattern and its
-/// payloads allow, gathered from bytes however they are split. It takes only
+/// One handshake message, of a length the pattern and its payload allow, gathered from bytes however they are split. It takes only
 /// the bytes the message lacks, so whatever follows it stays with the caller.
 #[derive(Debug)]
 pub(super) struct OneMessage {
-    /// Every length this step takes.
-    accepted: &'static [usize],
+    /// The lengths this step takes.
+    accepted: RangeInclusive<usize>,
     /// The length the prefix named, once it has arrived.
     expected: Option<usize>,
     buffer: Vec<u8>,
 }
 
-/// The prefix named a length other than the ones this step takes.
+/// The prefix named a length this step does not take.
 pub(super) struct WrongLength;
 
 impl OneMessage {
     /// A message of one of the `accepted` lengths.
-    pub(super) fn new(accepted: &'static [usize]) -> Self {
-        let longest = accepted.iter().copied().max().unwrap_or(0);
+    pub(super) fn new(accepted: RangeInclusive<usize>) -> Self {
+        let longest = *accepted.end();
         Self {
             accepted,
             expected: None,

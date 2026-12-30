@@ -516,6 +516,28 @@ host show a code and scans it (`crates/host/src/phones`, the door in
   with the secret of a live code, which puts it on the list and spends the code
   in one step. Anybody else's connection is closed before the host has answered
   the handshake. The host's own key is not let in there.
+- A phone on the list may put `hello` and asks for its first lists in its first
+  message (`floti-protocol`'s `early`), so that one trip brings it what it shows.
+  Anybody on the way, a relay or a Wi-Fi, can record that message and send it
+  again, and nothing in it tells the copy from the first. So:
+  - It may ask only for what reads: the sessions, what they are doing, the
+    panels and the groups. The host has the list. A connection whose early
+    message has anything else in it ends with no answer, and so does one that
+    comes with a code.
+  - Whoever sends a copy cannot read the answer. That takes the phone's one-time
+    key, which it never sent. They see how large the answer is, and when.
+  - Until something opens on the connection that only the holder of that key can
+    have written, it counts as nobody: it is in no list of devices or phones,
+    holds back no notification, is sent nothing beyond those answers, and has the
+    time, the room and the places of whoever has proven nothing.
+  - The host turns away a one-time key it has seen in the last 10 seconds. That
+    saves work, and nothing rests on it.
+  - A thief of the host's private key can read the early messages they kept, as
+    they are made for that key alone. They hold the phone's name and what its
+    app speaks, and nothing secret. Everything after them has keys of its own.
+  - A phone sends one only to the key it has pinned, once the host with that key
+    has said that it takes them. If it is refused, it says the same things one
+    after another.
 - This holds for that door alone. The local socket and `floti connect` let in
   any key, as [the login](#access-keys-and-devices) decides there.
 - A code holds the public key of the route, the host's public key, a 256-bit

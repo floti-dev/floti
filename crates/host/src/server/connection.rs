@@ -23,6 +23,14 @@
 //! there. Once it is in it is served as any other client from another
 //! computer, until it is removed.
 //!
+//! Such a phone may put `hello` and asks for its first lists in that first
+//! message ([`floti_protocol::early`]), and is answered at once. But the message
+//! may be a copy somebody sent again, who can read nothing of the answer. So
+//! until something of the phone's own opens on the session it is not in: no
+//! device is attached, no feature hears of the client, nothing published goes
+//! to it, and it has the time and the limits of somebody who has proven
+//! nothing.
+//!
 //! From the host's answer on every frame is sealed on the way
 //! out and opened on the way in; one that does not open ends the connection.
 //!
@@ -68,7 +76,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use floti_protocol::channel::{RequestChannel, Routed, Router};
 use floti_protocol::channels::common::SessionRecord;
@@ -76,12 +84,13 @@ use floti_protocol::channels::devices::DevicesDisconnect;
 use floti_protocol::channels::host::{HostPing, HostStop, HostStopReason};
 use floti_protocol::channels::route::HostWire;
 use floti_protocol::channels::sessions::SessionList;
+use floti_protocol::early::{Early, EarlyAsk};
 use floti_protocol::message::{
     ClientInfo, ClientKind, ErrorCode, ErrorReply, Event, Hello, Refused, Request, RestartState,
     Snapshot, StreamClose, StreamCredit, StreamData, StreamOpen, Subscribe, SubscriptionError,
 };
 use floti_protocol::noise::{
-    KeyPair, NoiseError, Opener, PublicKey, Responder, ResponderStep, Sealer, Transport,
+    KEY_LEN, KeyPair, NoiseError, Opener, PublicKey, Responder, ResponderStep, Sealer, Transport,
 };
 use floti_protocol::{
     CapabilitySet, ClientChannels, CreditReceiver, CreditSender, DEFAULT_INITIAL_CREDIT,
@@ -193,8 +202,11 @@ pub(crate) struct Admitted {
     pub device: PublicKey,
     /// What it was let in as.
     pub entry: Entry,
-    /// The phone's place, when it came by the host's own door.
+    /// The phone's place, when it came by the host's own door and is in.
     inside: Option<Inside>,
+    /// What its first message asked for. It is not in before it has proven that
+    /// the message was no copy.
+    early: Option<Early>,
 }
 
 /// How a client reached the host.
@@ -217,6 +229,36 @@ pub(crate) struct AtDoor {
 }
 
 impl AtDoor {
+    /// Whether the early message of the phone with `key`, in a handshake with
+    /// the key `one_time`, is answered; if not, the phone is told why.
+    async fn answers_early(&self, key: PublicKey, one_time: [u8; KEY_LEN]) -> bool {
+        if self.entrance.room().is_none() {
+            self.entrance.refuse(HostWire::FULL);
+            return false;
+        }
+        let phones = self.phones.clone();
+        let deciding =
+            tokio::task::spawn_blocking(move || phones.early(key, one_time, Instant::now()));
+        match deciding.await {
+            Ok(Ok(())) => true,
+            Ok(Err(refused)) => {
+                self.refuse(refused);
+                false
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// Tells it why it is not let in, where that is for good.
+    fn refuse(&self, refused: NotLetIn) {
+        match refused {
+            NotLetIn::Unknown => self.entrance.refuse(HostWire::NOT_LET_IN),
+            NotLetIn::CodeSpent => self.entrance.refuse(HostWire::CODE_SPENT),
+            // Closed with no reason: it may try again.
+            NotLetIn::NotKept | NotLetIn::Again => {}
+        }
+    }
+
     /// Lets the phone that proved `key` in as `client`, or tells it why not.
     async fn admit(&mut self, key: PublicKey, client: ClientId) -> Option<Inside> {
         // Before its code is spent.
@@ -233,16 +275,11 @@ impl AtDoor {
                 self.entrance.open(room, inside.removed());
                 Some(inside)
             }
-            Ok(Err(NotLetIn::Unknown)) => {
-                self.entrance.refuse(HostWire::NOT_LET_IN);
+            Ok(Err(refused)) => {
+                self.refuse(refused);
                 None
             }
-            Ok(Err(NotLetIn::CodeSpent)) => {
-                self.entrance.refuse(HostWire::CODE_SPENT);
-                None
-            }
-            // Closed with no reason: it may try again.
-            Ok(Err(NotLetIn::NotKept)) | Err(_) => None,
+            Err(_) => None,
         }
     }
 }
@@ -335,7 +372,8 @@ pub(crate) async fn serve(
         rest,
         device,
         entry,
-        inside,
+        mut inside,
+        early,
     } = match admitted {
         Ok(admitted) => admitted,
         Err(refusal) => {
@@ -394,17 +432,47 @@ pub(crate) async fn serve(
     if connection.received(&rest).is_err() {
         return;
     }
-    let Some((channels, name)) = connection
-        .hello(
+    let mut later = JoinSet::new();
+    let (channels, name, events) = if let Some(Early { hello, asks }) = early {
+        // Before anything is asked, so that nothing published since is missed.
+        // It is no client's yet.
+        let events = connection.features.events().observe();
+        let Some((mut channels, name)) = connection.greet(&identity, &hello).await else {
+            return;
+        };
+        connection.early(&mut channels, asks);
+        if !connection
+            .proves(&mut channels, &mut later, &mut shutdown)
+            .await
+        {
+            return;
+        }
+        let Some((door, client)) = door.as_mut() else {
+            return;
+        };
+        inside = door.admit(device, *client).await;
+        if inside.is_none() {
+            return;
+        }
+        // It is one from here on: what is published is addressed to it too, and
+        // the features hear what it follows.
+        drop(connection.features.events().listen(*client));
+        let features = &connection.features;
+        features.subscriptions_changed(*client, &channels);
+        (channels, name, events)
+    } else {
+        let hello = connection.hello(
             &identity,
             &context.hosted,
             device,
             context.admission.hello_deadline,
             &mut shutdown,
-        )
-        .await
-    else {
-        return;
+        );
+        let Some((channels, name)) = hello.await else {
+            return;
+        };
+        let events = connection.features.events().listen(client);
+        (channels, name, events)
     };
     if let Some(inside) = &inside {
         let _ = tokio::task::spawn_blocking(inside.naming(name.clone())).await;
@@ -416,7 +484,9 @@ pub(crate) async fn serve(
     context
         .hosted
         .attach_client(client, device, name, connection.phone);
-    connection.run(channels, shutdown, &mut attachment).await;
+    connection
+        .run(channels, events, later, shutdown, &mut attachment)
+        .await;
     drop(attachment);
     connection.detach_all();
     connection.features.events().leave(client);
@@ -450,8 +520,12 @@ async fn admit(
     mut door: Option<&mut (AtDoor, ClientId)>,
     shutdown: &mut watch::Receiver<bool>,
 ) -> Result<Admitted, Option<Refusal>> {
-    let mut responder =
-        Responder::new(&admission.host_key).map_err(|err| Some(Refusal::Failed(err)))?;
+    // A code works once, so whoever brings one asks for nothing before it.
+    let responder = match &door {
+        Some((door, _)) if door.secret.is_none() => Responder::taking_early(&admission.host_key),
+        _ => Responder::new(&admission.host_key),
+    };
+    let mut responder = responder.map_err(|err| Some(Refusal::Failed(err)))?;
     let mut buf = vec![0; READ_CHUNK];
     loop {
         let n = tokio::select! {
@@ -467,7 +541,17 @@ async fn admit(
             Ok(ResponderStep::Pending(next)) => responder = next,
             Ok(ResponderStep::Received { device, used }) => {
                 let key = device.device_key();
+                let mut early = None;
                 let inside = match door.as_deref_mut() {
+                    Some((door, _)) if !device.early().is_empty() => {
+                        early = Early::read(device.early()).ok();
+                        let answers =
+                            early.is_some() && door.answers_early(key, device.one_time_key()).await;
+                        if !answers {
+                            return Err(Some(Refusal::NotLetIn));
+                        }
+                        None
+                    }
                     Some((door, client)) => {
                         let inside = door.admit(key, *client).await;
                         Some(inside.ok_or(Some(Refusal::NotLetIn))?)
@@ -492,6 +576,7 @@ async fn admit(
                     device: key,
                     entry,
                     inside,
+                    early,
                 });
             }
             Err(err) => {
@@ -941,10 +1026,25 @@ impl Connection {
 
     /// Opens `bytes` from the client and decodes the frames in them. An
     /// error is a session that failed: nothing more from it can be trusted.
-    fn received(&mut self, bytes: &[u8]) -> Result<(), End> {
+    /// Answers whether they completed a message, which proves the client.
+    fn received(&mut self, bytes: &[u8]) -> Result<bool, End> {
         let opened = self.opener.open(bytes).map_err(|_| End::Gone)?;
         self.decoder.push(&opened);
-        Ok(())
+        Ok(!opened.is_empty())
+    }
+
+    /// Takes what a feature's work came to. An answer whose work panicked is
+    /// lost; the client's request is the one that waits.
+    fn worked(&mut self, channels: &mut ClientChannels<'static>, worked: Option<Worked>) {
+        match worked {
+            Some(Worked::Answer(answer)) => self.outbox.push(answer),
+            Some(Worked::Started {
+                subscription,
+                token,
+                start,
+            }) => self.started(channels, subscription, token, start),
+            None => {}
+        }
     }
 
     /// Waits up to `deadline` for `device`'s `hello` and answers it. The
@@ -997,8 +1097,17 @@ impl Connection {
                 return None;
             }
         };
+        self.greet(identity, &hello).await
+    }
+
+    /// Answers `hello`: what [`hello`](Self::hello) says of one.
+    async fn greet(
+        &mut self,
+        identity: &HostIdentity,
+        hello: &Hello,
+    ) -> Option<(ClientChannels<'static>, String)> {
         self.phone = hello.client.kind == ClientKind::Phone;
-        let (mut answer, capabilities) = identity.answer(&hello);
+        let (mut answer, capabilities) = identity.answer(hello);
         if let Message::Welcome(welcome) = &mut answer {
             welcome.away = self.away;
             welcome.device = Some(self.device.fingerprint());
@@ -1020,22 +1129,82 @@ impl Connection {
         self.decoder.reads(self.framing);
         Some((
             ClientChannels::new(&CATALOGUE, capabilities),
-            device_name(&hello),
+            device_name(hello),
         ))
     }
 
+    /// Works out what the client's early message asks for, one answer for each
+    /// channel. No feature is told that it listens.
+    fn early(&mut self, channels: &mut ClientChannels<'static>, asks: Vec<EarlyAsk>) {
+        for ask in asks {
+            match ask {
+                EarlyAsk::Request(request) => self.request(channels, &request),
+                EarlyAsk::Subscribe(subscribe) => self.subscribe(channels, &subscribe),
+            }
+        }
+    }
+
+    /// Sends what the early message asked for, until something of the client's
+    /// opens: only whoever has the key its first message was made with can have
+    /// made that. False when nothing did before it went or the host stopped.
+    /// The caller's deadline bounds it.
+    async fn proves(
+        &mut self,
+        channels: &mut ClientChannels<'static>,
+        later: &mut JoinSet<Worked>,
+        shutdown: &mut watch::Receiver<bool>,
+    ) -> bool {
+        let mut buf = vec![0; READ_CHUNK];
+        loop {
+            for work in self.later.drain(..) {
+                later.spawn(work);
+            }
+            if self.fill().is_err() {
+                return false;
+            }
+            let unsent = self.unsent_from < self.unsent.len();
+            tokio::select! {
+                written = self.writer.write(&self.unsent[self.unsent_from..]), if unsent => {
+                    match written {
+                        Ok(0) | Err(_) => return false,
+                        Ok(n) => self.wrote(n),
+                    }
+                }
+                read = self.reader.read(&mut buf) => {
+                    let Ok(n @ 1..) = read else {
+                        return false;
+                    };
+                    match self.received(&buf[..n]) {
+                        Ok(true) => return true,
+                        Ok(false) => {}
+                        Err(_) => return false,
+                    }
+                }
+                Some(worked) = later.join_next(), if !later.is_empty() => {
+                    self.worked(channels, worked.ok());
+                }
+                _ = shutdown.changed() => return false,
+            }
+        }
+    }
+
+    /// Serves a client that is in, from what `events` has on, with the answers
+    /// still being worked out in `later`, until it ends. They are dropped with
+    /// the connection, which drops their work with them.
     async fn run(
         &mut self,
         mut channels: ClientChannels<'static>,
+        mut events: broadcast::Receiver<Publication>,
+        mut later: JoinSet<Worked>,
         mut shutdown: watch::Receiver<bool>,
         attachment: &mut Attachment,
     ) {
         let (feed_tx, mut feed_rx) = mpsc::unbounded_channel::<Feed>();
-        let mut events = self.features.events().listen(self.client);
         let mut buf = vec![0; READ_CHUNK];
-        // Answers still being worked out. Dropped with the connection, which
-        // drops their work with them.
-        let mut later = JoinSet::new();
+        // What came right behind the `hello`, or proved the client.
+        if self.take_messages(&mut channels, &feed_tx).is_err() {
+            return;
+        }
         loop {
             for work in self.later.drain(..) {
                 later.spawn(work);
@@ -1068,22 +1237,14 @@ impl Connection {
                     Ok(0) | Err(_) => Err(End::Gone),
                     Ok(n) => self
                         .received(&buf[..n])
-                        .and_then(|()| self.take_messages(&mut channels, &feed_tx)),
+                        .and_then(|_| self.take_messages(&mut channels, &feed_tx)),
                 },
                 Some(feed) = feed_rx.recv() => {
                     self.fed(feed, &feed_tx);
                     Ok(())
                 }
                 Some(worked) = later.join_next(), if !later.is_empty() => {
-                    // An answer whose work panicked is lost; the client's
-                    // request is the one that waits.
-                    match worked {
-                        Ok(Worked::Answer(answer)) => self.outbox.push(answer),
-                        Ok(Worked::Started { subscription, token, start }) => {
-                            self.started(&mut channels, subscription, token, start);
-                        }
-                        Err(_) => {}
-                    }
+                    self.worked(&mut channels, worked.ok());
                     Ok(())
                 }
                 published = events.recv() => {
@@ -1134,7 +1295,7 @@ impl Connection {
             while let Ok(n @ 1..) = self.reader.read(&mut buf).await {
                 let taken = self
                     .received(&buf[..n])
-                    .and_then(|()| self.take_messages(channels, feed));
+                    .and_then(|_| self.take_messages(channels, feed));
                 if taken.is_err() {
                     return;
                 }
@@ -1169,12 +1330,7 @@ impl Connection {
         feed: &mpsc::UnboundedSender<Feed>,
     ) {
         match message {
-            Message::Request(request) => match self.answer(channels, &request) {
-                Routed::Now(answer) => self.outbox.push(answer),
-                Routed::Later(answer) => self
-                    .later
-                    .push(Box::pin(async { Worked::Answer(answer.await) })),
-            },
+            Message::Request(request) => self.request(channels, &request),
             Message::Subscribe(subscribe) => {
                 self.subscribe(channels, &subscribe);
                 self.features.subscriptions_changed(self.client, channels);
@@ -1192,6 +1348,16 @@ impl Connection {
             // A second hello, or a message only a host sends, means nothing
             // from a client.
             _ => {}
+        }
+    }
+
+    /// Answers one request, now or once its work is done.
+    fn request(&mut self, channels: &ClientChannels<'static>, request: &Request) {
+        match self.answer(channels, request) {
+            Routed::Now(answer) => self.outbox.push(answer),
+            Routed::Later(answer) => self
+                .later
+                .push(Box::pin(async { Worked::Answer(answer.await) })),
         }
     }
 

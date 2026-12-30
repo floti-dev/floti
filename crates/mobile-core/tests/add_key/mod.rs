@@ -99,7 +99,7 @@ async fn a_new_phone_lets_itself_in_with_the_password_and_connects_by_its_key() 
         assert_eq!(world.ssh().passwords_given(), [PASSWORD; 2]);
         let pins = Pins {
             ssh_host_key: Some(host_key),
-            floti_host_key: None,
+            ..Pins::default()
         };
         let (connection, _) = phone.connect(&world, pins).await.unwrap();
         connection.close().await;
