@@ -11,10 +11,10 @@
 
 mod processor;
 
-use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
+use std::{fmt, io};
 
 use floti_cleanup_engine::{FromEngine, Request, ToEngine};
 use floti_speech_cleanup::{Cleaned, Cleanup, Model, Prompt};
@@ -42,6 +42,8 @@ const READ_FOLDER: &str = "read";
 const SHORT_OF_MEMORY: &str =
     "This computer is short of memory, so what you say is not improved now.";
 
+const TOO_SMALL: &str = "This computer doesn't have enough memory for Improved dictation.";
+
 const NO_FOLDER: &str =
     "Improved dictation cannot use its folder, so what you say is not improved now.";
 
@@ -62,14 +64,47 @@ fn limit(said: &str) -> Duration {
     Duration::from_secs(4 + words as u64 / 25)
 }
 
+/// Why a computer with `total` bytes of memory in all cannot run what needs
+/// `needed` of them. One whose memory cannot be told is taken to have enough.
+fn too_small(total: Option<u64>, needed: u64) -> Option<&'static str> {
+    total
+        .is_some_and(|total| total < needed)
+        .then_some(TOO_SMALL)
+}
+
+/// The memory there is not enough of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Short {
+    needed: u64,
+    free: Option<u64>,
+}
+
+impl fmt::Display for Short {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let megabytes = |bytes: u64| bytes / 1_000_000;
+        write!(
+            to,
+            "{} MB of memory are needed and ",
+            megabytes(self.needed)
+        )?;
+        match self.free {
+            Some(free) => write!(to, "{} MB are free", megabytes(free)),
+            None => to.write_str("how much is free cannot be told"),
+        }
+    }
+}
+
 /// Whether so much more fits in the memory that is free. Where that cannot be
 /// told it does not: a computer that is out of memory stops altogether.
-fn fits(free: Option<u64>, more: u64) -> bool {
-    if free.is_none() {
-        log_line!("floti host: how much memory is free cannot be told, so what is said stands");
+fn fits(free: Option<u64>, needed: u64) -> Result<(), Short> {
+    match free {
+        Some(free) if free >= needed => Ok(()),
+        _ => Err(Short { needed, free }),
     }
-    free.is_some_and(|free| free >= more)
 }
+
+/// Whether the model fits in the memory that is free now.
+type HasRoom = Box<dyn Fn() -> Result<(), Short> + Send + Sync>;
 
 /// The cleanup engine's frames.
 pub struct Asking;
@@ -116,13 +151,13 @@ impl Cleaning {
             program: program_in(&folder, Some(&pieces)),
             given: vec![folder.join(&model.name), read.clone()],
         };
-        let lacks = processor::lacks();
+        let needed = from.cleanup_memory_needed();
         let made = Made {
-            pieces: lacks.is_none().then_some(pieces),
+            pieces: Some(pieces),
+            unfit: processor::lacks().or_else(|| too_small(memory::Native.total(), needed)),
             files: Files::new(folder),
             networks: https(),
             pauses: &PAUSES,
-            note: lacks.map(str::to_owned),
             tell,
         };
         let speech_takes = speech.still_takes();
@@ -158,8 +193,7 @@ pub struct Ready {
 
 struct Shared {
     engines: Arc<dyn Engines<Asking>>,
-    /// Whether the model fits in the memory that is free now.
-    has_room: Box<dyn Fn() -> bool + Send + Sync>,
+    has_room: HasRoom,
     own: Own,
     /// What the engine writes of its own.
     read: PathBuf,
@@ -170,6 +204,13 @@ struct Shared {
     /// The engine there is. Whoever is at a text holds it.
     held: Mutex<Option<Held>>,
     runtime: Handle,
+}
+
+/// Whether it is logged that there is no room for the engine.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Refusal {
+    Logged,
+    Silent,
 }
 
 struct Held {
@@ -209,6 +250,10 @@ impl Uses for Cleaner {
         gone
     }
 
+    fn hindrance(&self) -> Option<&'static str> {
+        (self.0.has_room)().err().map(|_| SHORT_OF_MEMORY)
+    }
+
     fn prepare(&self, stop: &Stop) {
         let shared = &self.0;
         // In this order: whoever turns it off asks `stop` before they end it.
@@ -220,7 +265,7 @@ impl Uses for Cleaner {
         let mut ended = shared.ended.subscribe();
         let work = async {
             let mut held = shared.hold().await;
-            if shared.start(&mut held, count, &cleanup) {
+            if shared.start(&mut held, count, &cleanup, Refusal::Logged) {
                 shared.reports.note(Some(PREPARING));
                 let mut asked = Asked {
                     shared,
@@ -288,7 +333,7 @@ fn keep_private(folder: &Path) -> crate::Result<()> {
 impl Cleaner {
     fn new(
         engines: Arc<dyn Engines<Asking>>,
-        has_room: Box<dyn Fn() -> bool + Send + Sync>,
+        has_room: HasRoom,
         own: Own,
         read: PathBuf,
         reports: Reports<Self>,
@@ -313,7 +358,8 @@ impl Ready {
         let Self { shared, count } = self.clone();
         self.shared.runtime.spawn(async move {
             let mut held = shared.hold().await;
-            shared.start(&mut held, count, &Cleanup::new(&own));
+            // The text that follows says so where it has to do without.
+            shared.start(&mut held, count, &Cleanup::new(&own), Refusal::Silent);
         });
     }
 
@@ -324,7 +370,7 @@ impl Ready {
         let cleanup = Cleanup::new(own);
         let work = async {
             let mut held = shared.hold().await;
-            if !shared.start(&mut held, *count, &cleanup) {
+            if !shared.start(&mut held, *count, &cleanup, Refusal::Logged) {
                 return None;
             }
             let mut asked = Asked {
@@ -369,7 +415,13 @@ impl Shared {
     }
 
     /// Has an engine there, unless it was ended since `count` or does not fit.
-    fn start(self: &Arc<Self>, held: &mut Option<Held>, count: u64, cleanup: &Cleanup) -> bool {
+    fn start(
+        self: &Arc<Self>,
+        held: &mut Option<Held>,
+        count: u64,
+        cleanup: &Cleanup,
+        refusal: Refusal,
+    ) -> bool {
         if *self.ended.borrow() != count {
             return false;
         }
@@ -383,8 +435,12 @@ impl Shared {
             return true;
         }
         let has_room = (self.has_room)();
-        self.reports.note((!has_room).then_some(SHORT_OF_MEMORY));
-        if !has_room {
+        self.reports
+            .note(has_room.is_err().then_some(SHORT_OF_MEMORY));
+        if let Err(short) = has_room {
+            if refusal == Refusal::Logged {
+                log_line!("floti host: what is said is not improved: {short}");
+            }
             return false;
         }
         if let Err(err) = keep_private(&self.read) {
