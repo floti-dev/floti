@@ -2,6 +2,8 @@
 
 use floti_speech_text::OwnWord;
 
+use crate::left_to_model;
+
 /// Ends the words that were said, and has the model answer.
 pub const ENDS: &str = "<turn|>\n<|turn>model\n";
 
@@ -178,7 +180,15 @@ pub fn rewriting(own: &[OwnWord]) -> String {
     let mut names = String::new();
     for word in own {
         let what = word.what.as_deref().map(|what| format!(": {what}"));
-        let line = format!("\n- {}{}", word.word, what.unwrap_or_default());
+        let heard: Vec<_> = left_to_model(word)
+            .map(|heard| format!("\"{heard}\""))
+            .collect();
+        let heard = if heard.is_empty() {
+            String::new()
+        } else {
+            format!(", may be heard as {}", heard.join(" or "))
+        };
+        let line = format!("\n- {}{heard}{}", word.word, what.unwrap_or_default());
         // No word may pass for one of the marks.
         let line = line.replace("<|", "< |").replace("|>", "| >");
         if names.len() + line.len() > MOST_LETTERS_OF_NAMES {

@@ -10,6 +10,7 @@ use std::collections::HashMap;
 
 use floti_speech_text::words::{ends_sentence, tail_of, word_of};
 
+use crate::numbers::numbers_in;
 use crate::prompts::{ENDS, NOTHING};
 use crate::{Model, Prompt, most_tokens};
 
@@ -55,16 +56,28 @@ const REWORDED: (usize, usize) = (3, 10);
 /// But of the words after the cue, which are what counts, only so many may be
 /// missing from its sentence. More, and it means something else.
 const DROPPED: (usize, usize) = (2, 10);
-/// What begins with one of these takes the place of a part of a sentence, never
-/// of a whole one.
-const PARTS_BEGIN: &[&str] = &[
-    "about", "after", "at", "before", "by", "for", "from", "in", "into", "of", "on", "to", "under",
+/// These take back all there was, also a whole sentence for another.
+const TAKES_ALL: &[&str] = &["scratch", "strike", "forget", "never", "nevermind"];
+/// What begins with one of these takes the place of what begins with one too.
+const PREPOSITIONS: &[&str] = &[
+    "about", "above", "after", "at", "before", "behind", "below", "beside", "between", "by", "for",
+    "from", "in", "inside", "into", "near", "next", "of", "on", "onto", "over", "to", "under",
     "until", "with", "without",
 ];
+/// And so does what begins with one of these.
+const DETERMINERS: &[&str] = &[
+    "a", "an", "the", "my", "your", "his", "her", "its", "our", "their", "this", "that", "these",
+    "those", "some", "any", "all", "both", "every", "each", "no",
+];
+/// What begins otherwise takes the place of no more than so many words, for it
+/// may be the start of a new clause.
+const MOST_OF_A_CLAUSE: usize = 4;
+/// So many words are taken for a part of a sentence even where one begins.
+const MOST_OF_A_PART: usize = 2;
 
 /// So many words at the least, of which less than one in so many is left, are
 /// lost and not only said shorter.
-const LOST: (usize, usize) = (6, 3);
+const LOST: (usize, usize) = (5, 3);
 
 /// The places of its words in the text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,7 +170,9 @@ fn cue_length(chunks: &[String], words: &[String], at: usize) -> usize {
         // "What I mean" and "by that I mean" take nothing back.
         let explains =
             words[at] == "i" && (words[at - 1] == "what" || at > 1 && words[at - 2] == "by");
-        return if explains { 0 } else { longest };
+        // "The left one or rather all of them" may be a choice.
+        let chooses = words[at] == "or" && !has_pause(&chunks[at - 1]);
+        return if explains || chooses { 0 } else { longest };
     }
     let word = words[at].as_str();
     let alone = SINGLE.contains(&word)
@@ -217,6 +232,20 @@ fn marked(chunks: &[String], cue: Cue, (first, last): (usize, usize)) -> String 
     format!("{before} [{inside}] {after}").trim_end().to_owned()
 }
 
+/// "In the header, scratch that, in the footer": how many words before `start`
+/// are said again after the cue, and go once.
+fn said_again(chunks: &[String], cue: Cue, start: usize) -> usize {
+    let again = (1..=3).rev().find(|size| {
+        let (before, after) = (start.checked_sub(*size), cue.end + size);
+        before.is_some_and(|before| {
+            let said = chunks[before..start].iter().map(|chunk| word_of(chunk));
+            after <= chunks.len()
+                && said.eq(chunks[cue.end..after].iter().map(|chunk| word_of(chunk)))
+        })
+    });
+    again.unwrap_or(0)
+}
+
 /// The text without the `taken` words and the cue. The words from the cue to
 /// `put` stand in their place, which matters when something stays between them
 /// and the cue.
@@ -224,17 +253,7 @@ fn edit(chunks: &[String], cue: Cue, taken: (usize, usize), put: usize) -> Vec<S
     let (mut start, end) = taken;
     let mut settled: Vec<String>;
     if end == cue.start {
-        // "In the header, scratch that, in the footer": what is said again
-        // goes once.
-        let again = (1..=3).rev().find(|size| {
-            let (before, after) = (start.checked_sub(*size), cue.end + size);
-            before.is_some_and(|before| {
-                let said = chunks[before..start].iter().map(|chunk| word_of(chunk));
-                after <= chunks.len()
-                    && said.eq(chunks[cue.end..after].iter().map(|chunk| word_of(chunk)))
-            })
-        });
-        start -= again.unwrap_or(0);
+        start -= said_again(chunks, cue, start);
         settled = chunks[..start].to_vec();
         settled.extend_from_slice(&chunks[cue.end..]);
     } else {
@@ -244,7 +263,7 @@ fn edit(chunks: &[String], cue: Cue, taken: (usize, usize), put: usize) -> Vec<S
         if let (Some(last), Some(before)) = (instead.last_mut(), between.last_mut()) {
             let mark = tail_of(last).to_owned();
             last.truncate(last.len() - mark.len());
-            if !mark.is_empty() && !rest.is_empty() {
+            if !mark.is_empty() {
                 before.truncate(before.len() - tail_of(before).len());
                 before.push_str(&mark);
             }
@@ -340,11 +359,74 @@ fn edits(cue: Cue, length: usize) -> impl Iterator<Item = ((usize, usize), usize
     up_to_cue.chain(further_back)
 }
 
-/// Whether the edit leaves a part of a sentence where a whole one stood.
-fn leaves_a_part(part: &[String], cue: Cue, start: usize) -> bool {
+/// Whether what comes is of the kind of what goes: a time for a time, a place
+/// for a place. Where that is in doubt the words stay as they were said, for
+/// one taken back too much is worse than one correction left in.
+fn is_like_for_like(part: &[String], cue: Cue, taken: (usize, usize), put: usize) -> bool {
+    let words = |from: usize, to: usize| -> Vec<String> {
+        let chunks = part[from..to.min(part.len())].iter();
+        let words = chunks.map(|chunk| word_of(chunk));
+        // "Just a hook" is of the kind of "a hook".
+        words
+            .skip_while(|word| matches!(word.as_str(), "just" | "only"))
+            .collect()
+    };
+    let goes_further_back = taken.1 != cue.start;
+    let start = if goes_further_back {
+        taken.0
+    } else {
+        taken.0 - said_again(part, cue, taken.0)
+    };
+    let old = words(start, taken.1);
+    let new = if goes_further_back {
+        words(cue.end, put)
+    } else {
+        words(cue.end, cue.end + old.len() + MOST_OF_A_PART)
+    };
+    let (Some(gone), Some(come)) = (old.first(), new.first()) else {
+        return false;
+    };
+    if gone == come {
+        return true;
+    }
+    if !numbers_in(come).is_empty() {
+        // "Ten minutes, make that twenty" would lose the minutes.
+        let is_there = |word: &String| {
+            let is_one = matches!(word.as_str(), "a" | "an");
+            is_one || !numbers_in(word).is_empty() || new.iter().any(|new| is_form_of(word, new))
+        };
+        return old.iter().all(is_there);
+    }
+    let both_or_none = |list: &[&str]| {
+        let is_in = |word: &String| list.contains(&word.as_str());
+        is_in(come).then(|| is_in(gone))
+    };
+    let takes_all = words(cue.start, cue.end)
+        .iter()
+        .any(|word| TAKES_ALL.contains(&word.as_str()));
     let is_whole = start == 0 || ends_sentence(&part[start - 1]);
-    let (old, new) = (word_of(&part[start]), word_of(&part[cue.end]));
-    is_whole && old != new && PARTS_BEGIN.contains(&new.as_str())
+    if is_whole && old.len() > MOST_OF_A_PART {
+        let is_part = PREPOSITIONS.contains(&come.as_str()) || DETERMINERS.contains(&come.as_str());
+        return takes_all && !is_part;
+    }
+    if let Some(is_fine) = both_or_none(PREPOSITIONS) {
+        return is_fine;
+    }
+    if let Some(is_fine) = both_or_none(DETERMINERS) {
+        return is_fine || old.len() == 1;
+    }
+    takes_all || old.len() <= MOST_OF_A_CLAUSE
+}
+
+/// "Table" and "tables".
+fn is_form_of(word: &str, other: &str) -> bool {
+    let (short, long) = if word.len() < other.len() {
+        (word, other)
+    } else {
+        (other, word)
+    };
+    long.strip_prefix(short)
+        .is_some_and(|rest| matches!(rest, "" | "s" | "es"))
 }
 
 /// The text with the edit that comes closest to the model's sentence, or `None`
@@ -393,8 +475,7 @@ fn meant(answer: &str, chunks: &[String], cue: Cue, span: (usize, usize)) -> Opt
         if away < best && away * REWORDED.1 <= most {
             best = away;
             // The next best after one that is not made means nothing.
-            let is_made = goes_further_back || !leaves_a_part(part, here, taken.0);
-            chosen = is_made.then_some((taken, put));
+            chosen = is_like_for_like(part, here, taken, put).then_some((taken, put));
         }
     }
     let ((start, end), put) = chosen?;
