@@ -23,14 +23,19 @@ const FAKE_WSL = join(dirname(fileURLToPath(import.meta.url)), 'wsl.mjs')
 /** The desktop's line for a computer's OS and CPU (`SYSTEM_LINE` in packages/core/src/hostInstall.ts). */
 export const SYSTEM_LINE = 'uname -sm || echo %OS% %PROCESSOR_ARCHITECTURE%'
 
+/** A PowerShell script as the desktop sends it to a Windows login (`windowsCommand` in hostInstall.ts). */
+function windowsCommand(script) {
+  const encoded = Buffer.from(`$ProgressPreference = 'SilentlyContinue'; ${script}`, 'utf16le').toString('base64')
+  return `powershell -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand ${encoded}`
+}
+
 /**
  * The desktop's lines that look for floti where the install scripts put it
  * (`standaloneProbeLine` in packages/core/src/hostInstall.ts), by the OS each
  * is for.
  */
 export const STANDALONE_PROBE_LINES = {
-  windows:
-    'echo %LOCALAPPDATA%\\Programs\\Floti\\bin\\floti.exe&& "%LOCALAPPDATA%\\Programs\\Floti\\bin\\floti.exe" version',
+  windows: windowsCommand('$f = "$env:LOCALAPPDATA\\Programs\\Floti\\bin\\floti.exe"; $f; & $f version; exit $LASTEXITCODE'),
   posix: 'echo "$HOME/.local/bin/floti" && "$HOME/.local/bin/floti" version'
 }
 

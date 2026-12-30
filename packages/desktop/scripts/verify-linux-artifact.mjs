@@ -149,7 +149,7 @@ function elfFiles(root) {
 }
 
 /** Files the app carries in `resources` beside the asar. */
-export const RESOURCES = ['app.asar', 'icon.png', 'install/install.sh', 'node/LICENSE']
+export const RESOURCES = ['app.asar', 'icon.png', 'node/LICENSE']
 
 /**
  * Every problem with an extracted AppImage (`squashfs-root`), each prefixed
@@ -195,7 +195,7 @@ export function appProblems(root, { floti, sums, origin, modes = process.platfor
     if (!readFileSync(carried).equals(floti)) fail('resources/floti is not the floti it was given, byte for byte, so it is not the one the release lists')
   }
   const carriedSums = join(resources, 'floti-SHA256SUMS')
-  if (!existsSync(carriedSums)) fail("resources/floti-SHA256SUMS is missing, so Settings > Computers & phones can check no host's floti")
+  if (!existsSync(carriedSums)) fail("resources/floti-SHA256SUMS is missing, so Settings > Computers & phones offers no install on another computer")
   else if (!readFileSync(carriedSums).equals(sums)) fail('resources/floti-SHA256SUMS is not the SHA-256 list it was given')
 
   const floor = glibcParts(`GLIBC_${GLIBC_FLOOR}`)

@@ -31,9 +31,7 @@ const OFFER: InstallOffer = {
   system: LINUX,
   found: null,
   action: 'install',
-  how: 'download',
-  version: '3.0.0',
-  folder: '~/.local/bin',
+  how: 'install',
   sessions: null,
   talks: false
 }
@@ -379,7 +377,7 @@ describe('the add-a-host dialog', () => {
     ['S12', { kind: 'failed', lastLine: 'ssh: connect to host 10.0.0.7 port 22: Connection timed out' }, 'unreachable', 'Can’t reach build-box'],
     ['S14', { kind: 'failed', lastLine: 'Host key verification failed.', said: 'No ED25519 host key is known for build-box and you have requested strict checking.\nHost key verification failed.' }, 'unknownKey', 'ssh does not trust build-box yet'],
     ['S15', { kind: 'failed', lastLine: 'Welcome to build-box!', cause: 'loginOutput' }, 'loginOutput', 'build-box’s shell prints text at login'],
-    ['S16', { kind: 'noBuild', system: { os: null, cpu: 'arm64', label: 'FreeBSD arm64' }, reason: 'Floti can’t run a host on FreeBSD arm64.' }, 'noBuild', 'Floti can’t run a host on FreeBSD arm64'],
+    ['S16', { kind: 'noBuild', system: { os: null, cpu: 'arm64', label: 'FreeBSD arm64' }, reason: 'Floti can’t run a host on FreeBSD arm64.', fix: 'Choose another computer.' }, 'noBuild', 'Floti can’t run a host on FreeBSD arm64'],
     ['S18', { kind: 'newer', found: { version: '3.2.0', protocol: '2.0' }, ours: '1.0', desktop: '3.0.0' }, 'newer', 'Host 3.2.0 needs a newer desktop app']
   ] as const)('%s: a check that fails as %s says what went wrong, with the line and the fix', async (_scenario, check, kind, title) => {
     const w = world()
@@ -400,34 +398,13 @@ describe('the add-a-host dialog', () => {
     w.checks[0]?.answer.resolve({ kind: 'offer', id: 'offer-1', offer: OFFER })
     await vi.waitFor(() => expect(w.step()).toBe('install'))
     await userEvent.click(w.button('Install on build-box'))
-    w.installs[0]?.answer.resolve({ ok: false, step: 'install', lastLine: 'curl: (6) Could not resolve host: github.com' })
+    w.installs[0]?.answer.resolve({ ok: false, step: 'install', lastLine: 'curl: (6) Could not resolve host: floti.dev' })
     await vi.waitFor(() => expect(w.step()).toBe('failed'))
     expect(w.dialog().querySelector('[data-add-host-failed]')?.getAttribute('data-add-host-failed')).toBe('installFailed')
     expect(w.dialog().textContent).toContain('The install script said')
-    expect(w.dialog().querySelector('[data-add-host-line]')?.textContent).toBe('curl: (6) Could not resolve host: github.com')
+    expect(w.dialog().querySelector('[data-add-host-line]')?.textContent).toBe('curl: (6) Could not resolve host: floti.dev')
     await userEvent.click(w.button('Try again'))
     expect(w.checks).toHaveLength(2)
-  })
-
-  it('an install whose download answers 404 says that version has no published floti and to update Floti here, not to check github.com', async () => {
-    const w = world()
-    await pick(w)
-    await userEvent.click(w.button('Connect'))
-    w.checks[0]?.answer.resolve({ kind: 'offer', id: 'offer-1', offer: OFFER })
-    await vi.waitFor(() => expect(w.step()).toBe('install'))
-    await userEvent.click(w.button('Install on build-box'))
-    const lastLine = 'floti install: could not download https://example.test/floti-3.0.0-linux-x64.'
-    w.installs[0]?.answer.resolve({
-      ok: false,
-      step: 'install',
-      lastLine,
-      said: `curl: (22) The requested URL returned error: 404\n${lastLine}`
-    })
-    await vi.waitFor(() => expect(w.step()).toBe('failed'))
-    expect(within(w.dialog()).getByRole('heading').textContent).toBe('Host 3.0.0 has no published build to download')
-    expect(w.dialog().querySelector('[data-add-host-line]')?.textContent).toBe(lastLine)
-    expect(w.dialog().querySelector('[data-add-host-fix]')?.textContent).toBe('Update Floti on this PC, then try again.')
-    expect(w.dialog().textContent).not.toMatch(/github\.com|reaches/)
   })
 
   it('too old there: asks to update, naming the version it found and how many sessions the update ends', async () => {
@@ -446,6 +423,22 @@ describe('the add-a-host dialog', () => {
     expect(within(w.dialog()).getByRole('heading').textContent).toBe('Update host on build-box?')
     expect(w.dialog().textContent).toContain('Installed 2.9.0')
     expect(w.button('Update host and end 2 sessions on build-box')).toBeTruthy()
+  })
+
+  it('a computer whose floti is too old is offered floti update, and one already up to date says so', async () => {
+    const w = world()
+    await pick(w)
+    await userEvent.click(w.button('Connect'))
+    const offer: InstallOffer = { ...OFFER, found: { version: '2.9.0', protocol: '3.1' }, action: 'update', how: 'flotiUpdate' }
+    w.checks[0]?.answer.resolve({ kind: 'offer', id: 'offer-1', offer })
+    await vi.waitFor(() => expect(w.step()).toBe('install'))
+    expect(w.dialog().textContent).toContain('Runs floti update on build-box.')
+    await userEvent.click(w.button('Update host on build-box'))
+    const lastLine = 'floti 2.9.0 is up to date on stable (its newest is 2.9.0).'
+    w.installs[0]?.answer.resolve({ ok: null, ended: 'upToDate', lastLine })
+    await vi.waitFor(() => expect(w.step()).toBe('failed'))
+    expect(w.dialog().textContent).toContain('The host update failed on build-box')
+    expect(w.dialog().querySelector('[data-add-host-line]')?.textContent).toBe(lastLine)
   })
 
   it('the added screen is a title, one line and the choices, with no explaining paragraphs', async () => {

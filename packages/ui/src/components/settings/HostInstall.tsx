@@ -139,8 +139,8 @@ type FlowStage =
   | { step: 'offer'; id: string; host: string; offer: InstallOffer }
   | { step: 'working'; id: string; offer: InstallOffer; line: string | null }
   | { step: 'problem'; title: string; line: string | null; fix: string }
-  /** A `floti update` that ended without the desktop seeing floti replaced; `install` offers an install instead. */
-  | { step: 'notice'; title: string; line: string | null; fix: string; install: boolean }
+  /** An install or update that ended without the desktop seeing floti replaced. */
+  | { step: 'notice'; title: string; line: string | null; fix: string }
 
 interface InstallFlow {
   /** What to draw for where the flow stands, or null when it is not running. */
@@ -179,8 +179,8 @@ export function useInstallFlow(actions: HostInstallActions): InstallFlow {
   const show = (next: FlowStage | null): void => {
     if (live.current) setStage(next)
   }
-  // A floti update's steps, while it runs.
-  const workingId = stage?.step === 'working' && stage.offer.how === 'flotiUpdate' ? stage.id : null
+  // What is said there while an install or update runs.
+  const workingId = stage?.step === 'working' ? stage.id : null
   useEffect(() => {
     if (workingId === null || actions.progress === undefined) return
     return actions.progress(workingId, (line) =>
@@ -208,9 +208,9 @@ export function useInstallFlow(actions: HostInstallActions): InstallFlow {
     } else if (check.kind === 'noBuild') {
       show({
         step: 'problem',
-        title: `Floti can’t run a host on ${check.system.label}.`,
-        line: check.reason,
-        fix: ''
+        title: check.reason,
+        line: null,
+        fix: check.fix
       })
     } else {
       show({
@@ -260,20 +260,10 @@ export function useInstallFlow(actions: HostInstallActions): InstallFlow {
         }
         if (outcome.ok === null) {
           const words = describeUnsettledUpdate(outcome.ended, hostName)
-          show({
-            step: 'notice',
-            title: words.title,
-            line: outcome.lastLine,
-            fix: words.fix,
-            install: outcome.ended === 'upToDate'
-          })
+          show({ step: 'notice', title: words.title, line: outcome.lastLine, fix: words.fix })
           return
         }
-        const words = describeInstallFailure(outcome.step, hostName, offer.folder, {
-          said: outcome.said,
-          lastLine: outcome.lastLine,
-          version: offer.version
-        })
+        const words = describeInstallFailure(outcome.step, hostName)
         show({ step: 'problem', title: words.title, line: outcome.lastLine, fix: words.fix })
       },
       (error: unknown) =>
@@ -295,11 +285,13 @@ export function useInstallFlow(actions: HostInstallActions): InstallFlow {
     )
   } else if (stage?.step === 'offer') {
     panel = <OfferPanel name={name} offer={stage.offer} onCancel={cancel} onConfirm={confirm} />
-  } else if (stage?.step === 'working' && stage.offer.how === 'flotiUpdate') {
-    const { id } = stage
+  } else if (stage?.step === 'working') {
+    const { id, offer } = stage
     panel = (
       <div data-settings-host-working className="flex flex-col gap-1 text-secondary text-fg-muted">
-        <p data-settings-host-working-first>{flotiUpdateWorkingLine(name, stage.offer)}</p>
+        <p data-settings-host-working-first>
+          {offer.action === 'install' ? `Installing on ${name}…` : flotiUpdateWorkingLine(name, offer)}
+        </p>
         {stage.line !== null && (
           <p data-settings-host-working-line className="font-mono text-meta break-words text-fg select-text">
             {stage.line}
@@ -311,12 +303,6 @@ export function useInstallFlow(actions: HostInstallActions): InstallFlow {
           </Action>
         </div>
       </div>
-    )
-  } else if (stage?.step === 'working') {
-    panel = (
-      <p data-settings-host-working className="text-secondary text-fg-muted">
-        {stage.offer.action === 'install' ? 'Installing on' : 'Updating'} {name}…
-      </p>
     )
   } else if (stage?.step === 'notice') {
     panel = (
@@ -336,15 +322,6 @@ export function useInstallFlow(actions: HostInstallActions): InstallFlow {
           <Action data-settings-host-notice-back onClick={() => show(null)}>
             Back
           </Action>
-          {stage.install && who !== null && (
-            <Action
-              primary
-              data-settings-host-install-instead
-              onClick={() => start({ host: who.id, install: true }, who, done.current)}
-            >
-              Install this version
-            </Action>
-          )}
         </div>
       </div>
     )
@@ -390,91 +367,31 @@ export function installQuestion(name: string, offer: InstallOffer): string {
 }
 
 /**
- * What installing or updating floti on a host's computer would do, and where,
- * before anything is done: the row's offer and the add-a-host dialog's install
- * screen both say it this way.
+ * What installing floti on a host's computer is about to do, said before
+ * anything is done there.
  */
 export function OfferDetails({ name, offer }: { name: string; offer: InstallOffer }): JSX.Element {
-  const { system, found, action, how, version, folder, sessions } = offer
+  const { system, found, action, sessions } = offer
   const update = action === 'update'
-  // Its channel's newest where the host there said it, else not known until it runs.
-  const available = how === 'flotiUpdate' ? (offer.updatesTo ?? 'Newest version') : version
   return (
     <>
-      <p className="text-secondary text-fg-muted">Installs for your account on {name}.</p>
       {update && !offer.talks && <p className="text-secondary text-warn">Update required to connect</p>}
       <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-meta text-fg-muted">
         <span className="text-fg">{name}</span>
         <span data-settings-host-offer-system>{system.label}</span>
-        <span data-settings-host-offer-found>
-          {found === null
-            ? 'Host missing'
-            : `Installed ${found.version}`}
-        </span>
-        <span data-settings-host-offer-available>Available {available}</span>
+        <span data-settings-host-offer-found>{found === null ? 'Host missing' : `Installed ${found.version}`}</span>
       </div>
-      <p className="text-meta text-fg-muted">Changes on {name}</p>
-      {how === 'flotiUpdate' ? (
-        <FlotiUpdateSteps name={name} via={offer.via ?? 'login'} sessions={sessions} />
-      ) : (
-        <ul data-settings-host-offer-steps className="list-disc pl-4 text-secondary text-fg">
-          {update && (
-            <li>
-              {sessions === 0
-                ? 'Stops the host'
-                : sessions === null
-                  ? `Stops the host. Ends sessions on ${name}.`
-                  : `Stops the host and ends ${sessionsWord(sessions)}`}
-            </li>
-          )}
-          <li>
-            {how === 'copy'
-              ? `Copies and verifies ${version} from this PC`
-              : `Downloads and verifies ${version} for ${system.label}`}
-          </li>
-          <li>
-            Installs in <span className="font-mono">{folder}</span>
-          </li>
-          <li>
-            {system.os === 'windows'
-              ? 'Starts the host and adds its folder to Path if needed'
-              : 'Starts now and at sign-in, updating PATH in your shell startup file if needed'}
-          </li>
-        </ul>
+      {update && (
+        <p data-settings-host-offer-sessions className="text-secondary text-fg">
+          {sessions === 0
+            ? 'Stops the host'
+            : sessions === null
+              ? `Stops the host. Ends sessions on ${name}.`
+              : `Stops the host and ends ${sessionsWord(sessions)}`}
+        </p>
       )}
+      <p className="text-secondary text-fg-muted">Runs the floti.dev install command on {name}.</p>
     </>
-  )
-}
-
-/**
- * What a `floti update` there does, in order: how it is asked, what it
- * fetches and checks, what becomes of the sessions, and the desktop app.
- */
-function FlotiUpdateSteps({
-  name,
-  via,
-  sessions
-}: {
-  name: string
-  via: 'connection' | 'login'
-  sessions: number | null
-}): JSX.Element {
-  return (
-    <ul data-settings-host-offer-steps className="list-disc pl-4 text-secondary text-fg">
-      <li>Downloads and verifies the update on {name}</li>
-      <li data-settings-host-offer-sessions>
-        {sessions === null
-          ? 'Restarting may end sessions'
-          : sessions === 0
-            ? 'Restarts the host'
-            : `Restarting ends ${sessionsWord(sessions)}`}
-      </li>
-      <li data-settings-host-offer-app>
-        {via === 'connection'
-          ? `An older Floti desktop on ${name} will close and update`
-          : 'Updates the host only'}
-      </li>
-    </ul>
   )
 }
 

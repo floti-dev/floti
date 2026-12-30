@@ -1393,10 +1393,24 @@ fn the_floti_named_on_the_other_computer_is_quoted_when_it_has_a_blank_and_refus
         through(Some("/home/me/.local/bin/floti")).line("connect"),
         "/home/me/.local/bin/floti connect"
     );
+    // PowerShell reads a quoted path as text: a Windows path goes unquoted,
+    // and one that must be quoted goes through cmd.
     let windows = r"C:\Users\A User\AppData\Local\Programs\Floti\bin\floti.exe";
     assert_eq!(
         through(Some(windows)).line("connect --host-key"),
-        format!("\"{windows}\" connect --host-key")
+        format!("cmd /c call \"{windows}\" connect --host-key")
+    );
+    assert_eq!(
+        through(Some(r"C:\Users\me\floti.exe")).line("connect --host-key"),
+        "C:/Users/me/floti.exe connect --host-key"
+    );
+    assert_eq!(
+        through(Some(r"C:\Users\Me&You\floti.exe")).line("connect"),
+        r#"cmd /c call "C:\Users\Me&You\floti.exe" connect"#
+    );
+    assert_eq!(
+        through(Some("/home/me too/floti")).line("connect"),
+        "\"/home/me too/floti\" connect"
     );
     assert_eq!(remote_floti_problem("/home/me/.local/bin/floti"), None);
     assert_eq!(remote_floti_problem(windows), None);

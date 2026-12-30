@@ -20,7 +20,6 @@
 
 import {
   NO_HOST_LINE,
-  saysDownloadNotFound,
   saysNotFound,
   describeInstallFailure,
   type InstallStep
@@ -39,18 +38,10 @@ export type HostFailureCause =
   | { kind: 'newer'; host: string; ours: string; by: 'version' | 'protocol' }
   /** Its floti is too old for this desktop, by protocol. */
   | { kind: 'tooOld'; host: string; ours: string }
-  /** There is no floti build for that computer; `system` is its OS and CPU, as it said them. */
-  | { kind: 'noBuild'; system: string }
+  /** Nothing can be installed there; the last line says why, and `fix` what to do. */
+  | { kind: 'noBuild'; fix: string }
   /** An install or update step failed there. */
-  | {
-      kind: 'install'
-      step: InstallStep
-      folder: string
-      /** Everything the step wrote, which says a download answered 404 where its last line does not. */
-      said?: string | undefined
-      /** The floti version the install fetches. */
-      version?: string | undefined
-    }
+  | { kind: 'install'; step: InstallStep }
 
 export interface HostFailureInput {
   /** The host's name in Floti. */
@@ -206,24 +197,16 @@ export function classifyHostFailure(input: HostFailureInput): HostFailure {
         'floti said'
       )
     case 'noBuild':
-      return failure(
-        'noBuild',
-        `Floti can’t run a host on ${cause.system}`,
-        'No build',
-        'Choose another computer.',
-        'Floti said'
-      )
+      return failure('noBuild', lastLine.replace(/\.$/, ''), 'No install', cause.fix, 'Floti said')
     case 'install': {
-      if (cause.step === 'install') {
-        // A 404 on the download is a release with no floti for this host, said by describeInstallFailure.
-        const said404 = saysDownloadNotFound(cause.said ?? lastLine) && cause.version !== undefined
-        const words = said404
-          ? describeInstallFailure('install', name, cause.folder, { said: cause.said ?? lastLine, version: cause.version })
-          : { title: `Couldn’t install on ${name}`, fix: 'Run the install command there to see its full output.' }
-        return failure('installFailed', words.title, 'Install failed', words.fix, 'The install script said')
-      }
-      const words = describeInstallFailure(cause.step, name, cause.folder)
-      return failure('installFailed', words.title, 'Install failed', words.fix, 'floti said')
+      const words = describeInstallFailure(cause.step, name)
+      return failure(
+        'installFailed',
+        words.title,
+        'Install failed',
+        words.fix,
+        cause.step === 'install' ? 'The install script said' : 'floti said'
+      )
     }
     default:
       break

@@ -307,8 +307,7 @@ export function registerIpc(ctx: IpcContext): void {
         // An added host's Update floti: over its connection when it has one.
         return ctx.remoteInstall.checkUpdate(
           { id: host.id, transport: host.transport, floti: host.floti },
-          ctx.remoteHosts.connection(host.id),
-          { install: target.install === true }
+          ctx.remoteHosts.connection(host.id)
         )
       }
       // A host being added is checked as the settings would keep it.
@@ -345,7 +344,7 @@ export function registerIpc(ctx: IpcContext): void {
       ctx.remoteAdd.cancel(attempt)
     },
     'remoteHosts:install': async ({ id, host }, event) => {
-      // A floti update's steps, shown in the row as they come, in the window
+      // What is said there, shown as it comes, in the window
       // that asked: the shell's, or the setup window's add-a-host dialog.
       const asker = windowOf(event.sender, ctx.window())
       const outcome = await ctx.remoteInstall.install(id, (line) =>

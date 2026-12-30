@@ -43,10 +43,6 @@ extraResources:
     to: icon.ico
   - from: build/icon.png
     to: icon.png
-  # The scripts Settings > Computers & phones sends a host's computer to install floti
-  # there (`main/host/desktop.ts` reads them from `resources/install`).
-  - from: ../../scripts/install
-    to: install
   # The app's third-party notices: the npm packages it carries, then floti's.
   # scripts/stage-floti.mjs writes them for every build (third-party-notices.mjs),
   # and the release's desktop jobs check the packaged copy holds floti's.
@@ -93,7 +89,7 @@ win:
   # top-level extraResources rather than replacing them. Beside it, the pinned
   # Node runtime it runs plugin services on (`node/node.exe`) and Node's LICENSE.
   # In a release, also the SHA-256 list of every floti the release carries
-  # (`floti-SHA256SUMS`), which the install offer checks a host's file against,
+  # (`floti-SHA256SUMS`), which also marks this build as released, so it offers to install floti on another computer,
   # and the release's floti for Windows on arm64 (`floti-arm64.exe`), which
   # `floti install-self` installs in place of the x64 one on an arm64
   # computer; a local build stages neither, and the filter then matches

@@ -1,14 +1,14 @@
 /**
  * Installing and updating floti on a host's computer, as far as it can be
- * said without running anything: reading what that computer answered, judging
- * whether this desktop can talk to its floti (P6), choosing which build goes
- * there, and the words the window shows for each outcome.
+ * said without running anything: the lines sent there, reading what that
+ * computer answered, judging whether this desktop can talk to its floti (P6),
+ * and the words the window shows for each outcome.
  *
  * Pure by construction and re-exported through `types.ts`: the desktop's main
  * process runs the lines through the host's own transport
  * (`main/host/remote-install.ts`), and Settings > Computers & phones draws the offer.
  *
- * Nothing is copied to or run on a computer before the user says yes: the
+ * Nothing is installed on a computer before the user says yes: the
  * check runs `floti version` there and, only when floti is missing, one line
  * that names its OS and CPU. Both change nothing.
  */
@@ -34,8 +34,77 @@ export const FLOTI_TARGETS: readonly { name: string; os: FlotiOs; cpu: string; p
  */
 export const SYSTEM_LINE = 'uname -sm || echo %OS% %PROCESSOR_ARCHITECTURE%'
 
+/**
+ * Asked when `SYSTEM_LINE`'s answer names nothing, as from a Windows login
+ * whose shell is PowerShell: 7 echoes `%OS%` as it is, and Windows
+ * PowerShell reads no `||`.
+ */
+export const SYSTEM_FALLBACK_LINE = 'cmd /c "echo %OS% %PROCESSOR_ARCHITECTURE%"'
+
+/** Where the install commands download floti's install scripts from. */
+export const INSTALL_SITE = 'https://floti.dev'
+
+/**
+ * `script` as a line any Windows login's shell passes on untouched: `cmd`,
+ * Windows PowerShell and PowerShell 7 alike. `script` is ASCII.
+ */
+export function windowsCommand(script: string): string {
+  const all = `$ProgressPreference = 'SilentlyContinue'; ${script}`
+  const encoded = btoa(Array.from(all, (char) => `${char}\0`).join(''))
+  return `powershell -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand ${encoded}`
+}
+
+/**
+ * The line that installs floti on a computer of `os` as floti.dev says to by
+ * hand: its install script downloads floti, checks it, puts it in the user's
+ * own folder and runs `floti setup`, whose status the line exits with. A
+ * download that fails is one line on standard error and a status that is not
+ * 0, which `irm | iex` and `curl | sh` alone do not give.
+ *
+ * On Windows the script's output is written as plain lines, which PowerShell
+ * would otherwise repeat on standard error as XML, and a setup that waits for
+ * the next sign-in says `SETUP_AT_NEXT_SIGN_IN_LINE` and exits 0: a
+ * PowerShell login reports any other status than 0 as 1.
+ */
+export function installCommand(os: FlotiOs, site = INSTALL_SITE): string {
+  if (os !== 'windows') return `sh -c 's=$(curl -fsSL ${site}/install.sh) && printf "%s\\n" "$s" | sh'`
+  // $LASTEXITCODE stays 1 when the script gives up before it reaches setup.
+  const run = `& { irm ${site}/install.ps1 | iex } *>&1 | ForEach-Object { [Console]::Out.WriteLine("$_") }`
+  const waits = `[Console]::Out.WriteLine('${SETUP_AT_NEXT_SIGN_IN_LINE}'); exit 0`
+  return windowsCommand(
+    `$LASTEXITCODE = 1; try { ${run} } catch { [Console]::Error.WriteLine("floti install: $($_.Exception.Message)"); exit 1 }; if ($LASTEXITCODE -eq ${SETUP_AT_NEXT_SIGN_IN_EXIT}) { ${waits} }; exit $LASTEXITCODE`
+  )
+}
+
 /** `floti setup`'s status when the host is registered and nobody is signed in (`crates/host/src/setup.rs`). */
 export const SETUP_AT_NEXT_SIGN_IN_EXIT = 10
+
+/** What the Windows install command says in place of that status. */
+export const SETUP_AT_NEXT_SIGN_IN_LINE = 'The Floti host starts at the next sign-in.'
+
+/** `floti update-stop`'s status when no host is running there (`crates/host/src/update_stop.rs`). */
+export const NO_HOST_EXIT = 3
+
+/** floti's status for a command line it does not know. */
+export const USAGE_EXIT = 2
+
+/**
+ * The status floti ended with there. A PowerShell login gives every status
+ * but 0 as 1, so where it is 1 what floti said tells which it was; so does
+ * the Windows install command, which exits 0 for a setup that waits.
+ */
+export function flotiStatus(run: { code: number | null; stdout: string; stderr: string }): number | null {
+  const said = `${run.stderr}\n${run.stdout}`
+  if ((run.code === 0 || run.code === 1) && said.includes(SETUP_AT_NEXT_SIGN_IN_LINE)) return SETUP_AT_NEXT_SIGN_IN_EXIT
+  if (run.code !== 1) return run.code
+  if (/^floti update-stop: no host is running on this computer\./m.test(said)) return NO_HOST_EXIT
+  if (/^usage: floti /m.test(said)) return USAGE_EXIT
+  if (/^floti \S+ is up to date on /m.test(said)) return UPDATE_UP_TO_DATE_EXIT
+  return run.code
+}
+
+/** The first floti with `floti update --preview`. */
+export const UPDATE_PREVIEW_SINCE = '3.6.0'
 
 /** `floti connect`'s line when no host is running on that computer (`crates/host/src/connect.rs`). */
 export const NO_HOST_LINE = 'floti connect: no Floti host is running there.'
@@ -67,7 +136,8 @@ export interface FlotiFound {
  * - `newer`: its floti speaks a protocol newer than this desktop's: update the desktop
  *   on this PC. Nothing is offered there. `ours` is this desktop's protocol and
  *   `desktop` its version.
- * - `noBuild`: there is no floti this desktop can install there.
+ * - `noBuild`: nothing can be installed there: `reason` says why and `fix`
+ *   what to do.
  * - `failed`: the check could not run there; `lastLine` is what ssh, the
  *   command or that computer's shell wrote, unedited, and `said` all of it.
  *   `cause` is what only main can tell: the transport's program is not on
@@ -87,7 +157,7 @@ export type HostCheck =
     }
   | { kind: 'offer'; id: string; offer: InstallOffer }
   | { kind: 'newer'; found: FlotiFound; ours: string; desktop: string }
-  | { kind: 'noBuild'; system: RemoteSystem; reason: string }
+  | { kind: 'noBuild'; system: RemoteSystem; reason: string; fix: string }
   | { kind: 'failed'; lastLine: string; said?: string; cause?: 'transportMissing' | 'loginOutput' }
 
 /** What Floti offers to do on a host's computer, said before anything is done. */
@@ -97,31 +167,14 @@ export interface InstallOffer {
   found: FlotiFound | null
   action: 'install' | 'update'
   /**
-   * - `copy`: this desktop's own floti, over the same login, then `floti setup`.
-   * - `download`: that computer fetches the release's, then `floti setup`.
-   * - `flotiUpdate`: the floti there runs `floti update`, which fetches its
-   *   channel's newest floti and relaunches the host through its session
-   *   keeper ([`FlotiUpdateVia`] says how it is asked).
+   * - `install`: floti.dev's install command, run there over the login.
+   * - `flotiUpdate`: the floti there runs `floti update`, which fetches the
+   *   newer floti and relaunches the host through its session keeper.
    */
-  how: 'copy' | 'download' | 'flotiUpdate'
-  /** For `flotiUpdate`, how the floti there is asked to run it; absent otherwise. */
-  via?: FlotiUpdateVia
+  how: 'install' | 'flotiUpdate'
   /**
-   * For `flotiUpdate`, the floti it installs, as the host's own check found
-   * its channel's newest; null when that cannot be told beforehand (over the
-   * login). Absent otherwise.
-   */
-  updatesTo?: string | null
-  /** This desktop's version: what `copy` and `download` install, and what an older floti there is behind. */
-  version: string
-  /** Where it goes there, as that computer's user would write it. */
-  folder: string
-  /**
-   * For an update, how many sessions it ends there, or null when that cannot
-   * be told beforehand. A `flotiUpdate` ends none when the new host takes the
-   * session keeper back, and every running one when it cannot; it is told
-   * only for an update to this desktop's own version, whose keeper link this
-   * the desktop knows.
+   * For an update by installing, how many sessions it ends there, or null
+   * when that cannot be told beforehand, as for a `flotiUpdate`.
    */
   sessions: number | null
   /**
@@ -130,15 +183,6 @@ export interface InstallOffer {
    */
   talks: boolean
 }
-
-/**
- * How `floti update` is asked to run on a host's computer: `connection`, by
- * `update:install` over the host's own connection, which runs
- * `floti update --from-desktop` there and updates the desktop app there too;
- * `login`, by running `floti update --floti-only` over the same login an
- * install uses, which leaves the desktop app there to its own host's offer.
- */
-export type FlotiUpdateVia = 'connection' | 'login'
 
 /** The step of an install or update that failed. `update` is a `floti update` run there. */
 export type InstallStep = 'stop' | 'install' | 'setup' | 'update'
@@ -159,8 +203,6 @@ export type InstallOutcome =
       ok: false
       step: InstallStep
       lastLine: string
-      /** Everything the step wrote, when that says more than its last line (a download's 404). */
-      said?: string
     }
   /**
    * A `floti update` the desktop did not see replace floti: `lastLine` is the last
@@ -191,13 +233,13 @@ export function describeUnsettledUpdate(ended: UnsettledUpdate, host: string): {
   if (ended === 'upToDate') {
     return {
       title: `Host on ${host} is up to date`,
-      fix: `To use this app’s version instead, install it on ${host}.`
+      fix: 'Nothing newer is on its channel.'
     }
   }
   if (ended === 'stoppedWaiting') {
     return {
-      title: `Stopped waiting for the update on ${host}`,
-      fix: `The update may still be running. Check the version in Computers & phones when ${host} reconnects.`
+      title: `Stopped waiting for ${host}`,
+      fix: `It may still be running there. Check the version in Computers & phones when ${host} reconnects.`
     }
   }
   return {
@@ -229,22 +271,11 @@ export function parseProtocol(text: string): ProtocolVersionNumbers | null {
 
 /**
  * The first line of a `floti update` running on host `name`, which starts at
- * the press of Update floti with no question first: the floti it replaces,
- * the version it installs where the host's own check told it (over the
- * connection) or else its channel's newest, and the sessions it ends where it
- * ends some.
+ * the press of Update floti with no question first.
  */
 export function flotiUpdateWorkingLine(name: string, offer: InstallOffer): string {
   const from = offer.found === null ? '' : ` from ${offer.found.version}`
-  const to =
-    offer.updatesTo !== undefined && offer.updatesTo !== null
-      ? offer.updatesTo
-      : 'the newest version'
-  const ends =
-    offer.sessions !== null && offer.sessions > 0
-      ? `, ending ${String(offer.sessions)} session${offer.sessions === 1 ? '' : 's'}`
-      : ''
-  return `Updating the host on ${name}${from} to ${to}${ends}…`
+  return `Updating the host on ${name}${from}…`
 }
 
 /**
@@ -252,13 +283,7 @@ export function flotiUpdateWorkingLine(name: string, offer: InstallOffer): strin
  * already, by id. A host being added names the `attempt` the add-a-host
  * dialog minted, which `remoteHosts:cancelAdd` stops.
  */
-export type HostCheckTarget =
-  | { transport: HostTransport; floti?: string; attempt?: string }
-  | {
-      host: string
-      /** Offer an install over the floti there, never `floti update`: after an update found nothing newer. */
-      install?: boolean
-    }
+export type HostCheckTarget = { transport: HostTransport; floti?: string; attempt?: string } | { host: string }
 
 /** The protocol version as `floti version` and the refused hello say it. */
 export interface ProtocolVersionNumbers {
@@ -290,6 +315,11 @@ export function parseVersionLine(output: string):
     return { version, protocol: formatProtocol(protocolNumbers), protocolNumbers, os, cpu }
   }
   return null
+}
+
+/** Whether `version` is a preview, which floti.dev's install scripts, stable releases alone, never reach. */
+export function isPreview(version: string): boolean {
+  return SEMVER.exec(version.trim())?.[4] !== undefined
 }
 
 /** A version as the host and the desktop name them: `2.4.1`, or a prerelease such as `2.4.1-preview.7`. */
@@ -614,14 +644,15 @@ export function systemOfBuild(os: string, cpu: string): RemoteSystem {
 /**
  * Whether what a shell wrote, with the status it exited with, says the
  * program it was asked to run is not there: `sh`'s and bash's `not found`
- * (status 127), or `cmd`'s `is not recognized`, which it spreads over two
- * lines.
+ * (status 127), `cmd`'s `is not recognized`, which it spreads over two
+ * lines, or PowerShell's `is not recognized as the name of a cmdlet`, `a
+ * name` in PowerShell 7.
  */
 export function saysNotFound(code: number | null, said: string): boolean {
   if (code === 127) return true
   // ssh's own failures: what it says is about ssh, never the line it ran.
   if (code === 255 || code === 0) return false
-  return /: (command )?not found\s*$|is not recognized as an internal or external command|: No such file or directory\s*$/m.test(
+  return /: (command )?not found\s*$|is not recognized as (an internal or external command|(a|the)\s+name\s+of)|: No such file or directory\s*$/m.test(
     said
   )
 }
@@ -641,21 +672,15 @@ export function judgeProtocol(
   return oursIsOlder ? 'newer' : 'tooOld'
 }
 
-/** Where floti goes on a computer of `os`, in its own user's folder, as that user would write it. */
-export function installFolderFor(os: FlotiOs): string {
-  return os === 'windows' ? '%LOCALAPPDATA%\\Programs\\Floti\\bin' : '~/.local/bin'
-}
-
 /**
  * The line that looks for floti where the install scripts put it, for a
  * login whose PATH does not have that folder (a non-interactive ssh login on
  * macOS reads no startup file that adds `~/.local/bin`): it prints the full
- * path on its own line, then that floti's `floti version` line. Run by
- * `sh`, or by Windows' `cmd`, as every line the check sends is.
+ * path on its own line, then that floti's `floti version` line.
  */
 export function standaloneProbeLine(os: FlotiOs): string {
   return os === 'windows'
-    ? 'echo %LOCALAPPDATA%\\Programs\\Floti\\bin\\floti.exe&& "%LOCALAPPDATA%\\Programs\\Floti\\bin\\floti.exe" version'
+    ? windowsCommand('$f = "$env:LOCALAPPDATA\\Programs\\Floti\\bin\\floti.exe"; $f; & $f version; exit $LASTEXITCODE')
     : 'echo "$HOME/.local/bin/floti" && "$HOME/.local/bin/floti" version'
 }
 
@@ -678,102 +703,8 @@ export function parseStandaloneProbe(
   return found === null ? null : { path, found }
 }
 
-/** `floti-<version>-<os>-<cpu>`, with `.exe` on Windows: the release's file for that target. */
-export function releaseFileName(version: string, os: FlotiOs, cpu: string): string {
-  return `floti-${version}-${os}-${cpu}${os === 'windows' ? '.exe' : ''}`
-}
-
-/** The entries of a `sha256sum` list: file name to lowercase SHA-256. */
-export function parseSums(text: string): Map<string, string> {
-  const sums = new Map<string, string>()
-  for (const line of text.split(/\r?\n/)) {
-    const match = /^([0-9a-fA-F]{64}) [ *](.+)$/.exec(line.trim())
-    if (match !== null) sums.set(match[2] as string, (match[1] as string).toLowerCase())
-  }
-  return sums
-}
-
-/** The OS and CPU this desktop runs on, in Node's words, as a floti build names them. */
-export function desktopSystem(platform: string, arch: string): { os: FlotiOs | null; cpu: string } {
-  const os: FlotiOs | null =
-    platform === 'win32' ? 'windows' : platform === 'darwin' ? 'macos' : platform === 'linux' ? 'linux' : null
-  return { os, cpu: cpuOf(arch) }
-}
-
-/** Which build goes to a computer, and its SHA-256, or why there is none. */
-export type InstallSource =
-  | { how: 'copy' }
-  | { how: 'download'; file: string; sha256: string }
-  | { how: 'none'; reason: string }
-
-/**
- * Which floti goes to a computer of `system`: this desktop's own when that
- * computer's OS and CPU are this PC's and this desktop carries one; otherwise the
- * release's build for that target, checked against the SHA-256 this desktop
- * carries for it (`sums`, null for a build that carries none, as a
- * development build does). None when neither fits.
- */
-export function chooseSource(options: {
-  system: RemoteSystem
-  desktop: { platform: string; arch: string }
-  ownBuild: boolean
-  version: string
-  sums: ReadonlyMap<string, string> | null
-}): InstallSource {
-  const { system } = options
-  const here = desktopSystem(options.desktop.platform, options.desktop.arch)
-  if (system.os !== null && system.os === here.os && system.cpu === here.cpu && options.ownBuild) {
-    return { how: 'copy' }
-  }
-  const target = FLOTI_TARGETS.find((each) => each.os === system.os && each.cpu === system.cpu)
-  if (target === undefined) return { how: 'none', reason: `Floti can’t run a host on ${system.label}.` }
-  const file = releaseFileName(options.version, target.os, target.cpu)
-  const sha256 = options.sums?.get(file)
-  if (sha256 === undefined) {
-    return {
-      how: 'none',
-      reason: `No Floti host ${options.version} is published for ${system.label}.`
-    }
-  }
-  return { how: 'download', file, sha256 }
-}
-
-/**
- * Whether what an install wrote says its download answered 404: curl's
- * `returned error: 404`, PowerShell's `(404) Not Found` or wget's `ERROR 404`.
- * A 404 is not a network problem: that release has no published floti.
- */
-export function saysDownloadNotFound(said: string): boolean {
-  return /(?:error:?|ERROR)\s*\(?404\b|\(404\)|\b404 Not Found/i.test(said)
-}
-
-/** What a failed step wrote and which floti it was fetching, which say more than the step alone. */
-export interface InstallFailureDetail {
-  /** Everything the step wrote, when more than its last line is known. */
-  said?: string | undefined
-  /** The step's last line, read when `said` is absent: a step that wrote one line has no more to say. */
-  lastLine?: string | undefined
-  /** The floti version the install fetches (this Floti's own). */
-  version?: string | undefined
-}
-
-/**
- * The title and the fix the window shows for a failed install or update step.
- * An install whose download answered 404 says that version has no published
- * floti and to update Floti on this PC, never to check the network.
- */
-export function describeInstallFailure(
-  step: InstallStep,
-  host: string,
-  folder: string,
-  detail: InstallFailureDetail = {}
-): { title: string; fix: string } {
-  if (step === 'install' && detail.version !== undefined && saysDownloadNotFound(detail.said ?? detail.lastLine ?? '')) {
-    return {
-      title: `Host ${detail.version} has no published build to download`,
-      fix: 'Update Floti on this PC, then try again.'
-    }
-  }
+/** The title and the fix the window shows for a failed install or update step. */
+export function describeInstallFailure(step: InstallStep, host: string): { title: string; fix: string } {
   if (step === 'update') {
     return {
       title: `The host update failed on ${host}`,
@@ -794,6 +725,6 @@ export function describeInstallFailure(
   }
   return {
     title: `Couldn’t install on ${host}`,
-    fix: `Check that ${folder} on ${host} can be written to, then try again.`
+    fix: `Run the install command from floti.dev on ${host} to see why.`
   }
 }

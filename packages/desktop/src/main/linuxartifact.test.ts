@@ -80,7 +80,6 @@ async function extracted(change: Record<string, Uint8Array | null> = {}): Promis
     'floti-desktop.desktop': new TextEncoder().encode('[Desktop Entry]\nName=Floti\nExec=AppRun %U\nType=Application\n'),
     'resources/app.asar': new Uint8Array([0]),
     'resources/icon.png': new Uint8Array([0]),
-    'resources/install/install.sh': new Uint8Array([0]),
     'resources/app.asar.unpacked/node_modules/better-sqlite3/prebuilds/linux-x64.node': X64,
     'resources/app.asar.unpacked/node_modules/node-pty/build/Release/pty.node': X64,
     'resources/app.asar.unpacked/node_modules/@koromix/koffi-linux-x64/package.json': new Uint8Array([0]),
@@ -140,14 +139,12 @@ describe('the Linux AppImage check', () => {
       'floti-desktop': null,
       'resources/floti': null,
       'resources/floti-SHA256SUMS': null,
-      'resources/node/bin/node': new Uint8Array([1, 2, 3]),
-      'resources/install/install.sh': null
+      'resources/node/bin/node': new Uint8Array([1, 2, 3])
     })
     expect(check(root)).toEqual([
       "Floti.AppImage: floti-desktop, the app's executable, is missing",
-      'Floti.AppImage: resources/install/install.sh is missing',
       'Floti.AppImage: resources/floti is missing, so sessions cannot run in the local host',
-      "Floti.AppImage: resources/floti-SHA256SUMS is missing, so Settings > Computers & phones can check no host's floti",
+      "Floti.AppImage: resources/floti-SHA256SUMS is missing, so Settings > Computers & phones offers no install on another computer",
       'Floti.AppImage: resources/node/bin/node is built for no OS this reads, not linux x64'
     ])
   })

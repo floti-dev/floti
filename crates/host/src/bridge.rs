@@ -188,25 +188,48 @@ pub struct Transport {
 }
 
 impl Transport {
-    /// The line that runs floti with `rest` on the host's computer: `floti
-    /// <rest>`, or `<path> <rest>` with the path in double quotes when it
-    /// holds a blank or a backslash, which both a POSIX shell and Windows'
-    /// `cmd`, the shell Windows' OpenSSH runs a line in, read as one word,
-    /// backslashes kept.
+    /// The line that runs floti with `rest` on the host's computer
+    /// ([`floti_line`]).
     pub fn line(&self, rest: &str) -> String {
         floti_line(self.floti.as_deref(), rest)
     }
 }
 
-/// The line that runs floti with `rest` on another computer or in a distro:
-/// `floti <rest>`, or `<path> <rest>` with the path in double quotes when it
-/// holds a blank or a backslash ([`Transport::line`]).
+/// What `cmd` or PowerShell reads as more than part of an unquoted Windows
+/// path.
+const WINDOWS_PATH_READ: &[char] = &[
+    ' ', '\t', '&', '(', ')', '<', '>', '^', '|', ';', ',', '\'', '=', '@', '{', '}',
+];
+
+/// The line that runs floti with `rest` on another computer or in a distro,
+/// as `flotiLine` in packages/core/src/hosts.ts writes it: `floti <rest>`, or
+/// `<path> <rest>`. PowerShell reads a quoted path as text, so a Windows path
+/// goes unquoted with forward slashes, and one that must be quoted goes
+/// through `cmd /c call`, which keeps the quotes. `rest` holds no quote. A
+/// POSIX path is in double quotes when it holds a blank or a backslash.
 pub fn floti_line(floti: Option<&str>, rest: &str) -> String {
-    match floti {
-        None => format!("floti {rest}"),
-        Some(path) if path.contains([' ', '\t', '\\']) => format!("\"{path}\" {rest}"),
-        Some(path) => format!("{path} {rest}"),
+    let Some(path) = floti else {
+        return format!("floti {rest}");
+    };
+    if is_windows_path(path) {
+        if path.contains(WINDOWS_PATH_READ) {
+            return format!("cmd /c call \"{path}\" {rest}");
+        }
+        return format!("{} {rest}", path.replace('\\', "/"));
     }
+    if path.contains([' ', '\t', '\\']) {
+        format!("\"{path}\" {rest}")
+    } else {
+        format!("{path} {rest}")
+    }
+}
+
+/// `C:\...` or `C:/...`.
+fn is_windows_path(path: &str) -> bool {
+    matches!(
+        path.as_bytes(),
+        [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic()
+    )
 }
 
 /// Why `path` cannot name floti in a line run on the host's computer, or
@@ -214,12 +237,7 @@ pub fn floti_line(floti: Option<&str>, rest: &str) -> String {
 /// `C:/...`), and hold nothing a shell would read as more than a word in
 /// double quotes: no quote, `$`, backtick, `%` or control character.
 pub fn remote_floti_problem(path: &str) -> Option<String> {
-    let bytes = path.as_bytes();
-    let absolute = path.starts_with('/')
-        || (bytes.len() >= 3
-            && bytes[0].is_ascii_alphabetic()
-            && bytes[1] == b':'
-            && matches!(bytes[2], b'\\' | b'/'));
+    let absolute = path.starts_with('/') || is_windows_path(path);
     if !absolute {
         return Some(format!(
             "the floti to run there, {path:?}, is not a full path"

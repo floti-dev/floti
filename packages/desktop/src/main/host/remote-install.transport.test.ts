@@ -19,18 +19,11 @@ const FAKE: HostTransport = { kind: 'command', program: process.execPath, args: 
 
 function installer(env: NodeJS.ProcessEnv) {
   return createRemoteInstaller({
-    restartState: () => Promise.reject(new Error('Nothing asks what a restart ends here.')),
-    keeperLink: 1,
     hostVersionAfter: () => Promise.reject(new Error('Nothing waits for a host to connect again here.')),
     run: spawnTransportRun(spawn, env),
-    platform: process.platform,
-    arch: process.arch,
     version: '2.6.0',
     protocol: { major: 1, minor: 2 },
-    ownBuild: async () => null,
-    sums: async () => null,
-    script: async () => '',
-    releaseBase: () => '',
+    released: () => true,
     log: () => undefined
   })
 }

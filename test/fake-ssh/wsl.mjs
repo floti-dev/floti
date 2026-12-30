@@ -11,7 +11,7 @@
 //   double quotes, as it was written on wsl.exe's command line), run "in the
 //   distro", which is this computer, in the test's own folders, as the fake
 //   ssh runs a line (`runLine` in common.mjs). A line of the form
-//   `eval "$(echo <base64> | base64 -d)"` is decoded and the decoded line
+//   `sh -c "echo <base64> | base64 -d | sh"` is decoded and the decoded line
 //   run. The distro is Linux, so `uname -sm` answers FAKE_SSH_SYSTEM, or
 //   `Linux x86_64`. A distro FAKE_WSL_DISTROS does not name fails with
 //   wsl.exe's own words: `There is no distribution with the supplied name.`
@@ -57,9 +57,9 @@ function lineOf(words) {
   return words.map((word) => (/[ \t]/.test(word) ? `"${word}"` : word)).join(' ')
 }
 
-/** `line`, or the line its `eval "$(echo <base64> | base64 -d)"` form holds. */
+/** `line`, or the line its `sh -c "echo <base64> | base64 -d | sh"` form holds. */
 function decoded(line) {
-  const wrapped = /^eval "\$\(echo ([A-Za-z0-9+/=]+) \| base64 -d\)"$/.exec(line)
+  const wrapped = /^sh -c "echo ([A-Za-z0-9+/=]+) \| base64 -d \| sh"$/.exec(line)
   return wrapped ? Buffer.from(wrapped[1], 'base64').toString('utf8') : line
 }
 
