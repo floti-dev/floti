@@ -20,6 +20,12 @@ fn main() {
         eprintln!("usage: floti-speech-engine <the folder of the model's files>");
         std::process::exit(2);
     };
+    // A panic's own message may quote the text it was at.
+    std::panic::set_hook(Box::new(|panic| {
+        if let Some(place) = panic.location() {
+            eprintln!("floti-speech-engine: a panic at {place}");
+        }
+    }));
     let ended = engine::run(std::io::stdin(), std::io::stdout(), move || {
         Parakeet::load(Path::new(&model))
     });
