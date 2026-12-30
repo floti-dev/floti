@@ -9,8 +9,9 @@
  * What Pi says only here, how full its context is and its commands, it keeps
  * in `pi.json` in the launch folder for the host to read.
  *
- * It imports nothing from Pi, and is told everything by its environment. Pi
- * runs it as it is, so it holds only TypeScript that erases to JavaScript.
+ * It is told everything by its environment, and works without anything of Pi's:
+ * the one thing it loads from Pi, for the mouse on Windows, it can do without.
+ * Pi runs it as it is, so it holds only TypeScript that erases to JavaScript.
  */
 import { spawn, type ChildProcessByStdio } from 'node:child_process'
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -22,6 +23,15 @@ const HOOK_DEADLINE_MS = 30_000
 
 /** More than any answer of the hook's. */
 const ANSWER_LIMIT = 64 * 1024
+
+/** Pi's terminal library, by the name Pi gives its extensions. Not a literal: only Pi has it. */
+const PI_TUI: string = '@earendil-works/pi-tui'
+
+/** What a program writes to ask its terminal for the mouse. */
+const ASKS_FOR_MOUSE = '\x1b[?1000h'
+
+/** Marks an output already kept, as Pi loads its extensions again on /reload. */
+const KEEPING = Symbol.for('floti.keeps-the-mouse')
 
 /** How much of a call its dialog shows. */
 const SHOWN_LIMIT = 4_000
@@ -103,7 +113,7 @@ type Ran = { code: number | null; out: string } | { problem: string }
 
 type Verdict = { answer: 'run' } | { answer: 'ask'; problem?: string } | { answer: 'refuse'; reason: string }
 
-export default function floti(pi: PiApi): void {
+export default function floti(pi: PiApi): Promise<void> {
   const program = process.env.FLOTI_PI_HOOK ?? ''
   const dontAsk = process.env.FLOTI_PI_DONT_ASK === '1'
   const unattended = process.env.FLOTI_PI_UNATTENDED === '1'
@@ -197,6 +207,50 @@ export default function floti(pi: PiApi): void {
     const yes = await ask(event, ctx, verdict.problem).catch(() => false)
     return yes === true ? undefined : { block: true, reason: 'It was not approved in Pi.' }
   })
+
+  // Last, so all of the above is in place however long Pi's library takes.
+  return keepMouse(process.platform, process.stdin, process.stdout, consoleInput)
+}
+
+/** What turns VT input on for this console, with Pi's own native helper. */
+async function consoleInput(): Promise<() => void> {
+  const tui = (await import(PI_TUI)) as { getNativeClipboard(): { enableVirtualTerminalInput(): unknown } }
+  const helper = tui.getNativeClipboard()
+  return () => void helper.enableVirtualTerminalInput()
+}
+
+/**
+ * Windows' pseudoconsole drops a program's mouse modes unless its console input
+ * has VT input on, and Pi asks for them before it turns that on, so it is turned
+ * on just ahead of each write that asks.
+ */
+export async function keepMouse(
+  platform: string,
+  stdin: { isTTY?: boolean },
+  stdout: { isTTY?: boolean; write: (...args: never[]) => unknown; [KEEPING]?: boolean },
+  load: () => Promise<() => void>
+): Promise<void> {
+  if (platform !== 'win32' || !stdin.isTTY || !stdout.isTTY || stdout[KEEPING]) return
+  let turnOn: () => void
+  try {
+    turnOn = await load()
+  } catch {
+    // A Pi without the helper keeps the wheel it has.
+    return
+  }
+  stdout[KEEPING] = true
+  const write = stdout.write
+  stdout.write = function (this: unknown, ...args: never[]) {
+    const [text] = args as unknown[]
+    if (typeof text === 'string' && text.includes(ASKS_FOR_MOUSE)) {
+      try {
+        turnOn()
+      } catch {
+        // The write goes out either way.
+      }
+    }
+    return write.apply(this, args)
+  }
 }
 
 /**
