@@ -1,0 +1,18 @@
+[package]
+name = "floti-speech-cleanup"
+version = "0.1.0"
+description = "Turns what was said into what was meant, with a language model whose every answer is checked"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "floti_speech_cleanup"
+path = "src/lib.rs"
+
+[dependencies]
+floti-speech-text.workspace = true
+
+[dev-dependencies]
+floti-cleanup-engine.workspace = true
+serde_json.workspace = true

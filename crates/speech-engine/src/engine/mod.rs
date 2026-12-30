@@ -29,16 +29,6 @@ pub trait Model {
     fn hear(&mut self, sound: &[f32]) -> Option<String>;
 }
 
-/// How many threads a model gets on a computer with so many `cores`, of which
-/// `fast` are its fast ones, where this process may use `allowed` logical ones.
-///
-/// It is slower with two threads for each core, with more than eight, and with
-/// slow cores beside four fast ones. Where there are fewer fast ones, slow ones
-/// make up the four.
-pub fn threads(cores: usize, fast: usize, allowed: usize) -> usize {
-    fast.max(4).min(cores).min(allowed).clamp(1, 8)
-}
-
 /// Loads a model with `load` and answers `input` on `output` until the input
 /// ends, which is at once, whatever the model is at.
 ///

@@ -10,7 +10,8 @@
 //! the connection that started it and is thrown away with it.
 //!
 //! No sound and no text of it is written to a disk or a log, and the `Debug`
-//! of the types that carry them says only how long they are. Added in 4.45.
+//! of the types that carry them says only how long they are. Added in 4.45;
+//! hosts have a cleanup since 4.46.
 
 use std::fmt;
 
@@ -89,7 +90,8 @@ pub const SPEECH_SECONDS_MAX: u32 = 600;
 pub enum SpeechPartName {
     /// Writing down what is said.
     Speech,
-    /// Tidying it with a language model.
+    /// Cleaning it up with a language model: slips of the tongue go, and what
+    /// was taken back is undone.
     Cleanup,
 }
 
@@ -112,6 +114,12 @@ pub struct SpeechPart {
     /// How many of them are on the host's disk, on or off.
     #[ts(type = "number")]
     pub here: u64,
+    /// What there is to know beside its standing, as a sentence: why it is not
+    /// available, or why it did nothing for the last text. A host before
+    /// protocol 4.46 sends none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
@@ -214,9 +222,11 @@ pub struct SpeechTextRequest {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SpeechText {
-    /// As the speech model wrote it.
+    /// What was said, with the user's own words and the names Floti knows. A
+    /// host before protocol 4.46 sends what the speech model wrote.
     pub heard: String,
-    /// As the user would have typed it: the one to use.
+    /// As the user would have typed it: the one to use. The same as `heard`
+    /// where the cleanup is off or did nothing.
     pub text: String,
 }
 

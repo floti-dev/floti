@@ -70,6 +70,7 @@ const NOTIFY_DEFAULT: &str = "notifyDefault";
 const NOTIFY_FROM_COMPUTER: &str = "notifyFromComputer";
 const SHARE_PAGES: &str = "sharePages";
 const SPEECH: &str = "speech";
+const SPEECH_CLEANUP: &str = "speechCleanup";
 const SPEECH_WORDS: &str = "speechWords";
 
 /// What each limit may be set to. A limit of none is the setting "Sessions
@@ -120,6 +121,7 @@ pub fn defaults() -> HostSettings {
         notify_from_computer: false,
         share_pages: false,
         speech: false,
+        speech_cleanup: false,
         speech_words: Vec::new(),
     }
 }
@@ -209,6 +211,9 @@ pub fn read(conn: &Connection) -> Result<HostSettings> {
         set(text, &mut settings.share_pages)
     });
     take(SPEECH, &mut |text| set(text, &mut settings.speech));
+    take(SPEECH_CLEANUP, &mut |text| {
+        set(text, &mut settings.speech_cleanup)
+    });
     take(SPEECH_WORDS, &mut |text| {
         let mut words = Vec::new();
         let fits = set(text, &mut words) && speech_words_problem(&words).is_none();
@@ -675,6 +680,9 @@ pub fn write(
     }
     if let Some(value) = &patch.speech {
         put(SPEECH, value);
+    }
+    if let Some(value) = &patch.speech_cleanup {
+        put(SPEECH_CLEANUP, value);
     }
     if let Some(value) = &patch.speech_words {
         put(SPEECH_WORDS, value);

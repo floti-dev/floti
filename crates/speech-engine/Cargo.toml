@@ -24,7 +24,9 @@ doc = false
 [features]
 # Build it as scripts/runtime.sh says: on its own, sherpa-onnx's build script downloads
 # its libraries without checking them.
-model = ["dep:libc", "dep:num_cpus", "dep:sherpa-onnx", "dep:windows-sys"]
+model = ["cores", "dep:sherpa-onnx"]
+# How many threads a model gets, which crates/cleanup-engine asks too.
+cores = ["dep:libc", "dep:num_cpus", "dep:windows-sys"]
 
 [dependencies]
 libc = { version = "0.2", optional = true }

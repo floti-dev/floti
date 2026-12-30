@@ -6834,6 +6834,11 @@
           "description": "Whether the host writes down what is said to it (`speech:*`). Turning\nit on downloads the speech model. A host before protocol 4.45 sends\nnone, which reads as off.",
           "type": "boolean"
         },
+        "speechCleanup": {
+          "default": false,
+          "description": "Whether it cleans that up with a language model, which turning it on\ndownloads. A host before protocol 4.46 sends none, which reads as off.",
+          "type": "boolean"
+        },
         "speechWords": {
           "default": [],
           "description": "Words voice typing writes the user's way. A host before protocol 4.45\nsends none.",
@@ -7052,6 +7057,12 @@
           ]
         },
         "speech": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "speechCleanup": {
           "type": [
             "boolean",
             "null"
@@ -14701,6 +14712,13 @@
           "minimum": 0,
           "type": "integer"
         },
+        "note": {
+          "description": "What there is to know beside its standing, as a sentence: why it is not\navailable, or why it did nothing for the last text. A host before\nprotocol 4.46 sends none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "standing": {
           "$ref": "#/$defs/SpeechStanding"
         }
@@ -14722,7 +14740,7 @@
         },
         {
           "const": "cleanup",
-          "description": "Tidying it with a language model.",
+          "description": "Cleaning it up with a language model: slips of the tongue go, and what\nwas taken back is undone.",
           "type": "string"
         }
       ]
@@ -14867,11 +14885,11 @@
       "description": "What was said. Both are empty when nothing was. Its `Debug` says how long\nthey are, and nothing of them.",
       "properties": {
         "heard": {
-          "description": "As the speech model wrote it.",
+          "description": "What was said, with the user's own words and the names Floti knows. A\nhost before protocol 4.46 sends what the speech model wrote.",
           "type": "string"
         },
         "text": {
-          "description": "As the user would have typed it: the one to use.",
+          "description": "As the user would have typed it: the one to use. The same as `heard`\nwhere the cleanup is off or did nothing.",
           "type": "string"
         }
       },
@@ -19582,5 +19600,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.45"
+  "x-protocolVersion": "4.46"
 }

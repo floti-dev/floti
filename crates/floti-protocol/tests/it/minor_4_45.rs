@@ -71,6 +71,7 @@ fn how_voice_typing_stands_has_the_shape_clients_build_against() {
             },
             bytes: 9,
             here: 4,
+            note: None,
         },
         cleanup: None,
     };
