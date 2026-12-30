@@ -5,7 +5,9 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
+use std::time::Duration;
 
+use floti_protocol::early::{EARLY_EVENTS, EARLY_REQUESTS, EarlyAsk};
 use floti_protocol::message::{
     ErrorCode, ErrorReply, Event, Request, Snapshot, StreamClose, StreamData, StreamOpen,
     Subscribe, SubscriptionError, TerminalHistory, TerminalState, Unsubscribe,
@@ -15,6 +17,7 @@ use floti_protocol::{
     Outbox, Payload,
 };
 use tokio::sync::{Notify, oneshot};
+use tokio::time::Instant;
 
 use crate::error::RequestError;
 use crate::mailbox::{Receiver, Sender, mailbox};
@@ -23,6 +26,11 @@ use crate::mailbox::{Receiver, Sender, mailbox};
 /// has the app suspended, they are dropped and the subscription is made again
 /// once the listener takes more, so it starts over from a snapshot.
 const EVENTS_WAITING: usize = 256;
+
+/// How long the answer to an early request stands for the app's own request. The
+/// app asks as soon as it is connected; one that asks later wants what is true
+/// then.
+const EARLY_GOOD: Duration = Duration::from_secs(5);
 
 static CATALOGUE: LazyLock<Catalogue> = LazyLock::new(Catalogue::protocol);
 
@@ -105,7 +113,16 @@ pub(crate) struct Router {
     streams: HashMap<u64, Stream>,
     /// Streams the app has closed with bytes still to send.
     closing: Vec<Closing>,
+    /// What went in the first message, by its channel, until the app asks for
+    /// it too.
+    early: EarlyAsked,
     outbox: Outbox,
+}
+
+#[derive(Default)]
+struct EarlyAsked {
+    requests: HashMap<String, (Instant, oneshot::Receiver<Answer>)>,
+    subscriptions: HashMap<String, (u64, Receiver<Update>)>,
 }
 
 /// A stream closed here with some of what was written still to go.
@@ -120,7 +137,34 @@ impl Router {
         self.last
     }
 
+    /// Asks for all that may go in the first message, before the app does, and
+    /// takes it from what is to be sent. The app's own first ask for each is
+    /// then given what this one is answered.
+    pub fn ask_early(&mut self) -> Vec<EarlyAsk> {
+        for channel in EARLY_REQUESTS {
+            let answered = self.request(channel.to_owned(), Payload::Null);
+            let asked = (Instant::now(), answered);
+            self.early.requests.insert(channel.to_owned(), asked);
+        }
+        for channel in EARLY_EVENTS {
+            if let Ok(followed) = self.subscribe(channel.to_owned(), None) {
+                self.early
+                    .subscriptions
+                    .insert(channel.to_owned(), followed);
+            }
+        }
+        std::iter::from_fn(|| self.outbox.next_message())
+            .filter_map(EarlyAsk::of)
+            .collect()
+    }
+
     pub fn request(&mut self, channel: String, payload: Payload) -> oneshot::Receiver<Answer> {
+        if payload == Payload::Null
+            && let Some((asked, answered)) = self.early.requests.remove(&channel)
+            && asked.elapsed() < EARLY_GOOD
+        {
+            return answered;
+        }
         let id = self.next();
         let (answer, answered) = oneshot::channel();
         self.requests.insert(id, answer);
@@ -146,6 +190,11 @@ impl Router {
         channel: String,
         key: Option<Payload>,
     ) -> Result<(u64, Receiver<Update>), RequestError> {
+        if key.is_none()
+            && let Some(followed) = self.early.subscriptions.remove(&channel)
+        {
+            return Ok(followed);
+        }
         let state = match CATALOGUE.get(&channel).map(|decl| decl.kind()) {
             Some(ChannelKind::Event { snapshot }) => snapshot,
             Some(_) => return Err(misused(ErrorCode::NotAnEvent, &channel, "an event channel")),
@@ -477,7 +526,7 @@ fn misused(code: ErrorCode, channel: &str, kind: &str) -> RequestError {
 #[cfg(test)]
 mod tests {
     use floti_protocol::Bytes;
-    use floti_protocol::message::StreamCredit;
+    use floti_protocol::message::{Response, StreamCredit};
 
     use super::*;
 
@@ -507,6 +556,49 @@ mod tests {
 
     fn state(value: u64) -> Payload {
         Payload::from(value)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_app_is_given_what_was_asked_for_in_the_first_message_once_and_not_late() {
+        const LIST: &str = "session:list";
+        const CRASHED: &str = "session:crashed";
+        let mut router = Router::default();
+        let asks = router.ask_early();
+        assert_eq!(asks.len(), EARLY_REQUESTS.len() + EARLY_EVENTS.len());
+        assert!(sent(&mut router).is_empty(), "it goes there alone");
+        for ask in asks {
+            let answer = match ask {
+                EarlyAsk::Request(request) => Message::Response(Response {
+                    id: request.id,
+                    payload: state(1),
+                }),
+                EarlyAsk::Subscribe(subscribe) => Message::Snapshot(Snapshot {
+                    subscription: subscribe.subscription,
+                    seq: 4,
+                    state: state(2),
+                }),
+            };
+            router.receive(answer).unwrap();
+        }
+
+        let mut listed = router.request(LIST.to_owned(), Payload::Null);
+        assert_eq!(listed.try_recv().unwrap().ok(), Some(state(1)));
+        let mut crashed = router.request(CRASHED.to_owned(), Payload::Null);
+        assert_eq!(crashed.try_recv().unwrap().ok(), Some(state(1)));
+        let (_, mut active) = router.subscribe(STATE.to_owned(), None).unwrap();
+        assert_eq!(waiting(&mut active), [Update::Snapshot(state(2))]);
+        assert!(sent(&mut router).is_empty());
+
+        // The next asks are the app's own.
+        router.request(LIST.to_owned(), Payload::Null);
+        router.subscribe(STATE.to_owned(), None).unwrap();
+        assert_eq!(sent(&mut router).len(), 2);
+
+        let mut late = Router::default();
+        late.ask_early();
+        tokio::time::advance(EARLY_GOOD).await;
+        late.request(LIST.to_owned(), Payload::Null);
+        assert_eq!(sent(&mut late).len(), 1);
     }
 
     fn snapshot(subscription: u64, seq: u64) -> Message {

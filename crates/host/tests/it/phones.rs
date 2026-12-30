@@ -10,7 +10,7 @@ use std::ffi::OsString;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 use std::time::Instant;
 
 use floti_host::agent::AgentBackend;
@@ -24,24 +24,29 @@ use floti_host::route::UNPROVEN_MAX;
 use floti_host::server::{HostConfig, Occupancy, local_endpoint};
 use floti_host::session::{LAUNCH_DIR_ENV, SESSION_ENV};
 use floti_host::testkit::{
-    FakeAgent, PATIENCE, RunningHost, TestClient, TestDirs, eventually, run_floti,
+    FakeAgent, PATIENCE, RunningHost, TestClient, TestDirs, copies_turned_away, eventually,
+    run_floti,
 };
-use floti_protocol::channel::{EventChannel, from_payload, to_payload};
-use floti_protocol::channels::host::HostStopReason;
+use floti_protocol::channel::{EventChannel, RequestChannel, from_payload, to_payload};
+use floti_protocol::channels::devices::{AttachedDevices, DevicesAttached};
+use floti_protocol::channels::host::{HostPing, HostStopReason};
+use floti_protocol::channels::panels::{GroupAddRequest, GroupsAdd, GroupsList};
 use floti_protocol::channels::phones::{
     AddedPhone, PhonesChanged, PhonesCode, PhonesRemove, RemovePhone,
 };
 use floti_protocol::channels::push::{PushAddress, PushRegister, PushRegistration};
 use floti_protocol::channels::route::{HostWire, RouteNewAddress, RouteState, RouteStateChanged};
 use floti_protocol::channels::sessions::{
-    PtermOpen, PtermOpenRequest, PtermStreamOpen, SessionList,
+    PtermOpen, PtermOpenRequest, PtermStreamOpen, SessionCrashed, SessionList,
 };
 use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
-use floti_protocol::noise::KeyPair;
+use floti_protocol::message::{ClientInfo, ClientKind, Hello, Payload, Request, Subscribe};
+use floti_protocol::noise::{Initiator, InitiatorStep, KeyPair, Transport};
 use floti_protocol::phone_code::PhoneCode;
-use floti_protocol::{Bytes, Message};
-use floti_route::testkit::{Relay, Strangers};
-use floti_route::{Closing, DoorRefusal, Trying, dial_host};
+use floti_protocol::{Bytes, Capability, FrameDecoder, Message, PROTOCOL_VERSION, encode_frame};
+use floti_route::testkit::{HeldRelay, Relay, Strangers, go_with};
+use floti_route::{Closing, DoorRefusal, Kept, RouteStream, Trying, dial_host};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::watch;
 
 /// The subscriptions of the client beside the host.
@@ -53,6 +58,8 @@ struct World {
     route: RouteState,
     phones: Vec<AddedPhone>,
     occupancy: watch::Receiver<Occupancy>,
+    /// Holds up every read of the host's store until what it answers is dropped.
+    hold_store: Box<dyn Fn() -> mpsc::Sender<()> + Send>,
     host: RunningHost,
     _relay: Relay,
     /// In place until the host that uses it has stopped.
@@ -127,7 +134,10 @@ impl World {
             backends: vec![Arc::new(agent.backend(Vec::<&str>::new())) as Arc<dyn AgentBackend>],
             inherited_env: inherited_env(&dirs),
         };
-        let (host, occupancy) = RunningHost::start_with(config, |host| host.occupancy());
+        let (host, (occupancy, hold_store)) = RunningHost::start_with(config, |host| {
+            let hold: Box<dyn Fn() -> mpsc::Sender<()> + Send> = Box::new(host.store_hold());
+            (host.occupancy(), hold)
+        });
         let mut client = TestClient::connect(&endpoint, &[]).await;
         for (subscription, channel) in [
             (ROUTE, RouteStateChanged::NAME),
@@ -142,6 +152,7 @@ impl World {
             route: RouteState::default(),
             phones: Vec::new(),
             occupancy,
+            hold_store,
             host,
             _relay: relay,
             _agent: agent,
@@ -320,6 +331,419 @@ async fn an_added_phone_gets_in_after_off_and_on_and_after_a_new_address() {
     assert_eq!(closing.refusal(), None, "it may try again");
     world.turn(true).await;
     drop(pixel.gets_in(false).await);
+    world.host.stop(HostStopReason::Stop).await;
+}
+
+/// A phone whose first message is the test's own, to send or to send again.
+struct Sender {
+    pair: KeyPair,
+    code: PhoneCode,
+}
+
+/// What goes on after the host has answered a first message.
+struct Talk {
+    stream: RouteStream,
+    transport: Transport,
+    decoder: FrameDecoder,
+}
+
+impl Sender {
+    /// One that was added by the code the host shows now, and has left.
+    async fn added(world: &mut World) -> Self {
+        let sender = Self {
+            pair: KeyPair::generate().unwrap(),
+            code: world.code().await,
+        };
+        let (initiator, first) = sender.first(&[]);
+        let (stream, _) = sender.sends(true, &first).await;
+        let mut talk = Talk::begun(stream, initiator).await;
+        talk.say(&hello()).await;
+        assert!(matches!(talk.next().await, Message::Welcome(_)));
+        world.until_listed(&[("Pixel", true)]).await;
+        drop(talk);
+        world.until_listed(&[("Pixel", false)]).await;
+        sender
+    }
+
+    /// A first message with `early` in it.
+    fn first(&self, early: &[Message]) -> (Initiator, Vec<u8>) {
+        let frames = early.iter().map(|each| encode_frame(each).unwrap());
+        let early = frames.collect::<Vec<_>>().concat();
+        Initiator::start_early(&self.pair, &self.code.host, &early).unwrap()
+    }
+
+    /// Goes to the host's door and says `first`, as anybody can who has it.
+    async fn sends(&self, coded: bool, first: &[u8]) -> (RouteStream, Closing) {
+        let secret = coded.then_some(&self.code.secret);
+        let trying = Trying::default();
+        let dialled = dial_host(&self.code.endpoint, &self.code.relays, secret, trying).await;
+        let mut stream = dialled.map_err(|err| err.to_string()).unwrap();
+        stream.write_all(first).await.unwrap();
+        let closing = stream.closing();
+        (stream, closing)
+    }
+
+    /// Why the host ends the connection of whoever says `first`, without a
+    /// byte.
+    async fn unanswered(&self, coded: bool, first: &[u8]) -> Option<DoorRefusal> {
+        let (mut stream, closing) = self.sends(coded, first).await;
+        assert_eq!(rest_of(&mut stream).await, 0);
+        closing.refusal()
+    }
+}
+
+/// How many bytes come until the host ends the connection.
+async fn rest_of(stream: &mut RouteStream) -> usize {
+    let mut bytes = Vec::new();
+    let ended = tokio::time::timeout(PATIENCE, stream.read_to_end(&mut bytes)).await;
+    let _ = ended.expect("the host ends it");
+    bytes.len()
+}
+
+impl Talk {
+    async fn begun(mut stream: RouteStream, mut initiator: Initiator) -> Self {
+        let mut buf = vec![0; 1 << 16];
+        loop {
+            let read = tokio::time::timeout(PATIENCE, stream.read(&mut buf)).await;
+            let n = read.expect("the host answers").unwrap();
+            assert_ne!(n, 0, "the host ended it");
+            match initiator.push(&buf[..n]).unwrap() {
+                InitiatorStep::Pending(next) => initiator = next,
+                InitiatorStep::Done {
+                    mut transport,
+                    used,
+                } => {
+                    let mut decoder = FrameDecoder::new();
+                    decoder.push(&transport.open(&buf[used..n]).unwrap());
+                    return Self {
+                        stream,
+                        transport,
+                        decoder,
+                    };
+                }
+            }
+        }
+    }
+
+    async fn say(&mut self, message: &Message) {
+        let sealed = self.transport.seal(&encode_frame(message).unwrap());
+        self.stream.write_all(&sealed.unwrap()).await.unwrap();
+    }
+
+    async fn next(&mut self) -> Message {
+        let mut buf = vec![0; 1 << 16];
+        loop {
+            if let Some(message) = self.decoder.next_message().unwrap() {
+                return message;
+            }
+            let read = tokio::time::timeout(PATIENCE, self.stream.read(&mut buf)).await;
+            let n = read.expect("the host says more").unwrap();
+            assert_ne!(n, 0, "the host ended it");
+            self.decoder.push(&self.transport.open(&buf[..n]).unwrap());
+        }
+    }
+}
+
+fn hello() -> Message {
+    Message::Hello(Hello {
+        protocol: PROTOCOL_VERSION,
+        client: ClientInfo {
+            name: "Floti phone".into(),
+            kind: ClientKind::Phone,
+            device_name: Some("Pixel".into()),
+        },
+        capabilities: vec![Capability::Early.name().into()],
+    })
+}
+
+fn ask(id: u64, channel: &str) -> Message {
+    Message::Request(Request {
+        id,
+        channel: channel.into(),
+        payload: Payload::Null,
+    })
+}
+
+fn follow(subscription: u64, channel: &str) -> Message {
+    Message::Subscribe(Subscribe {
+        subscription,
+        channel: channel.into(),
+        key: None,
+    })
+}
+
+impl World {
+    /// Nobody but the client beside the host counts as being there.
+    async fn is_alone(&mut self) {
+        assert_eq!(self.occupancy.borrow().clients, 1);
+        let now = self.client.subscribe_on(3, DevicesAttached::NAME).await;
+        let Message::Snapshot(now) = now else {
+            panic!("the devices start with their state");
+        };
+        let now: AttachedDevices = from_payload(&now.state).unwrap();
+        assert_eq!(now.devices.len(), 1);
+        self.until_listed(&[("Pixel", false)]).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_early_message_is_answered_at_once_and_its_phone_is_in_once_it_says_more() {
+    let mut world = World::start().await;
+    let phone = Sender::added(&mut world).await;
+    let (initiator, first) = phone.first(&[
+        hello(),
+        ask(1, SessionList::NAME),
+        follow(2, GroupsList::NAME),
+        ask(3, SessionCrashed::NAME),
+    ]);
+    let (stream, closing) = phone.sends(false, &first).await;
+    let mut talk = Talk::begun(stream, initiator).await;
+    let Message::Welcome(welcome) = talk.next().await else {
+        panic!("the welcome comes first");
+    };
+    assert_eq!(welcome.capabilities, [Capability::Early]);
+    let mut answers = [talk.next().await, talk.next().await, talk.next().await];
+    answers.sort_by_key(|answer| match answer {
+        Message::Response(response) => response.id,
+        _ => u64::MAX,
+    });
+    assert!(matches!(&answers[0], Message::Response(response) if response.id == 1));
+    assert!(matches!(&answers[1], Message::Response(response) if response.id == 3));
+    let Message::Snapshot(groups) = &answers[2] else {
+        panic!("{answers:?}");
+    };
+    assert_eq!(groups.subscription, 2);
+    world.is_alone().await;
+
+    // What changes meanwhile is told once it is in, after the state it had.
+    let group = GroupAddRequest {
+        name: "Together".into(),
+        sessions: Vec::new(),
+    };
+    world.client.request::<GroupsAdd>(&group).await.unwrap();
+    talk.say(&ask(4, HostPing::NAME)).await;
+    world.until_listed(&[("Pixel", true)]).await;
+    let mut told = [false; 2];
+    while told != [true; 2] {
+        match talk.next().await {
+            Message::Event(event) => {
+                assert_eq!((event.subscription, event.seq), (2, groups.seq + 1));
+                told[0] = true;
+            }
+            Message::Response(response) => {
+                assert_eq!(response.id, 4);
+                told[1] = true;
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(closing.refusal(), None);
+    drop(talk);
+    world.until_listed(&[("Pixel", false)]).await;
+    world.host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_of_an_early_message_is_nobody_and_has_a_strangers_limits() {
+    let mut world = World::start().await;
+    let phone = Sender::added(&mut world).await;
+    let asks = [hello(), ask(1, SessionList::NAME)];
+    // The host has not seen it before, so nothing tells it from the phone's.
+    let (_, kept) = phone.first(&asks);
+    let (mut copy, _) = phone.sends(false, &kept).await;
+    copy.read_u8().await.expect("an answer nobody can read");
+    world.is_alone().await;
+    // The same again, while that one is there.
+    assert_eq!(phone.unanswered(false, &kept).await, None);
+
+    // Whatever its sender makes up proves nothing.
+    let (_, another) = phone.first(&asks);
+    let (mut made_up, closing) = phone.sends(false, &another).await;
+    let noise = [&[0, 40][..], &[7; 40]].concat();
+    made_up.write_all(&noise).await.unwrap();
+    rest_of(&mut made_up).await;
+    assert_eq!(closing.refusal(), None);
+    world.is_alone().await;
+
+    // It holds a place that newcomers take.
+    let address = world.route.address.clone().unwrap();
+    let strangers = Strangers::come(&address, HostWire::PROTOCOL, UNPROVEN_MAX).await;
+    rest_of(&mut copy).await;
+    drop(strangers);
+    world.is_alone().await;
+    world.host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_early_message_with_anything_else_or_from_anybody_else_is_not_answered() {
+    let mut world = World::start().await;
+    let phone = Sender::added(&mut world).await;
+    let list = ask(1, SessionList::NAME);
+    for last in [
+        ask(2, "client:used"),
+        ask(2, "host:stop"),
+        follow(2, PhonesChanged::NAME),
+        list.clone(),
+    ] {
+        let (_, first) = phone.first(&[hello(), list.clone(), last]);
+        assert_eq!(phone.unanswered(false, &first).await, None);
+    }
+    let early = [hello(), list];
+    let code = world.code().await;
+    let stranger = Sender {
+        pair: KeyPair::generate().unwrap(),
+        code,
+    };
+    let (_, first) = stranger.first(&early);
+    let refused = stranger.unanswered(false, &first).await;
+    assert_eq!(refused, Some(DoorRefusal::NotLetIn));
+    // A code works once, so nothing comes early beside one, nor uses it up.
+    let refused = stranger.unanswered(true, &first).await;
+    assert_eq!(refused, Some(DoorRefusal::OtherKey));
+    world.is_alone().await;
+    let (initiator, first) = stranger.first(&[]);
+    let (stream, _) = stranger.sends(true, &first).await;
+    drop(Talk::begun(stream, initiator).await);
+    world.host.stop(HostStopReason::Stop).await;
+}
+
+/// What a phone says in QUIC's own first packet is there before the handshake is
+/// through, and until then whoever sends it may have it from somebody else.
+#[tokio::test(flavor = "multi_thread")]
+async fn before_the_ways_handshake_is_through_only_an_early_message_is_answered() {
+    let mut world = World::start().await;
+    let mut phone = Sender::added(&mut world).await;
+    let way = HeldRelay::to(&world._relay).await;
+    phone.code.relays = vec![way.url().to_owned()];
+    let (endpoint, relays) = (phone.code.endpoint, phone.code.relays.clone());
+    let kept = Kept::by_relays_alone(&endpoint, &relays).await;
+    let along = async |opening: &[u8]| {
+        let gone = go_with(&endpoint, &relays, opening, &kept).await;
+        gone.map_err(|err| err.to_string()).unwrap()
+    };
+    let known = |first: &[u8]| [&[HostWire::KNOWN], first].concat();
+
+    // A ticket goes along once, and the host gives new ones to who gets through.
+    let gets_tickets = async |world: &mut World| {
+        let (initiator, first) = phone.first(&[hello()]);
+        let (mut stream, said) = along(&known(&first)).await;
+        if !said {
+            stream.write_all(&first).await.unwrap();
+        }
+        let mut talk = Talk::begun(stream, initiator).await;
+        talk.say(&ask(1, HostPing::NAME)).await;
+        assert!(matches!(talk.next().await, Message::Welcome(_)));
+        world.until_listed(&[("Pixel", true)]).await;
+        drop(talk);
+        world.until_listed(&[("Pixel", false)]).await;
+    };
+
+    // Neither would be let in twice, so neither is once.
+    let code = world.code().await;
+    let newcomer = Sender {
+        pair: KeyPair::generate().unwrap(),
+        code: code.clone(),
+    };
+    let (_, first) = newcomer.first(&[]);
+    let coded = [&[HostWire::CODE][..], &code.secret, &first].concat();
+    let (_, first) = phone.first(&[]);
+    for opening in [coded, known(&first)] {
+        gets_tickets(&mut world).await;
+        way.hold(true);
+        let mut turned_away = copies_turned_away();
+        let before = *turned_away.borrow();
+        let handled = turned_away.wait_for(|now| *now > before);
+        tokio::select! {
+            _ = along(&opening) => panic!("nothing of the host's gets through"),
+            handled = tokio::time::timeout(PATIENCE, handled) => {
+                handled.expect("the host turns it away").unwrap();
+            }
+        }
+        world.is_alone().await;
+        way.hold(false);
+    }
+
+    // What may come twice is answered, and is nobody's until the phone says more.
+    gets_tickets(&mut world).await;
+    way.hold(true);
+    let (initiator, first) = phone.first(&[hello()]);
+    let opening = known(&first);
+    let going = along(&opening);
+    let alone = async {
+        world.is_alone().await;
+        way.hold(false);
+    };
+    let ((stream, said), ()) = tokio::join!(going, alone);
+    assert!(said);
+    let mut talk = Talk::begun(stream, initiator).await;
+    assert!(matches!(talk.next().await, Message::Welcome(_)));
+    world.is_alone().await;
+    talk.say(&ask(1, HostPing::NAME)).await;
+    world.until_listed(&[("Pixel", true)]).await;
+    drop(talk);
+
+    // The code still lets one phone in.
+    let (initiator, first) = newcomer.first(&[]);
+    let (stream, _) = newcomer.sends(true, &first).await;
+    drop(Talk::begun(stream, initiator).await);
+    world.host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_removed_while_its_early_message_is_answered_hears_nothing_more() {
+    let mut world = World::start().await;
+    let phone = Sender::added(&mut world).await;
+    let held = (world.hold_store)();
+    let (initiator, first) = phone.first(&[hello(), ask(1, SessionList::NAME)]);
+    let (stream, closing) = phone.sends(false, &first).await;
+    let mut talk = Talk::begun(stream, initiator).await;
+    assert!(matches!(talk.next().await, Message::Welcome(_)));
+    // Its list is still being read.
+    let id = world.phones[0].id.clone();
+    let removed = world
+        .client
+        .request::<PhonesRemove>(&RemovePhone { id })
+        .await;
+    removed.expect("removed");
+    assert_eq!(rest_of(&mut talk.stream).await, 0);
+    assert_eq!(closing.refusal(), Some(DoorRefusal::NotLetIn));
+    drop(held);
+    world.until_listed(&[]).await;
+    assert_eq!(world.occupancy.borrow().clients, 1);
+    world.host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_more_lists_are_read_for_early_messages_than_there_are_strangers_places() {
+    let mut world = World::start().await;
+    let phone = Sender::added(&mut world).await;
+    let asks = [hello(), ask(1, SessionList::NAME)];
+    let held = (world.hold_store)();
+    for _ in 0..UNPROVEN_MAX {
+        let (initiator, first) = phone.first(&asks);
+        let (stream, _) = phone.sends(false, &first).await;
+        let mut talk = Talk::begun(stream, initiator).await;
+        assert!(matches!(talk.next().await, Message::Welcome(_)));
+    }
+    // They have gone, and their lists are still being read.
+    let (_, first) = phone.first(&asks);
+    assert_eq!(phone.unanswered(false, &first).await, None);
+    let (initiator, first) = phone.first(&[]);
+    let (stream, _) = phone.sends(false, &first).await;
+    drop(Talk::begun(stream, initiator).await);
+
+    drop(held);
+    let answered = async {
+        loop {
+            let (_, first) = phone.first(&asks);
+            let (mut stream, _) = phone.sends(false, &first).await;
+            if stream.read_u8().await.is_ok() {
+                return;
+            }
+        }
+    };
+    let answered = tokio::time::timeout(PATIENCE, answered).await;
+    answered.expect("a place is free again");
     world.host.stop(HostStopReason::Stop).await;
 }
 

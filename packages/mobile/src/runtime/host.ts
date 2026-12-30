@@ -247,12 +247,14 @@ export class OneHost implements HostRuntime {
     this.#terminals.startOver()
     this.#panels.startOver()
     this.#ports.letGoTerminals(this.id)
+    this.#letGoDoor(before)
   }
 
   /** Connects anew with another code. It is kept once the host has let the phone in. */
   renew(code: HostCode): void {
-    const { id, name } = this.host.get()
-    this.host.set({ id, name, door: code.door })
+    const before = this.host.get()
+    this.host.set({ id: before.id, name: before.name, door: code.door })
+    this.#letGoDoor(before)
     this.#code = code
     this.#connector.startOver()
     this.#terminals.startOver()
@@ -268,6 +270,12 @@ export class OneHost implements HostRuntime {
     this.#opening = null
     this.#connector.stop()
     this.#ports.letGoTerminals(this.id)
+    this.#letGoDoor(this.host.get())
+  }
+
+  /** What led to the door that `host` had is of no use any more. */
+  #letGoDoor(host: Host): void {
+    if (host.door) this.#ports.letGoDoor(host.door.endpoint)
   }
 
   /**
@@ -616,6 +624,7 @@ export class OneHost implements HostRuntime {
     const now = { endpoint: address.key, relays: address.relays }
     if (sameDoor(door, now)) return
     this.host.set({ id, name, door: now })
+    if (now.endpoint !== door.endpoint) this.#ports.letGoDoor(door.endpoint)
     this.owner.learned(this.saved)
   }
 
@@ -633,10 +642,13 @@ export class OneHost implements HostRuntime {
     const asks = this.#asksCrashed && !this.#isOlder
     const done = (records: SessionRecord[] | null, answered = true) => {
       if (this.#connector.link !== link) return
-      const again = this.#listing === 'again'
+      let again = this.#listing === 'again'
       this.#listing = 'no'
       this.#listed = records !== null
       if (records) {
+        // The first answers may be from before the host was asked to tell of what ends.
+        const isUntold = this.#records?.some(({ id }) => !records.some((record) => record.id === id)) ?? false
+        if (isUntold && !asks && !this.#isOlder) this.#asksCrashed = again = true
         this.#records = records.filter(({ id }) => !this.#ended.has(id))
         this.#isElsewhere = false
         this.#failures = 0

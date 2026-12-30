@@ -501,6 +501,19 @@ publishing, port mapping or metrics. `crates/host/src/route` is the host's:
   computer once the phone's key is let in. Until then the route's limits on
   callers hold. A refusal is said by the code the connection is closed with
   (`HostWire`).
+- A phone that has been there before puts `hello` and its first asks in the first
+  Noise message (`floti-protocol`'s `early`, protocol 4.47), where the host's
+  last welcome named the capability `early`. The answers come with the welcome,
+  and the core gives them to the app as it asks (`Router::ask_early`). The host
+  attaches the phone only after its next message, as the first may be a copy
+  (`Connection::proves`).
+- The app keeps the endpoint that led to a host's door last (`Kept` in
+  `crates/route`). The host gave it a ticket, with which that first message goes
+  along with QUIC's first packet. A host that was started again does not know the
+  ticket, and is told the same once the handshake is through. While no connection
+  uses the endpoint it is taken from its relays, so that after a minute it sends
+  nothing. If it leads nowhere within 500 ms, a new one is tried beside it. It is
+  let go when the host is removed or gets another door (`door_let_go`).
 - What must hold on both is in SECURITY.md.
 - A lost relay, another network and a computer that slept are iroh's to recover
   from; an endpoint that could not be opened is tried again every 15 s.

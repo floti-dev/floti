@@ -35,7 +35,7 @@ import { deviceKey, KEY_COMMENT, publicPoint } from './keys'
 import { keyOf } from './terminals'
 import { buffer, pack, unpack } from '../runtime/packed'
 
-export { networkChanged, terminalsLetGo as letGoTerminals } from '../../modules/mobile-core/src'
+export { doorLetGo as letGoDoor, networkChanged, terminalsLetGo as letGoTerminals } from '../../modules/mobile-core/src'
 
 /** Calls `ring` once, `ms` from now, also while another app is over this one. Answers how to call it off. */
 export function after(ms: number, ring: () => void): () => void {
@@ -130,6 +130,7 @@ function madeOf({ pins, fingerprints, flotiPath, welcomeJson, way }: Connected):
     known: {
       sshHostKey: pins.sshHostKey ?? null,
       flotiHostKey: pins.flotiHostKey ?? '',
+      takesEarly: pins.takesEarly,
       flotiPath: flotiPath ?? null,
       way: wayOf(way),
       facts: {
@@ -164,7 +165,8 @@ class CoreLink implements Link {
           capabilities: CAPABILITIES,
           pins: {
             sshHostKey: this.known?.sshHostKey ?? this.first.sshHostKey ?? undefined,
-            flotiHostKey: this.known?.flotiHostKey ?? this.first.code?.flotiHostKey
+            flotiHostKey: this.known?.flotiHostKey ?? this.first.code?.flotiHostKey,
+            takesEarly: this.known?.takesEarly ?? false
           },
           hostId: this.host.id,
           last: lastOf(this.known)

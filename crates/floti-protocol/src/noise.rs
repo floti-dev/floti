@@ -9,8 +9,13 @@
 //! for this connection alone. Both messages are bound to [`PROLOGUE`], so
 //! nothing that is not this session layer can be mistaken for it.
 //!
-//! A first message takes exactly one length: anything else, a first message
-//! carrying a payload included, is not a handshake.
+//! A first message carries nothing beside the handshake, and any other length
+//! than that takes is not one. The one exception is a device's
+//! [early message](crate::early), of [`MAX_EARLY_LEN`] bytes at most, which
+//! only a host that waits for one takes ([`Responder::taking_early`]). Whoever
+//! is on the way can send a copy of it again, and nothing in the message tells
+//! the copy from the first. So it proves the device's key and not that the
+//! device is there: that is proven by the first transport message that opens.
 //!
 //! On the stream every Noise message, handshake and transport alike, is a
 //! 2-byte big-endian length and then at most [`MAX_MESSAGE_LEN`] bytes. A
@@ -69,6 +74,10 @@ pub const MAX_PLAINTEXT_LEN: usize = MAX_MESSAGE_LEN - TAG_LEN;
 /// IK's first message with no payload: the device's ephemeral key, its static
 /// key encrypted, and the empty payload's tag.
 const MESSAGE_1_LEN: usize = KEY_LEN + KEY_LEN + TAG_LEN + TAG_LEN;
+
+/// The most an early message takes. With what goes before it, it fits in what
+/// the host reads of somebody who has proven nothing.
+pub const MAX_EARLY_LEN: usize = 768;
 
 /// IK's second message with no payload: the host's ephemeral key and the
 /// empty payload's tag.
@@ -144,20 +153,31 @@ impl Initiator {
     /// Starts a handshake as `device`, to the host holding `host`. Returns
     /// the bytes to send first.
     pub fn start(device: &KeyPair, host: &PublicKey) -> Result<(Self, Vec<u8>), NoiseError> {
+        Self::start_early(device, host, &[])
+    }
+
+    /// [`start`](Self::start), with `early` for the host to read at once. It
+    /// may be received more than once, and whoever steals the host's key later
+    /// can read it. An error is also one longer than [`MAX_EARLY_LEN`].
+    pub fn start_early(
+        device: &KeyPair,
+        host: &PublicKey,
+        early: &[u8],
+    ) -> Result<(Self, Vec<u8>), NoiseError> {
         let mut state = Builder::new(params()?)
             .local_private_key(device.private().expose_secret())
             .and_then(|builder| builder.remote_public_key(host.as_bytes()))
             .and_then(|builder| builder.prologue(PROLOGUE))
             .and_then(Builder::build_initiator)
             .map_err(library)?;
-        let mut message = [0; MESSAGE_1_LEN];
-        let len = state.write_message(&[], &mut message).map_err(library)?;
+        let mut message = [0; MESSAGE_1_LEN + MAX_EARLY_LEN];
+        let len = state.write_message(early, &mut message).map_err(library)?;
         let mut out = Vec::with_capacity(wire::PREFIX_LEN + len);
         put_prefixed(&mut out, &message[..len]);
         let initiator = Self {
             state: Box::new(state),
             host: *host,
-            inbound: OneMessage::new(&[MESSAGE_2_LEN]),
+            inbound: OneMessage::new(MESSAGE_2_LEN..=MESSAGE_2_LEN),
         };
         Ok((initiator, out))
     }
@@ -218,6 +238,16 @@ pub enum ResponderStep {
 impl Responder {
     /// Waits for a device to open a session with the host holding `host`.
     pub fn new(host: &KeyPair) -> Result<Self, NoiseError> {
+        Self::taking(host, 0)
+    }
+
+    /// [`new`](Self::new), for one that may send an early message too
+    /// ([`PendingDevice::early`]).
+    pub fn taking_early(host: &KeyPair) -> Result<Self, NoiseError> {
+        Self::taking(host, MAX_EARLY_LEN)
+    }
+
+    fn taking(host: &KeyPair, early: usize) -> Result<Self, NoiseError> {
         let state = Builder::new(params()?)
             .local_private_key(host.private().expose_secret())
             .and_then(|builder| builder.prologue(PROLOGUE))
@@ -225,7 +255,7 @@ impl Responder {
             .map_err(library)?;
         Ok(Self {
             state: Box::new(state),
-            inbound: OneMessage::new(&[MESSAGE_1_LEN]),
+            inbound: OneMessage::new(MESSAGE_1_LEN..=MESSAGE_1_LEN + early),
         })
     }
 
@@ -240,18 +270,23 @@ impl Responder {
         let Some(message) = self.inbound.message() else {
             return Ok(ResponderStep::Pending(self));
         };
-        let mut payload = [0; MESSAGE_1_LEN];
-        let read = self.state.read_message(message, &mut payload);
-        payload.zeroize();
-        if !matches!(read, Ok(0)) {
+        // The pattern's first token: the device's key for this handshake.
+        let one_time = message.first_chunk().copied();
+        let mut early = vec![0; message.len()];
+        let read = self.state.read_message(message, &mut early);
+        let (Ok(len), Some(one_time)) = (read, one_time) else {
+            early.zeroize();
             return Err(NoiseError::FirstMessageUnreadable);
-        }
+        };
+        early.truncate(len);
         let key = keys::public_from(self.state.get_remote_static())
             .ok_or(NoiseError::FirstMessageUnreadable)?;
         Ok(ResponderStep::Received {
             device: PendingDevice {
                 state: self.state,
                 key,
+                one_time,
+                early,
             },
             used,
         })
@@ -270,12 +305,26 @@ impl fmt::Debug for Responder {
 pub struct PendingDevice {
     state: Box<HandshakeState>,
     key: PublicKey,
+    one_time: [u8; KEY_LEN],
+    early: Vec<u8>,
 }
 
 impl PendingDevice {
     /// The device's static key, proven by the message that carried it.
     pub fn device_key(&self) -> PublicKey {
         self.key
+    }
+
+    /// The device's public key for this one handshake. The same one again is a
+    /// copy of the message.
+    pub fn one_time_key(&self) -> [u8; KEY_LEN] {
+        self.one_time
+    }
+
+    /// What it sent beside the handshake, which may be a copy; empty from a
+    /// device that sent nothing.
+    pub fn early(&self) -> &[u8] {
+        &self.early
     }
 
     /// Lets the device in: the session, and the host's answer to send.

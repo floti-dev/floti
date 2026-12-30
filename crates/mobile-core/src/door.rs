@@ -7,11 +7,15 @@
 //! host knows the phone by its device key.
 
 use std::fmt;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock};
 
 use bytes::{Bytes, BytesMut};
 use floti_protocol::phone_code::{BadPhoneCode, CODE_SECRET_LEN, PhoneCode};
-use floti_route::{Closing, DialError, DoorRefusal, LastTime, RouteStream, Trying, dial_host};
+use floti_route::{
+    Closing, DialError, DoorRefusal, Kept, LastTime, RouteStream, Trying, Visit, dial_host,
+    dial_known,
+};
 use serde::Deserialize;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf};
 use tokio::sync::oneshot;
@@ -95,11 +99,26 @@ fn from_hex(text: &str) -> Option<[u8; 32]> {
     Some(bytes)
 }
 
+/// What the phone went to its hosts' doors from last, until the app ends or a
+/// host goes ([`door_let_go`]).
+static KEPT: LazyLock<Kept> = LazyLock::new(Kept::default);
+
 /// A door to go to, checked.
 pub struct DoorTarget {
     endpoint: [u8; 32],
     relays: Vec<String>,
     secret: Option<Zeroizing<[u8; CODE_SECRET_LEN]>>,
+    visit: Visit<'static>,
+}
+
+/// Lets go of what the phone goes to the door `endpoint` from: its host was
+/// removed, or has another door now. A connection to it that is still being made
+/// leaves nothing behind either.
+#[uniffi::export]
+pub fn door_let_go(endpoint: &str) {
+    if let Some(endpoint) = from_hex(endpoint) {
+        KEPT.forget(&endpoint);
+    }
 }
 
 impl DoorTarget {
@@ -116,26 +135,44 @@ impl DoorTarget {
             endpoint,
             relays: door.relays,
             secret: secret.transpose()?,
+            visit: KEPT.visit(),
         })
     }
 
     /// Goes there, the ways that led there `last` first, and tries
     /// again until it is dropped: a host that is away says nothing. It has not
     /// let the phone in yet, which only its answer to the handshake says.
+    ///
+    /// `first` may go along with the first packet, as [`dial_known`] says. The
+    /// answer is whether it has been said.
     pub async fn reach(
         &self,
+        first: &[u8],
         last: &LastTime,
         steps: &Steps,
         heard: &Arc<Heard>,
-    ) -> Result<RouteStream, ConnectError> {
+    ) -> Result<(RouteStream, bool), ConnectError> {
         steps.begin(Step::Tcp);
+        // What a try that came to nothing said may have come there, and the host
+        // answers it only once.
+        let untold = &AtomicBool::new(true);
         let dial = |heard: Arc<Heard>| async move {
             let trying = Trying {
                 last: Some(last),
                 heard: Some(&|| heard.note(0)),
             };
-            let secret = self.secret.as_deref();
-            let dialled = dial_host(&self.endpoint, &self.relays, secret, trying).await;
+            let (endpoint, relays) = (&self.endpoint, &self.relays);
+            let dialled = if let Some(secret) = self.secret.as_deref() {
+                let dialled = dial_host(endpoint, relays, Some(secret), trying).await;
+                dialled.map(|stream| (stream, false))
+            } else {
+                let first = if untold.swap(false, Ordering::Relaxed) {
+                    first
+                } else {
+                    &[]
+                };
+                dial_known(endpoint, relays, first, self.visit, trying).await
+            };
             dialled.map_err(|error| match error {
                 DialError::BadAddress(_) => NotThrough::Never,
                 _ => NotThrough::Again,
@@ -195,9 +232,16 @@ impl DoorOutput {
         self.finished && self.closing.refusal().is_none()
     }
 
+    /// Whether the host, which has not answered yet, turned the phone away
+    /// without a word against it.
+    pub fn turned_away(&self) -> bool {
+        self.closing.refusal().is_none() && (self.finished || self.closing.by_host())
+    }
+
     /// Whether the host ended it because it could not read the first message:
-    /// it holds another key than the one the message was made for.
-    pub fn holds_another_key(&self) -> bool {
+    /// it holds another key than the one the message was made for, or is older
+    /// than what the message had in it.
+    pub fn could_not_read(&self) -> bool {
         self.closing.refusal() == Some(DoorRefusal::OtherKey)
     }
 

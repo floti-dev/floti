@@ -68,7 +68,8 @@ fn capability_wire_names_are_the_ones_clients_write() {
             "pluginPages",
             "browser",
             "desktop",
-            "compressed"
+            "compressed",
+            "early",
         ]
     );
     for capability in Capability::ALL {

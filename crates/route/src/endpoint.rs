@@ -6,8 +6,8 @@ use std::str::FromStr;
 
 use floti_protocol::channels::route::{HostWire, RouteAddress, RouteWire};
 use iroh::endpoint::{
-    Builder, Connection, Incoming, NetReportConfig, PortmapperConfig, QuicTransportConfig,
-    QuicTransportConfigBuilder, VarInt, presets,
+    Builder, Connection, ConnectionState, Incoming, NetReportConfig, PortmapperConfig,
+    QuicTransportConfig, QuicTransportConfigBuilder, VarInt, presets,
 };
 use iroh::{Endpoint, EndpointId, RelayMode, RelayUrl, SecretKey, Watcher};
 
@@ -83,7 +83,7 @@ pub(crate) fn transport() -> QuicTransportConfigBuilder {
 const STRANGERS_WINDOW: u32 = 1024;
 
 /// Lets who `connection` is from send as much as they like from now on.
-pub fn trust(connection: &Connection) {
+pub fn trust<State: ConnectionState>(connection: &Connection<State>) {
     connection.set_receive_window(VarInt::MAX);
 }
 

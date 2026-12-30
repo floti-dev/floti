@@ -9,6 +9,7 @@ vi.mock('./core', () => ({
   after: given.after,
   dial: given.dial,
   letGoTerminals: vi.fn(),
+  letGoDoor: vi.fn(),
   networkChanged: given.networkChanged
 }))
 vi.mock('./notifying', () => ({ notifying: { hostsChanged: async () => {} }, pushSide: null }))

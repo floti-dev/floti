@@ -13,29 +13,39 @@
 //!   once, those that have not said `hello` yet too, and its notifications
 //!   forgotten.
 //!
+//! - A phone on the list may say more in its first message
+//!   ([`floti_protocol::early`]), which anybody on the way can send again. It
+//!   is in only once it has proven that it is there itself, and is in no list
+//!   and no count until then ([`Phones::early`]). Its removal ends it as it does
+//!   one that is in.
+//!
 //! No code is logged, and a log line names a phone by its key's fingerprint.
 
 mod codes;
 mod list;
+mod seen;
 #[cfg(test)]
 mod tests;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
 use floti_protocol::channels::phones::AddedPhone;
 #[cfg(doc)]
 use floti_protocol::channels::phones::CODE_MINUTES;
-use floti_protocol::noise::PublicKey;
+use floti_protocol::noise::{KEY_LEN, PublicKey};
 use jiff::Timestamp;
 use tokio::runtime::Handle;
-use tokio::sync::oneshot;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
 
 pub use codes::{Asked, Secret};
 use codes::{Codes, Live};
 use list::List;
+use seen::Seen;
 
+use crate::route::UNPROVEN_MAX;
 use crate::session::ClientId;
 
 /// The file in the data folder that holds the list.
@@ -59,19 +69,24 @@ struct Shared {
     inside: Mutex<Inner>,
     /// On its own, so that no connection waits here for the list's disk.
     codes: Mutex<Codes>,
+    seen: Mutex<Seen>,
+    /// One for each early message whose answers are being worked out.
+    reads: Arc<Semaphore>,
     tell: Tell,
     gone: Gone,
 }
 
 struct Inner {
     list: List,
-    /// Who is in by the door now.
+    /// Who is at the door now, in or with an early message.
     connections: HashMap<ClientId, Connection>,
     told: Vec<AddedPhone>,
 }
 
 struct Connection {
     key: PublicKey,
+    /// It has proven that it is there.
+    is_in: bool,
     /// Sent to end it.
     remove: oneshot::Sender<()>,
 }
@@ -86,6 +101,9 @@ pub enum NotLetIn {
     /// It could not be put on the list. It may try again: its code still
     /// works.
     NotKept,
+    /// Its early message is not answered: it was before, or more of them are
+    /// being answered than the host takes. It may say one thing after the other.
+    NotEarly,
 }
 
 /// A phone's place inside, for one connection. Dropping it says the
@@ -95,6 +113,12 @@ pub struct Inside {
     client: ClientId,
     key: PublicKey,
     removed: Option<oneshot::Receiver<()>>,
+}
+
+/// A phone whose early message is answered, and which is not in yet.
+pub struct Young {
+    place: Inside,
+    reading: Arc<OwnedSemaphorePermit>,
 }
 
 impl Phones {
@@ -109,6 +133,8 @@ impl Phones {
                     told: Vec::new(),
                 }),
                 codes: Mutex::default(),
+                seen: Mutex::default(),
+                reads: Arc::new(Semaphore::new(UNPROVEN_MAX)),
                 tell,
                 gone,
             }),
@@ -181,15 +207,51 @@ impl Phones {
             None if secret.is_some() => return Err(NotLetIn::CodeSpent),
             None => return Err(NotLetIn::Unknown),
         }
-        let (remove, removed) = oneshot::channel();
-        (inner.connections).insert(client, Connection { key, remove });
+        let inside = self.enter(&mut inner, key, client, true);
         self.settle(&mut inner);
-        drop(inner);
-        Ok(Inside {
+        Ok(inside)
+    }
+
+    /// Notes `client`, who is `key`, so that the phone's removal ends it. The
+    /// caller has just found the key on the list, under the same lock.
+    fn enter(&self, inner: &mut Inner, key: PublicKey, client: ClientId, is_in: bool) -> Inside {
+        let (remove, removed) = oneshot::channel();
+        let connection = Connection { key, is_in, remove };
+        inner.connections.insert(client, connection);
+        Inside {
             phones: self.clone(),
             client,
             key,
             removed: Some(removed),
+        }
+    }
+
+    /// Has an early message of the phone with `key`, in a handshake with the key
+    /// `one_time`, answered as `client`'s at `now`. The phone is not in yet: that
+    /// is for [`Young::let_in`], once it has proven that it is there.
+    ///
+    /// # Errors
+    ///
+    /// Why it is not answered.
+    pub fn early(
+        &self,
+        key: PublicKey,
+        one_time: [u8; KEY_LEN],
+        client: ClientId,
+        now: Instant,
+    ) -> Result<Young, NotLetIn> {
+        let mut inner = self.inner();
+        if key == self.shared.host || !inner.list.has(&key) {
+            return Err(NotLetIn::Unknown);
+        }
+        let reading = Arc::clone(&self.shared.reads).try_acquire_owned();
+        let reading = reading.map_err(|_| NotLetIn::NotEarly)?;
+        if !lock(&self.shared.seen).first(one_time, now) {
+            return Err(NotLetIn::NotEarly);
+        }
+        Ok(Young {
+            place: self.enter(&mut inner, key, client, false),
+            reading: Arc::new(reading),
         })
     }
 
@@ -238,7 +300,11 @@ impl Phones {
     /// `client`'s connection by the door, which `key` proved, has ended.
     fn left(&self, client: ClientId, key: PublicKey, now: Timestamp) {
         let mut inner = self.inner();
-        inner.connections.remove(&client);
+        let connection = inner.connections.remove(&client);
+        if connection.is_some_and(|connection| !connection.is_in) {
+            // It was nobody yet.
+            return;
+        }
         if !inner.list.has(&key) {
             // It may have registered after it was removed, while it was still
             // being told.
@@ -254,7 +320,10 @@ impl Phones {
     /// Tells the list when it is not the one told last. A phone being added
     /// is not on it until it has said its name, or gone without.
     fn settle(&self, inner: &mut Inner) {
-        let connected = |key: &PublicKey| inner.connections.values().any(|c| c.key == *key);
+        let connected = |key: &PublicKey| {
+            let mut connections = inner.connections.values();
+            connections.any(|connection| connection.is_in && connection.key == *key)
+        };
         let now: Vec<AddedPhone> = (inner.list.phones().iter())
             .map(|phone| (phone, connected(&phone.key)))
             .filter(|(phone, connected)| phone.name.is_some() || !connected)
@@ -265,6 +334,40 @@ impl Phones {
             // Under the lock, so clients hear the changes in order.
             (self.shared.tell)(&inner.told);
         }
+    }
+}
+
+impl Young {
+    /// Until the phone is removed.
+    pub async fn removed(&mut self) {
+        if let Some(removed) = &mut self.place.removed
+            && removed.await.is_ok()
+        {
+            return;
+        }
+        std::future::pending().await
+    }
+
+    /// What each piece of work for its early message holds until it has ended,
+    /// also when its connection is gone by then: so no more of it runs at once
+    /// than there may be strangers.
+    pub fn reading(&self) -> Arc<OwnedSemaphorePermit> {
+        Arc::clone(&self.reading)
+    }
+
+    /// Lets it in: it has proven that it is there.
+    ///
+    /// # Errors
+    ///
+    /// When it has been removed since.
+    pub fn let_in(self) -> Result<Inside, NotLetIn> {
+        let Inside { phones, client, .. } = &self.place;
+        let mut inner = phones.inner();
+        let connection = inner.connections.get_mut(client);
+        connection.ok_or(NotLetIn::Unknown)?.is_in = true;
+        phones.settle(&mut inner);
+        drop(inner);
+        Ok(self.place)
     }
 }
 

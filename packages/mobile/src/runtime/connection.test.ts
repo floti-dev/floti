@@ -364,21 +364,34 @@ test('after a long absence another connection is begun at once, and the old one 
 
 test('on resume, a connection by which something still comes is kept until it is silent', async () => {
   const { world, clock, first } = await resumed()
-  let last = clock.now()
-  first.quietFor = () => clock.now() - last
+  let silentSince: number | null = null
+  first.quietFor = () => (silentSince === null ? 100 : clock.now() - silentSince)
   for (let asked = 0; asked < 4; asked++) {
-    await clock.step(200)
-    last = clock.now()
+    await clock.step(5_000)
     first.probes[asked]?.(false)
     await settle()
   }
   expect(first.probes).toHaveLength(5)
   expect(world.links).toHaveLength(1)
+  silentSince = clock.now()
   await clock.step(5_000)
   expect(world.links).toHaveLength(2)
   first.probes[4]?.(false)
   await settle()
   expect(first.closed).toBe(true)
+})
+
+test('on resume, a connection that has ended is not asked again, however lately something came by it', async () => {
+  const { world, clock, state, first } = await resumed()
+  first.quietFor = () => 272
+  await clock.step(1)
+  first.probes[0]?.(false)
+  await settle()
+  expect(first.probes).toHaveLength(1)
+  expect(first.closed).toBe(true)
+  expect(world.links).toHaveLength(2)
+  await world.link.succeed()
+  expect(state().state).toBe('online')
 })
 
 test('on resume, a new connection that fails leaves the old one to answer', async () => {

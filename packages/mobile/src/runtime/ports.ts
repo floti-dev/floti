@@ -22,6 +22,8 @@ export interface KnownHost {
   /** Null for a host by its own door. */
   readonly sshHostKey: string | null
   readonly flotiHostKey: string
+  /** Whether the host with that key said that it takes the first asks in the first message. Absent in what an older app kept. */
+  readonly takesEarly?: boolean | undefined
   readonly flotiPath: string | null
   readonly facts: HostFacts
   /** Its address from anywhere, as the host last said it. A secret, never logged. */
@@ -100,7 +102,7 @@ export interface Link {
   way(): KnownWay | null
   /** Whether a relay passes it on now, which changes under it. */
   relayed(): boolean
-  /** Whether the host still answers, within `ms`. */
+  /** Whether the host still answers, within `ms`. Of a connection that has ended it says no at once. */
   probe(ms: number): Promise<boolean>
   /** Ends it. It is always called: dropping a link tells its listeners nothing. */
   close(): void
@@ -179,6 +181,8 @@ export interface Ports {
   readonly addKey: AddKey
   /** Has the core let go of the terminals it keeps of a host. */
   readonly letGoTerminals: (host: HostId) => void
+  /** Has the core let go of what it goes to a host’s own door from. */
+  readonly letGoDoor: (endpoint: string) => void
   /** Null on a phone that has none. */
   readonly push: PushSide | null
   readonly book: HostBook

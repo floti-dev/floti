@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use floti_protocol::channels::route::HostWire;
 use floti_protocol::phone_code::CODE_SECRET_LEN;
-use floti_route::Connection;
+use floti_route::IncomingZeroRttConnection;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot, watch};
 use tokio::time::{Instant, sleep_until, timeout, timeout_at};
 use zeroize::Zeroizing;
@@ -33,12 +33,15 @@ pub struct Arrival {
     pub stream: LocalStream,
     /// The secret of the code it says it was shown.
     pub secret: Option<Zeroizing<[u8; CODE_SECRET_LEN]>>,
+    /// It came before QUIC's handshake was through, and so may be a copy. Only
+    /// what may come twice is answered.
+    pub maybe_a_copy: bool,
     pub entrance: Entrance,
 }
 
 /// How whoever serves an [`Arrival`] lets it in or does not.
 pub struct Entrance {
-    connection: Connection,
+    connection: IncomingZeroRttConnection,
     carried: Arc<Semaphore>,
     /// Told once, as it is let in.
     opened: Option<oneshot::Sender<Opened>>,
@@ -80,7 +83,7 @@ impl Entrance {
 /// `closing` ends it. Answers what to close it with. Until they are let in
 /// they hold `place`, and have until `deadline`.
 pub async fn serve(
-    connection: &Connection,
+    connection: &IncomingZeroRttConnection,
     mut place: Place,
     door: &dyn Door,
     carried: Arc<Semaphore>,
@@ -107,10 +110,15 @@ pub async fn serve(
         Some(Err(code)) => return code,
         None => return NO_REASON,
     };
+    let maybe_a_copy = recv.is_0rtt();
+    // iroh looks for a direct way once somebody has waited for this.
+    let through = connection.clone();
+    tokio::spawn(async move { through.handshake_completed().await.map(drop) });
     let sent = send.stopped();
     let mut serving = pin!(door.serve(Arrival {
         stream: Box::pin(tokio::io::join(recv, send)),
         secret,
+        maybe_a_copy,
         entrance: Entrance {
             connection: connection.clone(),
             carried,

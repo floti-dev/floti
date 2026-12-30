@@ -25,9 +25,9 @@ pub enum Step {
     Welcome,
 }
 
-/// How long each step of a connection took, in milliseconds. A step it did
-/// not come to is `None`, so the last there is, of a connection that failed,
-/// is the step it was in.
+/// How long each step of a connection took, in milliseconds, with all the times
+/// it was gone through. A step it did not come to is `None`, so the last there
+/// is, of a connection that failed, is the step it was in.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, uniffi::Record)]
 pub struct StepTimes {
     pub lookup_ms: Option<u32>,
@@ -89,7 +89,8 @@ impl Steps {
                 Step::Floti => &mut times.floti_ms,
                 Step::Welcome => &mut times.welcome_ms,
             };
-            *time = Some(u32::try_from(took).unwrap_or(u32::MAX));
+            let took = u32::try_from(took).unwrap_or(u32::MAX);
+            *time = Some(time.unwrap_or_default().saturating_add(took));
         }
         times
     }

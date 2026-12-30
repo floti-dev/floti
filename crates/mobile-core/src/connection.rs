@@ -14,9 +14,10 @@ use std::time::Duration;
 use floti_protocol::channel::{RequestChannel, from_payload, to_payload};
 use floti_protocol::channels::host::HostPing;
 use floti_protocol::channels::workspace::ReadAppInfo;
-use floti_protocol::message::Welcome;
-use floti_protocol::noise::{KEY_LEN, KeyPair, PrivateKey, PublicKey};
-use floti_protocol::{Message, Payload};
+use floti_protocol::early::Early;
+use floti_protocol::message::{Hello, Welcome};
+use floti_protocol::noise::{Initiator, KEY_LEN, KeyPair, PrivateKey, PublicKey};
+use floti_protocol::{Capability, Message, Payload};
 use floti_route::{LastRelay, LastTime, RouteStream, Way};
 use floti_screen_resize::Console;
 use tokio::runtime::Runtime;
@@ -39,7 +40,8 @@ use crate::registry::OPEN;
 use crate::route::Route;
 use crate::router::Router;
 use crate::session::{
-    HostKey, Incoming, Input, Outgoing, Output, SendError, Unfinished, handshake, say_hello,
+    HostKey, Incoming, Input, Outgoing, Output, SendError, Unfinished, begin, handshake, hello,
+    say_hello, say_it_is_here,
 };
 use crate::ssh::{SshSession, SshSigner, SshTarget, fingerprint};
 use crate::steps::{Step, StepTimes, Steps};
@@ -95,6 +97,10 @@ pub struct Pins {
     pub ssh_host_key: Option<String>,
     /// The Floti host's public key, as 64 hex digits.
     pub floti_host_key: Option<String>,
+    /// Whether the host with that key said that it takes `hello` and the first
+    /// asks in the first message at its own door.
+    #[uniffi(default = false)]
+    pub takes_early: bool,
 }
 
 /// The keys of [`Pins`] in the form a person compares: what the app shows of
@@ -393,7 +399,12 @@ struct Setup {
 /// A [`Reach`], checked.
 enum To {
     Ssh(Box<Login>),
-    Door { door: DoorTarget, host: PublicKey },
+    Door {
+        door: DoorTarget,
+        host: PublicKey,
+        /// The host takes an early message, and this phone is no new one.
+        early: bool,
+    },
 }
 
 /// A login on the host's computer to make, and what is run there.
@@ -728,17 +739,18 @@ impl Connection {
     fn begin(&self, open: Open) -> Result<Connected, ConnectError> {
         let mut tasks = lock(&self.tasks);
         tasks.connecting = None;
-        let ready = Phase::Ready(Box::default());
-        if !self.shared.move_on(ready, ConnectionState::Ready) {
-            return Err(self.closed());
-        }
         let Open {
             ssh,
             way,
             incoming,
             outgoing,
+            router,
             connected,
         } = open;
+        let ready = Phase::Ready(Box::new(router));
+        if !self.shared.move_on(ready, ConnectionState::Ready) {
+            return Err(self.closed());
+        }
         if let Some(way) = way {
             let _ = self.way.set(way);
         }
@@ -885,6 +897,8 @@ struct Open {
     way: Option<Way>,
     incoming: Incoming,
     outgoing: Outgoing,
+    /// What was asked for in the first message is in it already.
+    router: Router,
     connected: Connected,
 }
 
@@ -930,6 +944,7 @@ impl Setup {
                 only_running,
             })),
             Reach::Door { door, secret } => To::Door {
+                early: pins.takes_early && secret.is_none(),
                 door: DoorTarget::new(door, secret)?,
                 host: pinned_host
                     .ok_or_else(|| invalid("no key is pinned for the host behind the door"))?,
@@ -983,21 +998,35 @@ async fn open(
         capabilities,
         last,
     } = setup;
+    let hello = hello(device_name, capabilities);
+    let (proven, welcome, router) = match to {
+        To::Ssh(login) => {
+            let mut proven = over_ssh(*login, &device, shared, steps, heard).await?;
+            let welcome = proven.say_hello(hello, steps, &at).await?;
+            (proven, welcome, Router::default())
+        }
+        To::Door { door, host, early } => {
+            let through = Doorway {
+                door,
+                host,
+                device: &device,
+                last: &last,
+                shared,
+                steps,
+                heard,
+            };
+            through.go_in(hello, early).await?
+        }
+    };
     let Proven {
         host,
-        mut incoming,
-        mut outgoing,
+        incoming,
+        outgoing,
         ssh,
         way,
         relay,
         floti_path,
-    } = match to {
-        To::Ssh(login) => over_ssh(*login, &device, shared, steps, heard).await?,
-        To::Door { door, host } => {
-            let reached = door.reach(&last.last_time(), steps, heard).await?;
-            by_door(reached, host, &device, shared, steps, heard).await?
-        }
-    };
+    } = proven;
     // Only a host that has proven its key is pinned, and so is the server
     // that led to it.
     let server = ssh.as_ref().map(SshSession::server_key);
@@ -1007,14 +1036,12 @@ async fn open(
             .transpose()
             .map_err(invalid)?,
         floti_host_key: Some(host.to_hex()),
+        takes_early: welcome.capabilities.contains(&Capability::Early),
     };
     let fingerprints = Fingerprints {
         ssh_host_key: server.map(fingerprint),
         floti_host_key: host.fingerprint(),
     };
-    steps.begin(Step::Welcome);
-    let welcome: Welcome =
-        say_hello(&mut incoming, &mut outgoing, device_name, capabilities, &at).await?;
     let welcome_json = serde_json::to_string(&welcome).map_err(|err| ConnectError::Failed {
         at,
         reason: err.to_string(),
@@ -1026,6 +1053,7 @@ async fn open(
         way,
         incoming,
         outgoing,
+        router,
         connected: Connected {
             pins,
             fingerprints,
@@ -1045,6 +1073,18 @@ struct Proven {
     way: Option<Way>,
     relay: Option<LastRelay>,
     floti_path: Option<String>,
+}
+
+impl Proven {
+    async fn say_hello(
+        &mut self,
+        hello: Hello,
+        steps: &Steps,
+        at: &str,
+    ) -> Result<Welcome, ConnectError> {
+        steps.begin(Step::Welcome);
+        say_hello(&mut self.incoming, &mut self.outgoing, hello, at).await
+    }
 }
 
 /// Logs in on the host's computer, and goes to the host through the floti
@@ -1091,29 +1131,115 @@ async fn over_ssh(
     })
 }
 
-/// Goes in by the host's own door, which `stream` leads to, held to the key
-/// `host`. It is the answer to the handshake that says whether the phone is let
-/// in.
+/// What going in by the host's own door takes, held to the key `host`.
+struct Doorway<'a> {
+    door: DoorTarget,
+    host: PublicKey,
+    device: &'a KeyPair,
+    last: &'a LastWay,
+    shared: &'a Shared,
+    steps: &'a Steps,
+    heard: &'a Arc<Heard>,
+}
+
+impl Doorway<'_> {
+    /// Goes in and is welcomed. With `early`, `hello` and the first asks go in
+    /// the first message. Where the host does not take that, the phone comes again
+    /// and says one thing after the other.
+    async fn go_in(
+        &self,
+        hello: Hello,
+        early: bool,
+    ) -> Result<(Proven, Welcome, Router), ConnectError> {
+        if early {
+            let mut router = Router::default();
+            let asks = router.ask_early();
+            let hello = hello.clone();
+            if let Some(early) = (Early { hello, asks }).write()
+                && let Some((proven, welcome)) = self.early(&early).await?
+            {
+                return Ok((proven, welcome, router));
+            }
+        }
+        let (stream, _) = self.reach(&[]).await?;
+        let shaken = self.shake(stream, self.begin(&[])?).await;
+        let mut proven = shaken.map_err(|unfinished| self.why(unfinished))?;
+        let welcome = proven.say_hello(hello, self.steps, door::AT).await?;
+        Ok((proven, welcome, Router::default()))
+    }
+
+    /// `None` where the host closed the connection before it answered, for no
+    /// reason or because it could not read the message: it may be an older one by
+    /// now, or not answer this one. Anything else it has against the phone it would
+    /// have however the phone comes.
+    async fn early(&self, early: &[u8]) -> Result<Option<(Proven, Welcome)>, ConnectError> {
+        let (initiator, first) = self.begin(early)?;
+        let (stream, said) = self.reach(&first).await?;
+        let begun = if said {
+            (initiator, Vec::new())
+        } else {
+            self.begin(early)?
+        };
+        let mut proven = match self.shake(stream, begun).await {
+            Ok(proven) => proven,
+            Err(Unfinished::ClosedByHost | Unfinished::Unread) => return Ok(None),
+            Err(unfinished) => return Err(self.why(unfinished)),
+        };
+        self.steps.begin(Step::Welcome);
+        let (incoming, outgoing) = (&mut proven.incoming, &mut proven.outgoing);
+        let welcome = say_it_is_here(incoming, outgoing, door::AT).await?;
+        Ok(Some((proven, welcome)))
+    }
+
+    /// Why the host was not come to.
+    fn why(&self, unfinished: Unfinished) -> ConnectError {
+        match unfinished {
+            Unfinished::Failed(error) => error,
+            Unfinished::NotProven | Unfinished::Unread => {
+                HostKey::Pinned(self.host).not_proven(None, door::AT)
+            }
+            Unfinished::ClosedByHost => closed_early(door::AT),
+        }
+    }
+
+    async fn reach(&self, first: &[u8]) -> Result<(RouteStream, bool), ConnectError> {
+        let last = self.last.last_time();
+        let reached = self
+            .door
+            .reach(first, &last, self.steps, self.heard)
+            .await?;
+        self.shared.logged_in();
+        Ok(reached)
+    }
+
+    fn begin(&self, early: &[u8]) -> Result<(Initiator, Vec<u8>), ConnectError> {
+        begin(self.device, &HostKey::Pinned(self.host), early, door::AT)
+    }
+
+    /// The handshake over `stream`, with what of its first message is still to
+    /// be said. It is the answer that says whether the phone is let in.
+    async fn shake(
+        &self,
+        stream: RouteStream,
+        begun: (Initiator, Vec<u8>),
+    ) -> Result<Proven, Unfinished> {
+        self.steps.begin(Step::Floti);
+        by_door(stream, self.host, begun, self.heard).await
+    }
+}
+
+/// The handshake with the host with the key `host`, by its own door, which
+/// `stream` leads to, as `begun` began it.
 async fn by_door(
     stream: RouteStream,
     host: PublicKey,
-    device: &KeyPair,
-    shared: &Shared,
-    steps: &Steps,
+    (initiator, first): (Initiator, Vec<u8>),
     heard: &Arc<Heard>,
-) -> Result<Proven, ConnectError> {
+) -> Result<Proven, Unfinished> {
     let (way, relay) = (stream.way(), stream.relay().cloned());
     let (output, input) = halves(stream, Arc::clone(heard));
-    shared.logged_in();
-    steps.begin(Step::Floti);
-    let held = HostKey::Pinned(host);
     let through = (Output::Door(output), Input::Door(input));
-    let shaken = handshake(through, device, &held, door::AT).await;
-    let (incoming, outgoing) = shaken.map_err(|unfinished| match unfinished {
-        Unfinished::Failed(error) => error,
-        Unfinished::NotProven => held.not_proven(None, door::AT),
-        Unfinished::ClosedByHost => closed_early(door::AT),
-    })?;
+    let (incoming, outgoing) = handshake(through, initiator, first, door::AT).await?;
     Ok(Proven {
         host,
         incoming,
@@ -1153,10 +1279,11 @@ async fn reach_host(
         None => HostKey::Learned(learn_host_key(ssh, floti, at).await?),
     };
     let program = ssh.run(&floti.line(CONNECT)).await?;
-    match handshake(program, device, &host, at).await {
+    let (initiator, first) = begin(device, &host, &[], at)?;
+    match handshake(program, initiator, first, at).await {
         Ok((incoming, outgoing)) => Ok((host, incoming, outgoing)),
         Err(Unfinished::Failed(error)) => Err(error),
-        Err(Unfinished::NotProven) => {
+        Err(Unfinished::NotProven | Unfinished::Unread) => {
             let now = another_key(ssh, floti, &host, at).await;
             Err(host.not_proven(now, at))
         }

@@ -208,6 +208,55 @@ fn a_removed_phones_connections_end_and_it_comes_back_only_with_a_new_code() {
 }
 
 #[test]
+fn a_phone_with_an_early_message_is_nobody_until_it_is_let_in_and_its_removal_ends_it() {
+    let world = World::new();
+    let phone = world.added("Pixel");
+    let comes = |one_time: u8, client| {
+        let one_time = [one_time; KEY_LEN];
+        (world.phones).early(phone, one_time, client, Instant::now())
+    };
+    let ended = |young: &mut Young| {
+        let removed = young.place.removed.as_mut().unwrap();
+        removed.try_recv().is_ok()
+    };
+    let told = lock(&world.told).len();
+    drop(comes(1, FIRST).ok().unwrap());
+    assert_eq!(comes(1, FIRST).err(), Some(NotLetIn::NotEarly));
+    let (first, mut second) = (
+        comes(2, FIRST).ok().unwrap(),
+        comes(3, SECOND).ok().unwrap(),
+    );
+    assert_eq!(lock(&world.told).len(), told);
+    let mut inside = first.let_in().ok().unwrap();
+    assert_eq!(world.listed(), [("Pixel".to_owned(), true)]);
+    assert!(!ended(&mut second));
+
+    world.phones.remove(&phone.fingerprint()).unwrap();
+    assert_eq!(inside.removed().try_recv(), Ok(()));
+    assert!(ended(&mut second));
+    assert_eq!(comes(4, FIRST).err(), Some(NotLetIn::Unknown));
+    // Adding the phone again does not bring it back.
+    assert_eq!(world.refused(phone, Some(&world.code())), None);
+    assert_eq!(second.let_in().err(), Some(NotLetIn::Unknown));
+}
+
+#[test]
+fn work_for_an_early_message_holds_its_place_when_the_connection_has_gone() {
+    let world = World::new();
+    let phone = world.added("Pixel");
+    let comes = |number: usize| {
+        let one_time = [u8::try_from(number).unwrap(); KEY_LEN];
+        (world.phones).early(phone, one_time, FIRST, Instant::now())
+    };
+    let mut work: Vec<_> = (0..UNPROVEN_MAX)
+        .map(|number| comes(number).ok().unwrap().reading())
+        .collect();
+    assert_eq!(comes(100).err(), Some(NotLetIn::NotEarly));
+    work.pop();
+    assert!(comes(100).is_ok(), "it was not taken for a copy");
+}
+
+#[test]
 fn a_new_phone_is_listed_once_it_is_named_and_by_a_plain_one_if_it_never_is() {
     let mut world = World::new();
     let inside = world.comes(key(), Some(&world.code()), FIRST).unwrap();

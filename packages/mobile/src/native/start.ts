@@ -2,7 +2,7 @@ import type { Phone } from '../runtime/connection'
 import { Hosts } from '../runtime/hosts'
 import type { Ports } from '../runtime/ports'
 import type { HostsRuntime } from '../runtime/types'
-import { addKey, after, dial, letGoTerminals, networkChanged } from './core'
+import { addKey, after, dial, letGoDoor, letGoTerminals, networkChanged } from './core'
 import { notifying, pushSide } from './notifying'
 import { followPhone } from './phone'
 import { hostBook, lastStarts, sessionsCache } from './storage'
@@ -16,6 +16,7 @@ const ports: Ports = {
   dial,
   addKey,
   letGoTerminals,
+  letGoDoor,
   push: pushSide,
   book: {
     load: hostBook.load,

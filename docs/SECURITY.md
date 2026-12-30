@@ -323,6 +323,10 @@ together. The agent tools listener's token and origin rules are in
 - A relay sees the addresses that talk through it, when and how much. What it
   passes on is encrypted between the phone and the computer by iroh, and SSH is
   inside that.
+- An app that goes to a host's own door more than once does so with one iroh key
+  for each host, until the app is closed or the host is removed. So a relay can
+  tell that those connections are the same phone's. Each way for SSH has a key of
+  its own.
 - With the public relays the host contacts all of them to find the nearest, and
   each sees the computer's address.
 - Connecting takes no secret. Whoever can send to the host's UDP port can
@@ -516,6 +520,37 @@ host show a code and scans it (`crates/host/src/phones`, the door in
   with the secret of a live code, which puts it on the list and spends the code
   in one step. Anybody else's connection is closed before the host has answered
   the handshake. The host's own key is not let in there.
+- A phone on the list may put `hello` and asks for its first lists in its first
+  message (`floti-protocol`'s `early`), so that one trip brings it what it shows.
+  Anybody on the way, a relay or a Wi-Fi, can record that message and send it
+  again, and nothing in it tells the copy from the first. So:
+  - It may ask only for what reads: the sessions, which of them crashed, what
+    they are doing, the panels and the groups. The host has the list. A
+    connection whose early message has anything else in it ends with no answer,
+    and so does one that comes with a code.
+  - Whoever sends a copy cannot read the answer. That takes the phone's one-time
+    key, which it never sent. They see how large the answer is, and when.
+  - Until something opens on the connection that only the holder of that key can
+    have written, it counts as nobody: it is in no list of devices or phones,
+    holds back no notification, is sent nothing beyond those answers, and has the
+    time, the room and the places of whoever has proven nothing. No more lists are
+    read for such messages at once than there are those places, also for
+    connections that have gone. A phone that is removed meanwhile is sent nothing
+    more.
+  - The host turns away a one-time key it has seen in the last 10 seconds, and
+    any new one while it remembers as many as it does at most. That saves work,
+    and nothing rests on it.
+  - A thief of the host's private key can read the early messages they kept, as
+    they are made for that key alone. They hold the phone's name and what its
+    app speaks, and nothing secret. Everything after them has keys of its own.
+  - A phone sends one only to the key it has pinned, once the host with that key
+    has said that it takes them. If the host closes the connection for no reason,
+    or because it cannot read the message, the phone says the same things one after
+    another. Anything else the host has against it is told at once.
+  - It may go along with QUIC's own first packet, before the two ends have
+    finished that handshake. What comes so may be a copy too, so the host takes
+    nothing else there: a code, or a first message with nothing early in it,
+    ends the connection.
 - This holds for that door alone. The local socket and `floti connect` let in
   any key, as [the login](#access-keys-and-devices) decides there.
 - A code holds the public key of the route, the host's public key, a 256-bit
