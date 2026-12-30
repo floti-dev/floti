@@ -1868,6 +1868,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "floti-speech-engine"
+version = "0.1.0"
+
+[[package]]
 name = "floti-speech-text"
 version = "0.1.0"
 

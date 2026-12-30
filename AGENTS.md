@@ -46,6 +46,7 @@ crates/
 ├── push-open/       # opens a notification's sealed message, on Android and in an iPhone's extension
 ├── screen-resize/   # gives a terminal's screen another size as its pseudoconsole or pty has it, for the host and the phone app alike
 ├── speech-text/     # turns a speech model's text into what the user would have typed: fillers, spoken signs, names
+├── speech-engine/   # the frames between the host and the program that runs a speech model
 ├── mobile-core/     # the phone app's SSH and protocol client, exposed to React Native through uniffi
 ├── floti-protocol/  # the host-client protocol; generates JSON Schema and TypeScript into generated/
 └── host/            # floti-host: the `floti` binary (`floti host`); per-OS code only in src/platform/*/{windows,macos,linux}.rs
