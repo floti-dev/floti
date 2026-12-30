@@ -97,7 +97,6 @@ libc = "0.2"
 # Core Foundation's types, for what macOS's I/O Registry answers.
 core-foundation = "0.10"
 # Metal, to list the graphics cards on macOS.
-objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString"] }
 objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLDevice"] }
 # Recursive folder watching for the Files view, on each OS's own events.

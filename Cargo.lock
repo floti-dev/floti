@@ -1842,7 +1842,6 @@ dependencies = [
  "minisign",
  "minisign-verify",
  "notify",
- "objc2",
  "objc2-foundation",
  "objc2-metal",
  "object",
