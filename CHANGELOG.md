@@ -14,6 +14,40 @@ A version with no section here does not release: the workflow fails rather than
 publishing an empty body, because the step a person can skip is the step that
 gets skipped.
 
+## 3.7.0
+
+**Speech dictation**
+
+- Talk instead of typing, in a session's chat, in its terminal and in the phone
+  app. Hold the key to talk, or press it once to start and once to stop: Right
+  Ctrl on Windows, Right Option on macOS, or a key you choose.
+- It runs on your own computer, so what you say is not sent to a service. Speech
+  from the phone goes to your computer and is written down there.
+- Improved dictation tidies what you said. It leaves out slips and follows
+  corrections such as "scratch that". Use original brings back your own words.
+  It works in English, and uses more memory while you dictate.
+- Custom words teach it names and words it gets wrong.
+- It is off until you turn it on in Settings > Speech dictation, which
+  downloads what it needs. It runs on Windows, Linux and Macs with Apple
+  silicon.
+
+**Settings**
+
+- Settings has a new layout with shorter words, and a search that finds a
+  setting and lets you change it right there.
+
+**Restart**
+
+- `floti restart` restarts Floti and keeps your sessions running. Agents can
+  restart it too, and a message says which session did.
+
+**Phone app**
+
+- Opening the app after a while away connects at once, and goes straight to the
+  computer when both are on the same network.
+- This release needs version 0.3.0 of the phone app. Update the computer
+  first, then the phone.
+
 ## 3.6.0
 
 **Panels and groups in place of tabs**
