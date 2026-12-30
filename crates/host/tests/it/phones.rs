@@ -37,7 +37,7 @@ use floti_protocol::channels::phones::{
 use floti_protocol::channels::push::{PushAddress, PushRegister, PushRegistration};
 use floti_protocol::channels::route::{HostWire, RouteNewAddress, RouteState, RouteStateChanged};
 use floti_protocol::channels::sessions::{
-    PtermOpen, PtermOpenRequest, PtermStreamOpen, SessionList,
+    PtermOpen, PtermOpenRequest, PtermStreamOpen, SessionCrashed, SessionList,
 };
 use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
 use floti_protocol::message::{ClientInfo, ClientKind, Hello, Payload, Request, Subscribe};
@@ -494,6 +494,7 @@ async fn an_early_message_is_answered_at_once_and_its_phone_is_in_once_it_says_m
         hello(),
         ask(1, SessionList::NAME),
         follow(2, GroupsList::NAME),
+        ask(3, SessionCrashed::NAME),
     ]);
     let (stream, closing) = phone.sends(false, &first).await;
     let mut talk = Talk::begun(stream, initiator).await;
@@ -501,10 +502,14 @@ async fn an_early_message_is_answered_at_once_and_its_phone_is_in_once_it_says_m
         panic!("the welcome comes first");
     };
     assert_eq!(welcome.capabilities, [Capability::Early]);
-    let mut answers = [talk.next().await, talk.next().await];
-    answers.sort_by_key(|answer| matches!(answer, Message::Snapshot(_)));
+    let mut answers = [talk.next().await, talk.next().await, talk.next().await];
+    answers.sort_by_key(|answer| match answer {
+        Message::Response(response) => response.id,
+        _ => u64::MAX,
+    });
     assert!(matches!(&answers[0], Message::Response(response) if response.id == 1));
-    let Message::Snapshot(groups) = &answers[1] else {
+    assert!(matches!(&answers[1], Message::Response(response) if response.id == 3));
+    let Message::Snapshot(groups) = &answers[2] else {
         panic!("{answers:?}");
     };
     assert_eq!(groups.subscription, 2);
@@ -516,7 +521,7 @@ async fn an_early_message_is_answered_at_once_and_its_phone_is_in_once_it_says_m
         sessions: Vec::new(),
     };
     world.client.request::<GroupsAdd>(&group).await.unwrap();
-    talk.say(&ask(3, HostPing::NAME)).await;
+    talk.say(&ask(4, HostPing::NAME)).await;
     world.until_listed(&[("Pixel", true)]).await;
     let mut told = [false; 2];
     while told != [true; 2] {
@@ -526,7 +531,7 @@ async fn an_early_message_is_answered_at_once_and_its_phone_is_in_once_it_says_m
                 told[0] = true;
             }
             Message::Response(response) => {
-                assert_eq!(response.id, 3);
+                assert_eq!(response.id, 4);
                 told[1] = true;
             }
             other => panic!("{other:?}"),

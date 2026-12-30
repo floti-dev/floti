@@ -967,6 +967,22 @@ test('a crash told of while the host was asked is kept, and nothing is taken dow
   expect(host.sessions.get().list.map(({ id }) => id)).toEqual([2])
 })
 
+test('a session that is gone from the list with nobody told how has the host asked which crashed', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  const { link } = world
+  await say(link, [record(1), record(2)])
+  expect(crashedOf(host)).toEqual([])
+  link.crashed = [record(1, CRASH)]
+  link.subscriber('session:activity').event([{ id: 2, activity: 'busy', waitingFor: null, message: null }])
+  await link.list([record(2)])
+  await link.list([record(2)])
+  expect(crashedOf(host)).toEqual([1])
+  expect(host.sessions.get().list.map(({ id }) => id)).toEqual([2])
+})
+
 test("a child's crash is its parent's, and the user's once it outlived that parent", async () => {
   const world = new World()
   saved(world)

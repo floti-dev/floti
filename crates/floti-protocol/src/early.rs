@@ -13,13 +13,15 @@
 
 use crate::channel::{EventChannel as _, RequestChannel as _};
 use crate::channels::panels::{GroupsList, PanelsList};
-use crate::channels::sessions::{SessionActivityChanged, SessionList, SessionsOverviewChanged};
+use crate::channels::sessions::{
+    SessionActivityChanged, SessionCrashed, SessionList, SessionsOverviewChanged,
+};
 use crate::frame::{FrameDecoder, encode_frame};
 use crate::message::{Hello, Message, Payload, Request, Subscribe};
 use crate::noise::MAX_EARLY_LEN;
 
 /// The requests an early message may make.
-pub const EARLY_REQUESTS: [&str; 1] = [SessionList::NAME];
+pub const EARLY_REQUESTS: [&str; 2] = [SessionList::NAME, SessionCrashed::NAME];
 
 /// The event channels it may subscribe to.
 pub const EARLY_EVENTS: [&str; 4] = [
@@ -123,9 +125,10 @@ mod tests {
             client: ClientInfo {
                 name: "Floti phone".to_owned(),
                 kind: ClientKind::Phone,
-                device_name: Some("Somebody's quite long phone name".to_owned()),
+                device_name: Some("a".repeat(200)),
             },
-            capabilities: ["terminal", "compressed", "early"]
+            // What the app names, and what its core adds.
+            capabilities: ["terminal", "files", "pluginPages", "compressed", "early"]
                 .map(str::to_owned)
                 .into(),
         }
@@ -160,7 +163,7 @@ mod tests {
             hello: hello(),
             asks: asks.map(|ask| EarlyAsk::of(ask).unwrap()).collect(),
         };
-        let written = early.clone().write().expect("it fits");
+        let written = early.clone().write().expect("it fits, with a long name");
         assert_eq!(Early::read(&written), Ok(early.clone()));
 
         let mut long = early;

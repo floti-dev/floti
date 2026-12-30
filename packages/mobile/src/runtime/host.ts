@@ -642,10 +642,13 @@ export class OneHost implements HostRuntime {
     const asks = this.#asksCrashed && !this.#isOlder
     const done = (records: SessionRecord[] | null, answered = true) => {
       if (this.#connector.link !== link) return
-      const again = this.#listing === 'again'
+      let again = this.#listing === 'again'
       this.#listing = 'no'
       this.#listed = records !== null
       if (records) {
+        // The first answers may be from before the host was asked to tell of what ends.
+        const isUntold = this.#records?.some(({ id }) => !records.some((record) => record.id === id)) ?? false
+        if (isUntold && !asks && !this.#isOlder) this.#asksCrashed = again = true
         this.#records = records.filter(({ id }) => !this.#ended.has(id))
         this.#isElsewhere = false
         this.#failures = 0

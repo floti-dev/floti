@@ -524,10 +524,10 @@ host show a code and scans it (`crates/host/src/phones`, the door in
   message (`floti-protocol`'s `early`), so that one trip brings it what it shows.
   Anybody on the way, a relay or a Wi-Fi, can record that message and send it
   again, and nothing in it tells the copy from the first. So:
-  - It may ask only for what reads: the sessions, what they are doing, the
-    panels and the groups. The host has the list. A connection whose early
-    message has anything else in it ends with no answer, and so does one that
-    comes with a code.
+  - It may ask only for what reads: the sessions, which of them crashed, what
+    they are doing, the panels and the groups. The host has the list. A
+    connection whose early message has anything else in it ends with no answer,
+    and so does one that comes with a code.
   - Whoever sends a copy cannot read the answer. That takes the phone's one-time
     key, which it never sent. They see how large the answer is, and when.
   - Until something opens on the connection that only the holder of that key can

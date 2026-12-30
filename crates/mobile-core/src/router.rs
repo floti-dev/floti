@@ -561,6 +561,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn the_app_is_given_what_was_asked_for_in_the_first_message_once_and_not_late() {
         const LIST: &str = "session:list";
+        const CRASHED: &str = "session:crashed";
         let mut router = Router::default();
         let asks = router.ask_early();
         assert_eq!(asks.len(), EARLY_REQUESTS.len() + EARLY_EVENTS.len());
@@ -582,6 +583,8 @@ mod tests {
 
         let mut listed = router.request(LIST.to_owned(), Payload::Null);
         assert_eq!(listed.try_recv().unwrap().ok(), Some(state(1)));
+        let mut crashed = router.request(CRASHED.to_owned(), Payload::Null);
+        assert_eq!(crashed.try_recv().unwrap().ok(), Some(state(1)));
         let (_, mut active) = router.subscribe(STATE.to_owned(), None).unwrap();
         assert_eq!(waiting(&mut active), [Update::Snapshot(state(2))]);
         assert!(sent(&mut router).is_empty());
