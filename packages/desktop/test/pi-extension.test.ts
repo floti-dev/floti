@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import floti, { type PiApi } from '../../../crates/host/src/agent/pi/extension/floti'
+import floti, { keepMouse, type PiApi } from '../../../crates/host/src/agent/pi/extension/floti'
 
 /**
  * Floti's Pi extension, with Pi's API and `floti hook pi` faked: what it asks
@@ -98,6 +98,63 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllEnvs()
+})
+
+describe('the mouse on Windows', () => {
+  const ASK = '\x1b[?1049h\x1b[?1000h\x1b[?1006h'
+
+  function terminal(tty = true) {
+    const log: string[] = []
+    const stdout = {
+      isTTY: tty,
+      write(text: string, done?: () => void): boolean {
+        log.push(`write ${text}`)
+        done?.()
+        return true
+      }
+    }
+    const load = vi.fn(async () => () => void log.push('vt input on'))
+    return { log, stdout, load, stdin: { isTTY: tty } }
+  }
+
+  it('turns VT input on ahead of every write that asks for the mouse, and no other', async () => {
+    const { log, stdout, stdin, load } = terminal()
+    await keepMouse('win32', stdin, stdout, load)
+    // /reload runs the extension again.
+    await keepMouse('win32', stdin, stdout, load)
+    const done = vi.fn()
+    stdout.write('text')
+    stdout.write(ASK, done)
+    stdout.write('\x1b[?1000l')
+    stdout.write(ASK)
+    expect(log).toEqual([
+      'write text',
+      'vt input on',
+      `write ${ASK}`,
+      'write \x1b[?1000l',
+      'vt input on',
+      `write ${ASK}`
+    ])
+    expect(done).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['off Windows', 'linux', true],
+    ['with no terminal', 'win32', false]
+  ])('leaves the output alone %s', async (_name, platform, tty) => {
+    const { stdout, stdin, load } = terminal(tty)
+    const write = stdout.write
+    await keepMouse(platform, stdin, stdout, load)
+    expect(stdout.write).toBe(write)
+    expect(load).not.toHaveBeenCalled()
+  })
+
+  it("leaves the output alone where Pi's helper cannot be had", async () => {
+    const { stdout, stdin } = terminal()
+    const write = stdout.write
+    await keepMouse('win32', stdin, stdout, () => Promise.reject(new Error('no such module')))
+    expect(stdout.write).toBe(write)
+  })
 })
 
 describe('a tool call', () => {

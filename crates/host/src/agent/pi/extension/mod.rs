@@ -2,10 +2,11 @@
 //! into each launch folder and given to Pi with `-e`. Nothing is written into
 //! Pi's own folder or the repository.
 //!
-//! It imports nothing of Pi's, and is told everything by its environment
-//! ([`env`]). It runs `floti hook pi` before each tool call and as the session
-//! goes on, answers Pi's question about trusting the project, and registers
-//! Floti's tool families as MCP servers for the session.
+//! It is told everything by its environment ([`env`]). It runs `floti hook pi`
+//! before each tool call and as the session goes on, answers Pi's question
+//! about trusting the project, registers Floti's tool families as MCP servers
+//! for the session and, on Windows, keeps Pi's mouse modes reaching the
+//! terminal.
 //!
 //! It also keeps [`NOTE_FILE`] in the launch folder, written whole and
 //! renamed: `version` (1), `sessionId`, `contextTokens` and `contextWindow`
