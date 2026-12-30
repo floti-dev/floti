@@ -135,17 +135,15 @@ export {
   type WorkspaceChoice,
   type WorkspaceStepProps
 } from './components/Walkthrough'
-export {
-  SettingsPane,
-  updateOutcome,
-  type AgentLimitSettings,
-  type SettingsHostView,
-  type SettingsPaneProps,
-  type TerminalSettings,
-  type UpdateOutcome,
-  type UpdateOutcomeState,
-  type UpdateView
-} from './components/SettingsPane'
+export { SettingsPane } from './components/SettingsPane'
+export { updateOutcome, type UpdateOutcome, type UpdateOutcomeState } from './components/settings/UpdatesPage'
+export type {
+  AgentLimitSettings,
+  SettingsHostView,
+  SettingsPaneProps,
+  TerminalSettings,
+  UpdateView
+} from './components/settings/data'
 export {
   SETTINGS_SECTIONS,
   SettingsSections,

@@ -13,13 +13,9 @@ import {
   type ThemeState
 } from '@floti/core/types'
 import type { SettingsHost } from './HostsSettings'
-import {
-  SettingsPane,
-  updateOutcome,
-  type AppearanceSettings,
-  type SettingsPaneProps,
-  type UpdateView
-} from './SettingsPane'
+import { SettingsPane } from './SettingsPane'
+import { updateOutcome } from './settings/UpdatesPage'
+import type { AppearanceSettings, SettingsPaneProps, UpdateView } from './settings/data'
 import { SETTINGS_SECTIONS, type SettingsSectionId } from './SettingsSections'
 
 const builtin = (id: string): ThemeDefinition => {

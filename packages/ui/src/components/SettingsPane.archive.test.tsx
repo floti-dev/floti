@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { ArchiveStats } from '@floti/core'
 import { DEFAULT_SETTINGS } from '@floti/core/types'
-import { SettingsPane, type SettingsPaneProps } from './SettingsPane'
+import { SettingsPane } from './SettingsPane'
+import type { SettingsPaneProps } from './settings/data'
 
 /**
  * The settings pane's transcript archive group: the figures it states and the

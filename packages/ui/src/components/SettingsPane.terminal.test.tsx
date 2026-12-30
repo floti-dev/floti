@@ -2,7 +2,8 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS, type DetectedShell } from '@floti/core/types'
-import { SettingsPane, type SettingsPaneProps, type TerminalSettings } from './SettingsPane'
+import { SettingsPane } from './SettingsPane'
+import type { SettingsPaneProps, TerminalSettings } from './settings/data'
 
 /**
  * The Settings pane's Terminal group, and the shell for project panes in

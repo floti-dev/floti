@@ -4,7 +4,8 @@ import { useState, useSyncExternalStore, type JSX } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS, type AgentSetup, type AppSettings } from '@floti/core/types'
 import type { HostChoiceHost } from './HostSwitch'
-import { SettingsPane, type SettingsPaneProps } from './SettingsPane'
+import { SettingsPane } from './SettingsPane'
+import type { SettingsPaneProps } from './settings/data'
 import { SettingsSections, type SettingsSectionId } from './SettingsSections'
 
 /**
