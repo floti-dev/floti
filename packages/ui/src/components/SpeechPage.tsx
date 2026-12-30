@@ -57,11 +57,11 @@ export function SpeechPage({ speech, improved, problem, onTurnOn, onTurnOff, spe
   }
   const isReady = speech.standing.kind === 'ready'
   const isGone = microphone !== null && !microphones.includes(microphone)
-  const row = (part: SpeechPartOf, stands: SpeechStands, onDisk: number): JSX.Element => (
+  const row = (part: SpeechPartOf, stands: SpeechStands, along = 0): JSX.Element => (
     <PartRow
       part={part}
       stands={stands}
-      onDisk={onDisk}
+      along={along}
       problem={problem?.part === part ? problem.why : null}
       onTurnOn={() => onTurnOn(part)}
       onTurnOff={(remove) => onTurnOff(part, remove)}
@@ -70,7 +70,7 @@ export function SpeechPage({ speech, improved, problem, onTurnOn, onTurnOff, spe
   return (
     <SettingsPage data-settings-section="speech" title="Dictation" sole={false}>
       <Group name="speech" title="Dictation" untitled>
-        {row('speech', speech, speech.here + (improved?.here ?? 0))}
+        {row('speech', speech, improved?.here)}
         {isReady && (
           <>
             <Divider />
@@ -90,7 +90,7 @@ export function SpeechPage({ speech, improved, problem, onTurnOn, onTurnOff, spe
             {improved !== null && (
               <>
                 <Divider />
-                {row('cleanup', improved, improved.here)}
+                {row('cleanup', improved)}
               </>
             )}
           </>
@@ -106,18 +106,19 @@ const LABEL: Record<SpeechPartOf, string> = { speech: settingEntry('speech').lab
 interface PartRowProps {
   part: SpeechPartOf
   stands: SpeechStands
-  /** How much goes from the disk with it. */
-  onDisk: number
+  /** How much is on the disk for what goes with it. */
+  along: number
   problem: string | null
   onTurnOn: () => void
   onTurnOff: (remove: boolean) => void
 }
 
 /** A part's switch, and under it how large it is or how far its download, and what went wrong. */
-function PartRow({ part, stands, onDisk, problem, onTurnOn, onTurnOff }: PartRowProps): JSX.Element {
+function PartRow({ part, stands, along, problem, onTurnOn, onTurnOff }: PartRowProps): JSX.Element {
   const [asks, setAsks] = useState<'on' | 'off' | null>(null)
   const { standing, bytes, here, note } = stands
   const label = LABEL[part]
+  const onDisk = here + along
   const on = isOn(stands)
   const trouble = problem ?? (standing.kind === 'failed' ? standing.why : null)
   const change = (next: boolean): void => {
@@ -175,6 +176,7 @@ function PartRow({ part, stands, onDisk, problem, onTurnOn, onTurnOff }: PartRow
         <TurnOffDialog
           name={label}
           bytes={onDisk}
+          several={here > 0 && along > 0}
           onClose={close}
           onTurnOff={(remove) => {
             close()
