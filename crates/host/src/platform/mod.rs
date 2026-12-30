@@ -25,6 +25,7 @@ pub mod launcher;
 pub mod links;
 pub mod login_env;
 pub mod memory;
+pub mod model_folders;
 pub mod node_runtime;
 pub mod path_style;
 pub mod private_files;
