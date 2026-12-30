@@ -1,6 +1,6 @@
-import { useState, type FormEvent, type JSX, type ReactNode } from 'react'
+import { useState, type FormEvent, type JSX } from 'react'
 import { downloadedOf, downloadSize } from '@floti/core/speech'
-import { SPEECH_WORDS, type SpeechWord } from '@floti/core/types'
+import { settingEntry, settingHint, SPEECH_WORDS, type SpeechWord } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import { Button } from './Button'
 import { TextInput } from './Field'
@@ -8,24 +8,32 @@ import { IconButton } from './IconButton'
 import { CloseIcon } from './icons'
 import { PanelKeySetting, type PanelKeySettingProps } from './PanelKeySetting'
 import { Divider, Group, Row, Select, SettingsPage } from './SettingsKit'
+import { TurnOffDialog, TurnOnDialog } from './speech/PartDialogs'
 import { Switch } from './Switch'
 
-/** How speech to text stands on this PC, as its host says it. */
+/** How Dictation or Improved dictation stands on this PC, as its host says it. */
 export interface SpeechStands {
   readonly standing: { readonly kind: 'unavailable' | 'off' | 'downloading' | 'ready' } | { readonly kind: 'failed'; readonly why: string }
   /** How large all it needs is, and how much of that is here. */
   readonly bytes: number
   readonly here: number
+  /** Something to know about it, as a sentence. */
+  readonly note?: string | null | undefined
 }
+
+/** Dictation itself, or Improved dictation. */
+export type SpeechPartOf = 'speech' | 'cleanup'
 
 export interface SpeechPageProps {
   /** Null while that is not known. */
   speech: SpeechStands | null
-  /** Why the last change was refused. */
-  problem: string | null
-  onTurnOn: () => void
-  /** Turns it off, and with `remove` deletes what was downloaded. */
-  onTurnOff: (remove: boolean) => void
+  /** Improved dictation, or null where the host has none. */
+  improved: SpeechStands | null
+  /** Why the last change was refused, and of what. */
+  problem: { readonly part: SpeechPartOf; readonly why: string } | null
+  onTurnOn: (part: SpeechPartOf) => void
+  /** Turns it off, and with `remove` deletes what was downloaded. Dictation takes the other with it. */
+  onTurnOff: (part: SpeechPartOf, remove: boolean) => void
   speechKey: Omit<PanelKeySettingProps, 'setting'>
   /** The chosen microphone by its name, or null for the system's own. */
   microphone: string | null
@@ -36,43 +44,33 @@ export interface SpeechPageProps {
   onWords: (words: SpeechWord[]) => void
 }
 
-/** Settings > Speech: talking in place of typing, on this PC. */
-export function SpeechPage({ speech, problem, onTurnOn, onTurnOff, speechKey, microphone, microphones, onMicrophone, words, onWords }: SpeechPageProps): JSX.Element {
-  const kind = speech?.standing.kind ?? 'unavailable'
+const isOn = (part: SpeechStands | null): boolean => part !== null && part.standing.kind !== 'off' && part.standing.kind !== 'unavailable'
+
+/** Settings > Dictation: talking in place of typing, on this PC. */
+export function SpeechPage({ speech, improved, problem, onTurnOn, onTurnOff, speechKey, microphone, microphones, onMicrophone, words, onWords }: SpeechPageProps): JSX.Element {
   if (speech === null || speech.standing.kind === 'unavailable') {
     return (
-      <SettingsPage data-settings-section="speech" title="Speech" sole={false}>
-        <p className="mt-6 text-secondary text-fg-muted">Speech to text does not run on this PC.</p>
+      <SettingsPage data-settings-section="speech" title="Dictation" sole={false}>
+        <p className="mt-6 text-secondary text-fg-muted">{speech?.note ?? 'Dictation does not run on this PC.'}</p>
       </SettingsPage>
     )
   }
-  const { standing, bytes, here } = speech
-  const trouble = problem ?? (standing.kind === 'failed' ? standing.why : null)
-  const isReady = kind === 'ready'
+  const isReady = speech.standing.kind === 'ready'
   const isGone = microphone !== null && !microphones.includes(microphone)
+  const row = (part: SpeechPartOf, stands: SpeechStands, onDisk: number): JSX.Element => (
+    <PartRow
+      part={part}
+      stands={stands}
+      onDisk={onDisk}
+      problem={problem?.part === part ? problem.why : null}
+      onTurnOn={() => onTurnOn(part)}
+      onTurnOff={(remove) => onTurnOff(part, remove)}
+    />
+  )
   return (
-    <SettingsPage data-settings-section="speech" title="Speech" sole={false}>
-      <Group name="speech" title="Speech" untitled>
-        <Row label="Speech to text">
-          <span className="flex items-center gap-3">
-            {kind === 'off' && here < bytes && <Size>{downloadSize(bytes)}</Size>}
-            {kind === 'downloading' && (
-              <>
-                <span aria-hidden className="flex h-0.5 w-[120px] overflow-hidden rounded-full bg-fill-strong">
-                  <i className="rounded-full bg-fg" style={{ width: `${String(bytes === 0 ? 0 : (100 * here) / bytes)}%` }} />
-                </span>
-                <Size>{downloadedOf(here, bytes)}</Size>
-              </>
-            )}
-            <Switch label="Speech to text" on={kind !== 'off'} onChange={(on) => (on ? onTurnOn() : onTurnOff(false))} />
-          </span>
-        </Row>
-        {trouble !== null && (
-          <div role="alert" className="flex items-center gap-3">
-            <p className="min-w-0 flex-1 text-secondary break-words text-danger">{trouble}</p>
-            {standing.kind === 'failed' && <Button onClick={onTurnOn}>Try again</Button>}
-          </div>
-        )}
+    <SettingsPage data-settings-section="speech" title="Dictation" sole={false}>
+      <Group name="speech" title="Dictation" untitled>
+        {row('speech', speech, speech.here + (improved?.here ?? 0))}
         {isReady && (
           <>
             <Divider />
@@ -89,37 +87,123 @@ export function SpeechPage({ speech, problem, onTurnOn, onTurnOff, speechKey, mi
                 {isGone && <option value={microphone}>{microphone}, not connected</option>}
               </Select>
             </Row>
+            {improved !== null && (
+              <>
+                <Divider />
+                {row('cleanup', improved, improved.here)}
+              </>
+            )}
           </>
         )}
       </Group>
-      {isReady && <OwnWords words={words} onWords={onWords} />}
-      {here > 0 && kind !== 'downloading' && (
-        <Group name="speech-downloaded" title="Downloaded">
-          <Row label="Speech to text">
-            <span className="flex items-center gap-2">
-              <Size>{downloadSize(here)}</Size>
-              <Button kind="quiet-danger" size="sm" className="-mr-2" onClick={() => onTurnOff(true)}>
-                Remove
-              </Button>
-            </span>
-          </Row>
-        </Group>
-      )}
+      {isReady && <CustomWords words={words} onWords={onWords} hasMeaning={isOn(improved)} />}
     </SettingsPage>
   )
 }
 
-const Size = ({ children }: { children: ReactNode }): JSX.Element => <span className="text-secondary text-fg-muted tabular-nums">{children}</span>
+const LABEL: Record<SpeechPartOf, string> = { speech: settingEntry('speech').label, cleanup: settingEntry('speechCleanup').label }
 
-const COLUMNS = 'grid grid-cols-[repeat(3,minmax(0,1fr))_52px] items-center gap-x-2 @[560px]:grid-cols-[150px_190px_minmax(0,1fr)_52px]'
+interface PartRowProps {
+  part: SpeechPartOf
+  stands: SpeechStands
+  /** How much goes from the disk with it. */
+  onDisk: number
+  problem: string | null
+  onTurnOn: () => void
+  onTurnOff: (remove: boolean) => void
+}
+
+/** A part's switch, and under it how large it is or how far its download, and what went wrong. */
+function PartRow({ part, stands, onDisk, problem, onTurnOn, onTurnOff }: PartRowProps): JSX.Element {
+  const [asks, setAsks] = useState<'on' | 'off' | null>(null)
+  const { standing, bytes, here, note } = stands
+  const label = LABEL[part]
+  const on = isOn(stands)
+  const trouble = problem ?? (standing.kind === 'failed' ? standing.why : null)
+  const change = (next: boolean): void => {
+    if (next ? here < bytes : onDisk > 0) setAsks(next ? 'on' : 'off')
+    else if (next) onTurnOn()
+    else onTurnOff(false)
+  }
+  const close = (): void => setAsks(null)
+  return (
+    <>
+      <Row
+        label={label}
+        hint={
+          <>
+            <span className="flex flex-wrap items-center gap-x-3">
+              {part === 'cleanup' && <span>{settingHint('speechCleanup')}</span>}
+              {standing.kind === 'downloading' ? (
+                <span className="flex items-center gap-2.5 tabular-nums">
+                  <span aria-hidden className="flex h-0.5 w-[120px] overflow-hidden rounded-full bg-fill-strong">
+                    <i className="rounded-full bg-fg" style={{ width: `${String(bytes === 0 ? 0 : (100 * here) / bytes)}%` }} />
+                  </span>
+                  {downloadedOf(here, bytes)}
+                </span>
+              ) : (
+                bytes > 0 && <span className="tabular-nums">{downloadSize(bytes)}</span>
+              )}
+            </span>
+            {standing.kind === 'unavailable' ? <span className="block">{note ?? `${label} does not run on this PC.`}</span> : note != null && <span className="block">{note}</span>}
+            {trouble !== null && (
+              <span role="alert" className="block break-words text-danger">
+                {trouble}
+              </span>
+            )}
+          </>
+        }
+      >
+        <span className="flex items-center gap-3">
+          {standing.kind === 'failed' && <Button onClick={onTurnOn}>Try again</Button>}
+          <Switch label={label} on={on} disabled={standing.kind === 'unavailable'} onChange={change} />
+        </span>
+      </Row>
+      {/* It may have been turned on or off elsewhere meanwhile. */}
+      {asks === 'on' && !on && (
+        <TurnOnDialog
+          name={label}
+          bytes={bytes - here}
+          onCancel={close}
+          onDownload={() => {
+            close()
+            onTurnOn()
+          }}
+        />
+      )}
+      {asks === 'off' && on && (
+        <TurnOffDialog
+          name={label}
+          bytes={onDisk}
+          onClose={close}
+          onTurnOff={(remove) => {
+            close()
+            onTurnOff(remove)
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+const COLUMNS = {
+  two: 'grid grid-cols-[repeat(2,minmax(0,1fr))_52px] items-center gap-x-2 @[560px]:grid-cols-[150px_minmax(0,1fr)_52px]',
+  three: 'grid grid-cols-[repeat(3,minmax(0,1fr))_52px] items-center gap-x-2 @[560px]:grid-cols-[150px_190px_minmax(0,1fr)_52px]'
+}
 
 const EMPTY = { word: '', heard: '', what: '' }
 
 /** `floaty, flow tea` as the two it is. */
 const heardIn = (text: string): string[] => [...new Set(text.split(',').map((each) => each.trim()))].filter((each) => each !== '').slice(0, SPEECH_WORDS.heard)
 
-/** Words written the user's way. Added again, one takes the place of the last. */
-function OwnWords({ words, onWords }: Pick<SpeechPageProps, 'words' | 'onWords'>): JSX.Element {
+interface CustomWordsProps extends Pick<SpeechPageProps, 'words' | 'onWords'> {
+  /** Whether their meanings are read, by Improved dictation. */
+  hasMeaning: boolean
+}
+
+/** Words written the user's way. Added again, one takes the place of the last. A meaning that is not shown is kept. */
+function CustomWords({ words, onWords, hasMeaning }: CustomWordsProps): JSX.Element {
+  const columns = hasMeaning ? COLUMNS.three : COLUMNS.two
   const [adding, setAdding] = useState(EMPTY)
   const word = adding.word.trim()
   const others = words.filter((each) => each.word !== word)
@@ -127,8 +211,9 @@ function OwnWords({ words, onWords }: Pick<SpeechPageProps, 'words' | 'onWords'>
   const add = (event: FormEvent): void => {
     event.preventDefault()
     if (!canAdd) return
-    onWords([...others, { word, heard: heardIn(adding.heard), what: adding.what.trim() || null }])
-    setAdding(EMPTY)
+    const known = words.find((each) => each.word === word)?.what ?? null
+    onWords([...others, { word, heard: heardIn(adding.heard), what: hasMeaning ? adding.what.trim() || null : known }])
+    setAdding(hasMeaning ? EMPTY : { ...EMPTY, what: adding.what })
   }
   const field = (name: keyof typeof EMPTY, label: string, className?: string): JSX.Element => (
     <TextInput
@@ -140,35 +225,37 @@ function OwnWords({ words, onWords }: Pick<SpeechPageProps, 'words' | 'onWords'>
     />
   )
   return (
-    <Group name="speech-words" title="Own words">
+    <Group name="speech-words" title="Custom words">
       <div className="@container">
-        <div aria-hidden className={cn(COLUMNS, 'h-7 text-label text-fg-subtle')}>
+        <div aria-hidden className={cn(columns, 'h-7 text-label text-fg-subtle')}>
           <span>Word</span>
-          <span>Heard as</span>
-          <span>What it is</span>
+          <span>Sounds like</span>
+          {hasMeaning && <span>Meaning</span>}
         </div>
-        <ul aria-label="Own words" className="m-0 list-none p-0">
+        <ul aria-label="Custom words" className="m-0 list-none p-0">
           {words.map(({ word: name, heard, what }) => (
-            <li key={name} className={cn(COLUMNS, 'min-h-8 text-body')}>
+            <li key={name} className={cn(columns, 'min-h-8 text-body')}>
               <span title={name} className="truncate text-fg">
                 {name}
               </span>
               <span title={heard.join(', ')} className="truncate text-fg-muted">
                 {heard.join(', ')}
               </span>
-              <span title={what ?? undefined} className="truncate text-fg-muted">
-                {what}
-              </span>
+              {hasMeaning && (
+                <span title={what ?? undefined} className="truncate text-fg-muted">
+                  {what}
+                </span>
+              )}
               <IconButton size="sm" label={`Remove ${name}`} className="justify-self-end" onClick={() => onWords(words.filter((each) => each.word !== name))}>
                 <CloseIcon width={12} height={12} />
               </IconButton>
             </li>
           ))}
         </ul>
-        <form className={cn(COLUMNS, 'pt-2')} onSubmit={add}>
+        <form className={cn(columns, 'pt-2')} onSubmit={add}>
           {field('word', 'Word', '-ml-2.5 w-[calc(100%+10px)]')}
-          {field('heard', 'Heard as')}
-          {field('what', 'What it is')}
+          {field('heard', 'Sounds like')}
+          {hasMeaning && field('what', 'Meaning')}
           <Button type="submit" disabled={!canAdd} className="justify-self-end">
             Add
           </Button>

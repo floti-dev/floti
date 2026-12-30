@@ -18,7 +18,7 @@ afterEach(() => {
 function world() {
   const state = new Cell<SpeechState | null>(READY)
   const talking = new WindowTalking({
-    speech: { state, turnOn: () => Promise.resolve(), begin: () => ({ sound: () => Promise.resolve(), finish: () => Promise.resolve('Yes.'), cancel: vi.fn() }) },
+    speech: { state, turnOn: () => Promise.resolve(), begin: () => ({ sound: () => Promise.resolve(), finish: () => Promise.resolve({ heard: 'Yes.', text: 'Yes.' }), cancel: vi.fn() }) },
     open: () => Promise.resolve({ close: () => Promise.resolve() }),
     lost: () => undefined,
     copy: () => Promise.resolve(true),

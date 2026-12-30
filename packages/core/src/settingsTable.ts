@@ -110,7 +110,7 @@ export type SettingValues =
   | { kind: 'microphone' }
   /** A list of absolute paths, at most `most` of them, and each once where `unique` says so. */
   | { kind: 'folders'; most: number | null; unique: boolean }
-  /** Words voice typing writes the user's way, each a `SpeechWord`. */
+  /** Words Dictation writes the user's way, each a `SpeechWord`. */
   | { kind: 'words' }
 
 /** Where a setting is kept: once on this device, or once for each host. */
@@ -631,9 +631,19 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'speech',
-      label: 'Speech to text',
+      label: 'Dictation',
       description:
         'Writes down what you say, on this computer. Turning it on downloads the speech model once, about 670 MB. What you say stays on this computer and is never saved. Speech model: Parakeet by NVIDIA, CC BY 4.0.',
+      section: 'speech',
+      values: { kind: 'boolean' },
+      scope: 'host'
+    }),
+    plain({
+      key: 'speechCleanup',
+      label: 'Improved dictation',
+      description:
+        'A language model on this computer turns what was said into what was meant: “Send it at three, no, four” becomes “Send it at four”. Better quality. Takes slightly longer and uses slightly more resources. Turning it on downloads the model once. Used only while Dictation is on.',
+      hint: 'Better quality. Takes slightly longer and uses slightly more resources.',
       section: 'speech',
       values: { kind: 'boolean' },
       scope: 'host'
@@ -649,15 +659,15 @@ function build(): readonly SettingEntry[] {
     plain({
       key: 'speechMicrophone',
       label: 'Microphone',
-      description: 'The microphone speech to text listens with. While it is not there, the system’s own is used.',
+      description: 'The microphone Dictation listens with. While it is not there, the system’s own is used.',
       hint: null,
       section: 'speech',
       values: { kind: 'microphone' }
     }),
     plain({
       key: 'speechWords',
-      label: 'Own words',
-      description: 'Names and words speech to text should spell your way.',
+      label: 'Custom words',
+      description: 'Names and words Dictation should spell your way. What a word sounds like is replaced by it. Its meaning is read by Improved dictation alone, to tell the word from an ordinary one that sounds the same.',
       section: 'speech',
       values: { kind: 'words' },
       scope: 'host'
@@ -748,7 +758,7 @@ export function settingHint(key: SettingKey, value?: unknown): string | undefine
 /** Whether `value` can be the name of a microphone. */
 export const isMicrophoneName = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '' && value.length <= 300
 
-/** Whether `value` is a list of words voice typing can be given, as the host checks it. */
+/** Whether `value` is a list of words Dictation can be given, as the host checks it. */
 export function isSpeechWords(value: unknown): value is SpeechWord[] {
   const text = (part: unknown): boolean =>
     typeof part === 'string' && part.trim() !== '' && [...part].length <= SPEECH_WORDS.letters
@@ -833,7 +843,7 @@ export function describeSettingValues(values: SettingValues): string {
     case 'folders':
       return `a list of ${values.most === null ? '' : `at most ${String(values.most)} `}absolute folder paths${values.unique ? ', each once' : ''}`
     case 'words':
-      return `a list of at most ${String(SPEECH_WORDS.most)} words, each as {"word": "Trackr", "heard": ["tracker"], "what": null}: the word, what speech to text writes for it instead, and what it is or null, none over ${String(SPEECH_WORDS.letters)} letters`
+      return `a list of at most ${String(SPEECH_WORDS.most)} words, each as {"word": "Trackr", "heard": ["tracker"], "what": null}: the word, what it sounds like, which the word replaces, and its meaning or null, none over ${String(SPEECH_WORDS.letters)} letters`
   }
 }
 
