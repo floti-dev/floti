@@ -28,7 +28,7 @@ struct Options {
     threads: usize,
     /// ONNX Runtime's library, where it is loaded and not linked.
     runtime: Option<PathBuf>,
-    /// The text of each file, by the file's name without its ending.
+    /// The texts each file may give, by the file's name without its ending.
     expect: Option<Map<String, Value>>,
     rest: Vec<String>,
 }
@@ -108,7 +108,7 @@ fn speech(options: &Options) -> Result<(), Error> {
             }
         }
         times.sort_unstable();
-        let same = options.expect.as_ref().and_then(|all| all.get(&name)).map(|expected| *expected == json!(text));
+        let same = options.expect.as_ref().and_then(|all| all.get(&name)).map(|texts| texts.as_array().is_some_and(|texts| texts.contains(&json!(text))));
         different += usize::from(same == Some(false));
         println!(
             "{}",

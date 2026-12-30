@@ -25,8 +25,8 @@ jobs:
       fail-fast: false
       matrix:
         # speech: sherpa-onnx. cleanup: llama.cpp. The feature `v8`, which links
-        # the first beside V8 as floti would, does not link on Linux: both
-        # bring a C++ library.
+        # the first beside V8 as floti would, does not link: both bring a
+        # C++ library.
         what: [speech, cleanup]
         on:
           - { name: windows-x64, runner: windows-latest, target: x86_64-pc-windows-msvc, suffix: .exe, lib: win-x64-static-MT-Release-no-tts-lib, sha256: 3cc576a557948d327cbc5fac0892917a5923fb59c9d1ed6b075398a092bbfaf1, rustflags: "-C target-feature=+crt-static" }
@@ -97,7 +97,11 @@ jobs:
         if: matrix.what == 'cleanup' && matrix.on.name == 'windows-arm64'
         run: |
           printf '%s\n' CMAKE_GENERATOR=Ninja CC=clang-cl CXX=clang-cl CMAKE_C_COMPILER=clang-cl CMAKE_CXX_COMPILER=clang-cl \
-            CL=/EHsc GGML_CPU_ARM_ARCH=armv8.2-a+dotprod >>"$GITHUB_ENV"
+            CL=-EHsc GGML_CPU_ARM_ARCH=armv8.2-a+dotprod >>"$GITHUB_ENV"
+
+      - name: Static C++ runtime for CMake
+        if: matrix.what == 'cleanup' && startsWith(matrix.on.name, 'windows-')
+        run: echo CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded >>"$GITHUB_ENV"
 
       # A program that runs the language model at a useful speed needs AVX2.
       - name: AVX2
