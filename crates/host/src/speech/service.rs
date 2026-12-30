@@ -26,10 +26,10 @@ use floti_protocol::channels::speech::{SoundEncoding, SpeechPart, SpeechStanding
 pub const SPEECH_FOLDER: &str = "speech";
 
 /// What a computer voice typing does not run on says.
-const UNAVAILABLE: &str = "Dictation is not available on this computer.";
+const UNAVAILABLE: &str = "Speech dictation is not available on this computer.";
 
 /// What whoever talked is told while the files are looked at.
-const LOOKING: &str = "Dictation is checking its files. Try again in a moment.";
+const LOOKING: &str = "Speech dictation is checking its files. Try again in a moment.";
 
 /// How long a download that gets nowhere waits before each further try.
 const PAUSES: [Duration; 4] = [
@@ -213,9 +213,9 @@ impl Speech {
         match &now.standing {
             SpeechStanding::Ready => Ok(()),
             SpeechStanding::Unavailable => Err(UNAVAILABLE.to_owned()),
-            SpeechStanding::Off => Err("Dictation is off.".to_owned()),
+            SpeechStanding::Off => Err("Speech dictation is off.".to_owned()),
             SpeechStanding::Downloading => {
-                Err("Dictation is still being downloaded.".to_owned())
+                Err("Speech dictation is still being downloaded.".to_owned())
             }
             SpeechStanding::Failed { why } => Err(why.clone()),
         }

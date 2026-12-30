@@ -113,7 +113,7 @@ impl Engines for Program {
             if let Err(err) = run(&program, orders, &tell, &process) {
                 log_line!("floti host: the speech engine could not be started: {err}");
                 let _ = tell.blocking_send(FromEngine::Failed(format!(
-                    "Dictation could not be started: {err}."
+                    "Speech dictation could not be started: {err}."
                 )));
             }
         });

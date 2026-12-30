@@ -34,7 +34,7 @@ function Offer({ host, onGone }: { host: HostRuntime; onGone: () => void }) {
       .finally(() => setAsking(false))
   }
   return (
-    <Sheet title="Dictation">
+    <Sheet title="Speech dictation">
       <Facts facts={[isHere ? null : downloadSize(bytes), name && `Runs on ${name}`]} size="secondary" />
       {failure !== null && (
         <View style={{ gap: space.sm }}>

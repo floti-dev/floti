@@ -1935,7 +1935,7 @@ control is written; a component gets them through `makeStyles`.
   row, from the cross that throws away what was said to the time, and a draft
   stands in a row of its own over it. After that the bars rest and the microphone
   turns until the words come in at the cursor, with the keyboard as it was. Where
-  dictation is off, a press opens a sheet with its size and the computer it
+  Speech dictation is off, a press opens a sheet with its size and the computer it
   runs on, and while it downloads a ring round the microphone shows how far it
   is. What went wrong is a line in danger over the box.
 - **Pictures that go with a message** come from a glyph beside `/`, there

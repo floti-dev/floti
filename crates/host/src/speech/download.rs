@@ -127,7 +127,7 @@ impl Files {
             && free < missing.saturating_add(ROOM_TO_SPARE)
         {
             return Err(Ended::Failed(format!(
-                "Dictation needs {} on this disk, and {} are free.",
+                "Speech dictation needs {} on this disk, and {} are free.",
                 megabytes(missing + ROOM_TO_SPARE),
                 megabytes(free)
             )));

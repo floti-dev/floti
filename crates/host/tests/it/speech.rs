@@ -192,7 +192,7 @@ async fn what_is_said_comes_back_as_the_user_would_have_typed_it_and_is_kept_now
     assert_eq!(before.speech.here, 0);
     assert!(before.speech.bytes > 7, "the size is said before");
     assert_eq!(before.cleanup, None);
-    assert_eq!(world.begin().await.unwrap_err(), "Dictation is off.");
+    assert_eq!(world.begin().await.unwrap_err(), "Speech dictation is off.");
     assert!(world.files().is_empty(), "nothing is downloaded");
 
     world.turn_on().await;
@@ -315,7 +315,7 @@ async fn turned_off_it_keeps_the_model_unless_it_is_to_go_too() {
         .stands(|part| part.standing == SpeechStanding::Off)
         .await;
     assert_eq!(off.here, off.bytes);
-    assert_eq!(world.begin().await.unwrap_err(), "Dictation is off.");
+    assert_eq!(world.begin().await.unwrap_err(), "Speech dictation is off.");
 
     world.turn_on().await;
     world
