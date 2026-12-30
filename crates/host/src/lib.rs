@@ -54,6 +54,8 @@
 //!   key they prove, on a door of its own at that relay.
 //! - [`phone_cli`]: `floti phone`, which adds, lists and removes them from a
 //!   terminal.
+//! - [`local_models`]: the GGUF models on this computer, found in the
+//!   folders the programs that download them keep them in.
 //! - [`keys`]: the key pairs Floti keeps on disk, the host's and a
 //!   client's, each in an owner-only file; never printed, logged or sent.
 //! - [`client`]: a client's side, for the clients that link this crate: its
@@ -109,6 +111,7 @@ pub mod install_self;
 pub mod keep_awake;
 pub mod keeper;
 pub mod keys;
+pub mod local_models;
 pub mod phone_cli;
 pub mod phones;
 pub mod platform;
