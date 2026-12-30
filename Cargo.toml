@@ -59,6 +59,7 @@ deno_error = "=0.7.1"
 # resource compiler (rc.exe on MSVC) and links the result into the named
 # binary, rather than writing the resource itself.
 embed-resource = "3.0"
+floti-cleanup-engine = { path = "crates/cleanup-engine" }
 floti-protocol = { path = "crates/floti-protocol" }
 floti-push-open = { path = "crates/push-open" }
 floti-route = { path = "crates/route" }
