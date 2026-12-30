@@ -7,6 +7,7 @@
 //! the host said it speaks.
 
 use std::io::{BufRead, IsTerminal, Write};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use floti_host::bridge::BridgeExit;
@@ -35,12 +36,6 @@ use crate::update_stop::{
 /// What this client is called in the host's list of attached devices.
 const CLIENT_NAME: &str = "floti restart";
 
-/// How long the host that starts is waited for: it takes the keeper and its
-/// sessions back before it answers.
-const BACK_WITHIN: Duration = Duration::from_secs(60);
-
-const LOOK_AGAIN: Duration = Duration::from_millis(200);
-
 /// Runs `floti restart` as `options` say, and answers its exit status.
 pub fn run(options: &Options) -> u8 {
     let failed = |why: String| {
@@ -68,6 +63,7 @@ pub fn run(options: &Options) -> u8 {
         env: &env,
         folders: &folders,
         runtime,
+        started: Instant::now(),
         followed: None,
     };
     let status = restart::run(
@@ -86,6 +82,7 @@ struct ThisComputer<'a> {
     env: &'a UserEnv,
     folders: &'a Folders,
     runtime: Runtime,
+    started: Instant,
     /// The connection the host was asked to follow the run file over, kept
     /// open so that a host whose last client was the desktop does not exit.
     followed: Option<Connection>,
@@ -222,26 +219,16 @@ impl World for ThisComputer<'_> {
         })
     }
 
-    fn back(&mut self) -> Result<RestartState, String> {
-        let deadline = Instant::now() + BACK_WITHIN;
-        loop {
-            let why = match self.ask() {
-                Ok(Some(state)) => return Ok(state),
-                Ok(None) => "nothing answers".to_owned(),
-                Err(why) => why,
-            };
-            if Instant::now() >= deadline {
-                return Err(format!(
-                    "Floti host did not come back within {BACK_WITHIN:?}: {why}. Its log is in {}.",
-                    self.folders.logs.display()
-                ));
-            }
-            std::thread::sleep(LOOK_AGAIN);
-        }
+    fn logs(&self) -> &Path {
+        &self.folders.logs
     }
 
     fn is_alive(&self, pid: u32) -> Knowable<bool> {
         process_tree::Native.is_alive(pid)
+    }
+
+    fn now(&self) -> Duration {
+        self.started.elapsed()
     }
 
     fn pause(&mut self, wait: Duration) {

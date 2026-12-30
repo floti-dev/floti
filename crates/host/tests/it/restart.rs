@@ -7,6 +7,7 @@
 //! the desktop app is looked for only in the folder `FLOTI_DESKTOP_DIR`
 //! names. What the command decides is tested in `src/restart/tests.rs`.
 
+use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -16,8 +17,10 @@ use floti_host::platform::installs::{DESKTOP_DIR_VAR, FakeDesktop, Installs, Nat
 use floti_host::platform::process_table::{self, ProcessTable};
 use floti_host::platform::process_tree::{Ending, Native as NativeTree, ProcessTree};
 use floti_host::platform::startup::LOGIN_TEST_VAR;
+use floti_host::restart::{APART, OF};
 use floti_host::session::{LAUNCH_DIR_ENV, SESSION_ENV};
 use floti_host::testkit::{PATIENCE, TestClient, record_test_host, run_floti};
+use floti_host::update::run_file::RunLock;
 use floti_host::version::FLOTI_VERSION;
 use floti_protocol::channel::{EventChannel, from_payload};
 use floti_protocol::channels::agent_desktop::{AgentDesktopCalls, AgentDesktopToolCall};
@@ -27,7 +30,7 @@ use floti_protocol::channels::sessions::{
     SessionStart, StartSessionRequest,
 };
 use floti_protocol::channels::update::{UpdateState, UpdateStatus};
-use floti_protocol::{BackendId, KEEPER_LINK_VERSION, Message};
+use floti_protocol::{BackendId, KEEPER_LINK_VERSION, Knowable, Message};
 use serde_json::{Value, json};
 
 use crate::common::paths::resolved;
@@ -426,6 +429,12 @@ async fn an_agent_restarts_floti_by_command_and_by_tool_and_its_session_and_tool
     drop(second);
     let mut third = window(&world).await;
     assert_eq!(restarted_by(&mut third).await, session);
+    // It looks for the new host now and then, and would wait for one that has
+    // been stopped by its next look.
+    until("the restart apart has seen the new host", PATIENCE, || {
+        !world.running().iter().any(|(_, line)| line.contains(APART))
+    })
+    .await;
 
     // The same agent, with its tools as it was given them.
     third.attach(2, session).await;
@@ -439,4 +448,27 @@ async fn an_agent_restarts_floti_by_command_and_by_tool_and_its_session_and_tool
     assert_eq!(run["mcpCalls"][1]["isError"], false, "{run}");
     assert_eq!(&run["pid"], pid, "the agent ran on");
     world.stop(third).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_apart_ends_with_a_test_that_fails() {
+    let world = HostWorld::new();
+    let apps = world.dirs.folder("no apps");
+    let data = world.dirs.data.clone();
+    // What it waits for, and does not get.
+    let lock = RunLock::take(&data, std::process::id(), "", &|_| Knowable::Known(true)).unwrap();
+    let mut command = restart(&world, &apps, &[APART, OF]);
+    let mut apart = Ends(command.arg(&data).spawn().expect("run floti restart"));
+    until("the restart apart runs", PATIENCE, || {
+        world.running().iter().any(|(_, line)| line.contains(APART))
+    })
+    .await;
+    let failed = std::panic::catch_unwind(AssertUnwindSafe(move || {
+        let _world = world;
+        panic!("as a test fails, for this one to see what is left");
+    }));
+    assert!(failed.is_err());
+    let ended = apart.0.try_wait().expect("poll the restart apart");
+    assert!(ended.is_some(), "it still runs");
+    drop(lock);
 }

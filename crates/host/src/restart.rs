@@ -89,6 +89,11 @@ const QUIT_WITHIN: Duration = Duration::from_secs(60);
 const LET_GO_WITHIN: Duration = Duration::from_secs(30);
 const LET_GO_LOOK: Duration = Duration::from_millis(100);
 
+/// How long the host that starts is waited for, and how often it is looked
+/// for: it takes the keeper and its sessions back before it answers.
+const BACK_WITHIN: Duration = Duration::from_secs(60);
+const BACK_LOOK: Duration = Duration::from_millis(200);
+
 /// What follows `floti restart`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Options {
@@ -435,9 +440,11 @@ pub trait World {
     fn relaunch(&mut self, host: &RestartState) -> Result<Stopped, String>;
     /// Starts a host where none runs.
     fn start(&mut self) -> Result<(), String>;
-    /// What the host that comes up says of itself, or why none answered.
-    fn back(&mut self) -> Result<RestartState, String>;
+    /// The folder the host's log is in.
+    fn logs(&self) -> &Path;
     fn is_alive(&self, pid: u32) -> Knowable<bool>;
+    /// How long this has run: what a wait is measured by.
+    fn now(&self) -> Duration;
     fn pause(&mut self, wait: Duration);
 }
 
@@ -501,6 +508,10 @@ impl Restart<'_> {
     fn take(&mut self) -> Result<RunLock, String> {
         let mut waited = Duration::ZERO;
         loop {
+            if self.options.apart {
+                // Taking the lock would make the folder again.
+                self.folder_is_there()?;
+            }
             let taken = {
                 let world = &*self.world;
                 RunLock::take(self.data, std::process::id(), RESTARTING_LINE, &|pid| {
@@ -644,6 +655,7 @@ impl Restart<'_> {
     /// end that `agreed` does not cover: sessions start while a question is
     /// open and while the desktop quits.
     fn host_again(&mut self, lock: &mut RunLock, agreed: &Agreed) -> Result<Went, String> {
+        self.folder_is_there()?;
         let (host, ends) = self.look()?;
         if !agreed.covers(&ends) {
             self.say(&would_end(&ends));
@@ -663,7 +675,40 @@ impl Restart<'_> {
         if !relaunched {
             self.world.start()?;
         }
-        self.world.back().map(Went::Back)
+        self.back().map(Went::Back)
+    }
+
+    /// What the host that comes up says of itself, or why none answered.
+    fn back(&mut self) -> Result<RestartState, String> {
+        let deadline = self.world.now() + BACK_WITHIN;
+        loop {
+            self.folder_is_there()?;
+            let why = match self.world.ask() {
+                Ok(Some(state)) => return Ok(state),
+                Ok(None) => "nothing answers".to_owned(),
+                Err(why) => why,
+            };
+            if self.world.now() >= deadline {
+                return Err(format!(
+                    "Floti host did not come back within {BACK_WITHIN:?}: {why}. Its log is in {}.",
+                    self.world.logs().display()
+                ));
+            }
+            self.world.pause(BACK_LOOK);
+        }
+    }
+
+    /// An error once the data folder is gone, as after an uninstall: no host
+    /// runs on it again, and none is to be started on it.
+    fn folder_is_there(&self) -> Result<(), String> {
+        if self.data.is_dir() {
+            Ok(())
+        } else {
+            Err(format!(
+                "Floti's data folder {} is gone.",
+                self.data.display()
+            ))
+        }
     }
 
     fn step(&mut self, lock: &mut RunLock, line: &str, waiting_for_app: bool) {
