@@ -4,11 +4,13 @@
 //! of its own. This tells how both stand, and writes a text the way the user
 //! would have typed it, with the names Floti knows ([`KnownNames`]) and the
 //! user's own words. Where the cleanup is on it has the last word, and where it
-//! has none to say the text stands as it was.
+//! has none to say the text stands as it was. Where the user has their dictations
+//! kept, what became of this one goes to [`Samples`].
 
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::time::Instant;
 
 use floti_protocol::channel::Router;
 use floti_protocol::channels::panels::{KeptPanels, PanelShows};
@@ -27,7 +29,9 @@ use crate::server::hosted::{Hosted, label_of, off_runtime};
 use crate::session::ClientId;
 use crate::speech::SpeechFrom;
 use crate::speech::cleanup::{Cleaning, Ready};
+use crate::speech::samples::{Improved, Sample, Samples, Took};
 use crate::speech::service::{Speech, Tell};
+use crate::speech::talks::Said;
 use crate::workspace::settings::SettingsService;
 
 pub(crate) struct SpeechFeature {
@@ -36,6 +40,7 @@ pub(crate) struct SpeechFeature {
     cleaning: Option<Arc<Cleaning>>,
     workspace: Arc<WorkspaceContext>,
     names: Arc<KnownNames>,
+    samples: Arc<Samples>,
     /// Turning it on and off, in the order it was asked for.
     turned: Ordered,
 }
@@ -170,6 +175,11 @@ impl SpeechFeature {
             cleaning,
             workspace: Arc::clone(&context.workspace),
             names: Arc::new(names),
+            samples: Arc::new(Samples::new(
+                data,
+                from.speech.pieces(),
+                from.cleanup.cleanup_pieces(),
+            )),
             turned: Ordered::default(),
         })
     }
@@ -237,14 +247,21 @@ impl Written {
         tidy(said, &Names { own, known })
     }
 
-    /// What was meant with `heard`, or it where the cleanup says nothing.
-    async fn cleaned(&self, heard: &str, cleaner: Option<Ready>) -> String {
-        let cleaner = cleaner.filter(|_| is_for_cleanup(heard));
-        let cleaned = match cleaner {
-            Some(cleaner) => cleaner.clean(heard, &self.own).await,
-            None => None,
+    /// What was meant with `heard`, or it where the cleanup says nothing, and
+    /// how that came about.
+    async fn cleaned(&self, heard: &str, cleaner: Option<Ready>) -> (String, Improved) {
+        let (asked, cleaned) = match cleaner {
+            Some(cleaner) if is_for_cleanup(heard) => (true, cleaner.clean(heard, &self.own).await),
+            Some(_) => (false, Err("too short, or not English")),
+            None => (false, Err("it is off, or not ready")),
         };
-        cleaned.map_or_else(|| heard.to_owned(), |cleaned| cleaned.text)
+        let improved = Improved {
+            asked,
+            turned_down: cleaned.as_ref().ok().and_then(|done| done.turned_down),
+            left_alone: cleaned.as_ref().err().copied(),
+        };
+        let text = cleaned.map_or_else(|_| heard.to_owned(), |cleaned| cleaned.text);
+        (text, improved)
     }
 }
 
@@ -308,10 +325,17 @@ impl Feature for SpeechFeature {
                 if request.form != taken {
                     return Err("This computer takes sound at 16 kHz with one channel.".to_owned());
                 }
-                let begun = self.speech.start(client, encoding)?;
+                let recording = self.samples.recording(encoding);
+                let kept = recording.is_some().then(|| Arc::clone(&self.samples));
+                let begun = self.speech.start(client, encoding, recording)?;
                 self.wake_cleaner();
                 Ok(Box::pin(async move {
-                    begun.await.map(|id| SpeechStarted { id })
+                    let id = begun.await?;
+                    // Before the client knows the id, and so can cancel it.
+                    if let Some(samples) = kept {
+                        samples.begun(client, id);
+                    }
+                    Ok(SpeechStarted { id })
                 }))
             })
             .handle_later::<SpeechSound>(move |request| {
@@ -322,30 +346,59 @@ impl Feature for SpeechFeature {
                 let cleaner = self.cleaner();
                 let names = Arc::clone(&self.names);
                 let workspace = Arc::clone(&self.workspace);
+                let samples = Arc::clone(&self.samples);
+                let finished = Instant::now();
                 Ok(Box::pin(async move {
-                    let said = heard.await?;
+                    let Said {
+                        text: said,
+                        recording,
+                    } = heard.await?;
+                    let written_down = Instant::now();
                     // The names and the words are on the disk.
-                    let (written, heard) = off_runtime(move || {
+                    let (written, said, heard) = off_runtime(move || {
                         let written = Written {
                             own: own_words(&workspace.settings),
                             known: names.all(),
                         };
                         let heard = written.plain(&said);
-                        Ok((written, heard))
+                        Ok((written, said, heard))
                     })
                     .await?;
-                    let text = written.cleaned(&heard, cleaner).await;
+                    let tidied = Instant::now();
+                    let (text, improved) = written.cleaned(&heard, cleaner).await;
+                    if let Some(recording) = recording
+                        && samples.is_wanted(client, request.id)
+                    {
+                        // The answer does not wait for it.
+                        drop(samples.keep(Sample {
+                            id: request.id,
+                            recording,
+                            said,
+                            heard: heard.clone(),
+                            text: text.clone(),
+                            improved,
+                            took: Took {
+                                speech: written_down - finished,
+                                rules: tidied - written_down,
+                                cleanup: tidied.elapsed(),
+                            },
+                            words: written.own,
+                            names: written.known,
+                        }));
+                    }
                     Ok(SpeechText { heard, text })
                 }))
             })
             .handle_later::<SpeechCancel>(move |request| {
                 talks.cancel(client, request.id);
+                self.samples.cancel(client, request.id);
                 Ok(Box::pin(async { Ok(()) }))
             });
     }
 
     fn client_left(&self, client: ClientId) {
         self.speech.talks().left(client);
+        self.samples.left(client);
     }
 }
 

@@ -13,9 +13,12 @@
 //! and that is told, for the files to be looked at.
 //!
 //! The engine is given no more than it reads: the rest of a text's sound waits
-//! in the text, which holds ten minutes at most.
+//! in the text, which holds ten minutes at most. A text that was begun with a
+//! [`Recording`] has a copy of all its sound in that, and gives it back with
+//! what was said.
 
 use std::collections::VecDeque;
+use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -28,6 +31,7 @@ use tokio::time::{Instant, sleep_until};
 
 use super::adpcm;
 use super::engine::{Engines, Next, Running};
+use super::samples::Recording;
 use crate::session::ClientId;
 
 /// How long an engine nobody talks to is kept.
@@ -65,12 +69,26 @@ pub const TURNED_OFF: &str = "Speech dictation was turned off.";
 const STOPPED: &str = "Speech dictation stopped working on that recording. Try again.";
 const HUNG: &str = "Speech dictation took too long over that recording. Try again.";
 
+/// A text as the model wrote it.
+pub struct Said {
+    pub text: String,
+    /// Its sound, where it was begun with one of these.
+    pub recording: Option<Recording>,
+}
+
+/// The text itself is never printed.
+impl fmt::Debug for Said {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Said({} bytes, {:?})", self.text.len(), self.recording)
+    }
+}
+
 type Reply<T> = oneshot::Sender<Result<T, String>>;
 
 enum Ask {
-    Start(ClientId, SoundEncoding, Reply<u64>),
+    Start(ClientId, SoundEncoding, Option<Recording>, Reply<u64>),
     Sound(ClientId, u64, Vec<u8>, Reply<()>),
-    Finish(ClientId, u64, Reply<String>),
+    Finish(ClientId, u64, Reply<Said>),
     Cancel(ClientId, u64),
     Left(ClientId),
     End(&'static str),
@@ -116,9 +134,14 @@ impl Talks {
     }
 
     /// Begins a text of `client`'s, whose sound comes in `encoding`, and
-    /// answers its id.
-    pub fn start(&self, client: ClientId, encoding: SoundEncoding) -> Later<u64> {
-        self.ask(|reply| Ask::Start(client, encoding, reply))
+    /// answers its id. All its sound is copied to `recording`, if there is one.
+    pub fn start(
+        &self,
+        client: ClientId,
+        encoding: SoundEncoding,
+        recording: Option<Recording>,
+    ) -> Later<u64> {
+        self.ask(|reply| Ask::Start(client, encoding, recording, reply))
     }
 
     pub fn sound(&self, client: ClientId, id: u64, sound: Vec<u8>) -> Later<()> {
@@ -126,7 +149,7 @@ impl Talks {
     }
 
     /// Ends a text, and answers it as the model wrote it.
-    pub fn finish(&self, client: ClientId, id: u64) -> Later<String> {
+    pub fn finish(&self, client: ClientId, id: u64) -> Later<Said> {
         self.ask(|reply| Ask::Finish(client, id, reply))
     }
 
@@ -186,7 +209,9 @@ struct Talk {
     /// How much came in all, as the engine takes it.
     bytes: usize,
     /// Who waits for the text, once it was all said.
-    finish: Option<Reply<String>>,
+    finish: Option<Reply<Said>>,
+    /// Where all its sound is copied to, if it is.
+    recording: Option<Recording>,
     /// Why there will be no text, for whoever still talks.
     lost: Option<String>,
 }
@@ -260,9 +285,13 @@ impl Work {
     /// Takes a text out, and tells whoever waits for it `answer`.
     fn answer(&mut self, id: u64, answer: Result<String, String>) {
         if let Some(place) = self.talks.iter().position(|talk| talk.id == id)
-            && let Some(finish) = self.talks.remove(place).finish
+            && let Talk {
+                finish: Some(finish),
+                recording,
+                ..
+            } = self.talks.remove(place)
         {
-            let _ = finish.send(answer);
+            let _ = finish.send(answer.map(|text| Said { text, recording }));
         }
     }
 
@@ -277,8 +306,8 @@ impl Work {
 
     fn asked(&mut self, ask: Ask) {
         match ask {
-            Ask::Start(client, encoding, reply) => {
-                let _ = reply.send(self.start(client, encoding));
+            Ask::Start(client, encoding, recording, reply) => {
+                let _ = reply.send(self.start(client, encoding, recording));
             }
             Ask::Sound(client, id, sound, reply) => {
                 let _ = reply.send(self.sound(client, id, sound));
@@ -336,7 +365,12 @@ impl Work {
         }
     }
 
-    fn start(&mut self, client: ClientId, encoding: SoundEncoding) -> Result<u64, String> {
+    fn start(
+        &mut self,
+        client: ClientId,
+        encoding: SoundEncoding,
+        recording: Option<Recording>,
+    ) -> Result<u64, String> {
         self.throw_away(
             |talk| talk.client == client && talk.finish.is_none(),
             THROWN_AWAY,
@@ -354,6 +388,7 @@ impl Work {
             held: VecDeque::new(),
             bytes: 0,
             finish: None,
+            recording,
             lost: None,
         });
         Ok(self.last)
@@ -382,6 +417,9 @@ impl Work {
             return Err(TOO_LONG.to_owned());
         }
         talk.bytes += sound.len();
+        if let Some(recording) = &mut talk.recording {
+            recording.hears(&sound);
+        }
         match talk.held.back_mut() {
             _ if sound.is_empty() => {}
             Some(last) if last.len() + sound.len() <= HELD_PIECE => last.extend(sound),
@@ -512,6 +550,7 @@ impl Work {
             self.answer(id, Err(why.to_owned()));
         } else {
             talk.held.clear();
+            talk.recording = None;
             talk.lost.get_or_insert_with(|| why.to_owned());
         }
     }

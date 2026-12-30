@@ -434,6 +434,12 @@ of theirs turns it on, writes down what is said to a client
   the host and of its engine, from the connection they come on to the one the
   text goes back on. Neither is written to a disk or a log, and the types that
   hold them print only their length. What the engine prints is thrown away.
+  The one exception is for a user who made the folder `speech-samples` in the
+  host's data folder by hand. While it is there, each dictation leaves its sound
+  (`.wav`) and a `.json` in it, with its texts and the custom words and names
+  they were written with, in files only the user can open. Floti never makes the
+  folder, deletes nothing in it and sends nothing of it anywhere
+  (`speech/samples.rs`).
 - **The language model is given what was said and nothing else hears of it.**
   With Improved dictation on, the text goes from the host to the cleanup engine
   over its standard input and back, in memory. The one thing that program writes

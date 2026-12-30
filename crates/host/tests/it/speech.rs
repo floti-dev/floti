@@ -12,15 +12,16 @@ use floti_host::fake_agent;
 use floti_host::server::{HostConfig, HostRun};
 use floti_host::sha256::hex_digest;
 use floti_host::speech::cleanup::CLEANUP_FOLDER;
+use floti_host::speech::samples::SAMPLES_FOLDER;
 use floti_host::speech::service::SPEECH_FOLDER;
 use floti_host::speech::{Piece, SpeechFrom};
-use floti_host::testkit::{FakeAgent, RunningHost, TestClient, TestDirs};
+use floti_host::testkit::{FakeAgent, RunningHost, TestClient, TestDirs, eventually};
 use floti_protocol::bytes::Bytes;
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::panels::{PanelAddRequest, PanelOwner, PanelShows, PanelsAdd};
 use floti_protocol::channels::sessions::{SessionStart, StartSessionRequest};
 use floti_protocol::channels::speech::{
-    SoundForm, SpeechCancel, SpeechFinish, SpeechPart, SpeechPartName, SpeechSound,
+    SoundEncoding, SoundForm, SpeechCancel, SpeechFinish, SpeechPart, SpeechPartName, SpeechSound,
     SpeechSoundRequest, SpeechStanding, SpeechStart, SpeechStartRequest, SpeechState, SpeechText,
     SpeechTextRequest, SpeechTurnOff, SpeechTurnOffRequest, SpeechTurnOn, SpeechTurnOnRequest,
 };
@@ -141,10 +142,16 @@ impl World {
     }
 
     async fn begin(&mut self) -> Result<u64, String> {
+        self.begin_as(SoundEncoding::Pcm16).await
+    }
+
+    async fn begin_as(&mut self, encoding: SoundEncoding) -> Result<u64, String> {
+        let form = SoundForm {
+            encoding,
+            ..SoundForm::SPEECH
+        };
         self.client
-            .request::<SpeechStart>(&SpeechStartRequest {
-                form: SoundForm::SPEECH,
-            })
+            .request::<SpeechStart>(&SpeechStartRequest { form })
             .await
             .map(|started| started.id)
             .map_err(|refused| refused.message)
@@ -152,13 +159,31 @@ impl World {
 
     /// Says `words`, in two pieces.
     async fn say(&mut self, words: &str) -> Result<SpeechText, String> {
-        let id = self.begin().await?;
         let (first, second) = words.as_bytes().split_at(words.len() / 2);
-        for piece in [first, second] {
+        self.say_pieces(SoundEncoding::Pcm16, &[first.into(), second.into()])
+            .await
+    }
+
+    /// Says `words` as a phone sends its sound, which is a piece for every two
+    /// letters here: the sample they are, and one code that changes nothing.
+    async fn say_from_a_phone(&mut self, words: &str) -> Result<SpeechText, String> {
+        let (letters, odd) = words.as_bytes().as_chunks::<2>();
+        assert!(odd.is_empty(), "two letters are a sample");
+        let pieces: Vec<Vec<u8>> = letters.iter().map(|[a, b]| vec![*a, *b, 0, 1, 0]).collect();
+        self.say_pieces(SoundEncoding::ImaAdpcm, &pieces).await
+    }
+
+    async fn say_pieces(
+        &mut self,
+        encoding: SoundEncoding,
+        pieces: &[Vec<u8>],
+    ) -> Result<SpeechText, String> {
+        let id = self.begin_as(encoding).await?;
+        for piece in pieces {
             self.client
                 .request::<SpeechSound>(&SpeechSoundRequest {
                     id,
-                    sound: Bytes::from(piece),
+                    sound: Bytes::from(piece.as_slice()),
                 })
                 .await
                 .map_err(|refused| refused.message)?;
@@ -278,6 +303,7 @@ async fn what_is_said_comes_back_as_the_user_would_have_typed_it_and_is_kept_now
     assert!(!text.text.starts_with("um"), "{}", text.text);
     assert_eq!(world.say("").await.unwrap().text, "");
 
+    assert!(!world.dirs.data.join(SAMPLES_FOLDER).exists());
     for file in files_under(world.dirs.root()) {
         // One the host holds locked cannot be read here, and holds no text.
         let Ok(kept) = std::fs::read(&file) else {
@@ -396,5 +422,69 @@ async fn cleaned_up_a_text_has_the_last_word_of_the_model_and_the_heard_one_besi
         .request::<SpeechTurnOn>(&SpeechTurnOnRequest { part })
         .await;
     assert!(alone.unwrap_err().message.contains("Speech dictation"));
+    world.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn with_the_folder_for_it_there_a_dictation_is_kept_as_a_sample() {
+    let mut world = World::ready("a model").await;
+    world.turn_on_part(SpeechPartName::Cleanup).await;
+    world
+        .cleanup_stands(|part| part.standing == SpeechStanding::Ready)
+        .await;
+    let folder = world.dirs.data.join(SAMPLES_FOLDER);
+    std::fs::create_dir(&folder).unwrap();
+
+    world.say("").await.unwrap();
+    let id = world.begin().await.unwrap();
+    let request = SpeechTextRequest { id };
+    let cancelled = world.client.request::<SpeechCancel>(&request).await;
+    cancelled.unwrap();
+    let said = "um we basically keep the epic open";
+    let from_a_phone = "um we basically open a second page";
+    world.say(said).await.unwrap();
+    world.say_from_a_phone(from_a_phone).await.unwrap();
+
+    let kept = eventually("both are kept", || {
+        let files = files_under(&folder);
+        let is_told = |file: &&PathBuf| file.extension().is_some_and(|kind| kind == "json");
+        (files.iter().filter(is_told).count() == 2).then_some(files)
+    })
+    .await;
+    assert_eq!(
+        kept.len(),
+        4,
+        "the empty and the cancelled one left nothing"
+    );
+    for (said, heard, text, encoding) in [
+        (
+            said,
+            "we basically keep the epic open",
+            "we keep the epic open",
+            "pcm16",
+        ),
+        (
+            from_a_phone,
+            "we basically open a second page",
+            "we open a second page",
+            "imaAdpcm",
+        ),
+    ] {
+        let (sound, told) = kept
+            .iter()
+            .filter(|file| file.extension().is_some_and(|kind| kind == "json"))
+            .map(|file| {
+                let told = std::fs::read(file).unwrap();
+                let told: serde_json::Value = serde_json::from_slice(&told).unwrap();
+                (file.with_extension("wav"), told)
+            })
+            .find(|(_, told)| told["encoding"] == encoding)
+            .expect("one in each encoding");
+        assert_eq!(told["said"], said);
+        assert_eq!(told["heard"], heard);
+        assert_eq!(told["text"], text);
+        assert_eq!(told["improved"]["asked"], true);
+        assert_eq!(&std::fs::read(sound).unwrap()[44..], said.as_bytes());
+    }
     world.stop().await;
 }
