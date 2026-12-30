@@ -1,11 +1,13 @@
 import { vi } from 'vitest'
 import type { TerminalChannel, TerminalGrid } from '../../../shared/host/streams'
+import { Cell } from '@floti/core/chat'
 import { LOCAL_HOST_KEY } from '@floti/core/types'
 import type { ConnectedHosts } from './host/hostBridges'
 import type { HostState, HostStateStore } from './host/hostState'
 import type { SeenHostVersionStore } from './host/hostVersions'
 import type { Devices } from './host/devices'
 import type { Phones } from './host/phones'
+import type { HostSpeech } from './host/speech'
 import type { Updates } from './host/updates'
 import type { RemoteHostsStore } from './host/remoteHosts'
 import type {
@@ -285,6 +287,14 @@ export const updates: Updates = {
   watch: () => () => undefined,
   check: () => Promise.resolve({ ok: false, message: 'No host in this test.' }),
   install: () => Promise.resolve({ ok: false, message: 'No host in this test.' })
+}
+
+/** A host with no speech to text, unless a test says otherwise. */
+export const hostSpeech: HostSpeech = {
+  state: new Cell(null),
+  turnOn: () => Promise.reject(new Error('No host in this test.')),
+  turnOff: () => Promise.reject(new Error('No host in this test.')),
+  begin: () => ({ sound: () => Promise.resolve(), finish: () => Promise.resolve(''), cancel: () => undefined })
 }
 
 /** The window's own connection to this PC's host: none in these tests. */

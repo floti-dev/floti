@@ -1,6 +1,7 @@
 import type { ClientMessage, ConversationBlock } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { type Attachment, type ChannelListener, type ChatHost, MOST_PICTURES, RequestFailed, type Store } from './host'
 import type { Row } from './rows'
+import { withWords, type DraftPlace } from './spoken'
 import { Cell } from './store'
 import { isOnline, upload } from './upload'
 
@@ -52,11 +53,11 @@ export interface OutboxView {
   readonly items: readonly Outgoing[]
   /** How many times something was sent from here. */
   readonly sends: number
-  /** A cancelled message came back to the box, another object each time, until the box is changed. */
+  /** A cancelled message came back to the box, or words were said into it, another object each time, until the box is changed. */
   readonly back: CameBack | null
 }
 
-/** A cancelled message that is in the box again. */
+/** Text that was put in the box, not typed: a cancelled message, or spoken words. */
 export interface CameBack {
   /** Where its text ends in the draft. */
   readonly caret: number
@@ -230,6 +231,15 @@ export class Outbox implements ChannelListener<'session:messages'> {
     this.#trouble = null
     this.#back = null
     if (this.#isEmpty()) this.#returned = null
+    this.#publish()
+  }
+
+  /** Puts spoken words in the draft where the cursor is, or at its end. They wait there as typed ones do. */
+  say(words: string, at: DraftPlace = { start: this.#draft.length, end: this.#draft.length }): void {
+    const { draft, caret } = withWords(this.#draft, at, words)
+    if (draft === this.#draft) return
+    this.write(draft)
+    this.#back = { caret }
     this.#publish()
   }
 

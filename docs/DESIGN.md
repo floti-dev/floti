@@ -405,6 +405,7 @@ the same look.
 | One fact about what is under it | `NoticeBar` | across the top of the window or a pane, with what to do about it |
 | A session's state | `StateMark` | wherever a session is named (§5, "The session's state") |
 | A host's connection | `HostMark` | beside the host's name |
+| Talking in place of typing | `TalkMic`, with `TalkWave` beside it | a message box (`md`), a terminal's header (`sm`) |
 | A menu | `Menu` | commands, or a choice, from a control or a right-click |
 | A few words about a control | `title`; `Tooltip` | `Tooltip` where there is a shortcut or a second line to draw |
 | What a link in a note opens | `useLinkCard` | a `popup` under the link after a tooltip's delay: a note's title and first lines as they are drawn, another file's path in mono; a web page stands down for it |
@@ -486,6 +487,15 @@ the same look.
   menus (More, Share) are the exception: drawn in the browser's menu layer,
   over the live page, with the same recipe and placement and no still
   ([ARCHITECTURE.md](ARCHITECTURE.md#browser-pane)).
+- **Microphone** (`TalkMic`, `TalkWave`): an icon button. While Floti listens it
+  has the main fill, as Send has none then, and the wave stands before it: a cross that throws
+  away what was said, the bars, as loud as the voice, and the time. After that the
+  bars rest and it says Writing until the words are there. While speech to text
+  downloads, a ring round the microphone shows how far it is. What it has to say, the
+  offer to download with its size or what went wrong, is a `popup` 300 wide at the
+  microphone. Trouble leaves the keyboard where it was and goes with the next
+  key. Words that went nowhere stay with Copy and a cross, and are a toast with
+  Copy once the popup closes. Where the computer cannot listen there is no microphone.
 - **Stepper**: − and + buttons either side of
   a tabular mono readout. For a small bounded integer someone nudges while
   watching the result - a terminal's point size, not a scrollback of 25,000.
@@ -617,6 +627,10 @@ screen. What agents read is written for them and is not held to this.
   stands in the line already, is left out, whatever its case (`saidOnce`). A
   file's line is `Not saved`, its project, its folder there, its host and its
   changes since the last commit; its view has no line of its own over it.
+
+  A terminal has the microphone first at the right, with the wave before it while
+  Floti listens. In a header too narrow for the wave only the cross and the
+  microphone are left.
 
   At the right are the panel's own actions, then the ways its thing can be shown
   where there are several (a note's Preview, Source and Edit, a `Segmented`;
@@ -2111,7 +2125,7 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
   version, and reads Deleted once it is gone.
 - **The message box** is one field with a sheet's corners, which says whom it
   writes to ("Message CI cache"): `/`, a picture, a file
-  on this PC, the text, Stop in danger while the agent works, and Send. The glyphs
+  on this PC, the text, Stop in danger while the agent works, the microphone (§4), and Send. The glyphs
   are 20 in buttons of 32 and stay on its last line as the text grows. Send has the main fill once there is
   something to send, and `fill` while the agent asks, as the answer is then the one
   main action. Commands float over the box. Enter sends and Shift+Enter breaks a line.

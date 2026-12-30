@@ -1,9 +1,9 @@
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
-import { PanelKeySetting, type KeySetting, type PressHeard } from './PanelKeySetting'
+import { keysBeside, PanelKeySetting, type KeySetting, type PressHeard } from './PanelKeySetting'
 
-function show(value: string | null = null, setting: KeySetting = 'panelKey') {
+function show(value: string | null = null, setting: KeySetting | 'speechKey' = 'panelKey', taken: readonly string[] = []) {
   let answer: (key: string | null) => void = () => undefined
   const did = { onChange: vi.fn(), onGiveUp: vi.fn(() => answer(null)) }
   let hear: (heard: PressHeard) => void = () => undefined
@@ -11,7 +11,7 @@ function show(value: string | null = null, setting: KeySetting = 'panelKey') {
     hear = onHeard
     return new Promise<string | null>((resolve) => (answer = resolve))
   })
-  return { ...did, record, hear: (held: string, refused: string | null = null) => act(() => hear({ held, refused })), press: (key: string | null) => answer(key), ...render(<PanelKeySetting setting={setting} value={value} record={record} {...did} />) }
+  return { ...did, record, hear: (held: string, refused: string | null = null) => act(() => hear({ held, refused })), press: (key: string | null) => answer(key), ...render(<PanelKeySetting setting={setting} value={value} taken={taken} record={record} {...did} />) }
 }
 
 it('takes the next key pressed', async () => {
@@ -71,4 +71,30 @@ it('goes back to the default', async () => {
   const { onChange } = show('Ctrl+KeyB')
   await userEvent.click(screen.getByRole('button', { name: 'Reset' }))
   expect(onChange).toHaveBeenCalledWith(null)
+})
+
+it.each([
+  ['panelKey', 'Ctrl+KeyB', 'Ctrl+Space'],
+  ['speechKey', 'ShiftRight', 'ControlRight']
+] as const)('does not go back to a default that is another of Floti’s keys: %s', async (setting, value, standard) => {
+  const { onChange } = show(value, setting, [standard])
+  await userEvent.click(screen.getByRole('button', { name: 'Reset' }))
+  screen.getByText(`${standard === 'ControlRight' ? 'Right Ctrl' : standard} can’t be used`)
+  expect(onChange).not.toHaveBeenCalled()
+})
+
+it('must not be any of the others, chosen or standard', () => {
+  const values = { panelKey: 'F9', nextSessionKey: null, previousSessionKey: null, speechKey: 'Ctrl+Space' }
+  expect(keysBeside('panelKey', values)).toEqual(['Ctrl+Shift+ArrowDown', 'Ctrl+Shift+ArrowUp', 'Ctrl+Space'])
+  expect(keysBeside('speechKey', values)).toEqual(['F9', 'Ctrl+Shift+ArrowDown', 'Ctrl+Shift+ArrowUp'])
+})
+
+it('takes a modifier alone for the key to talk, and names it as the keyboard does', async () => {
+  const { onChange, hear, press } = show(null, 'speechKey')
+  await userEvent.click(screen.getByRole('button', { name: 'Right Ctrl' }))
+  hear('Ctrl+', 'Ctrl+Space')
+  screen.getByText('Ctrl+Space can’t be used')
+  press('ShiftRight')
+  await screen.findByRole('button', { name: 'Right Ctrl' })
+  expect(onChange).toHaveBeenCalledExactlyOnceWith('ShiftRight')
 })

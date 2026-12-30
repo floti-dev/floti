@@ -6,6 +6,7 @@ import type { DesktopBridge, FollowedChannel } from '../../../shared/ipc'
 import { createDesktopTools, type DesktopTools } from './host/desktopTools'
 import { createDevices, type Devices } from './host/devices'
 import { createPhones, type Phones } from './host/phones'
+import { createHostSpeech, type HostSpeech } from './host/speech'
 import { createUpdates, type Updates } from './host/updates'
 import {
   createConnectedHosts,
@@ -145,6 +146,9 @@ export const phones: Phones = createPhones({ log })
  * connection to it (`host/updates.ts`).
  */
 export const updates: Updates = createUpdates(link, { log })
+
+/** Speech to text on this PC's host, whichever host a session is on (`host/speech.ts`). */
+export const hostSpeech: HostSpeech = createHostSpeech(link, log)
 
 /** The window's own connection to this PC's host, for Settings > Devices and Updates. */
 export const localHostConnection = (): ReturnType<typeof link.connection> => link.connection()

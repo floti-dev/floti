@@ -53,6 +53,8 @@ export interface PanelHeaderProps {
   /** The panel's own actions, before the ones every panel has. */
   actions?: readonly PanelAction[] | undefined
   modes?: PanelModes | undefined
+  /** What is before its own actions and draws itself: the microphone of a terminal. */
+  talk?: ReactNode | undefined
   /** The arrows before its icon. Absent for a panel whose contents nothing replaces. */
   trail?: PanelTrail | undefined
   /** What only this kind of panel does, behind its three dots, before what every panel does. */
@@ -87,7 +89,7 @@ export interface PanelHeaderProps {
 }
 
 /** The header of a panel in a window of its own, which is that window's title bar. */
-export interface PanelWindowHeaderProps extends Pick<PanelHeaderProps, 'subject' | 'actions' | 'modes' | 'menu' | 'onRename' | 'tabs' | 'trail'> {
+export interface PanelWindowHeaderProps extends Pick<PanelHeaderProps, 'subject' | 'actions' | 'modes' | 'menu' | 'onRename' | 'tabs' | 'trail' | 'talk'> {
   /** Puts it back where it was. */
   onReturn: () => void
 }
@@ -129,7 +131,7 @@ const ARROWS: Partial<Record<string, PaneEdge>> = {
  */
 function Header(props: HeaderProps): JSX.Element {
   const { subject, focused = false, alone = false, actions = [], onKeep, onBeside, onMinimize, onMinimizeOthers, onZoom, zoomed = false, onFloat, onReturn } = props
-  const { modes, trail, tabs, menu: own, onRename, onClose, onMove, onDraggingTab, onFloatTab, drag, ghost } = props
+  const { modes, talk, trail, tabs, menu: own, onRename, onClose, onMove, onDraggingTab, onFloatTab, drag, ghost } = props
   const inWindow = onReturn !== undefined
   const { name, icon, state, owner, facts, details, isPublic = false } = subject
   const [menu, setMenu] = useState<{ of: OpenMenu; at: DOMRect } | null>(null)
@@ -233,7 +235,7 @@ function Header(props: HeaderProps): JSX.Element {
       data-panel-header
       data-focused={focused || undefined}
       className={cn(
-        '@container relative shrink-0 text-fg-muted',
+        'group/header @container relative shrink-0 text-fg-muted',
         inWindow ? 'app-drag' : 'rounded-t-card-in border-b border-border',
         focused && 'bg-fill-faint'
       )}
@@ -268,7 +270,7 @@ function Header(props: HeaderProps): JSX.Element {
               </IconButton>
             </span>
           )}
-          <span className={cn('mr-2.5 ml-1.5 hidden shrink-0 @[190px]:block', focused && 'text-fg')}>
+          <span className={cn('mr-2.5 ml-1.5 hidden shrink-0', inWindow && talk !== undefined ? '@[380px]:block' : '@[190px]:block', focused && 'text-fg')}>
             <PanelIconView icon={icon} />
           </span>
           <div title={details === undefined ? undefined : title} className={cn('min-w-0 @max-[190px]:pl-1.5', details !== undefined && 'flex items-center gap-2.5')}>
@@ -300,6 +302,7 @@ function Header(props: HeaderProps): JSX.Element {
             )}
           </div>
         </div>
+        {talk}
         {modes !== undefined && (
           <>
             <Segmented
@@ -411,7 +414,7 @@ function Header(props: HeaderProps): JSX.Element {
           </IconButton>
         )}
         {inWindow && (
-          <Button kind="quiet" size="sm" onClick={onReturn} className="shrink-0">
+          <Button kind="quiet" size="sm" onClick={onReturn} className="shrink-0 group-has-[[data-talk]]/header:@max-[380px]:hidden">
             Return
           </Button>
         )}

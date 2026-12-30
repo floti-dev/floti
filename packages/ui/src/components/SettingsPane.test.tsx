@@ -121,7 +121,7 @@ function renderPane(overrides: Partial<SettingsPaneProps> = {}) {
     onRevealTemplates: vi.fn(),
     filesWrap: false,
     onFilesWrapChange: vi.fn(),
-    keys: { values: { panelKey: 'Ctrl+Space', nextSessionKey: null, previousSessionKey: null }, onChange: vi.fn(), record: vi.fn(() => Promise.resolve(null)), onGiveUp: vi.fn() },
+    keys: { values: { panelKey: 'Ctrl+Space', nextSessionKey: null, previousSessionKey: null, speechKey: null }, onChange: vi.fn(), record: vi.fn(() => Promise.resolve(null)), onGiveUp: vi.fn() },
     browserReach: 'web',
     browserSearch: 'google',
     onBrowserSearchChange: vi.fn(),
@@ -210,9 +210,9 @@ describe('SettingsPane', () => {
       ['archive', 'Archive', ['Transcript archive'], []],
       ['updates', 'Updates', ['Updates'], []]
     ]
-    // Plugins, Secrets and Pi are listed with the rest but drawn by pages of
-    // their own (PluginSettings, SecretsSettings, PiSettings), each with its tests.
-    const drawnElsewhere = new Set<SettingsSectionId>(['pi', 'plugins', 'secrets'])
+    // Speech, Plugins, Secrets and Pi are listed with the rest but drawn by pages of
+    // their own (SpeechPage, PluginSettings, SecretsSettings, PiSettings), each with its tests.
+    const drawnElsewhere = new Set<SettingsSectionId>(['speech', 'pi', 'plugins', 'secrets'])
     expect(sections.map(([id]) => id)).toEqual(
       SETTINGS_SECTIONS.map((entry) => entry.id).filter((id) => !drawnElsewhere.has(id))
     )

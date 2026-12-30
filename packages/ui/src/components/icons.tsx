@@ -322,6 +322,16 @@ export function ResumeIcon(props: IconProps): JSX.Element {
   )
 }
 
+/** Talking, in place of typing. */
+export function MicIcon(props: IconProps): JSX.Element {
+  return (
+    <Icon {...props}>
+      <rect x="5.75" y="1.75" width="4.5" height="7.5" rx="2.25" />
+      <path d="M3.25 7.5a4.75 4.75 0 0 0 9.5 0M8 12.25v2" />
+    </Icon>
+  )
+}
+
 /** A search field's glyph. */
 export function SearchIcon(props: IconProps): JSX.Element {
   return (

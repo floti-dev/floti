@@ -23,6 +23,7 @@ import type { BrowserHost } from './browser'
 import type { MenuLayers } from './menuLayer'
 import type { LastUse } from './lastUse'
 import type { PanelKeys } from './panelKeys'
+import type { SpeechKey } from './speechKey'
 import type { PanelDrag } from './panelDrag'
 import type { PanelWindows } from './panelWindows'
 import { actOnText } from './textMenu'
@@ -148,6 +149,8 @@ export interface IpcContext {
   menuLayer: MenuLayers
   /** The panels' key and the ones after it (`panelKeys.ts`). */
   panelKeys: PanelKeys
+  /** The key that is held to talk (`speechKey.ts`). */
+  speechKey: SpeechKey
   /** When somebody last used Floti here (`lastUse.ts`). */
   lastUse: Pick<LastUse, 'keysRest'>
   /** The windows that hold a panel each (`panelWindows.ts`). */
@@ -540,7 +543,7 @@ export function registerIpc(ctx: IpcContext): void {
     'browser:availability': () => ctx.browsers.availability,
     'browser:share': ({ id, session }) => ctx.browsers.share(id, session),
     'browser:suggest': ({ text }) => ctx.browsers.suggest(text),
-    'panelKeys:record': ({ arrows }) => ctx.panelKeys.record(arrows),
+    'panelKeys:record': ({ kind }) => ctx.panelKeys.record(kind),
     'panelWindow:open': (place, event) => ctx.panelWindows.give(event.sender.id, place),
     'panelWindow:dragCancelled': () => ctx.panelDrag.cancelled(),
     'window:keysRest': () => ctx.lastUse.keysRest()
@@ -582,6 +585,7 @@ export function registerIpc(ctx: IpcContext): void {
     'browser:focus': ({ id }) => ctx.browsers.focus(id),
     'panelKeys:leave': () => ctx.panelKeys.leave('Settings asked'),
     'panelKeys:usable': (usable) => ctx.panelKeys.usable(usable),
+    'speechKey:now': (now) => ctx.speechKey.now(now),
     'panelWindow:show': ({ name, quiet }) => ctx.panelWindows.show(name, quiet === true),
     'panelWindow:close': ({ name }) => ctx.panelWindows.close(name),
     'panelWindow:drag': ({ at }) => ctx.panelDrag.follow(at),

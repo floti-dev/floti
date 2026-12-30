@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
-import { pageFinder, type SessionPrompt } from '@floti/core/chat'
+import { Cell, pageFinder, type SessionPrompt } from '@floti/core/chat'
 import { Chat } from './Chat'
 import { actions, answered, attachment, chatProps, EMPTY, outgoing, said, talk, tool, Written } from './chat.testkit'
 import type { ChatProps } from './types'
@@ -311,4 +311,23 @@ it('opens a plugin\u2019s page from the words that stand for it, but not from co
   expect(links).toHaveLength(2)
   for (const link of links) await userEvent.click(link)
   expect(vi.mocked(props.actions.onOpenLinked).mock.calls).toEqual([['link one'], ['link one']])
+})
+
+it('sends nothing while something is said into the box, and keeps what was written', async () => {
+  const props = chatProps({ outbox: { ...EMPTY, draft: 'Load them' } })
+  const quiet = { onPress: vi.fn(), onRelease: vi.fn(), onToggle: vi.fn(), onDiscard: vi.fn(), onTurnOn: vi.fn(), onAway: vi.fn(), onCopy: vi.fn(), onDrop: vi.fn() }
+  const talking = (doing: 'rest' | 'listening' | 'writing') => ({ doing, heard: new Cell({ levels: [], seconds: 0 }), download: null, says: null, acts: quiet })
+  const { rerender } = render(<Chat {...props} />)
+  // Where the computer cannot listen there is no microphone.
+  expect(screen.queryByRole('button', { name: 'Talk' })).toBeNull()
+  for (const doing of ['listening', 'writing'] as const) {
+    rerender(<Chat {...props} talk={talking(doing)} />)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(true)
+    await userEvent.type(screen.getByRole('textbox'), '{Enter}')
+  }
+  expect(props.actions.onSend).not.toHaveBeenCalled()
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe('Load them')
+  rerender(<Chat {...props} talk={talking('rest')} />)
+  await userEvent.type(screen.getByRole('textbox'), '{Enter}')
+  expect(props.actions.onSend).toHaveBeenCalledOnce()
 })

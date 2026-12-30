@@ -8,7 +8,7 @@ const EVERY = SETTINGS_SECTIONS.filter((section) => section.under === undefined)
 describe('SettingsSections', () => {
   it('lists every section in order, marks the one on screen, and picks another', () => {
     const onSelect = vi.fn()
-    render(<SettingsSections current="terminal" onSelect={onSelect} />)
+    render(<SettingsSections current="terminal" speech onSelect={onSelect} />)
     const nav = screen.getByRole('navigation', { name: 'Settings sections' })
     const rows = [...nav.querySelectorAll('button')]
     expect(rows.map((row) => row.textContent)).toEqual(EVERY)
@@ -56,6 +56,8 @@ describe('SettingsSections', () => {
       'archive',
       'updates'
     ])
+    // Speech is listed only where this computer runs it, or while it is open.
+    expect(settingsGroupOf('speech')).toBe('desktop')
     expect(settingsGroupOf('browser')).toBe('desktop')
     expect(settingsGroupOf('tools')).toBe('host')
     expect(settingsGroupOf(pluginSection('/plugins/sample'))).toBe('host')
@@ -132,7 +134,7 @@ describe("SettingsSections: each plugin's page", () => {
   })
 
   it('lists no plugins when there are none', () => {
-    render(<SettingsSections current="plugins" onSelect={vi.fn()} plugins={[]} />)
+    render(<SettingsSections current="plugins" speech onSelect={vi.fn()} plugins={[]} />)
     const rows = [...screen.getByRole('navigation', { name: 'Settings sections' }).querySelectorAll('button')]
     expect(rows.map((row) => row.textContent)).toEqual(EVERY)
   })

@@ -359,6 +359,12 @@ export function getShell(key: string, host: string = LOCAL_HOST_KEY): TerminalHo
   return panes.get(registryKey(key, host))?.host
 }
 
+/** The number of the shell under `key` on its host, or null once it ended. */
+export function shellNumber(key: string, host: string = LOCAL_HOST_KEY): number | null {
+  const pane = panes.get(registryKey(key, host))
+  return pane === undefined || pane.ended ? null : pane.id
+}
+
 /** Whether the shell under `key` is drawn here and still runs. */
 export function shellRuns(key: string, host: string = LOCAL_HOST_KEY): boolean {
   return panes.get(registryKey(key, host))?.ended === false

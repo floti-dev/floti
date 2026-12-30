@@ -1,11 +1,15 @@
 import {
+  DEFAULT_NEXT_SESSION_KEY,
+  DEFAULT_PREVIOUS_SESSION_KEY,
   describeSettingValues,
   findSettingEntry,
   HOST_SETTING_KEYS,
   LOCAL_HOST_KEY,
+  panelKeyIn,
   settingsTable,
   settingValueProblem,
   settingValueWords,
+  speechKeyIn,
   STATE_KEYS,
   type AppSettings,
   type PluginInfo,
@@ -13,7 +17,7 @@ import {
   type SettingKey,
   type SettingValues
 } from '@floti/core/types'
-import { SETTINGS_SECTIONS } from '@floti/ui'
+import { isMac, SETTINGS_SECTIONS } from '@floti/ui'
 import { HOST_WORKSPACE_KEYS } from '../../../shared/host/records'
 import type { DesktopCall, DesktopToolResult } from './host/desktopTools'
 
@@ -424,7 +428,28 @@ function judge(
   }
   const problem = settingValueProblem(entry.values, to)
   if (problem !== null) return `${name} (${entry.label}) takes ${describeSettingValues(entry.values)}; ${JSON.stringify(to)} is not one.`
+  const other = keyInTheWay(entry, to, settings)
+  if (other !== null) return `${name} (${entry.label}) cannot be ${String(to ?? 'the standard key')}: it is ${other.key} (${other.label}).`
   return { kind: 'setting', entry, from: entry.read(settings, host.id), to }
+}
+
+/** What each of Floti's keys is on this computer, by its setting. */
+const KEYS_IN_USE = {
+  panelKey: (value: string | null) => panelKeyIn(value, isMac()),
+  nextSessionKey: (value: string | null) => value ?? DEFAULT_NEXT_SESSION_KEY,
+  previousSessionKey: (value: string | null) => value ?? DEFAULT_PREVIOUS_SESSION_KEY,
+  speechKey: (value: string | null) => speechKeyIn(value, isMac())
+} as const
+type KeyInUse = keyof typeof KEYS_IN_USE
+
+/** The setting that has the key already, where the key to talk would be another of Floti's keys, or another that one. */
+function keyInTheWay(entry: SettingEntry, to: unknown, settings: AppSettings): SettingEntry | null {
+  if (!Object.hasOwn(KEYS_IN_USE, entry.key)) return null
+  const key = entry.key as KeyInUse
+  const wanted = KEYS_IN_USE[key](to as string | null)
+  const others = (Object.keys(KEYS_IN_USE) as KeyInUse[]).filter((each) => each !== key && (key === 'speechKey' || each === 'speechKey'))
+  const taken = others.find((each) => KEYS_IN_USE[each](settings[each]) === wanted)
+  return taken === undefined ? null : findSettingEntry(taken)
 }
 
 const hostKept = (key: string): boolean => (HOST_WORKSPACE_KEYS as readonly string[]).includes(key)

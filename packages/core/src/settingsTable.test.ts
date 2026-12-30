@@ -63,6 +63,10 @@ function samples(values: SettingValues): { good: unknown[]; bad: unknown[] } {
       return { good: [null, 'Ctrl+Space', 'Ctrl+Shift+KeyB', 'F9'], bad: [...common, '', 'KeyB', 'Shift+KeyB', 'Ctrl+Escape', 'Ctrl+KeyC', 4] }
     case 'sessionKey':
       return { good: [null, 'Ctrl+Shift+ArrowDown', 'Alt+KeyN', 'F9'], bad: [...common, '', 'ArrowDown', 'Shift+ArrowDown', 'Ctrl+Escape', 'Ctrl+KeyC', 4] }
+    case 'speechKey':
+      return { good: [null, 'ControlRight', 'Ctrl+Shift+KeyB', 'F9'], bad: [...common, '', 'ControlLeft', 'KeyB', 'Ctrl+KeyC', 4] }
+    case 'microphone':
+      return { good: [null, 'Desk microphone'], bad: [undefined, {}, '', ' ', 'x'.repeat(301), 4] }
     case 'words': {
       const word = { word: 'Trackr', heard: ['tracker'], what: 'where the work is' }
       return {

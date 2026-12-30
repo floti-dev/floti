@@ -130,6 +130,7 @@ export function Chat(props: ChatProps): JSX.Element {
                   live={live}
                   stop={props.stop}
                   main={main && !asking}
+                  talk={props.talk}
                   boxRef={box}
                 />
               ) : (

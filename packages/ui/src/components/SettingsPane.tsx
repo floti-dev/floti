@@ -76,7 +76,7 @@ import {
   useDraft
 } from './SettingsKit'
 import { IconButton } from './IconButton'
-import { KEY_SETTINGS, PanelKeySetting, type KeySetting, type PanelKeySettingProps } from './PanelKeySetting'
+import { KEY_SETTINGS, keysBeside, PanelKeySetting, type KeySetting, type KeyValues, type PanelKeySettingProps } from './PanelKeySetting'
 import { Segmented } from './Segmented'
 import { Switch } from './Switch'
 import { TextInput } from './Field'
@@ -161,7 +161,7 @@ export interface SettingsPaneProps {
   onShowWalkthrough: () => void
   /** The panels' key and those that go to another session, and what asks for another. */
   keys: {
-    values: Readonly<Record<KeySetting, string | null>>
+    values: KeyValues
     onChange: (setting: KeySetting, next: string | null) => void
     record: (setting: KeySetting, onHeard: Parameters<PanelKeySettingProps['record']>[0]) => Promise<string | null>
     onGiveUp: () => void
@@ -581,6 +581,7 @@ export function SettingsPane({
                 key={setting}
                 setting={setting}
                 value={keys.values[setting]}
+                taken={keysBeside(setting, keys.values)}
                 onChange={(next) => keys.onChange(setting, next)}
                 record={(onHeard) => keys.record(setting, onHeard)}
                 onGiveUp={keys.onGiveUp}

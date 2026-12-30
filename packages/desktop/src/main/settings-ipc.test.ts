@@ -137,6 +137,7 @@ describe('settings over IPC', () => {
       lastUse: {} as never,
       panelDrag: {} as never,
       panelKeys: {} as never,
+      speechKey: {} as never,
       browserMcp: null,
       workspace: {
         acceptRoots: (paths: string[]) => {

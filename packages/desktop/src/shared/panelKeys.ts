@@ -30,11 +30,14 @@ export interface PanelKeysState {
   from?: string
 }
 
+/** Which of Floti's keys a new one is asked for: the panels', one that goes to another session, or the one held to talk. */
+export type KeyKind = 'panel' | 'session' | 'speech'
+
 /** Main to the window, while a new key is asked for. */
 export interface PanelKeyHeard {
   /** The modifiers that are down, as `panelKey` writes them: `Ctrl+Alt+`, or empty. */
   held: string
-  /** The key just pressed, when it cannot be the panels'. */
+  /** The key just pressed, when it cannot be the one asked for. */
   refused: string | null
 }
 

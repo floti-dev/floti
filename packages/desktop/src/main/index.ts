@@ -10,6 +10,7 @@ import {
   protocol,
   screen,
   shell,
+  systemPreferences,
   WebContentsView,
   type WebPreferences
 } from 'electron'
@@ -21,6 +22,7 @@ import {
   DEFAULT_NEXT_SESSION_KEY,
   DEFAULT_PREVIOUS_SESSION_KEY,
   panelKeyIn,
+  speechKeyIn,
   pluginThemeOf,
   quitEndsSessions,
   WALKTHROUGH_SETUP_LAST,
@@ -33,6 +35,7 @@ import {
   canvasOf
 } from '@floti/core'
 import { delimiter, isAbsolute, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { homedir } from 'node:os'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { emit, pushTheme, registerIpc } from './ipc'
@@ -71,6 +74,7 @@ import { createBrowserMcp, type BrowserMcpHost } from './browser-mcp'
 import { createLastUse, followInput } from './lastUse'
 import { createMenuLayers } from './menuLayer'
 import { createPanelKeys } from './panelKeys'
+import { createSpeechKey } from './speechKey'
 import { createPanelDrag } from './panelDrag'
 import { createPanelWindows, type PanelWindows } from './panelWindows'
 import { followTextMenu } from './textMenu'
@@ -551,7 +555,12 @@ function startApp(options: AppOptions = {}): void {
   registerArtifactPages((label) =>
     label === null ? desktopHost.artifactPages : desktopHost.remoteArtifactPages.byLabel(label)
   )
-  installPluginPermissions()
+  const ownPage = process.env['ELECTRON_RENDERER_URL'] ?? pathToFileURL(join(__dirname, '../renderer/index.html')).href
+  installPluginPermissions({
+    ownPage,
+    // Only macOS asks for each app, the first time.
+    allowMicrophone: () => (process.platform === 'darwin' ? systemPreferences.askForMediaAccess('microphone') : Promise.resolve(true))
+  })
   pluginFrameHosts = (id) => plugins.framesPlugins(id)
 
   /*
@@ -710,8 +719,11 @@ function startApp(options: AppOptions = {}): void {
   })
 
   /** The panels' key and the ones after it, taken before what has the keyboard sees them. */
+  const panelKey = (): string => panelKeyIn(services.settings.panelKey, process.platform === 'darwin')
+  const talkKey = (): string => speechKeyIn(services.settings.speechKey, process.platform === 'darwin')
   const panelKeys = createPanelKeys({
-    panelKey: () => panelKeyIn(services.settings.panelKey, process.platform === 'darwin'),
+    panelKey,
+    speechKey: talkKey,
     sessionKeys: () => ({
       next: services.settings.nextSessionKey ?? DEFAULT_NEXT_SESSION_KEY,
       previous: services.settings.previousSessionKey ?? DEFAULT_PREVIOUS_SESSION_KEY
@@ -723,6 +735,14 @@ function startApp(options: AppOptions = {}): void {
     tell: (state) => emit(win, 'panelKeys:state', state),
     hear: (heard) => emit(win, 'panelKeys:heard', heard),
     log: (line) => console.log(line)
+  })
+  /** The key that is held to talk, heard before the panels' key, whose presses it leaves alone. */
+  const speechKey = createSpeechKey({
+    speechKey: talkKey,
+    isTaken: (key) => key === panelKey(),
+    isRecording: () => panelKeys.isRecording(),
+    panelWindow: (contents) => panelWindows.nameOf(contents),
+    tell: (told) => emit(win, 'speechKey:did', told)
   })
   /**
    * The mouse's back and forward buttons arrive as an `app-command` on Windows
@@ -744,7 +764,7 @@ function startApp(options: AppOptions = {}): void {
   const followPanelKeys = (window: BrowserWindow): void => {
     const { webContents } = window
     webContents.on('before-input-event', (event, input) => {
-      if (panelKeys.press(webContents, event, input) || input.type !== 'keyDown') return
+      if (speechKey.press(webContents, event, input) || panelKeys.press(webContents, event, input) || input.type !== 'keyDown') return
       // An artifact's page gives no key it leaves back to the window it is in.
       if (artifactOriginOf(webContents.focusedFrame?.url) === null) return
       const command = browserKeyCommand(input, process.platform)
@@ -755,8 +775,19 @@ function startApp(options: AppOptions = {}): void {
     })
     webContents.on('before-mouse-event', (_event, mouse) => {
       if (mouse.type === 'mouseDown') panelKeys.pressed()
+      if (mouse.type === 'mouseDown' || mouse.type === 'mouseWheel') speechKey.pressed()
     })
-    window.on('blur', () => panelKeys.leave('the window lost the keyboard'))
+    window.on('blur', () => {
+      panelKeys.leave('the window lost the keyboard')
+      speechKey.leave()
+    })
+    // One that another window covers still shows that Floti listens; these do not.
+    const unseen = (): void => {
+      const name = panelWindows.nameOf(webContents)
+      emit(win, 'speechKey:did', { did: 'hidden', ...(name === null ? {} : { window: name }) })
+    }
+    window.on('minimize', unseen)
+    window.on('hide', unseen)
   }
 
   /** Whether somebody is at one of these windows, which Floti's tells every host it reaches. */
@@ -784,6 +815,7 @@ function startApp(options: AppOptions = {}): void {
     onPagePress: (id) => {
       menuLayer.pagePressed()
       panelKeys.leave('a web page was pressed')
+      speechKey.leave()
       emit(win, 'browser:pressed', { id })
     },
     onPageInput: (type) => lastUse.input(type),
@@ -832,6 +864,7 @@ function startApp(options: AppOptions = {}): void {
     browsers,
     menuLayer,
     panelKeys,
+    speechKey,
     lastUse,
     panelWindows,
     panelDrag,
@@ -1033,6 +1066,11 @@ function startApp(options: AppOptions = {}): void {
   const terminalsResumed = (): void => emit(win, 'power:resumed', null)
   powerMonitor.on('resume', terminalsResumed)
   powerMonitor.on('unlock-screen', terminalsResumed)
+
+  // Nobody is there to see that Floti listens.
+  const goneAway = (): void => emit(win, 'speechKey:did', { did: 'away' })
+  powerMonitor.on('suspend', goneAway)
+  powerMonitor.on('lock-screen', goneAway)
 
   /*
    * The host owns the sessions' lifetime and outlives the desktop. A deliberate quit tells it what becomes of what this device started,

@@ -14,7 +14,7 @@ export interface UndoToastProps {
   /** Why Undo did not work, as a sentence. */
   error: string | null
   /** The button's word: Undo, Resume for a session that was ended, or Show where it leads to what was done. Null for no button. */
-  action?: 'Undo' | 'Resume' | 'Show' | null
+  action?: 'Undo' | 'Resume' | 'Show' | 'Copy' | null
   onUndo: () => void
   onClose: () => void
 }

@@ -42,10 +42,12 @@ import {
   THEME_ID_MAX_LENGTH,
   THEME_ID_PATTERN,
   THEME_PREFERENCES,
+  isMicrophoneName,
   isPanelKey,
   isSessionKey,
   isPushRelay,
   isRelay,
+  isSpeechKey,
   isSpeechWords,
   REACH_SSH_PORT,
   TRANSCRIPT_ARCHIVE_BYTES,
@@ -590,6 +592,10 @@ export const SETTING_VALIDATORS: SettingValidators = {
 
   nextSessionKey: sessionKey,
   previousSessionKey: sessionKey,
+
+  speechKey: (value) =>
+    value === null || (typeof value === 'string' && isSpeechKey(value)) ? null : `expected a key such as ControlRight or null, got ${describe(value)}`,
+  speechMicrophone: (value) => (value === null || isMicrophoneName(value) ? null : `expected a microphone's name or null, got ${describe(value)}`),
 
   /**
    * Known destinations and plugins' rail ids (`plugin:<id>`), each once.

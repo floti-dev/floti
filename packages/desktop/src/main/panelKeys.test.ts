@@ -15,6 +15,7 @@ function world() {
   const keys = createPanelKeys({
     panelKey: () => state.key,
     sessionKeys: () => ({ next: 'Ctrl+Shift+ArrowDown', previous: 'Ctrl+Shift+ArrowUp' }),
+    speechKey: () => 'F8',
     window: () => window,
     panelWindow: (contents) => (contents === apart ? 'apart' : null),
     zoom: (name) => did.push(`zoom ${name}`),
@@ -340,12 +341,39 @@ describe('the switcher and the session keys', () => {
 
   it('are recorded with an arrow, which the panels’ key cannot be', async () => {
     const { heard, keys, press } = world()
-    const key = keys.record(true)
+    const key = keys.record('session')
     press('ArrowDown', { alt: true })
     await expect(key).resolves.toBe('Alt+ArrowDown')
     void keys.record()
     press('ArrowDown', { alt: true })
     expect(heard.at(-1)?.refused).toBe('Alt+ArrowDown')
+  })
+
+  it('can be a modifier alone for the key to talk, and never another of Floti’s keys', async () => {
+    const { heard, keys, press } = world()
+    const up = (code: string): boolean => press(code, { type: 'keyUp' })
+    const key = keys.record('speech')
+    expect(keys.isRecording()).toBe(true)
+    // One with another key is that shortcut, and the panels' key is taken.
+    press('ControlRight', { control: true })
+    press('Space', { control: true })
+    expect(heard.at(-1)).toEqual({ held: 'Ctrl+', refused: 'Ctrl+Space' })
+    up('Space')
+    up('ControlRight')
+    press('ShiftLeft', { shift: true })
+    up('ShiftLeft')
+    press('ShiftRight', { shift: true })
+    up('ShiftRight')
+    await expect(key).resolves.toBe('ShiftRight')
+    expect(keys.isRecording()).toBe(false)
+
+    const panel = keys.record('panel')
+    press('F8')
+    expect(heard.at(-1)).toEqual({ held: '', refused: 'F8' })
+    press('ControlRight', { control: true })
+    up('ControlRight')
+    press('F9')
+    await expect(panel).resolves.toBe('F9')
   })
 })
 

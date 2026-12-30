@@ -142,6 +142,7 @@ export * from './sshConfig'
  */
 export * from './settingsTable'
 export * from './panelKey'
+export * from './speechKey'
 
 /**
  * What the editors do when you press a key.
@@ -1895,6 +1896,10 @@ export interface AppSettings {
   /** The key that goes to the next group or session in the sidebar's order, and the one that goes to the one before. Null for the standard one. */
   nextSessionKey: string | null
   previousSessionKey: string | null
+  /** The key that is held to talk, as `speechKey.ts` writes it. Null for this OS's standard one. */
+  speechKey: string | null
+  /** The microphone voice typing listens with, by the name the system gives it. Null for the system's own choice, which also stands in for one that is gone. */
+  speechMicrophone: string | null
 
   /**
    * Destinations taken off the rail, by a right-click on it.
@@ -2401,6 +2406,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   panelKey: null,
   nextSessionKey: null,
   previousSessionKey: null,
+  speechKey: null,
+  speechMicrophone: null,
   railHidden: [],
   transcriptArchiveMaxBytes: TRANSCRIPT_ARCHIVE_BYTES.default,
   updateCheck: true,

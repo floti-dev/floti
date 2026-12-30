@@ -164,6 +164,9 @@ nsis:
 # and an Intel build would double the release's size for machines Floti is not
 # looked at on.
 mac:
+  # What macOS says when it asks for the microphone, the first time somebody talks.
+  extendInfo:
+    NSMicrophoneUsageDescription: Floti writes down what you say.
   # The local host, as for `win`: `Contents/Resources/floti`, with the pinned
   # Node beside it (`node/bin/node`) and, in a release, `floti-SHA256SUMS`.
   extraResources:

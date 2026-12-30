@@ -1,6 +1,6 @@
 import type { Input, WebContents } from 'electron'
-import { isModifierPress, isPanelKey, isSessionKey, panelKeyOf, placeOf } from '@floti/core/types'
-import { panelCommand, staysOn, type PanelCommand, type PanelKeyHeard, type PanelKeysState, type PanelKeysUsable } from '../shared/panelKeys'
+import { isModifierPress, isPanelKey, isSessionKey, isSpeechKey, panelKeyOf, placeOf } from '@floti/core/types'
+import { panelCommand, staysOn, type KeyKind, type PanelCommand, type PanelKeyHeard, type PanelKeysState, type PanelKeysUsable } from '../shared/panelKeys'
 
 /**
  * The panels' key (`panelKey`, Ctrl+Space unless it is changed) and the keys
@@ -34,8 +34,10 @@ export interface PanelKeys {
   pressed(): void
   /** Ends what is on and gives up a new key: somebody left the window or went to a page. */
   leave(why: string): void
-  /** The next key pressed that can be the panels', or with `arrows` a session key, as the setting writes it, or null once it is given up. */
-  record(arrows?: boolean): Promise<string | null>
+  /** The next key pressed that can be one of `kind` and is no other of Floti's, as the setting writes it, or null once it is given up. */
+  record(kind?: KeyKind): Promise<string | null>
+  /** Whether a new key is asked for. */
+  isRecording(): boolean
 }
 
 export interface PanelKeysDeps {
@@ -43,6 +45,8 @@ export interface PanelKeysDeps {
   panelKey: () => string
   /** The keys that go to the next session and the one before, read as that one is. */
   sessionKeys: () => { next: string; previous: string }
+  /** The key that is held to talk, read as they are. */
+  speechKey: () => string
   /** Floti's window, or null while there is none. */
   window: () => WebContents | null
   /** The panel window that `contents` are in, by its name, or null for Floti's. */
@@ -73,12 +77,14 @@ interface WhyNot {
   isClosed: boolean
 }
 
-export function createPanelKeys({ panelKey, sessionKeys, window, panelWindow, zoom, goHome, tell, hear, log, now = Date.now }: PanelKeysDeps): PanelKeys {
+export function createPanelKeys({ panelKey, sessionKeys, speechKey, window, panelWindow, zoom, goHome, tell, hear, log, now = Date.now }: PanelKeysDeps): PanelKeys {
   /** The window the next key is the panels' in: a panel window's name, null for Floti's, or false while it is not. */
   let on: string | null | false = false
   /** Why there is nothing to act on in a window, by its name, null for Floti's. One with something is not in it. */
   const whyNot = new Map<string | null, WhyNot>([[null, { why: 'the window has not said what is in focus', isClosed: true }]])
   let recording: { answer: (key: string | null) => void; isKey: (key: string) => boolean } | null = null
+  /** The modifier that went down alone while a new key is asked for: let go with nothing else pressed, it is a key too. */
+  let lone: string | null = null
   /** The key taken last: held down, it repeats, and none of that is for the program either. */
   let taken: string | null = null
   /** The key that is down, as far as main has seen. */
@@ -107,9 +113,17 @@ export function createPanelKeys({ panelKey, sessionKeys, window, panelWindow, zo
   const recorded = (key: string | null): void => {
     recording?.answer(key)
     recording = null
+    lone = null
   }
 
   const givenUp = (why: string): void => log(`panels' key: given up, as ${why}`)
+
+  /** Whether a key can be the new one of `kind`. */
+  const canBe: Readonly<Record<KeyKind, (key: string) => boolean>> = {
+    panel: (key) => isPanelKey(key) && key !== speechKey(),
+    session: (key) => isSessionKey(key) && key !== speechKey(),
+    speech: (key) => isSpeechKey(key) && ![panelKey(), ...Object.values(sessionKeys())].includes(key)
+  }
 
   const say = (at: string | null, isOn: boolean, command: PanelKeysState['command'] = null): void =>
     tell({ on: isOn, command, ...(at === null ? {} : { window: at }) })
@@ -143,12 +157,17 @@ export function createPanelKeys({ panelKey, sessionKeys, window, panelWindow, zo
       else if (!held.delete(input.code) && held.size > 0 && panelKeyOf(input) === panelKey()) {
         log("panels' key: let go, but its press never reached Floti; another program may have taken it")
       }
+      if (recording !== null && input.type === 'keyUp' && input.code === lone) {
+        if (recording.isKey(input.code)) recorded(input.code)
+        else lone = null
+      }
       if (input.type === 'keyUp' && taken !== null && input.code === taken) {
         // What was not told of the press is not told of its release.
         event.preventDefault()
         taken = null
         return true
       }
+      if (recording !== null && input.type === 'keyDown') lone = isModifierPress(input) && held.size === 1 ? input.code : null
       if (input.type !== 'keyDown' || isModifierPress(input)) return false
       // Sent by a program and no key of a keyboard's, as some send to hide a modifier.
       if (input.code === '' && input.key.length !== 1) return false
@@ -249,12 +268,14 @@ export function createPanelKeys({ panelKey, sessionKeys, window, panelWindow, zo
       end(why)
     },
 
-    record(arrows = false) {
+    record(kind = 'panel') {
       this.leave('a new key is asked for')
       shape = ''
       return new Promise((resolve) => {
-        recording = { answer: resolve, isKey: arrows ? isSessionKey : isPanelKey }
+        recording = { answer: resolve, isKey: canBe[kind] }
       })
-    }
+    },
+
+    isRecording: () => recording !== null
   }
 }
