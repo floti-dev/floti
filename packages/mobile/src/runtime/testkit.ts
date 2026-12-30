@@ -12,6 +12,7 @@ import {
   type FirstTime,
   type HostBook,
   type KnownHost,
+  type KnownWay,
   type Link,
   type LinkEvents,
   type LinkReader,
@@ -73,6 +74,7 @@ export const UNREACHABLE: HostProblem = { kind: 'unreachable', reason: 'timed ou
 export class FakeLink implements Link {
   closed = false
   throughRelay = false
+  goes: KnownWay | null = null
   /** What has come from the host, and for how long nothing has: a host is silent until a test has it say something. */
   bytes = 0
   quietFor: () => number = () => Infinity
@@ -177,6 +179,10 @@ export class FakeLink implements Link {
 
   quiet(): number {
     return this.quietFor()
+  }
+
+  way(): KnownWay | null {
+    return this.goes
   }
 
   relayed(): boolean {

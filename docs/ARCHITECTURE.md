@@ -398,9 +398,9 @@ A connection that ends is made again at once if it had lasted, then after 1 s
 doubling to 30 s. Another network, or the app coming to the front, tries at
 once, and nothing is tried while the app is behind. Coming to the front with a
 connection from before, the app asks it whether it still answers and, 250 ms
-later, begins a new one beside it: the first good one is kept. What only the
-user can put right (a refused key, a changed host key, no floti there, versions
-that do not match) waits for the user. A changed host key is never accepted in
+later or at once after 30 s away, begins a new one beside it: the first good
+one is kept. What only the user can put right (a refused key, a changed host
+key, no floti there, versions that do not match) waits for the user. A changed host key is never accepted in
 the app: the host is removed and added again.
 
 A localhost link in a chat or a terminal opens the server on the host's
@@ -505,8 +505,11 @@ publishing, port mapping or metrics. `crates/host/src/route` is the host's:
 - A lost relay, another network and a computer that slept are iroh's to recover
   from; an endpoint that could not be opened is tried again every 15 s.
 - The phone keeps which relay led to a host last, which is no secret, and dials
-  it first. The others come in once it is late or fails. A host the route led to
-  last has the route tried at once, beside its plain address.
+  it first. The others come in once it is late or fails. Beside that relay it
+  tries the computer's own addresses it was reached at before, so on the same
+  network it is there at once and with no relay. An old one costs nothing. A
+  host the route led to last has the route tried at once, beside its plain
+  address.
 - An end that falls silent is let go after 30 s by the other. On a phone whose
   processor sleeps longer than that, the watch's next wake finds the connection
   dead and makes another, as for any lost one. Nothing is kept awake for the

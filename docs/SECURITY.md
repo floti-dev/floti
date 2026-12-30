@@ -310,6 +310,13 @@ together. The agent tools listener's token and origin rules are in
   nobody else. A phone learns it on a connection it made another way, and keeps
   it with the host's pinned keys, sealed as they are. It is never logged, and
   the desktop app does not pass it on to its window's components or tools.
+- The phone keeps up to four of the computer's own network addresses that it
+  was reached at with no relay between, with the pinned keys and sealed as they
+  are. They are never logged, shown or put in an error or a push message, and go
+  once the host is given another address. Each new connection sends its first
+  packet to them. On another network that packet may come to a stranger's
+  device: it names Floti's protocol and neither the computer nor its key, and
+  nobody without that key can answer it.
 - **New address** makes another secret. The old one opens nothing from then on,
   and what came by it ends within a few seconds. The key stays, so the phones
   added by a code still find the host. They are ended by removing them.

@@ -23,8 +23,8 @@ mod names;
 pub mod testkit;
 
 pub use dial::{
-    Closing, DialError, DoorRefusal, LastRelay, RouteStream, Trying, Way, dial, dial_host,
-    network_changed,
+    Closing, DialError, DoorRefusal, LastRelay, LastTime, RouteStream, Trying, Way, dial,
+    dial_host, network_changed,
 };
 pub use endpoint::{BadAddress, Host, bind_host, public_relays, relay_problem, trust};
 pub use iroh::endpoint::{Connection, Incoming, RecvStream, SendStream};

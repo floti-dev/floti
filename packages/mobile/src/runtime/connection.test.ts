@@ -343,6 +343,25 @@ test('on resume, a slow connection has twice its last round trip before another 
   }
 })
 
+test('after a long absence another connection is begun at once, and the old one may still answer', async () => {
+  for (const [away, links] of [
+    [29_999, 1],
+    [30_000, 2]
+  ] as const) {
+    const { world, connector, clock, state, first } = await online()
+    connector.phoneChanged({ inFront: false, network: WIFI })
+    await clock.step(away)
+    connector.phoneChanged({ inFront: true, network: WIFI })
+    expect(world.links).toHaveLength(links)
+    first.probes[0]?.(true)
+    await settle()
+    expect(first.closed).toBe(false)
+    expect(state().state).toBe('online')
+    await clock.step(5_000)
+    expect(world.links.filter((link) => !link.closed)).toEqual([first])
+  }
+})
+
 test('on resume, a connection by which something still comes is kept until it is silent', async () => {
   const { world, clock, first } = await resumed()
   let last = clock.now()

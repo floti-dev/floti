@@ -5,8 +5,14 @@
 //! are known, so on a slow link most of what is sent is for nothing. The relay
 //! that led there last is therefore dialled first, and the others only where
 //! it does not lead there soon.
+//!
+//! The host's own addresses go beside that relay. On the same network they
+//! lead there with no relay at all, and one that leads nowhere any more holds
+//! up nothing: the first packets go every way at once.
 
+use std::fmt;
 use std::io;
+use std::net::SocketAddr;
 use std::pin::{Pin, pin};
 use std::sync::{Arc, LazyLock, OnceLock};
 use std::task::{Context, Poll};
@@ -74,12 +80,29 @@ impl LastRelay {
     }
 }
 
+/// How a host was reached last.
+#[derive(Clone, Default)]
+pub struct LastTime {
+    pub relay: Option<LastRelay>,
+    /// The addresses of its own it was reached at with no relay between. They
+    /// say where the user's computer is: never logged or shown.
+    pub direct: Vec<SocketAddr>,
+}
+
+impl fmt::Debug for LastTime {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LastTime")
+            .field("relay", &self.relay)
+            .field("direct", &self.direct.len())
+            .finish()
+    }
+}
+
 /// How one try to reach a host goes about it.
 #[derive(Clone, Copy, Default)]
 pub struct Trying<'a> {
-    /// The relay to go through first. One the address no longer has is passed
-    /// over.
-    pub last: Option<&'a LastRelay>,
+    /// The ways to go first. A relay the address no longer has is passed over.
+    pub last: Option<&'a LastTime>,
     /// Told when the host itself answers, before there is a stream to hear
     /// more by. What a relay says is not told.
     pub heard: Option<&'a (dyn Fn() + Sync)>,
@@ -98,6 +121,24 @@ impl Way {
                 .iter()
                 .any(|path| path.is_selected() && path.is_relay())
         })
+    }
+
+    /// The host's own addresses it goes to now, the one in use first. None
+    /// once the connection has ended.
+    pub fn direct(&self) -> Vec<SocketAddr> {
+        let Some(connection) = self.0.upgrade() else {
+            return Vec::new();
+        };
+        let paths = connection.paths();
+        let mut direct: Vec<_> = paths
+            .iter()
+            .filter_map(|path| match path.remote_addr() {
+                TransportAddr::Ip(address) => Some((!path.is_selected(), *address)),
+                _ => None,
+            })
+            .collect();
+        direct.sort_by_key(|(unused, _)| *unused);
+        direct.into_iter().map(|(_, address)| address).collect()
     }
 }
 
@@ -178,7 +219,9 @@ async fn reach(
     trying: Trying<'_>,
 ) -> Result<(Open, Connection, Option<LastRelay>), DialError> {
     let start = Instant::now();
-    let last = trying.last.filter(|_| relays.len() > 1);
+    let direct = trying.last.map_or(&[][..], |last| &last.direct);
+    let last = trying.last.and_then(|last| last.relay.as_ref());
+    let last = last.filter(|last| relays.iter().any(|relay| relay.as_str() == last.url));
     let (first, others): (Vec<_>, Vec<_>) = relays
         .into_iter()
         .partition(|relay| last.is_some_and(|last| relay.as_str() == last.url));
@@ -196,9 +239,10 @@ async fn reach(
     let open = Open::new(endpoint);
     // Its own handle, as `open` is given on below.
     let endpoint = open.endpoint.clone();
-    let connect = |relays: &[RelayUrl]| {
+    let connect = |relays: &[RelayUrl], direct: &[SocketAddr]| {
         let through = relays.iter().cloned().map(TransportAddr::Relay);
-        let address = EndpointAddr::from_parts(host, through);
+        let beside = direct.iter().copied().map(TransportAddr::Ip);
+        let address = EndpointAddr::from_parts(host, through.chain(beside));
         let endpoint = &endpoint;
         async move { endpoint.connect(address, protocol).await.ok() }
     };
@@ -207,22 +251,28 @@ async fn reach(
             let config = Arc::new(RelayConfig::from(relay.clone()));
             endpoint.insert_relay(relay.clone(), config).await;
         }
-        connect(&others).await
+        connect(&others, &[]).await
     };
     let connection = match last {
         Some(last) if !others.is_empty() => {
-            either(connect(&first), last.head_start(), by_others).await
+            either(connect(&first, direct), last.head_start(), by_others).await
         }
-        _ => connect(&first).await,
+        _ => connect(&first, direct).await,
     };
     let connection = connection.ok_or(DialError::NotReached)?;
     if let Some(heard) = trying.heard {
         heard();
     }
-    let relay = relay_of(&connection).map(|url| LastRelay {
-        url,
-        took: start.elapsed(),
-    });
+    let by = relay_of(&connection);
+    let same = last.filter(|last| by.as_ref().is_none_or(|by| *by == last.url));
+    let relay = match same {
+        // What the relay takes was not seen where the host was there without it.
+        Some(last) if is_direct(&connection) => Some(last.clone()),
+        _ => by.map(|url| LastRelay {
+            url,
+            took: start.elapsed(),
+        }),
+    };
     Ok((open, connection, relay))
 }
 
@@ -255,6 +305,14 @@ async fn either<T>(
             },
         }
     }
+}
+
+/// Whether `connection` goes with no relay between.
+fn is_direct(connection: &Connection) -> bool {
+    let paths = connection.paths();
+    paths
+        .iter()
+        .any(|path| path.is_selected() && !path.is_relay())
 }
 
 /// The relay `connection` goes through, or was begun through.
@@ -391,7 +449,7 @@ impl RouteStream {
         Way(self.connection.weak_handle())
     }
 
-    /// The relay that led there.
+    /// The relay that led there, or did last where none was needed now.
     pub fn relay(&self) -> Option<&LastRelay> {
         self.relay.as_ref()
     }
@@ -555,9 +613,12 @@ mod tests {
         // The one that led there, one that leads nowhere any more, and one the
         // address no longer has.
         for last in [relay.url(), other.url(), "https://gone.example/"] {
-            let last = LastRelay {
-                url: at(last),
-                took: Duration::ZERO,
+            let last = LastTime {
+                relay: Some(LastRelay {
+                    url: at(last),
+                    took: Duration::ZERO,
+                }),
+                direct: Vec::new(),
             };
             let trying = Trying {
                 last: Some(&last),
@@ -573,6 +634,66 @@ mod tests {
         assert_eq!(answers.load(Ordering::Relaxed), 3);
         accepting.abort();
         host.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_hosts_own_address_leads_there_without_a_relay_and_an_old_one_harms_nothing() {
+        let relay = Relay::start().await;
+        let host = bind_host(&KEY, &[relay.url().to_owned()]).await.unwrap();
+        let endpoint = Host::public_key(&KEY);
+        let accepting = {
+            let host = host.clone();
+            tokio::spawn(async move {
+                let mut kept = Vec::new();
+                while let Some(incoming) = host.accept().await {
+                    kept.push(incoming.await);
+                }
+            })
+        };
+        let there = host.sockets();
+        // Takes what is sent to it and answers nothing.
+        let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let nobody = silent.local_addr().unwrap();
+        let gone = LastRelay {
+            url: RelayUrl::from_str("http://127.0.0.1:9")
+                .unwrap()
+                .to_string(),
+            took: Duration::from_millis(1_800),
+        };
+        for (relays, direct, relay_after) in [
+            // No relay leads there, so only its own address can.
+            ([gone.url.clone()], there.clone(), Some(gone.clone())),
+            ([relay.url().to_owned()], vec![nobody], None),
+        ] {
+            let last = LastTime {
+                relay: Some(gone.clone()),
+                direct: direct.clone(),
+            };
+            let trying = Trying {
+                last: Some(&last),
+                heard: None,
+            };
+            let stream = dial_host(&endpoint, &relays, None, trying).await;
+            let stream = stream.map_err(|err| err.to_string()).unwrap();
+            if relay_after.is_some() {
+                assert_eq!(stream.relay(), relay_after.as_ref());
+                assert!(stream.way().direct().contains(&there[0]));
+                assert!(!stream.way().is_relayed());
+            } else {
+                assert!(!stream.way().direct().contains(&nobody));
+            }
+        }
+        accepting.abort();
+        host.close().await;
+    }
+
+    #[test]
+    fn the_addresses_of_a_computer_are_not_in_a_debug() {
+        let last = LastTime {
+            relay: None,
+            direct: vec!["192.168.1.20:52800".parse().unwrap()],
+        };
+        assert_eq!(format!("{last:?}"), "LastTime { relay: None, direct: 1 }");
     }
 
     #[tokio::test]

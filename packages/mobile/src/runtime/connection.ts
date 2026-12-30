@@ -14,6 +14,9 @@ const STEADY = 10_000
 const LEAST_HEAD_START = 250
 const MOST_HEAD_START = 2_000
 
+/** Away this long, the phone has most likely ended the old connection, which gets no head start then. QUIC gives one up by itself after as long. */
+const LONG_AWAY = 30_000
+
 /** On resume, how long what was live may still be shown as live, unproven. */
 const BENEFIT = 1_000
 
@@ -300,13 +303,15 @@ export class Connector {
     const race = ++this.#races
     this.#asking = race
     const { clock } = this.options
+    const wasLongAway = this.#unproven !== null && clock.now() - this.#unproven >= LONG_AWAY
     const headStart = Math.min(Math.max(2 * (live.roundTrip ?? 0), LEAST_HEAD_START), MOST_HEAD_START)
     // One that something still comes by is only slow.
     const dialOnce = () => {
       if (live.link.quiet() < headStart) this.#after(headStart, dialOnce)
       else this.#dial()
     }
-    this.#after(headStart, dialOnce)
+    if (wasLongAway) this.#dial()
+    else this.#after(headStart, dialOnce)
     this.#after(BENEFIT, () => {
       this.state.set({ state: 'connecting', step: 'reaching', after: null })
     })

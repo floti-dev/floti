@@ -200,6 +200,12 @@ impl Host {
         }
     }
 
+    /// The sockets it is bound to.
+    #[cfg(test)]
+    pub(crate) fn sockets(&self) -> Vec<std::net::SocketAddr> {
+        self.endpoint.bound_sockets()
+    }
+
     /// Takes nobody new, and leaves what is connected.
     pub fn stop_accepting(&self) {
         self.endpoint.set_alpns(Vec::new());
