@@ -1,0 +1,43 @@
+# A spike, not part of Floti: which runtime turns sound into text on every
+# system Floti ships for. A workspace of its own, so neither its crates nor its
+# lock file touch the host's. README.md says how to run it.
+[workspace]
+
+[package]
+name = "speech-spike"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[features]
+default = ["sherpa"]
+# Parakeet through sherpa-onnx, linked statically.
+sherpa = ["dep:sherpa-onnx"]
+# Parakeet through ONNX Runtime alone: features and decoding are in src/onnx.rs.
+onnx = ["dep:ort", "dep:realfft"]
+# Gemma through llama.cpp, compiled from source by its crate.
+llama = ["dep:llama-cpp-2"]
+# V8 in the same program, as in floti: shows whether the two can be linked together.
+v8 = ["dep:deno_core"]
+
+[dependencies]
+deno_core = { version = "=0.413.0", optional = true }
+llama-cpp-2 = { version = "=0.1.161", default-features = false, optional = true }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "api-24"], optional = true }
+realfft = { version = "3", optional = true }
+serde_json = "1"
+sherpa-onnx = { version = "=2.0.4", optional = true }
+
+# A static Linux program takes the C++ library along.
+[target.'cfg(target_os = "linux")'.dependencies]
+llama-cpp-2 = { version = "=0.1.161", default-features = false, features = ["static-stdcxx"], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_ProcessStatus", "Win32_System_Threading"] }
+
+[profile.release]
+strip = true

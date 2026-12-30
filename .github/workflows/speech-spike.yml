@@ -1,0 +1,138 @@
+name: speech spike
+
+# A spike, not part of any release: builds spikes/speech-runtime for the five
+# targets of floti.yml, with its flags, and runs each on its own machine.
+on:
+  push:
+    branches: [agent/speechspike]
+    paths:
+      - "spikes/speech-runtime/**"
+      - ".github/workflows/speech-spike.yml"
+
+concurrency:
+  group: speech-spike-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  SHERPA: https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4
+  PARAKEET: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/1b9656b62082e659d631466eedad15e7fa75b2e0
+  GEMMA: https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/2a8538c2e2d4687953a86c422c7c623cfd022880/gemma-4-E2B-it-Q4_0.gguf
+
+jobs:
+  spike:
+    name: ${{ matrix.what }} (${{ matrix.on.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # speech: sherpa-onnx alone, as a program of its own. with-v8: linked
+        # beside V8, as it would be in floti. cleanup: llama.cpp.
+        what: [speech, with-v8, cleanup]
+        on:
+          - { name: windows-x64, runner: windows-latest, target: x86_64-pc-windows-msvc, suffix: .exe, lib: win-x64-static-MD-Release-no-tts-lib, sha256: bac9be48d35c8e439d543cee2263fcd370c6feb3a1e0454aa1407b6991d9ece3 }
+          - { name: windows-arm64, runner: windows-11-arm, target: aarch64-pc-windows-msvc, suffix: .exe, lib: win-arm64-static-MD-Release-no-tts-lib, sha256: ccd3947fe2abfcdea08d473c199a200aaf83dd7609900ef5f93985a78318902e }
+          - { name: macos-arm64, runner: macos-latest, target: aarch64-apple-darwin, lib: osx-arm64-static-no-tts-lib, sha256: c59422852f4af8d8efbc797785b9e0c0b09c973b2fc01020b375f33b08e71d2c }
+          - { name: linux-x64, runner: ubuntu-latest, target: x86_64-unknown-linux-gnu, rustflags: "-C target-feature=+crt-static", lib: linux-x64-static-no-tts-lib, sha256: 31bb4ea43502323c734f9203aa9ba3f15a6c605b8a9e303eabf9de36f310a562 }
+          - { name: linux-arm64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, rustflags: "-C target-feature=+crt-static", lib: linux-aarch64-static-lib, sha256: c0bf26fb6bee71201992fed8b331d5788041f95c5a38697f10d4926787502916 }
+    runs-on: ${{ matrix.on.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: spikes/speech-runtime
+    env:
+      RUSTFLAGS: ${{ matrix.on.rustflags }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup target add ${{ matrix.on.target }}
+
+      - name: Files, each checked by its hash
+        run: |
+          set -euo pipefail
+          get() { # address, file, sha256
+            curl -sSfL --retry 5 -o "$2" "$1"
+            echo "$3  $2" | shasum -a 256 -c -
+          }
+          mkdir -p files/model files/sounds
+          if [ ${{ matrix.what }} = cleanup ]; then
+            get "$GEMMA" files/gemma.gguf 8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52
+            exit
+          fi
+          get "$SHERPA-${{ matrix.on.lib }}.tar.bz2" files/lib.tar.bz2 ${{ matrix.on.sha256 }} & lib=$!
+          get "$PARAKEET/encoder.int8.onnx" files/model/encoder.int8.onnx 75746d7d8c3c386eb12e4a853f97bc821c577f2635aba078777ed3466c5dfd2f & encoder=$!
+          get "$PARAKEET/decoder.int8.onnx" files/model/decoder.int8.onnx 0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5
+          get "$PARAKEET/joiner.int8.onnx" files/model/joiner.int8.onnx cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98
+          wait $lib; wait $encoder
+          curl -sSfL --retry 5 -o files/model/tokens.txt "$PARAKEET/tokens.txt"
+          for name in de en es fr; do curl -sSfL --retry 5 -o files/sounds/$name.wav "$PARAKEET/test_wavs/$name.wav"; done
+          tar -xjf files/lib.tar.bz2 -C files
+          # 40 s of speech: the English one, ten times over and a bit.
+          "$(command -v python3 || command -v python)" -c '
+          import wave
+          given = wave.open("files/sounds/en.wav"); rate = given.getframerate(); sound = given.readframes(given.getnframes())
+          made = wave.open("files/sounds/forty.wav", "wb"); made.setnchannels(1); made.setsampwidth(2); made.setframerate(rate)
+          made.writeframes((sound * 11)[: rate * 2 * 40]); made.close()'
+          here=$PWD; [ "$RUNNER_OS" != Windows ] || here=$(cygpath -m "$PWD")
+          echo "SHERPA_ONNX_LIB_DIR=$here/files/sherpa-onnx-v2.0.4-${{ matrix.on.lib }}/lib" >>"$GITHUB_ENV"
+
+      # ggml's Arm code is not for Microsoft's compiler; clang-cl comes with the machine.
+      - name: clang-cl
+        if: matrix.what == 'cleanup' && matrix.on.name == 'windows-arm64'
+        run: |
+          printf '%s\n' CMAKE_GENERATOR=Ninja CC=clang-cl CXX=clang-cl CMAKE_C_COMPILER=clang-cl CMAKE_CXX_COMPILER=clang-cl >>"$GITHUB_ENV"
+          command -v clang-cl ninja cmake || true
+          ls "/c/Program Files/LLVM/bin" | head -40 || true
+
+      # A program that runs the language model at a useful speed needs AVX2.
+      - name: AVX2
+        if: matrix.what == 'cleanup' && endsWith(matrix.on.name, '-x64')
+        run: echo "RUSTFLAGS=$RUSTFLAGS -C target-feature=+avx2,+fma,+f16c,+bmi2" >>"$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          case ${{ matrix.what }} in
+            speech) features=sherpa ;;
+            with-v8) features=sherpa,v8 ;;
+            cleanup) features=llama ;;
+          esac
+          cargo build --release --locked --no-default-features --features $features --target ${{ matrix.on.target }}
+          mkdir -p out
+          cp target/${{ matrix.on.target }}/release/speech-spike${{ matrix.on.suffix }} out/
+          ls -l out
+
+      - name: What it asks of the computer
+        run: |
+          file=out/speech-spike${{ matrix.on.suffix }}
+          case $RUNNER_OS in
+            Linux) file -b $file; ldd $file 2>&1 || true ;;
+            macOS) otool -L $file; otool -l $file | grep -A4 LC_BUILD_VERSION ;;
+            Windows)
+              vs=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property installationPath)
+              dumpbin=$(find "$(cygpath -u "$vs")/VC/Tools/MSVC" -name dumpbin.exe | head -1)
+              MSYS_NO_PATHCONV=1 "$dumpbin" /dependents $file | grep -i '\.dll' ;;
+          esac
+
+      - name: Run
+        run: |
+          set -euo pipefail
+          nproc 2>/dev/null || sysctl -n hw.ncpu
+          if [ ${{ matrix.what }} = cleanup ]; then
+            ./out/speech-spike${{ matrix.on.suffix }} cleanup files/gemma.gguf --threads 4 \
+              "Um, can you open the, the web folder, sorry, the app folder, and uh delete the old logs in there, and then run the tests"
+          else
+            ./out/speech-spike${{ matrix.on.suffix }} speech files/model --threads 4 --expect expected.json files/sounds/*.wav 2>errors.txt || { tail -20 errors.txt; exit 1; }
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.what }}-${{ matrix.on.name }}
+          path: spikes/speech-runtime/out/
+          retention-days: 7
