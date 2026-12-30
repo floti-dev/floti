@@ -1,38 +1,44 @@
-//! Whether voice typing is on and how it stands: off, on its way, ready or
-//! failed. It follows the `speech` setting: turned on, it downloads what is
-//! not here; turned off, it stops that and ends the engine. When an engine
-//! could not load the model it looks at the files, and downloads again what is
-//! damaged.
+//! Whether a part of voice typing is on and how it stands: off, on its way,
+//! ready or failed. There are two, [`Speech`] and
+//! [`Cleaning`](super::cleanup::Cleaning). Each follows its setting: turned on,
+//! it downloads what is not here; turned off, it stops that and ends the
+//! engine. When an engine could not load the model it looks at the files, and
+//! downloads again what is damaged.
 //!
 //! [`Inner::now`] is held for a moment only, never over work on the disk: a
 //! connection waits for it when somebody begins to talk. Whoever works on the
 //! files claims them with [`Now::working`] instead.
 
+use std::io;
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use super::download::{Ended, Files, Means};
-use super::engine::{Engines, Program, Running};
+use super::engine::{Engines, Program};
 use super::pieces::Piece;
 use super::talks::{TURNED_OFF, Talks};
 use crate::platform::downloads;
 use crate::session::ClientId;
 use crate::update::network::{Https, Resume, Stop};
 use floti_protocol::channel::Later;
-use floti_protocol::channels::speech::{SpeechPart, SpeechStanding, SpeechState};
+use floti_protocol::channels::speech::{SpeechPart, SpeechStanding};
+use tokio::sync::oneshot;
 
 /// Where the pieces are, in the data folder.
 pub const SPEECH_FOLDER: &str = "speech";
 
-/// What a computer voice typing does not run on says.
-const UNAVAILABLE: &str = "Voice typing is not available on this computer.";
+/// What a computer a part does not run on says, where it knows no more.
+fn unavailable<U: Uses>(now: &Now) -> String {
+    let why = now.note.clone();
+    why.unwrap_or_else(|| format!("{} is not available on this computer.", U::PART))
+}
 
 /// What whoever talked is told while the files are looked at.
-const LOOKING: &str = "Voice typing is checking its files. Try again in a moment.";
+const LOOKING: &str = "Speech dictation is checking its files. Try again in a moment.";
 
 /// How long a download that gets nowhere waits before each further try.
-const PAUSES: [Duration; 4] = [
+pub const PAUSES: [Duration; 4] = [
     Duration::from_secs(1),
     Duration::from_secs(5),
     Duration::from_secs(15),
@@ -45,16 +51,65 @@ const STEPS: u64 = 200;
 /// Makes the network, once there is something to download.
 pub type Networks = Box<dyn Fn() -> Result<Box<dyn Resume>, String> + Send + Sync>;
 
-type Tell = Box<dyn Fn(&SpeechState) + Send + Sync>;
+pub type Tell = Box<dyn Fn(&SpeechPart) + Send + Sync>;
 
-/// Voice typing on this computer. Dropped, a download stops.
-pub struct Speech(Arc<Inner>);
+/// What uses the files once they are here, with an engine of its own.
+pub trait Uses: Send + Sync + 'static {
+    /// What the part is called, at the start of a sentence.
+    const PART: &'static str;
 
-struct Inner {
+    /// Ends the engine, telling whoever waits `why`.
+    fn end(&self, why: &'static str);
+
+    /// Answers once every engine that was ended has exited.
+    fn gone(&self) -> oneshot::Receiver<()>;
+
+    /// Gets the engine going for the first time, with the files here and before
+    /// anybody is told so. Blocks, until it is ended or is ready as it can be.
+    fn prepare(&self, _stop: &Stop) {}
+
+    /// Deletes what the engine itself wrote in the folder of the files.
+    fn forget(&self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Uses for Talks {
+    const PART: &'static str = "Speech dictation";
+
+    fn end(&self, why: &'static str) {
+        Talks::end(self, why);
+    }
+
+    fn gone(&self) -> oneshot::Receiver<()> {
+        Talks::gone(self)
+    }
+}
+
+/// A part of voice typing on this computer. Dropped, a download stops.
+pub struct Part<U: Uses>(Arc<Inner<U>>);
+
+/// Writing down what is said.
+pub type Speech = Part<Talks>;
+
+/// What a part is made of.
+pub struct Made {
+    /// `None` where it does not run on this computer.
+    pub pieces: Option<Vec<Piece>>,
+    /// Where they go.
+    pub files: Files,
+    pub networks: Networks,
+    pub pauses: &'static [Duration],
+    /// Why it does not run on this computer, where there is more to say.
+    pub note: Option<String>,
+    pub tell: Tell,
+}
+
+struct Inner<U> {
     /// `None` where it does not run on this computer.
     pieces: Option<Vec<Piece>>,
     files: Files,
-    talks: Talks,
+    uses: U,
     networks: Networks,
     pauses: &'static [Duration],
     now: Mutex<Now>,
@@ -75,6 +130,8 @@ struct Now {
     /// The files were looked at since it was turned on, because an engine could
     /// not load the model. Another look would find nothing else.
     looked: bool,
+    /// What there is to know beside all this ([`SpeechPart::note`]).
+    note: Option<String>,
     /// The download under way, or the last.
     stop: Arc<Stop>,
 }
@@ -83,38 +140,52 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// What starts the engine where there is none to start.
-struct NoEngine;
+/// What a part's engine has to say of itself, from wherever it is held.
+pub struct Reports<U>(Weak<Inner<U>>);
 
-impl Engines for NoEngine {
-    fn start(&self) -> Running {
-        unreachable!("nobody talks where voice typing is not available")
+impl<U: Uses> Reports<U> {
+    /// It ended before it had loaded the model: the files are looked at.
+    pub fn unloaded(&self) {
+        if let Some(part) = self.0.upgrade() {
+            part.look_at_files();
+        }
+    }
+
+    /// What there is to know now ([`SpeechPart::note`]).
+    pub fn note(&self, note: Option<&str>) {
+        let Some(part) = self.0.upgrade() else {
+            return;
+        };
+        let mut now = lock(&part.now);
+        if now.on && now.note.as_deref() != note {
+            now.note = note.map(str::to_owned);
+            part.told(&now);
+        }
     }
 }
 
-/// What looks at the files once an engine could not load the model.
-fn unloaded(speech: Weak<Inner>) -> Box<dyn Fn() + Send> {
-    Box::new(move || {
-        if let Some(speech) = speech.upgrade() {
-            speech.look_at_files();
-        }
-    })
+/// The network a host downloads from.
+pub fn https() -> Networks {
+    Box::new(|| Https::new().map(|network| Box::new(network) as Box<dyn Resume>))
+}
+
+/// Finds the program among the pieces, and says where it is in `folder`.
+/// Nothing starts it where there are none.
+pub fn program_in(folder: &Path, pieces: Option<&[Piece]>) -> std::path::PathBuf {
+    let program = pieces.into_iter().flatten().find(|piece| piece.program);
+    program.map_or_else(|| folder.into(), |piece| folder.join(&piece.name))
 }
 
 impl Speech {
     /// Off, telling every change to `tell`. Call it from inside a Tokio
     /// runtime.
     pub fn new(pieces: Option<Vec<Piece>>, data: &Path, tell: Tell) -> Self {
-        let networks: Networks =
-            Box::new(|| Https::new().map(|network| Box::new(network) as Box<dyn Resume>));
-        let program = pieces.iter().flatten().find(|piece| piece.program);
-        let engines: Arc<dyn Engines> = match program {
-            Some(piece) => Arc::new(Program {
-                program: data.join(SPEECH_FOLDER).join(&piece.name),
-            }),
-            None => Arc::new(NoEngine),
+        let folder = data.join(SPEECH_FOLDER);
+        let engines = Program {
+            program: program_in(&folder, pieces.as_deref()),
+            given: vec![folder],
         };
-        Self::with(pieces, data, tell, networks, &PAUSES, engines)
+        Self::with(pieces, data, tell, https(), &PAUSES, Arc::new(engines))
     }
 
     fn with(
@@ -125,7 +196,45 @@ impl Speech {
         pauses: &'static [Duration],
         engines: Arc<dyn Engines>,
     ) -> Self {
-        let files = Files::new(data.join(SPEECH_FOLDER));
+        let made = Made {
+            pieces,
+            files: Files::new(data.join(SPEECH_FOLDER)),
+            networks,
+            pauses,
+            note: None,
+            tell,
+        };
+        Self::make(made, |reports| {
+            Talks::new(engines, Box::new(move || reports.unloaded()))
+        })
+    }
+
+    /// Begins a text of `client`'s.
+    pub fn start(&self, client: ClientId) -> Result<Later<u64>, String> {
+        // Held until the talk is begun: whoever turns it off meanwhile ends
+        // that talk too.
+        let now = lock(&self.0.now);
+        self.0.ready(&now)?;
+        Ok(self.0.uses.start(client))
+    }
+
+    /// The texts begun with [`Self::start`].
+    pub fn talks(&self) -> &Talks {
+        &self.0.uses
+    }
+}
+
+impl<U: Uses> Part<U> {
+    /// Off, with what `uses` makes for it.
+    pub fn make(made: Made, uses: impl FnOnce(Reports<U>) -> U) -> Self {
+        let Made {
+            pieces,
+            files,
+            networks,
+            pauses,
+            note,
+            tell,
+        } = made;
         let here = pieces.as_deref().map_or(0, |pieces| files.here(pieces));
         let whole = pieces.as_deref().is_some_and(|all| files.are_whole(all));
         let standing = if pieces.is_some() {
@@ -133,10 +242,10 @@ impl Speech {
         } else {
             SpeechStanding::Unavailable
         };
-        Self(Arc::new_cyclic(|speech: &Weak<Inner>| Inner {
+        Self(Arc::new_cyclic(|part| Inner {
             pieces,
             files,
-            talks: Talks::new(engines, unloaded(speech.clone())),
+            uses: uses(Reports(Weak::clone(part))),
             networks,
             pauses,
             now: Mutex::new(Now {
@@ -146,6 +255,7 @@ impl Speech {
                 working: false,
                 whole,
                 looked: false,
+                note,
                 stop: Arc::default(),
             }),
             changed: Condvar::new(),
@@ -154,13 +264,13 @@ impl Speech {
     }
 
     /// How it stands now. Every change after it is told.
-    pub fn state(&self) -> SpeechState {
+    pub fn state(&self) -> SpeechPart {
         self.0.state(&lock(&self.0.now))
     }
 
     /// What follows the setting: turns it on or off, and does nothing where it
     /// is so already. It holds no more than a weak hold of this.
-    pub fn follow(&self) -> impl Fn(bool) + Send + Sync + use<> {
+    pub fn follow(&self) -> impl Fn(bool) + Send + Sync + use<U> {
         let speech = Arc::downgrade(&self.0);
         move |on| {
             if let Some(speech) = speech.upgrade() {
@@ -173,8 +283,14 @@ impl Speech {
     pub fn available(&self) -> Result<(), String> {
         match self.0.pieces {
             Some(_) => Ok(()),
-            None => Err(UNAVAILABLE.to_owned()),
+            None => Err(unavailable::<U>(&lock(&self.0.now))),
         }
+    }
+
+    /// What uses the files, while they are ready to be used.
+    pub fn in_use(&self) -> Option<&U> {
+        let now = lock(&self.0.now);
+        self.0.ready(&now).is_ok().then_some(&self.0.uses)
     }
 
     /// Goes on with a download that failed, if one did.
@@ -195,63 +311,48 @@ impl Speech {
         if lock(&speech.now).on {
             return Ok(());
         }
-        let _ = speech.talks.gone().blocking_recv();
+        let _ = speech.uses.gone().blocking_recv();
         let mut now = speech.wait_while(|now| now.working && !now.on);
         if now.on {
             return Ok(());
         }
         now.working = true;
         drop(now);
-        let removed = speech.files.remove(pieces);
+        let removed = speech
+            .files
+            .remove(pieces)
+            .and_then(|()| speech.uses.forget());
         let now = speech.let_files_go(pieces);
         speech.told(&now);
         removed.map_err(|err| format!("What was downloaded could not be deleted: {err}."))
     }
-
-    /// Whether somebody can talk now, or why not.
-    fn ready(now: &Now) -> Result<(), String> {
-        match &now.standing {
-            SpeechStanding::Ready => Ok(()),
-            SpeechStanding::Unavailable => Err(UNAVAILABLE.to_owned()),
-            SpeechStanding::Off => Err("Voice typing is off.".to_owned()),
-            SpeechStanding::Downloading => {
-                Err("Voice typing is still being downloaded.".to_owned())
-            }
-            SpeechStanding::Failed { why } => Err(why.clone()),
-        }
-    }
-
-    /// Begins a text of `client`'s.
-    pub fn start(&self, client: ClientId) -> Result<Later<u64>, String> {
-        // Held until the talk is begun: whoever turns it off meanwhile ends
-        // that talk too.
-        let now = lock(&self.0.now);
-        Self::ready(&now)?;
-        Ok(self.0.talks.start(client))
-    }
-
-    /// The texts begun with [`Self::start`].
-    pub fn talks(&self) -> &Talks {
-        &self.0.talks
-    }
 }
 
-impl Drop for Speech {
+impl<U: Uses> Drop for Part<U> {
     fn drop(&mut self) {
         lock(&self.0.now).stop.ask();
     }
 }
 
-impl Inner {
-    fn state(&self, now: &Now) -> SpeechState {
-        SpeechState {
-            speech: SpeechPart {
-                standing: now.standing.clone(),
-                bytes: self.pieces.iter().flatten().map(|piece| piece.bytes).sum(),
-                here: now.here,
-                note: None,
-            },
-            cleanup: None,
+impl<U: Uses> Inner<U> {
+    fn state(&self, now: &Now) -> SpeechPart {
+        SpeechPart {
+            standing: now.standing.clone(),
+            bytes: self.pieces.iter().flatten().map(|piece| piece.bytes).sum(),
+            here: now.here,
+            note: now.note.clone(),
+        }
+    }
+
+    /// Whether it can be used now, or why not.
+    fn ready(&self, now: &Now) -> Result<(), String> {
+        let part = U::PART;
+        match &now.standing {
+            SpeechStanding::Ready => Ok(()),
+            SpeechStanding::Unavailable => Err(unavailable::<U>(now)),
+            SpeechStanding::Off => Err(format!("{part} is off.")),
+            SpeechStanding::Downloading => Err(format!("{part} is still being downloaded.")),
+            SpeechStanding::Failed { why } => Err(why.clone()),
         }
     }
 
@@ -277,7 +378,8 @@ impl Inner {
         if !on {
             now.stop.ask();
             now.standing = SpeechStanding::Off;
-            self.talks.end(TURNED_OFF);
+            now.note = None;
+            self.uses.end(TURNED_OFF);
             self.told(&now);
         } else if now.whole && !now.working {
             now.standing = SpeechStanding::Ready;
@@ -296,7 +398,7 @@ impl Inner {
         }
         now.looked = true;
         // Whoever began to talk since has an engine that would hold the files.
-        self.talks.end(LOOKING);
+        self.uses.end(LOOKING);
         self.download_in_its_own_time(&mut now, true);
     }
 
@@ -325,7 +427,7 @@ impl Inner {
 
     fn download(&self, stop: &Stop, check: bool) {
         // An engine that is still ending holds its files.
-        let _ = self.talks.gone().blocking_recv();
+        let _ = self.uses.gone().blocking_recv();
         self.wait_while(|now| now.working).working = true;
         let pieces = self.pieces.as_deref().unwrap_or_default();
         let checked = if check {
@@ -335,7 +437,10 @@ impl Inner {
         };
         let ended = checked.and_then(|()| self.complete(pieces, stop));
         if let Err(Ended::Failed(why)) = &ended {
-            log_line!("floti host: voice typing was not downloaded: {why}");
+            log_line!("floti host: {} was not downloaded: {why}", U::PART);
+        }
+        if ended.is_ok() {
+            self.uses.prepare(stop);
         }
 
         let mut now = self.let_files_go(pieces);

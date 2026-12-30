@@ -1,18 +1,25 @@
-//! `floti-fake-engine`: the speech engine the voice typing tests' host runs,
-//! which speaks as `crates/speech-engine` says and has no model.
+//! `floti-fake-engine`: both engines the voice typing tests' host runs, which
+//! have no model. Given a folder it speaks as `crates/speech-engine` says, and
+//! given a file as `crates/cleanup-engine` does.
 //!
 //! It hears words where a real one hears sound: the text it answers is the
 //! bytes it was sent, read as UTF-8. Of a sound that says `crash` it dies,
 //! once it was all said. Where the `model` in its folder says `broken`, it
 //! cannot load it.
+//!
+//! The cleanup's writes the text it is asked about without "basically".
 
 use std::io::{BufReader, stdin, stdout};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use floti_cleanup_engine as cleanup;
 use floti_speech_engine::{Form, FromEngine, ToEngine};
 
 fn main() {
-    let folder = PathBuf::from(std::env::args_os().nth(1).expect("the model's folder"));
+    let folder = PathBuf::from(std::env::args_os().nth(1).expect("where the model is"));
+    if folder.is_file() {
+        return clean_up(&folder);
+    }
     let say = |frame: FromEngine| frame.write(&mut stdout().lock()).expect("the host reads");
     let model = std::fs::read_to_string(folder.join("model")).expect("read the model");
     if model == "broken" {
@@ -36,6 +43,26 @@ fn main() {
                 say(FromEngine::Text(text.expect("words for a sound")));
             }
             ToEngine::Cancel => sound.clear(),
+        }
+    }
+}
+
+fn clean_up(model: &Path) {
+    let say =
+        |frame: cleanup::FromEngine| frame.write(&mut stdout().lock()).expect("the host reads");
+    let model = std::fs::read_to_string(model).expect("read the model");
+    if model == "broken" {
+        say(cleanup::FromEngine::NotLoaded(
+            "The model could not be read.".into(),
+        ));
+        return;
+    }
+    say(cleanup::FromEngine::Loaded);
+    let mut input = BufReader::new(stdin().lock());
+    while let Some(frame) = cleanup::ToEngine::read(&mut input).expect("the host's frames") {
+        if let cleanup::ToEngine::Write(asked) = frame {
+            let text = asked.text.replace("basically ", "");
+            say(cleanup::FromEngine::Text { id: asked.id, text });
         }
     }
 }

@@ -54,9 +54,9 @@ const THROWN_AWAY: &str = "That recording was thrown away.";
 const TOO_LONG: &str = "That is ten minutes, the most one recording holds.";
 const PIECE_TOO_BIG: &str = "That is more sound than fits in one piece.";
 const TOO_MANY: &str = "The recordings before this one are still being written down.";
-pub const TURNED_OFF: &str = "Voice typing was turned off.";
-const STOPPED: &str = "Voice typing stopped working on that recording. Try again.";
-const HUNG: &str = "Voice typing took too long over that recording. Try again.";
+pub const TURNED_OFF: &str = "Speech dictation was turned off.";
+const STOPPED: &str = "Speech dictation stopped working on that recording. Try again.";
+const HUNG: &str = "Speech dictation took too long over that recording. Try again.";
 
 type Reply<T> = oneshot::Sender<Result<T, String>>;
 

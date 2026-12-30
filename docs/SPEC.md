@@ -1159,7 +1159,9 @@ hands it to that phone's push service, Google's or Apple's. Both the relay
 and the push service see that a message was sent and when, and only the
 phone can read it. Voice typing, which is off until you turn it on,
 downloads its speech model from Hugging Face and its engine from GitHub
-once, and then writes down what you say on that computer.**
+once, and then writes down what you say on that computer. Improved
+dictation, off until you turn it on too, downloads a language model and
+its engine from the same two places once, and runs on that computer.**
 
 That replaced "the app's own process opens exactly one outbound connection"
 (decided 2026-08-15). The browser pane made the old claim false, and the answer
@@ -1220,7 +1222,9 @@ about the user's own `gh`: Floti no longer runs it.
 - **Hugging Face and GitHub** are contacted by a host whose `speech` setting is
   on, which it is not until the user or an agent of theirs turns it on, for the
   files of voice typing it does not have: the speech model, 672 MB at a pinned
-  revision, and the engine built for that computer. Once they are there nothing
+  revision, and the engine built for that computer. With `speechCleanup` on,
+  another setting of the same kind, they are for a language model of 2.8 GB
+  and its engine too. Once they are there nothing
   is asked. A download that broke off goes on when the host starts again. No
   sound and no text goes anywhere but between the client and the host
   ([SECURITY.md](SECURITY.md#voice-typing)).

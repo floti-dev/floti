@@ -59,6 +59,7 @@ fn config(dirs: &TestDirs, endpoint: &Endpoint) -> HostConfig {
             updates: None,
             tailscale: Default::default(),
             speech: Default::default(),
+            speech_cleanup: Default::default(),
         },
     }
 }

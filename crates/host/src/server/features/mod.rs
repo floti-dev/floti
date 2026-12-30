@@ -362,7 +362,10 @@ impl Features {
     pub fn new(hosted: Arc<Hosted>, folders: Folders, run: HostRun) -> crate::Result<Self> {
         let wsl_program = run.wsl.clone();
         let tailscale = run.tailscale.clone();
-        let speech_from = run.speech.clone();
+        let speech_from = speech::From {
+            speech: run.speech.clone(),
+            cleanup: run.speech_cleanup.clone(),
+        };
         let data = folders.data.clone();
         let events = Arc::new(Events::new());
         let updates = Updates::new(

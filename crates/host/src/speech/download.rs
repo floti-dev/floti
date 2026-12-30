@@ -127,7 +127,7 @@ impl Files {
             && free < missing.saturating_add(ROOM_TO_SPARE)
         {
             return Err(Ended::Failed(format!(
-                "Voice typing needs {} on this disk, and {} are free.",
+                "There is not enough room on this disk: {} are needed, and {} are free.",
                 megabytes(missing + ROOM_TO_SPARE),
                 megabytes(free)
             )));
