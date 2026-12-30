@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 44 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 45 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -2872,7 +2872,18 @@ notifyFromComputer: boolean,
  * tailnet (`shares:state`). A host before protocol 4.27 sends none, which
  * reads as off.
  */
-sharePages: boolean, };
+sharePages: boolean, 
+/**
+ * Whether the host writes down what is said to it (`speech:*`). Turning
+ * it on downloads the speech model. A host before protocol 4.45 sends
+ * none, which reads as off.
+ */
+speech: boolean, 
+/**
+ * Words voice typing writes the user's way. A host before protocol 4.45
+ * sends none.
+ */
+speechWords: Array<SpeechWord>, };
 
 /**
  * A change to some settings. A field left out is unchanged; a nullable
@@ -2882,7 +2893,7 @@ export type HostSettingsPatch = { scanRoots?: Array<string>, pinnedProjects?: Ar
 /**
  * Replaces the whole map.
  */
-backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, artifacts?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, defaultBackend?: BackendId, reachAnywhere?: boolean, reachSshPort?: number, reachRelay?: string, pushRelay?: string, notifyDefault?: NotifyLevel, notifyFromComputer?: boolean, sharePages?: boolean, };
+backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, artifacts?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, defaultBackend?: BackendId, reachAnywhere?: boolean, reachSshPort?: number, reachRelay?: string, pushRelay?: string, notifyDefault?: NotifyLevel, notifyFromComputer?: boolean, sharePages?: boolean, speech?: boolean, speechWords?: Array<SpeechWord>, };
 
 /**
  * Why the host is being stopped, which decides what its sessions become.
@@ -5806,10 +5817,104 @@ export type Snapshot = { subscription: number,
 seq: number, state: unknown, };
 
 /**
+ * How a sound's samples are written.
+ */
+export type SoundEncoding = "pcm16";
+
+/**
+ * The form a sound comes in. Hosts take 16 kHz, one channel, `pcm16`.
+ */
+export type SoundForm = { encoding: SoundEncoding, 
+/**
+ * Samples a second.
+ */
+rate: number, channels: number, };
+
+/**
  * Text to render or highlight as the file at `path` would be. The text is
  * what is in the editor, which may not be on disk.
  */
 export type SourceToRender = { path: string, source: string, };
+
+/**
+ * How one part stands.
+ */
+export type SpeechPart = { standing: SpeechStanding, 
+/**
+ * The bytes it needs downloaded, all told. 0 where it is not available.
+ */
+bytes: number, 
+/**
+ * How many of them are on the host's disk, on or off.
+ */
+here: number, };
+
+/**
+ * A part of voice typing that is turned on by itself.
+ */
+export type SpeechPartName = "speech" | "cleanup";
+
+/**
+ * Its `Debug` says how long the sound is, and nothing of it.
+ */
+export type SpeechSoundRequest = { id: number, sound: Uint8Array, };
+
+export type SpeechStanding = { "kind": "unavailable" } | { "kind": "off" } | { "kind": "downloading" } | { "kind": "ready" } | { "kind": "failed", why: string, };
+
+export type SpeechStartRequest = { form: SoundForm, };
+
+export type SpeechStarted = { 
+/**
+ * The text's id, for the requests that go on with it.
+ */
+id: number, };
+
+export type SpeechState = { speech: SpeechPart, 
+/**
+ * Null on a host that has none.
+ */
+cleanup: SpeechPart | null, };
+
+/**
+ * What was said. Both are empty when nothing was. Its `Debug` says how long
+ * they are, and nothing of them.
+ */
+export type SpeechText = { 
+/**
+ * As the speech model wrote it.
+ */
+heard: string, 
+/**
+ * As the user would have typed it: the one to use.
+ */
+text: string, };
+
+/**
+ * Names a text this connection began.
+ */
+export type SpeechTextRequest = { id: number, };
+
+export type SpeechTurnOffRequest = { part: SpeechPartName, 
+/**
+ * Whether what was downloaded for it goes too.
+ */
+remove: boolean, };
+
+export type SpeechTurnOnRequest = { part: SpeechPartName, };
+
+/**
+ * A word voice typing writes the user's way, such as a name.
+ */
+export type SpeechWord = { word: string, 
+/**
+ * What the speech model writes for it, which is always replaced. What
+ * only sounds like the word is found without it.
+ */
+heard: Array<string>, 
+/**
+ * What it is, in a few words, or null.
+ */
+what: string | null, };
 
 /**
  * One notice standing on a host.
@@ -6826,6 +6931,12 @@ export interface RequestChannels {
   "setup:locateBackend": { request: LocateBackendRequest; response: BackendStatus; capability: null };
   "setup:status": { request: null; response: SetupStatus; capability: null };
   "shares:ask": { request: SharesAskRequest; response: null; capability: null };
+  "speech:cancel": { request: SpeechTextRequest; response: null; capability: null };
+  "speech:finish": { request: SpeechTextRequest; response: SpeechText; capability: null };
+  "speech:sound": { request: SpeechSoundRequest; response: null; capability: null };
+  "speech:start": { request: SpeechStartRequest; response: SpeechStarted; capability: null };
+  "speech:turnOff": { request: SpeechTurnOffRequest; response: null; capability: null };
+  "speech:turnOn": { request: SpeechTurnOnRequest; response: null; capability: null };
   "template:create": { request: CreateTemplateRequest; response: TemplateWriteResult; capability: null };
   "template:delete": { request: TemplateRef; response: TemplateDeleteResult; capability: null };
   "template:detail": { request: TemplateRef; response: TemplateDetail; capability: null };
@@ -6888,6 +6999,7 @@ export interface EventChannels {
   "sessions:resources": { event: Array<SessionResources>; snapshot: Array<SessionResources>; capability: null };
   "settings:changed": { event: HostSettings; snapshot: HostSettings; capability: null };
   "shares:state": { event: SharesState; snapshot: SharesState; capability: null };
+  "speech:status": { event: SpeechState; snapshot: SpeechState; capability: null };
   "update:state": { event: UpdateState; snapshot: UpdateState; capability: null };
   "usage:changed": { event: Array<UsageSnapshot>; snapshot: Array<UsageSnapshot>; capability: null };
 }
@@ -7107,6 +7219,13 @@ export const CHANNELS = [
   { name: "setup:status", kind: "request", capability: null },
   { name: "shares:ask", kind: "request", capability: null },
   { name: "shares:state", kind: "event", capability: null },
+  { name: "speech:cancel", kind: "request", capability: null },
+  { name: "speech:finish", kind: "request", capability: null },
+  { name: "speech:sound", kind: "request", capability: null },
+  { name: "speech:start", kind: "request", capability: null },
+  { name: "speech:status", kind: "event", capability: null },
+  { name: "speech:turnOff", kind: "request", capability: null },
+  { name: "speech:turnOn", kind: "request", capability: null },
   { name: "template:create", kind: "request", capability: null },
   { name: "template:delete", kind: "request", capability: null },
   { name: "template:detail", kind: "request", capability: null },

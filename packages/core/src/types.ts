@@ -1951,6 +1951,14 @@ export interface AppSettings {
    * and sets nothing in a session's environment. The host keeps it.
    */
   sharePages: boolean
+  /**
+   * Whether this host writes down what is said to it (`crates/host/src/speech`).
+   * Turned on, it downloads the speech model once; off, it downloads and runs
+   * nothing for it. The host keeps it, and the words.
+   */
+  speech: boolean
+  /** Words voice typing writes the user's way. */
+  speechWords: SpeechWord[]
   /** The port of that computer's own SSH server, the one place such a connection ends. */
   reachSshPort: number
   /** The URL of the user's own relay, or empty for the public ones. */
@@ -2308,12 +2316,26 @@ export const HOST_SETTING_KEYS = [
   'defaultBackend',
   'reachAnywhere',
   'sharePages',
+  'speech',
+  'speechWords',
   'reachSshPort',
   'reachRelay',
   'pushRelay',
   'notifyDefault',
   'notifyFromComputer'
 ] as const satisfies ReadonlyArray<keyof AppSettings>
+
+/** A word voice typing writes the user's way, such as a name. */
+export interface SpeechWord {
+  word: string
+  /** What the speech model writes for it, which is always replaced. */
+  heard: string[]
+  /** What it is, in a few words, or null. */
+  what: string | null
+}
+
+/** The most words, the most ways one is heard, and the most letters in either, as the host checks them. */
+export const SPEECH_WORDS = { most: 500, heard: 20, letters: 100 } as const
 
 export type HostSettingKey = (typeof HOST_SETTING_KEYS)[number]
 
@@ -2384,6 +2406,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   updateCheck: true,
   reachAnywhere: false,
   sharePages: false,
+  speech: false,
+  speechWords: [],
   reachSshPort: REACH_SSH_PORT.default,
   reachRelay: '',
   pushRelay: 'https://push.floti.dev',

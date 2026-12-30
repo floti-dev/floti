@@ -15,6 +15,9 @@
 //! can ask a host it is too new or too old for what restarting it would end,
 //! and restart it.
 
+use std::fmt;
+use std::io;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -190,7 +193,7 @@ pub struct Refused {
 }
 
 /// A call on a request channel.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+#[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Request {
     /// Chosen by the client, unique among its requests in flight.
@@ -203,7 +206,7 @@ pub struct Request {
 }
 
 /// The answer to a request.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+#[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Response {
     #[ts(type = "number")]
@@ -211,6 +214,52 @@ pub struct Response {
     #[schemars(with = "serde_json::Value")]
     #[ts(type = "unknown")]
     pub payload: Payload,
+}
+
+/// What is asked is never printed: it may be what somebody said or typed.
+impl fmt::Debug for Request {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Request")
+            .field("id", &self.id)
+            .field("channel", &self.channel)
+            .field("payload", &Size(&self.payload))
+            .finish()
+    }
+}
+
+/// Nor is what is answered.
+impl fmt::Debug for Response {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Response")
+            .field("id", &self.id)
+            .field("payload", &Size(&self.payload))
+            .finish()
+    }
+}
+
+/// Prints how long a payload is on the wire, and nothing in it.
+struct Size<'a>(&'a Payload);
+
+impl fmt::Debug for Size<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut counted = Counted(0);
+        ciborium::into_writer(self.0, &mut counted).map_err(|_| fmt::Error)?;
+        write!(f, "{} bytes", counted.0)
+    }
+}
+
+/// Counts what is written to it.
+struct Counted(usize);
+
+impl io::Write for Counted {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 += bytes.len();
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 /// A request that failed. The connection stays open.
@@ -436,4 +485,36 @@ pub struct TerminalHistory {
     pub data: Bytes,
     /// Whether this is the last piece.
     pub last: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_asked_and_answered_is_never_printed() {
+        let said = || {
+            Payload::Array(vec![
+                Payload::Text("a secret".into()),
+                Payload::Bytes(vec![7; 9]),
+            ])
+        };
+        let request = Message::Request(Request {
+            id: 4,
+            channel: "speech:sound".into(),
+            payload: said(),
+        });
+        assert_eq!(
+            format!("{request:?}"),
+            r#"Request(Request { id: 4, channel: "speech:sound", payload: 20 bytes })"#
+        );
+        let response = Message::Response(Response {
+            id: 4,
+            payload: said(),
+        });
+        assert_eq!(
+            format!("{response:?}"),
+            "Response(Response { id: 4, payload: 20 bytes })"
+        );
+    }
 }

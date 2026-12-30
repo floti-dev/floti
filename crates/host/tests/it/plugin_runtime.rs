@@ -347,6 +347,7 @@ fn start_host(dirs: &TestDirs, endpoint: &Endpoint) -> RunningHost {
             config_read_only: false,
             updates: None,
             tailscale: Default::default(),
+            speech: Default::default(),
         },
     })
 }

@@ -296,6 +296,8 @@ describe('settings', () => {
       updateCheck: false,
       reachAnywhere: true,
       sharePages: true,
+      speech: true,
+      speechWords: [{ word: 'Trackr', heard: ['tracker'], what: null }],
       reachSshPort: 2222,
       reachRelay: 'https://relay.example',
       pushRelay: 'https://push.example',
@@ -1092,6 +1094,16 @@ describe('settings validation', () => {
       bad: ['true', 1, null, {}]
     },
     {
+      key: 'speech',
+      good: [true, false],
+      bad: ['true', 1, null, {}]
+    },
+    {
+      key: 'speechWords',
+      good: [[], [{ word: 'Trackr', heard: ['tracker'], what: null }]],
+      bad: [null, 'Trackr', ['Trackr'], [{ word: '', heard: [], what: null }], [{ word: 'Trackr', heard: 'tracker', what: null }]]
+    },
+    {
       key: 'reachSshPort',
       good: [1, 22, 65_535],
       bad: [0, 65_536, 22.5, '22', null, {}]
@@ -1425,6 +1437,8 @@ describe('settings validation', () => {
       updateCheck: true,
       reachAnywhere: true,
       sharePages: true,
+      speech: true,
+      speechWords: [{ word: 'Trackr', heard: ['tracker'], what: null }],
       reachSshPort: 2222,
       reachRelay: 'https://relay.example',
       pushRelay: 'https://push.example',
@@ -1494,6 +1508,8 @@ const DEFAULT_SETTINGS_SHAPE = (dir: string): typeof DEFAULT_SETTINGS => ({
   updateCheck: true,
   reachAnywhere: true,
   sharePages: true,
+  speech: true,
+  speechWords: [{ word: 'Trackr', heard: ['tracker'], what: null }],
   reachSshPort: 2222,
   reachRelay: 'https://relay.example',
   pushRelay: 'https://push.example',

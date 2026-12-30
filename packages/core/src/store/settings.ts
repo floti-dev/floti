@@ -46,6 +46,7 @@ import {
   isSessionKey,
   isPushRelay,
   isRelay,
+  isSpeechWords,
   REACH_SSH_PORT,
   TRANSCRIPT_ARCHIVE_BYTES,
   PANES_MAX,
@@ -625,6 +626,8 @@ export const SETTING_VALIDATORS: SettingValidators = {
 
   reachAnywhere: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
   sharePages: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
+  speech: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
+  speechWords: (value) => (isSpeechWords(value) ? null : 'expected a list of words, each with how it is heard and what it is'),
   reachSshPort: boundedInteger(REACH_SSH_PORT),
   // What was typed is not repeated: an address may hold a password.
   reachRelay: (value) => (typeof value === 'string' && isRelay(value) ? null : 'expected a relay’s https:// address or nothing'),

@@ -98,6 +98,7 @@ impl Wire {
                 config_read_only: false,
                 updates: None,
                 tailscale: Default::default(),
+                speech: Default::default(),
             },
         });
         let mut client = TestClient::connect(&endpoint, CAPABILITIES).await;

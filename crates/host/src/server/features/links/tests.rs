@@ -144,6 +144,20 @@ fn a_list_has_each_page_of_every_session_below_once_as_it_was_linked_last() {
 }
 
 #[test]
+fn the_titles_are_those_of_the_running_sessions_each_once() {
+    let world = World::new();
+    let one = world.start("one", None);
+    let two = world.start("two", None);
+    let over = world.start("over", None);
+    world.link(one, &entry("1"), "Rent");
+    world.link(two, &entry("1"), "Rent");
+    world.link(two, &entry("2"), "Power");
+    world.link(over, &entry("3"), "Water");
+    world.end(over);
+    assert_eq!(world.book().titles(), ["Power", "Rent"]);
+}
+
+#[test]
 fn a_follower_is_told_only_what_changed() {
     let world = World::new();
     let session = world.start("one", None);

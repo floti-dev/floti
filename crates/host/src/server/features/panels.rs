@@ -78,6 +78,11 @@ impl Panels {
     }
 }
 
+/// The panels as they are kept now.
+pub(super) fn kept(hosted: &Hosted) -> Result<KeptPanels> {
+    book::panels(hosted.ledger().store().connection())
+}
+
 /// Tells clients as sessions start and end, and takes the panels of a terminal
 /// away when it ends, until the host goes.
 async fn follow(

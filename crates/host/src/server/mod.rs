@@ -104,6 +104,7 @@ use crate::platform::wsl::{self, WslProgram, WslSide};
 use crate::push::PUSH_PHONES_FILE;
 use crate::route::{Arrival, Door, ROUTE_KEY_FILE, Serving};
 use crate::session::ClientId;
+use crate::speech::SpeechFrom;
 use crate::store::{self, Released, Store};
 use crate::update;
 use crate::{Error, Result};
@@ -367,6 +368,8 @@ pub struct HostRun {
     /// The Tailscale it shares sessions' web pages with while
     /// `sharePages` is on.
     pub tailscale: TailscaleAt,
+    /// Where voice typing gets its engine and its model.
+    pub speech: SpeechFrom,
 }
 
 impl HostRun {
@@ -392,6 +395,7 @@ impl HostRun {
             wsl: wsl::Native.program(env),
             config_read_only,
             tailscale: TailscaleAt::from_env(env),
+            speech: SpeechFrom::Published,
         }
     }
 }
@@ -410,6 +414,7 @@ impl Default for HostRun {
             config_read_only: false,
             updates: None,
             tailscale: TailscaleAt::Nowhere,
+            speech: SpeechFrom::Nowhere,
         }
     }
 }

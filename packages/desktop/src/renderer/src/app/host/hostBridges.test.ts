@@ -39,6 +39,8 @@ const HOST_SETTINGS: P.HostSettings = {
   updateCheck: true,
   reachAnywhere: false,
   sharePages: false,
+  speech: false,
+  speechWords: [],
   reachSshPort: 22,
   reachRelay: '',
   pushRelay: 'https://push.floti.dev',

@@ -1750,6 +1750,8 @@ dependencies = [
  "floti-protocol",
  "floti-route",
  "floti-screen-resize",
+ "floti-speech-engine",
+ "floti-speech-text",
  "getrandom 0.4.3",
  "html5ever",
  "http",
@@ -1866,6 +1868,10 @@ version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
 ]
+
+[[package]]
+name = "floti-speech-engine"
+version = "0.1.0"
 
 [[package]]
 name = "floti-speech-text"

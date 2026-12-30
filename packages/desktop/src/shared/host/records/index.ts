@@ -370,6 +370,9 @@ export function settingsWithHost(own: AppSettings, host: P.HostSettings | null):
     reachAnywhere: host.reachAnywhere,
     // One older than protocol 4.27 has no such setting.
     sharePages: host.sharePages ?? false,
+    // Nor one older than 4.45 of these.
+    speech: host.speech ?? false,
+    speechWords: host.speechWords ?? [],
     reachSshPort: host.reachSshPort,
     reachRelay: host.reachRelay,
     pushRelay: host.pushRelay,
@@ -453,6 +456,8 @@ export function splitSettingsPatch(patch: Partial<AppSettings>): {
   if (patch.defaultBackend !== undefined) kept.defaultBackend = patch.defaultBackend
   if (patch.reachAnywhere !== undefined) kept.reachAnywhere = patch.reachAnywhere
   if (patch.sharePages !== undefined) kept.sharePages = patch.sharePages
+  if (patch.speech !== undefined) kept.speech = patch.speech
+  if (patch.speechWords !== undefined) kept.speechWords = patch.speechWords
   if (patch.reachSshPort !== undefined) kept.reachSshPort = patch.reachSshPort
   if (patch.reachRelay !== undefined) kept.reachRelay = patch.reachRelay
   if (patch.pushRelay !== undefined) kept.pushRelay = patch.pushRelay

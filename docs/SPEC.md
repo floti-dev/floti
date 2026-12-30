@@ -1157,7 +1157,9 @@ traffic on and cannot read it. While a phone of yours has notifications on,
 the host sends each one to Floti's push relay, or to the one you set, which
 hands it to that phone's push service, Google's or Apple's. Both the relay
 and the push service see that a message was sent and when, and only the
-phone can read it.**
+phone can read it. Voice typing, which is off until you turn it on,
+downloads its speech model from Hugging Face and its engine from GitHub
+once, and then writes down what you say on that computer.**
 
 That replaced "the app's own process opens exactly one outbound connection"
 (decided 2026-08-15). The browser pane made the old claim false, and the answer
@@ -1215,6 +1217,13 @@ about the user's own `gh`: Floti no longer runs it.
   gets the phone's push address and bytes sealed for that phone, and passes
   them to the phone's push service
   ([SECURITY.md](SECURITY.md#notifications-sent-to-a-phone)).
+- **Hugging Face and GitHub** are contacted by a host whose `speech` setting is
+  on, which it is not until the user or an agent of theirs turns it on, for the
+  files of voice typing it does not have: the speech model, 672 MB at a pinned
+  revision, and the engine built for that computer. Once they are there nothing
+  is asked. A download that broke off goes on when the host starts again. No
+  sound and no text goes anywhere but between the client and the host
+  ([SECURITY.md](SECURITY.md#voice-typing)).
 - **No Claude or GitHub credential is stored, read or handled.** Claude's sign-in is
   detected from the *existence* of an artefact, and nothing opens it. The one
   secret store Floti has is the plugins' (below), and it holds only what the user

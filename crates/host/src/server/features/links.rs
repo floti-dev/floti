@@ -59,6 +59,9 @@ const TITLE_MAX: usize = 120;
 const NOTE_MAX: usize = 60;
 const TEXT_MAX: usize = 60;
 
+/// The most titles [`LinkBook::titles`] answers.
+const TITLES_MOST: u32 = 200;
+
 /// What a tab's parameters may be: as `pluginParamsProblem` in the core says.
 const PARAMS_MOST: usize = 16;
 const PARAM_KEY_MAX: usize = 64;
@@ -313,6 +316,12 @@ impl LinkBook {
         Ok(())
     }
 
+    /// What the pages linked in the running sessions are called, the newest
+    /// first, at most [`TITLES_MOST`]. None where they cannot be read.
+    pub fn titles(&self) -> Vec<String> {
+        titles_in(lock(&self.store).connection()).unwrap_or_default()
+    }
+
     /// What `desktop_open` opens for the link of session `session` that
     /// `named` calls by its words or its title.
     ///
@@ -353,6 +362,16 @@ impl LinkBook {
             "Your session has no plugin page called {named}. Its latest are: {has}."
         ))
     }
+}
+
+fn titles_in(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    conn.prepare_cached(
+        "SELECT title FROM session_links \
+         WHERE thread IN (SELECT thread FROM sessions WHERE status = 'running') \
+         GROUP BY title ORDER BY max(linked_at) DESC LIMIT ?1",
+    )?
+    .query_map([TITLES_MOST], |row| row.get(0))?
+    .collect()
 }
 
 /// The lasting id of session `session`.

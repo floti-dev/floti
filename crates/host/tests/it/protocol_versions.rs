@@ -73,6 +73,7 @@ fn start_host_naming(on: ProtocolVersion, version: Option<&str>) -> Host {
             config_read_only: false,
             updates: None,
             tailscale: Default::default(),
+            speech: Default::default(),
         },
     });
     Host {

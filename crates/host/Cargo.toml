@@ -42,6 +42,15 @@ path = "testkit/fake_program.rs"
 test = false
 doc = false
 
+# The speech engine the voice typing tests' host runs. It answers what the
+# bytes of a sound say. Built beside the fake agent for the same tests;
+# nothing ships it.
+[[bin]]
+name = "floti-fake-engine"
+path = "testkit/fake_engine.rs"
+test = false
+doc = false
+
 # Integration tests, split into four focused binaries so targeted runs relink
 # only the slice being changed instead of all 60+ modules at once.
 [[test]]
@@ -80,6 +89,8 @@ flate2.workspace = true
 floti-protocol.workspace = true
 floti-route.workspace = true
 floti-screen-resize.workspace = true
+floti-speech-engine.workspace = true
+floti-speech-text.workspace = true
 getrandom.workspace = true
 http.workspace = true
 http-body-util.workspace = true

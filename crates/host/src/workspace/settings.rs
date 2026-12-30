@@ -26,7 +26,7 @@ use floti_protocol::channels::workspace::{
     DEFAULT_AGENT_CHILDREN_PER_PARENT, DEFAULT_AGENT_COMMANDS_PER_PARENT, DEFAULT_AGENT_DEPTH,
     DEFAULT_AGENT_SESSIONS_PER_HOST, DEFAULT_AGENT_STARTS_PER_PARENT, DEFAULT_ARTIFACTS,
     DEFAULT_DESKTOP_MCP, DEFAULT_PUSH_RELAY, DEFAULT_REACH_SSH_PORT, DEFAULT_SESSION_AGENTS,
-    DEFAULT_UPDATE_CHECK, HostSettings, HostSettingsPatch,
+    DEFAULT_UPDATE_CHECK, HostSettings, HostSettingsPatch, SpeechWord,
 };
 use rusqlite::{Connection, params};
 use serde::Serialize;
@@ -69,6 +69,8 @@ const PUSH_RELAY: &str = "pushRelay";
 const NOTIFY_DEFAULT: &str = "notifyDefault";
 const NOTIFY_FROM_COMPUTER: &str = "notifyFromComputer";
 const SHARE_PAGES: &str = "sharePages";
+const SPEECH: &str = "speech";
+const SPEECH_WORDS: &str = "speechWords";
 
 /// What each limit may be set to. A limit of none is the setting "Sessions
 /// can start agents" turned off, so the lowest is one; the highest keeps a
@@ -78,6 +80,12 @@ pub const AGENT_SESSIONS_PER_HOST_RANGE: RangeInclusive<u32> = 1..=128;
 pub const AGENT_DEPTH_RANGE: RangeInclusive<u32> = 1..=8;
 pub const AGENT_STARTS_PER_PARENT_RANGE: RangeInclusive<u32> = 1..=1000;
 pub const AGENT_COMMANDS_PER_PARENT_RANGE: RangeInclusive<u32> = 1..=32;
+
+/// The most words of the user's own, what the model may hear for each, and the
+/// letters in any of them.
+pub const SPEECH_WORDS_MAX: usize = 500;
+pub const SPEECH_WORD_HEARD_MAX: usize = 20;
+pub const SPEECH_WORD_LETTERS_MAX: usize = 100;
 
 /// The settings of a host nobody has changed anything on.
 pub fn defaults() -> HostSettings {
@@ -111,6 +119,8 @@ pub fn defaults() -> HostSettings {
         notify_default: NotifyLevel::default(),
         notify_from_computer: false,
         share_pages: false,
+        speech: false,
+        speech_words: Vec::new(),
     }
 }
 
@@ -197,6 +207,15 @@ pub fn read(conn: &Connection) -> Result<HostSettings> {
     });
     take(SHARE_PAGES, &mut |text| {
         set(text, &mut settings.share_pages)
+    });
+    take(SPEECH, &mut |text| set(text, &mut settings.speech));
+    take(SPEECH_WORDS, &mut |text| {
+        let mut words = Vec::new();
+        let fits = set(text, &mut words) && speech_words_problem(&words).is_none();
+        if fits {
+            settings.speech_words = words;
+        }
+        fits
     });
     // An id no backend could have keeps the default, as a value that does
     // not parse does.
@@ -333,6 +352,9 @@ pub fn problems(patch: &HostSettingsPatch) -> Vec<String> {
     }
     if let Some(relay) = &patch.push_relay {
         check(PUSH_RELAY, push_relay_problem(relay));
+    }
+    if let Some(words) = &patch.speech_words {
+        check(SPEECH_WORDS, speech_words_problem(words));
     }
     if let Some(bytes) = patch.transcript_archive_max_bytes
         && !CEILING_RANGE.contains(&bytes)
@@ -502,6 +524,30 @@ fn push_relay_problem(relay: &str) -> Option<String> {
         .then(|| "expected a relay's https:// address".to_owned())
 }
 
+fn speech_words_problem(words: &[SpeechWord]) -> Option<String> {
+    if words.len() > SPEECH_WORDS_MAX {
+        return Some(format!(
+            "expected at most {SPEECH_WORDS_MAX} words, got {}",
+            words.len()
+        ));
+    }
+    let fits =
+        |text: &String| !text.trim().is_empty() && text.chars().count() <= SPEECH_WORD_LETTERS_MAX;
+    words.iter().find_map(|word| {
+        if !fits(&word.word) || !word.heard.iter().chain(&word.what).all(fits) {
+            Some(format!(
+                "expected 1 to {SPEECH_WORD_LETTERS_MAX} letters in each word"
+            ))
+        } else if word.heard.len() > SPEECH_WORD_HEARD_MAX {
+            Some(format!(
+                "expected at most {SPEECH_WORD_HEARD_MAX} ways a word is heard"
+            ))
+        } else {
+            None
+        }
+    })
+}
+
 fn backend_paths_problem(paths: &BTreeMap<BackendId, String>) -> Option<String> {
     paths.iter().find_map(|(backend, path)| {
         executable_path_problem(path).map(|problem| format!("{problem} for {backend}"))
@@ -626,6 +672,12 @@ pub fn write(
     }
     if let Some(value) = &patch.share_pages {
         put(SHARE_PAGES, value);
+    }
+    if let Some(value) = &patch.speech {
+        put(SPEECH, value);
+    }
+    if let Some(value) = &patch.speech_words {
+        put(SPEECH_WORDS, value);
     }
     let edit = conn.transaction().map_err(sql("write the settings"))?;
     for (key, value) in &values {

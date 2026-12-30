@@ -299,6 +299,8 @@ describe('the notices', () => {
     expect(text).toContain('alpha license')
     expect(text).toContain('beta license')
     expect(text).toContain('  SCOWL 2020.12.07 (')
+    expect(text).toContain('  Parakeet TDT 0.6B v3 (CC-BY-4.0')
+    expect(text).toContain('NVIDIA')
     expect(text).toContain('Copyright 2000-2018 by Kevin Atkinson')
     expect(text).not.toContain('\r')
   })

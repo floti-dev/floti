@@ -63,6 +63,25 @@ function samples(values: SettingValues): { good: unknown[]; bad: unknown[] } {
       return { good: [null, 'Ctrl+Space', 'Ctrl+Shift+KeyB', 'F9'], bad: [...common, '', 'KeyB', 'Shift+KeyB', 'Ctrl+Escape', 'Ctrl+KeyC', 4] }
     case 'sessionKey':
       return { good: [null, 'Ctrl+Shift+ArrowDown', 'Alt+KeyN', 'F9'], bad: [...common, '', 'ArrowDown', 'Shift+ArrowDown', 'Ctrl+Escape', 'Ctrl+KeyC', 4] }
+    case 'words': {
+      const word = { word: 'Trackr', heard: ['tracker'], what: 'where the work is' }
+      return {
+        good: [[], [word], [{ ...word, heard: [], what: null }]],
+        bad: [
+          ...common,
+          null,
+          ['Trackr'],
+          [null],
+          [{ word: 'Trackr' }],
+          [{ ...word, word: ' ' }],
+          [{ ...word, word: 'x'.repeat(101) }],
+          [{ ...word, heard: [''] }],
+          [{ ...word, heard: Array.from({ length: 21 }, () => 'tracker') }],
+          [{ ...word, what: 4 }],
+          Array.from({ length: 501 }, () => word)
+        ]
+      }
+    }
     case 'folders': {
       const twice = [ABSOLUTE, ABSOLUTE.toUpperCase()]
       return {
@@ -167,6 +186,8 @@ describe('the settings table', () => {
     expect(settingValueWords(settingEntry('browserReach').values, 'local')).toBe('Localhost only')
     expect(settingValueWords(settingEntry('accentColor').values, null)).toBe('the theme’s own')
     expect(settingValueWords(settingEntry('scanRoots').values, [])).toBe('none')
+    expect(settingValueWords(settingEntry('speechWords').values, [])).toBe('none')
+    expect(settingValueWords(settingEntry('speechWords').values, [{ word: 'Trackr', heard: [], what: null }])).toBe('Trackr')
     expect(settingValueWords(settingEntry('agentDepth').values, 3)).toBe('3')
     expect(settingValueWords(settingEntry('defaultBackend').values, 'claude-code')).toBe('Claude Code')
   })

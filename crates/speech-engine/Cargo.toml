@@ -1,0 +1,11 @@
+[package]
+name = "floti-speech-engine"
+version = "0.1.0"
+description = "What the Floti host and the program that runs a speech model say to each other"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "floti_speech_engine"
+path = "src/lib.rs"

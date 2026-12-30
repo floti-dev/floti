@@ -67,6 +67,8 @@ mod sessions;
 mod settings;
 #[path = "it/shares.rs"]
 mod shares;
+#[path = "it/speech.rs"]
+mod speech;
 #[path = "it/templates.rs"]
 mod templates;
 #[path = "it/typing_paths.rs"]

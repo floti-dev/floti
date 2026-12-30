@@ -6829,6 +6829,19 @@
           "description": "Whether the web pages sessions serve get an address on the user's\ntailnet (`shares:state`). A host before protocol 4.27 sends none, which\nreads as off.",
           "type": "boolean"
         },
+        "speech": {
+          "default": false,
+          "description": "Whether the host writes down what is said to it (`speech:*`). Turning\nit on downloads the speech model. A host before protocol 4.45 sends\nnone, which reads as off.",
+          "type": "boolean"
+        },
+        "speechWords": {
+          "default": [],
+          "description": "Words voice typing writes the user's way. A host before protocol 4.45\nsends none.",
+          "items": {
+            "$ref": "#/$defs/SpeechWord"
+          },
+          "type": "array"
+        },
         "terminalShell": {
           "description": "The program plain terminals open with, or null to detect one.",
           "type": [
@@ -7035,6 +7048,21 @@
         "sharePages": {
           "type": [
             "boolean",
+            "null"
+          ]
+        },
+        "speech": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "speechWords": {
+          "items": {
+            "$ref": "#/$defs/SpeechWord"
+          },
+          "type": [
+            "array",
             "null"
           ]
         },
@@ -14601,6 +14629,42 @@
       ],
       "type": "object"
     },
+    "SoundEncoding": {
+      "description": "How a sound's samples are written.",
+      "oneOf": [
+        {
+          "const": "pcm16",
+          "description": "Signed 16-bit samples, little-endian.",
+          "type": "string"
+        }
+      ]
+    },
+    "SoundForm": {
+      "description": "The form a sound comes in. Hosts take 16 kHz, one channel, `pcm16`.",
+      "properties": {
+        "channels": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "encoding": {
+          "$ref": "#/$defs/SoundEncoding"
+        },
+        "rate": {
+          "description": "Samples a second.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "encoding",
+        "rate",
+        "channels"
+      ],
+      "type": "object"
+    },
     "SourceToRender": {
       "description": "Text to render or highlight as the file at `path` would be. The text is\nwhat is in the editor, which may not be on disk.",
       "properties": {
@@ -14614,6 +14678,270 @@
       "required": [
         "path",
         "source"
+      ],
+      "type": "object"
+    },
+    "SpeechPart": {
+      "description": "How one part stands.",
+      "properties": {
+        "bytes": {
+          "description": "The bytes it needs downloaded, all told. 0 where it is not available.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "here": {
+          "description": "How many of them are on the host's disk, on or off.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "standing": {
+          "$ref": "#/$defs/SpeechStanding"
+        }
+      },
+      "required": [
+        "standing",
+        "bytes",
+        "here"
+      ],
+      "type": "object"
+    },
+    "SpeechPartName": {
+      "description": "A part of voice typing that is turned on by itself.",
+      "oneOf": [
+        {
+          "const": "speech",
+          "description": "Writing down what is said.",
+          "type": "string"
+        },
+        {
+          "const": "cleanup",
+          "description": "Tidying it with a language model.",
+          "type": "string"
+        }
+      ]
+    },
+    "SpeechSoundRequest": {
+      "description": "Its `Debug` says how long the sound is, and nothing of it.",
+      "properties": {
+        "id": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sound": {
+          "$ref": "#/$defs/Bytes"
+        }
+      },
+      "required": [
+        "id",
+        "sound"
+      ],
+      "type": "object"
+    },
+    "SpeechStanding": {
+      "oneOf": [
+        {
+          "description": "It does not run on the host's computer, whatever its setting says.",
+          "properties": {
+            "kind": {
+              "const": "unavailable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "off",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "On, and its files are still coming.",
+          "properties": {
+            "kind": {
+              "const": "downloading",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "ready",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "On, and cannot be used: why, as a sentence.",
+          "properties": {
+            "kind": {
+              "const": "failed",
+              "type": "string"
+            },
+            "why": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "why"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SpeechStartRequest": {
+      "properties": {
+        "form": {
+          "$ref": "#/$defs/SoundForm"
+        }
+      },
+      "required": [
+        "form"
+      ],
+      "type": "object"
+    },
+    "SpeechStarted": {
+      "properties": {
+        "id": {
+          "description": "The text's id, for the requests that go on with it.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "SpeechState": {
+      "properties": {
+        "cleanup": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpeechPart"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null on a host that has none."
+        },
+        "speech": {
+          "$ref": "#/$defs/SpeechPart"
+        }
+      },
+      "required": [
+        "speech"
+      ],
+      "type": "object"
+    },
+    "SpeechText": {
+      "description": "What was said. Both are empty when nothing was. Its `Debug` says how long\nthey are, and nothing of them.",
+      "properties": {
+        "heard": {
+          "description": "As the speech model wrote it.",
+          "type": "string"
+        },
+        "text": {
+          "description": "As the user would have typed it: the one to use.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "heard",
+        "text"
+      ],
+      "type": "object"
+    },
+    "SpeechTextRequest": {
+      "description": "Names a text this connection began.",
+      "properties": {
+        "id": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "SpeechTurnOffRequest": {
+      "properties": {
+        "part": {
+          "$ref": "#/$defs/SpeechPartName"
+        },
+        "remove": {
+          "default": false,
+          "description": "Whether what was downloaded for it goes too.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "part"
+      ],
+      "type": "object"
+    },
+    "SpeechTurnOnRequest": {
+      "properties": {
+        "part": {
+          "$ref": "#/$defs/SpeechPartName"
+        }
+      },
+      "required": [
+        "part"
+      ],
+      "type": "object"
+    },
+    "SpeechWord": {
+      "description": "A word voice typing writes the user's way, such as a name.",
+      "properties": {
+        "heard": {
+          "default": [],
+          "description": "What the speech model writes for it, which is always replaced. What\nonly sounds like the word is found without it.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "what": {
+          "default": null,
+          "description": "What it is, in a few words, or null.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "word": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "word"
       ],
       "type": "object"
     },
@@ -18943,6 +19271,83 @@
     {
       "capability": null,
       "kind": "request",
+      "name": "speech:cancel",
+      "request": {
+        "$ref": "#/$defs/SpeechTextRequest"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "speech:finish",
+      "request": {
+        "$ref": "#/$defs/SpeechTextRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/SpeechText"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "speech:sound",
+      "request": {
+        "$ref": "#/$defs/SpeechSoundRequest"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "speech:start",
+      "request": {
+        "$ref": "#/$defs/SpeechStartRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/SpeechStarted"
+      }
+    },
+    {
+      "capability": null,
+      "event": {
+        "$ref": "#/$defs/SpeechState"
+      },
+      "kind": "event",
+      "name": "speech:status",
+      "snapshot": {
+        "$ref": "#/$defs/SpeechState"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "speech:turnOff",
+      "request": {
+        "$ref": "#/$defs/SpeechTurnOffRequest"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "speech:turnOn",
+      "request": {
+        "$ref": "#/$defs/SpeechTurnOnRequest"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
       "name": "template:create",
       "request": {
         "$ref": "#/$defs/CreateTemplateRequest"
@@ -19172,5 +19577,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.44"
+  "x-protocolVersion": "4.45"
 }

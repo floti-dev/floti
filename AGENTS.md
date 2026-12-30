@@ -46,6 +46,7 @@ crates/
 ├── push-open/       # opens a notification's sealed message, on Android and in an iPhone's extension
 ├── screen-resize/   # gives a terminal's screen another size as its pseudoconsole or pty has it, for the host and the phone app alike
 ├── speech-text/     # turns a speech model's text into what the user would have typed: fillers, spoken signs, names
+├── speech-engine/   # the frames between the host and the program that runs a speech model
 ├── mobile-core/     # the phone app's SSH and protocol client, exposed to React Native through uniffi
 ├── floti-protocol/  # the host-client protocol; generates JSON Schema and TypeScript into generated/
 └── host/            # floti-host: the `floti` binary (`floti host`); per-OS code only in src/platform/*/{windows,macos,linux}.rs
@@ -251,6 +252,9 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   together. The host's update check is the only request Floti makes on its own
   initiative, but for the spelling dictionary the app downloads once where the
   system has no checker for the language.
+- What is said for voice typing (`crates/host/src/speech`) is never kept: no
+  sound and no text of it is written to a disk or a log, put in an error or
+  printed by `Debug`. What it downloads is pinned by size and SHA-256.
 - The push relay (`crates/host/src/push`) is contacted only while a phone is
   registered for notifications, and gets only the phone's push address and a
   message sealed for that phone (`floti_protocol::push`). No push address,

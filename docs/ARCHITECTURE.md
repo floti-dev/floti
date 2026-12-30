@@ -591,6 +591,35 @@ while the host's `sharePages` setting is on. The rules are in
 - `shares:state` has them in `artifacts`, apart from the servers in `shares`, so
   a client that does not know them reads the rest as it did.
 
+## Voice typing
+
+`crates/host/src/speech` turns what is said to a client into text on the host's
+own computer, over `speech:*` (`server/features/speech.rs`).
+
+- `pieces.rs` names what is downloaded: the engine, for each kind of computer it
+  is built for, and the model's files. A computer with no engine there is told
+  as `unavailable`, and nothing is downloaded to it.
+- With the host's `speech` setting on, `download.rs` brings what is missing into
+  `speech/` in the data folder, on a thread of its own. Each file comes in as
+  `<name>.<hash>.part`, goes on where it broke off, and is renamed into place
+  once its SHA-256 is right; `pieces.json` lists what is in place. It asks for
+  the room on the disk first. When an engine ends before it has loaded the
+  model, the files are hashed, once until voice typing is turned off and on
+  again, and a damaged one is downloaded again. Turned off, it stops, and what
+  came stays unless `speech:turnOff` says to remove it.
+- The engine is a program of its own, so its memory (up to 1.6 GB) goes with it
+  and a crash of it takes only the text it was at. It is started when somebody
+  begins to talk, in a tree tied to the host, and ended after 5 minutes without
+  use. The host and it speak in frames over its standard input and output,
+  which `crates/speech-engine` defines.
+- `talks.rs` is one task that holds the recordings and the engine. The engine
+  gets a recording's sound as it comes, four pieces ahead of what it has read at
+  most, and one that reads nothing for a minute is ended. It is at one at a
+  time; another client's waits in the host's memory.
+- What the engine heard goes through `floti_speech_text::tidy` with the user's
+  own words (`speechWords`) and the names of the running sessions, the projects,
+  the plugins, the files open in panels and the pages plugins linked.
+
 ## Artifacts
 
 `crates/host/src/server/features/artifacts` keeps the pages agents made: a page
