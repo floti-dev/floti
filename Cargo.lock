@@ -1920,7 +1920,6 @@ dependencies = [
 name = "floti-speech-engine"
 version = "0.1.0"
 dependencies = [
- "floti-speech-text",
  "libc",
  "num_cpus",
  "sherpa-onnx",

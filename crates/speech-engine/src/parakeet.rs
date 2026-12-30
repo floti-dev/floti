@@ -1,6 +1,5 @@
 //! Parakeet TDT 0.6B v3, run by sherpa-onnx.
 
-use std::collections::HashSet;
 use std::path::Path;
 
 use sherpa_onnx::{OfflineRecognizer, OfflineRecognizerConfig};
@@ -21,8 +20,6 @@ const TOKENS: &str = "tokens.txt";
 
 pub struct Parakeet {
     recognizer: OfflineRecognizer,
-    /// The words among its tokens.
-    words: HashSet<String>,
 }
 
 impl Parakeet {
@@ -41,10 +38,9 @@ impl Parakeet {
                 return Err(format!("The speech model’s file {name} is missing."));
             }
         }
-        let words = std::fs::read_to_string(TOKENS)
-            .ok()
-            .and_then(|list| tokens::words(&list))
-            .ok_or(NOT_LOADED)?;
+        if !std::fs::read_to_string(TOKENS).is_ok_and(|list| tokens::whole(&list)) {
+            return Err(NOT_LOADED.into());
+        }
 
         let mut config = OfflineRecognizerConfig::default();
         let model = &mut config.model_config;
@@ -58,7 +54,6 @@ impl Parakeet {
         model.num_threads = engine::threads(cores, cores::fast().unwrap_or(cores), allowed) as i32;
         Ok(Self {
             recognizer: OfflineRecognizer::create(&config).ok_or(NOT_LOADED)?,
-            words,
         })
     }
 }
@@ -75,11 +70,5 @@ impl Model for Parakeet {
         }
         self.recognizer.decode(&stream);
         Some(stream.get_result()?.text)
-    }
-
-    /// Its tokens know the most common words of every language, and Floti's list
-    /// the English ones.
-    fn common(&self, word: &str) -> bool {
-        self.words.contains(word) || floti_speech_text::is_ordinary(word)
     }
 }

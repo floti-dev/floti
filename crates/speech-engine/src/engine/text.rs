@@ -4,9 +4,21 @@
 //! sentence, it likes to end the first piece with a full stop, and starts the
 //! second with a small letter or a capital.
 
-/// Adds what the next piece says. `common` answers whether a word, given in
-/// lower case, is a common one that is written so in the middle of a sentence.
-pub fn join(text: &mut String, next: &str, common: impl Fn(&str) -> bool) {
+/// Words that go on a sentence and are never a name, nor a German noun. Only
+/// these lose the capital a cut gave them: a wrong capital is a smaller fault
+/// than a name without one.
+const GO_ON: &[&str] = &[
+    "a", "about", "after", "also", "although", "an", "and", "are", "as", "at", "because", "been",
+    "before", "but", "by", "could", "did", "do", "does", "during", "for", "from", "had", "has",
+    "have", "he", "her", "his", "how", "if", "in", "into", "is", "it", "its", "of", "on", "or",
+    "our", "she", "should", "since", "so", "than", "that", "the", "their", "them", "then", "there",
+    "these", "they", "this", "those", "through", "to", "until", "was", "we", "were", "what",
+    "when", "where", "whether", "which", "while", "who", "why", "with", "without", "would", "you",
+    "your",
+];
+
+/// Adds what the next piece says.
+pub fn join(text: &mut String, next: &str) {
     let next = next.trim();
     // A sign with no word is nothing anybody said.
     if !next.contains(char::is_alphanumeric) {
@@ -30,7 +42,7 @@ pub fn join(text: &mut String, next: &str, common: impl Fn(&str) -> bool) {
         return;
     }
     text.push(' ');
-    match small(next).filter(|(word, _)| !ends_sentence(text) && common(word)) {
+    match small(next).filter(|(word, _)| !ends_sentence(text) && GO_ON.contains(&word.as_str())) {
         Some((word, rest)) => {
             text.push_str(&word);
             text.push_str(rest);
@@ -40,7 +52,7 @@ pub fn join(text: &mut String, next: &str, common: impl Fn(&str) -> bool) {
 }
 
 /// The first word of `next` in lower case, and what follows it, when only its
-/// first letter is a capital. The English "I" always is one.
+/// first letter is a capital.
 fn small(next: &str) -> Option<(String, &str)> {
     let end = next
         .find(|letter: char| !letter.is_alphabetic())
@@ -48,7 +60,7 @@ fn small(next: &str) -> Option<(String, &str)> {
     let (word, rest) = next.split_at(end);
     let mut letters = word.chars();
     let capital = letters.next().is_some_and(char::is_uppercase);
-    (capital && word != "I" && letters.all(char::is_lowercase)).then(|| (word.to_lowercase(), rest))
+    (capital && letters.all(char::is_lowercase)).then(|| (word.to_lowercase(), rest))
 }
 
 fn ends_sentence(text: &str) -> bool {

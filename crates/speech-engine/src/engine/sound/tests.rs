@@ -9,10 +9,6 @@ impl Model for Says {
         self.1.push(sound.to_vec());
         self.0.remove(0).map(str::to_owned)
     }
-
-    fn common(&self, _: &str) -> bool {
-        false
-    }
 }
 
 #[test]
@@ -54,6 +50,16 @@ fn an_empty_answer_is_asked_again_with_half_a_second_of_quiet_in_front() {
     let (quiet, sound) = model.1[1].split_at(RATE / 2);
     assert!(quiet.iter().all(|&sample| sample == 0.0));
     assert_eq!(sound, model.1[0]);
+}
+
+#[test]
+fn the_longest_piece_is_whole_and_no_longer_than_the_model_takes_on_a_second_try() {
+    let mut model = Says(vec![Some(""), Some("Yes.")], vec![]);
+    let sound: Vec<i16> = (0..PIECE).map(|at| (at % 9_000) as i16).collect();
+    assert_eq!(hear(&mut model, &sound).as_deref(), Some("Yes."));
+    assert_eq!(model.1[0].len(), PIECE);
+    assert_eq!(model.1[1].len(), 30 * RATE);
+    assert_eq!(model.1[1][LEAD..], model.1[0]);
 }
 
 #[test]

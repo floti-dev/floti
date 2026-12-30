@@ -616,8 +616,10 @@ own computer, over `speech:*` (`server/features/speech.rs`).
   Parakeet, run by sherpa-onnx, which cannot be linked into floti beside V8. One
   thread reads the frames while another loads the model and hears. It hears a
   long sound in pieces of at most 30 seconds, cut where it is quietest, while
-  more comes in, so only the rest is left when the user stops, and its memory
-  does not grow with the sound (`src/engine`).
+  more comes in, so only the rest is left when the user stops, and the model's
+  memory does not grow with the sound. On a computer slower than the user talks,
+  the sound that waits does grow, up to the ten minutes a text may have
+  (`src/engine`).
 - `talks.rs` is one task that holds the recordings and the engine. The engine
   gets a recording's sound as it comes, four pieces ahead of what it has read at
   most, and one that reads nothing for a minute is ended. It is at one at a

@@ -5,9 +5,15 @@ use super::Model;
 /// Samples a second.
 const RATE: usize = 16_000;
 
-/// The most samples heard at once. The model takes 1.4 GB for these, and more
-/// for more.
-pub const PIECE: usize = 30 * RATE;
+/// The most samples the model is given at once. It takes 1.4 GB for these, and
+/// more for more.
+const MOST: usize = 30 * RATE;
+
+/// The quiet put in front of a piece for a second try.
+const LEAD: usize = RATE / 2;
+
+/// The longest piece, which leaves room for that.
+pub const PIECE: usize = MOST - LEAD;
 
 /// A long sound is cut where it is quietest for this long.
 const PAUSE: usize = RATE / 5;
@@ -36,10 +42,9 @@ pub fn hear(model: &mut impl Model, sound: &[i16]) -> Option<String> {
     if sound.iter().all(|sample| sample.unsigned_abs() <= QUIET) {
         return Some(String::new());
     }
-    // Half a second of quiet in front, for the second try.
-    let mut samples = vec![0.0; RATE / 2];
+    let mut samples = vec![0.0; LEAD];
     samples.extend(sound.iter().map(|&sample| f32::from(sample) / 32_768.0));
-    let heard = model.hear(&samples[RATE / 2..])?;
+    let heard = model.hear(&samples[LEAD..])?;
     if !heard.trim().is_empty() {
         return Some(heard);
     }

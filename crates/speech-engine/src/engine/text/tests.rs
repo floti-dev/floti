@@ -3,9 +3,7 @@ use super::*;
 fn joined(pieces: &[&str]) -> String {
     let mut text = String::new();
     for piece in pieces {
-        join(&mut text, piece, |word| {
-            ["show", "and", "it", "a", "i", "été"].contains(&word)
-        });
+        join(&mut text, piece);
     }
     text
 }
@@ -13,7 +11,7 @@ fn joined(pieces: &[&str]) -> String {
 #[test]
 fn two_sentences_keep_their_stop_and_capital_and_one_space() {
     assert_eq!(joined(&["One. ", " And two."]), "One. And two.");
-    assert_eq!(joined(&["Really?", "Show me."]), "Really? Show me.");
+    assert_eq!(joined(&["Really?", "And you?"]), "Really? And you?");
     assert_eq!(
         joined(&["He said “no.”", "And left."]),
         "He said “no.” And left."
@@ -37,18 +35,22 @@ fn a_sentence_that_goes_on_loses_the_stop_the_cut_gave_it() {
 }
 
 #[test]
-fn a_common_word_in_the_middle_of_a_sentence_loses_its_capital() {
+fn a_word_that_goes_on_in_the_middle_of_a_sentence_loses_its_capital() {
     assert_eq!(
-        joined(&["With an error,", "Show three."]),
-        "With an error, show three."
+        joined(&["With an error,", "The page is empty."]),
+        "With an error, the page is empty."
     );
     assert_eq!(joined(&["We stop", "It's late."]), "We stop it's late.");
-    assert_eq!(joined(&["C'est", "Été."]), "C'est été.");
 }
 
 #[test]
 fn a_word_that_may_be_a_name_keeps_its_capital() {
     assert_eq!(joined(&["We went to", "Berlin."]), "We went to Berlin.");
+    assert_eq!(joined(&["Das", "Kind spielt."]), "Das Kind spielt.");
+    assert_eq!(joined(&["Aus der", "Not."]), "Aus der Not.");
+    for name in ["Mark", "Will", "May", "Grace", "Rose", "Bill", "Art"] {
+        assert_eq!(joined(&["Ask", name]), format!("Ask {name}"));
+    }
     assert_eq!(joined(&["Then", "I went."]), "Then I went.");
     assert_eq!(joined(&["Ask", "IT about it."]), "Ask IT about it.");
     assert_eq!(joined(&["I have", "20,000 files."]), "I have 20,000 files.");

@@ -10,7 +10,8 @@
 # checking them.
 #
 # The program asks nothing of the computer but its system: the C++ runtime is
-# linked in on Windows, and on Linux everything is.
+# linked in, on Windows and on Linux. glibc is not: it is LGPL, and Linux has it.
+# So build on an old Linux: a program may ask for the glibc it was built with.
 set -euo pipefail
 
 version=2.0.4 # the crate's, in Cargo.toml
@@ -51,24 +52,14 @@ libraries=$folder/$name/lib
       echo 'rustflags = ["-C", "target-feature=+crt-static"]'
       ;;
     linux-*)
-      # The libraries were built where threads were a library of their own and
-      # name its functions weakly, so the linker is told to take them.
-      echo "[target.$target]"
-      printf 'rustflags = ["-C", "target-feature=+crt-static"'
-      for function in __pthread_key_create pthread_once pthread_self pthread_mutex_lock pthread_mutex_unlock \
-        pthread_rwlock_rdlock pthread_rwlock_wrlock pthread_rwlock_unlock pthread_cond_timedwait sched_yield; do
-        printf ', "-C", "link-arg=-Wl,-u,%s"' $function
-      done
-      echo ']'
-      echo
-      # In place of what the crate's build script says. That asks for the C++
-      # library as a shared one, and the program would crash at its start.
+      # In place of what the crate's build script says, which asks for the C++
+      # library as a shared one. gcc_eh is what else would be asked of libgcc_s.
       echo "[target.$target.sherpa-onnx]"
       echo "rustc-link-search = [\"native=$libraries\", \"native=$(dirname "$(realpath "$(g++ -print-file-name=libstdc++.a)")")\"]"
       printf 'rustc-link-lib = ['
       for each in sherpa-onnx-c-api sherpa-onnx-core kaldi-hmm-gmm-core kaldi-native-io-core kaldi-decoder-core \
         sherpa-onnx-kaldifst-core sherpa-onnx-fstfar sherpa-onnx-fstlookahead sherpa-onnx-fstngram sherpa-onnx-fst \
-        kaldi-native-fbank-core kissfft-float onnxruntime ssentencepiece_core utf8proc stdc++; do
+        kaldi-native-fbank-core kissfft-float onnxruntime ssentencepiece_core utf8proc stdc++ gcc_eh; do
         printf '"static=%s", ' $each
       done
       echo ']'

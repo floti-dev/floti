@@ -1945,6 +1945,10 @@ that `crates/host/src/speech/pieces.rs` names.
 - `crates/speech-engine/scripts/runtime.sh` fetches sherpa-onnx's static libraries,
   checks them, and writes the Cargo configuration to build with. Nothing but
   the crate's `model` feature needs them, and no build of floti turns it on.
+- On Linux it needs glibc 2.34 or later, as the AppImage does. It is built on
+  Ubuntu 22.04 with glibc as a shared library, and the workflow
+  refuses a program that asks for a newer one or for any library but glibc's.
+  GCC's C++ library and libgcc are linked in.
 - `gh workflow run speech-engine.yml --ref <branch>` builds it for the five
   systems and tries each with the real model (`scripts/check.mjs`). With
   `-f publish=true`, on `main`, it then publishes them.
@@ -1958,7 +1962,7 @@ plain text, each distinct text once after the list of packages it covers.
 | Where | What it holds |
 |---|---|
 | `floti-<version>-THIRD-PARTY-NOTICES.txt`, a release file | Every Rust crate floti links for a target the release carries floti for: `floti-host`'s normal dependencies, as `cargo metadata --filter-platform` resolves them for each target; and the word list `crates/speech-text` holds, with SCOWL's copyright file (`third-party/scowl.txt`), and the speech model floti downloads when voice typing is turned on, with NVIDIA's credit (`third-party/parakeet.txt`), and the libraries in the speech engine it downloads then too (`third-party/sherpa-onnx-<version>.txt`). Written by `floti.yml` after the SHA-256 list, so `sums` still sees the five builds alone, and signed like every release file. |
-| `floti-speech-engine-<version>-THIRD-PARTY-NOTICES.txt`, in the speech engine's own release | Every Rust crate that program links, and the libraries of sherpa-onnx. Written by `speech-engine.yml`. |
+| `floti-speech-engine-<version>-THIRD-PARTY-NOTICES.txt`, in the speech engine's own release | Every Rust crate that program links, and the libraries of sherpa-onnx, and for Linux GCC's C++ library and libgcc (`third-party/gcc-runtime.txt`). Written by `speech-engine.yml`. |
 | `THIRD-PARTY-NOTICES.txt` in the desktop app's resources | Every npm package the app carries or bundles (the production dependencies of `packages/desktop`, through the workspace packages it bundles), then floti's notices whole, since the app carries floti. `stage-floti.mjs` writes it for every build; a release build must be handed the release's floti notices (`FLOTI_NOTICES`), and each desktop job checks the packaged copy holds them (`third-party-notices.mjs check`). |
 | `LICENSE.electron.txt`, `LICENSES.chromium.html` | Electron's license and Chromium's. On Windows and Linux electron-builder leaves them beside the app; on macOS it deletes them, so `scripts/after-extract.mjs` copies them into the bundle's `Contents/Resources` first. |
 | `node/LICENSE` beside floti | Node's, staged with the pinned Node runtime (`node-runtime.mjs`). |

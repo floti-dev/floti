@@ -334,7 +334,8 @@ describe('the speech engine’s notices', () => {
     expect(text.startsWith(`${SPEECH_ENGINE_TITLE}\n`)).toBe(true)
     expect(text).toContain('num_cpus license')
     expect(text).toContain('what its libraries ask for')
-    expect(text).toContain('Copyright 2000-2018 by Kevin Atkinson')
+    expect(text).toContain('GCC RUNTIME LIBRARY EXCEPTION')
+    expect(text).not.toContain('Kevin Atkinson')
     expect(text).not.toContain('  tar 1.0.0')
   })
 

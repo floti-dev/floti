@@ -3,7 +3,9 @@
 //!
 //! The sound of a text is heard while more of it comes in, in pieces of at
 //! most [`sound::PIECE`]. So when the user stops talking only the rest is
-//! left, and the memory a text takes does not grow with it.
+//! left, and the memory the model takes does not grow with the text. Sound that
+//! waits because the computer is slower than the user talks does add up, to the
+//! ten minutes the host lets a text have.
 
 pub mod sound;
 pub mod text;
@@ -25,10 +27,6 @@ pub trait Model {
     /// What is said in `sound`, whose samples are from -1 to 1, 16,000 a
     /// second. Empty when nothing is, `None` when the model failed.
     fn hear(&mut self, sound: &[f32]) -> Option<String>;
-
-    /// Whether `word`, given in lower case, is a common one that is written so
-    /// in the middle of a sentence.
-    fn common(&self, word: &str) -> bool;
 }
 
 /// How many threads a model gets on a computer with so many `cores`, of which
@@ -156,11 +154,11 @@ impl Desk {
 
     /// Adds what was heard in a piece of text `number`, and gives the answer
     /// when that was the last. A text cancelled meanwhile has none.
-    fn heard(&self, number: u64, heard: Option<&str>, model: &impl Model) -> Option<FromEngine> {
+    fn heard(&self, number: u64, heard: Option<&str>) -> Option<FromEngine> {
         let mut desk = self.talk();
         let talk = desk.as_mut().filter(|talk| talk.number == number)?;
         match heard {
-            Some(heard) => text::join(&mut talk.text, heard, |word| model.common(word)),
+            Some(heard) => text::join(&mut talk.text, heard),
             None => talk.lose(NOT_HEARD),
         }
         if !talk.finished || !talk.sound.is_empty() {
@@ -218,7 +216,7 @@ fn hear<M: Model>(
     loop {
         let piece = desk.next();
         let heard = sound::hear(&mut model, &piece.sound);
-        if let Some(answer) = desk.heard(piece.number, heard.as_deref(), &model) {
+        if let Some(answer) = desk.heard(piece.number, heard.as_deref()) {
             answer.write(&mut output)?;
         }
     }

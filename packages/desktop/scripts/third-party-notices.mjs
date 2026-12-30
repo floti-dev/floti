@@ -477,11 +477,6 @@ function bundledFaces() {
 
 const vendoredText = (file) => [{ text: normalizeText(readFileSync(join(VENDORED_DIR, file), 'utf8')), how: null }]
 
-/** The ordinary English words `crates/speech-text` holds, with SCOWL's copyright file. */
-function bundledWords() {
-  return { pkg: { name: 'SCOWL', version: '2020.12.07', license: 'word list, under the notices of its copyright file' }, texts: vendoredText('scowl.txt') }
-}
-
 /**
  * What floti holds or brings that is no crate: the ordinary English words of
  * `crates/speech-text`, with SCOWL's copyright file, and the speech model it
@@ -492,7 +487,7 @@ function bundledWords() {
 function bundledForSpeech() {
   const sherpa = lockedVersion('sherpa-onnx-sys')
   return [
-    bundledWords(),
+    { pkg: { name: 'SCOWL', version: '2020.12.07', license: 'word list, under the notices of its copyright file' }, texts: vendoredText('scowl.txt') },
     { pkg: { name: 'Parakeet TDT', version: '0.6B v3', license: 'CC-BY-4.0, a speech model' }, texts: vendoredText('parakeet.txt') },
     { pkg: { name: 'sherpa-onnx', version: sherpa, license: 'Apache-2.0, in the speech engine, with the libraries it links' }, texts: vendoredText(sherpaVendoredName(sherpa)) }
   ]
@@ -526,10 +521,14 @@ export function speechEngineNotices({
     title: SPEECH_ENGINE_TITLE,
     intro: [
       'floti-speech-engine, the program that writes down what is said to Floti, is built',
-      'from the Rust crates and the word list below and the libraries sherpa-onnx links,',
-      'ONNX Runtime among them. Each license text appears once, after the list of what it covers.'
+      'from the Rust crates below and the libraries sherpa-onnx links, ONNX Runtime among',
+      "them. The programs for Linux also hold GCC's C++ library and libgcc.",
+      'Each license text appears once, after the list of what it covers.'
     ].join('\n'),
-    resolved: [...resolved, bundledWords()]
+    resolved: [
+      ...resolved,
+      { pkg: { name: 'libstdc++ and libgcc', version: '11', license: 'GPL-3.0-or-later WITH GCC-exception-3.1, in the programs for Linux' }, texts: vendoredText('gcc-runtime.txt') }
+    ]
   })
 }
 

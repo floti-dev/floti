@@ -24,10 +24,9 @@ doc = false
 [features]
 # Build it as scripts/runtime.sh says: on its own, sherpa-onnx's build script downloads
 # its libraries without checking them.
-model = ["dep:floti-speech-text", "dep:libc", "dep:num_cpus", "dep:sherpa-onnx", "dep:windows-sys"]
+model = ["dep:libc", "dep:num_cpus", "dep:sherpa-onnx", "dep:windows-sys"]
 
 [dependencies]
-floti-speech-text = { workspace = true, optional = true }
 libc = { version = "0.2", optional = true }
 num_cpus = { version = "1", optional = true }
 # The version scripts/runtime.sh pins the libraries of, and third-party/ the licences.

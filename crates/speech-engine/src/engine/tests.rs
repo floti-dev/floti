@@ -1,10 +1,13 @@
 use std::io::{PipeReader, PipeWriter, pipe};
-use std::sync::mpsc::{Receiver, Sender, channel};
-use std::thread::JoinHandle;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::time::Duration;
 
 use floti_speech_engine::Encoding;
 
 use super::*;
+
+/// How long a test waits for what is sure to come.
+const PATIENCE: Duration = Duration::from_secs(60);
 
 /// Hears nothing but how long a sound is and its first sample, and only when
 /// it is told to go on.
@@ -22,24 +25,21 @@ impl Model for Counts {
         assert!(first != 666.0, "a model that panics");
         (first != 999.0).then(|| format!("{} from {first}.", sound.len()))
     }
-
-    fn common(&self, _: &str) -> bool {
-        false
-    }
 }
 
 struct Program {
-    to: Option<PipeWriter>,
-    from: PipeReader,
-    ended: JoinHandle<io::Result<()>>,
+    to: Option<Sender<Vec<u8>>>,
+    written: Receiver<()>,
+    from: Receiver<Option<FromEngine>>,
+    ended: Receiver<io::Result<()>>,
     begun: Receiver<usize>,
     go_on: Option<Sender<()>>,
 }
 
 impl Program {
     fn start(load: impl FnOnce() -> Result<(), String> + Send + 'static) -> Self {
-        let (input, to) = pipe().unwrap();
-        let (from, output) = pipe().unwrap();
+        let (input, writes) = pipe().unwrap();
+        let (reads, output) = pipe().unwrap();
         let (tell, begun) = channel();
         let (go_on, told) = channel();
         let model = move || {
@@ -48,10 +48,14 @@ impl Program {
                 go_on: told,
             })
         };
+        let (tell_end, ended) = channel();
+        std::thread::spawn(move || tell_end.send(run(input, output, model)));
+        let (to, written) = writer(writes);
         Self {
             to: Some(to),
-            from,
-            ended: std::thread::spawn(move || run(input, output, model)),
+            written,
+            from: reader(reads),
+            ended,
             begun,
             go_on: Some(go_on),
         }
@@ -66,7 +70,16 @@ impl Program {
     }
 
     fn send(&mut self, frame: ToEngine) {
-        frame.write(self.to.as_mut().unwrap()).unwrap();
+        let mut bytes = Vec::new();
+        frame.write(&mut bytes).unwrap();
+        self.write(bytes);
+    }
+
+    /// Comes back once it is written, or the program has ended.
+    fn write(&self, bytes: Vec<u8>) {
+        let _ = self.to.as_ref().unwrap().send(bytes);
+        let written = self.written.recv_timeout(PATIENCE);
+        assert_ne!(written, Err(RecvTimeoutError::Timeout));
     }
 
     fn sound(&mut self, samples: usize, sample: i16) {
@@ -77,7 +90,7 @@ impl Program {
     }
 
     fn says(&mut self) -> Option<FromEngine> {
-        FromEngine::read(&mut self.from).unwrap()
+        self.from.recv_timeout(PATIENCE).unwrap()
     }
 
     fn text(&mut self) -> String {
@@ -89,8 +102,45 @@ impl Program {
 
     fn end(mut self) -> io::Result<()> {
         self.to = None;
-        self.ended.join().unwrap()
+        self.ended()
     }
+
+    fn ended(&self) -> io::Result<()> {
+        self.ended.recv_timeout(PATIENCE).unwrap()
+    }
+
+    /// Waits until the model is at a piece, and says how long that is.
+    fn begins(&self) -> usize {
+        self.begun.recv_timeout(PATIENCE).unwrap()
+    }
+}
+
+/// Writes in a thread of its own, so a program that reads nothing holds no
+/// test up. One that has ended is written to no more.
+fn writer(mut pipe: PipeWriter) -> (Sender<Vec<u8>>, Receiver<()>) {
+    let (to, frames) = channel::<Vec<u8>>();
+    let (tell, written) = channel();
+    std::thread::spawn(move || {
+        for frame in frames {
+            if pipe.write_all(&frame).is_err() || tell.send(()).is_err() {
+                return;
+            }
+        }
+    });
+    (to, written)
+}
+
+fn reader(mut pipe: PipeReader) -> Receiver<Option<FromEngine>> {
+    let (tell, from) = channel();
+    std::thread::spawn(move || {
+        while let Ok(frame) = FromEngine::read(&mut pipe) {
+            let last = frame.is_none();
+            if tell.send(frame).is_err() || last {
+                return;
+            }
+        }
+    });
+    from
 }
 
 #[test]
@@ -142,7 +192,7 @@ fn a_long_sound_is_heard_in_pieces_while_more_comes_in() {
     assert_eq!(program.says(), Some(FromEngine::Loaded));
     program.send(ToEngine::Begin(Form::SPEECH));
     program.sound(sound::PIECE + 1, 1_000);
-    let first = program.begun.recv().unwrap();
+    let first = program.begins();
     assert!(first <= sound::PIECE);
     // The user talks on while that is written down.
     program.sound(5, 1_000);
@@ -161,15 +211,16 @@ fn a_cancelled_text_is_dropped_and_never_answered() {
     assert_eq!(program.says(), Some(FromEngine::Loaded));
     program.send(ToEngine::Begin(Form::SPEECH));
     program.sound(3 * sound::PIECE, 1_000);
-    program.begun.recv().unwrap();
+    program.begins();
     program.send(ToEngine::Cancel);
     program.send(ToEngine::Begin(Form::SPEECH));
-    program.sound(7, 2_000);
+    // More than a pipe holds: once it is written, the cancel has been read.
+    program.sound(100_000, 2_000);
     program.send(ToEngine::Finish);
     program.go_on = None;
-    assert_eq!(program.text(), "7 from 2000.");
+    assert_eq!(program.text(), "100000 from 2000.");
     // None of the two pieces that waited was heard.
-    assert_eq!(program.begun.try_iter().collect::<Vec<_>>(), [7]);
+    assert_eq!(program.begun.try_iter().collect::<Vec<_>>(), [100_000]);
 }
 
 #[test]
@@ -219,7 +270,7 @@ fn a_model_that_cannot_be_loaded_is_told_and_ends_the_program() {
         Some(FromEngine::Failed("It is not there.".into()))
     );
     assert_eq!(program.says(), None);
-    assert!(program.ended.join().unwrap().is_err());
+    assert!(program.ended().is_err());
 }
 
 #[test]
@@ -236,7 +287,7 @@ fn the_end_of_the_input_ends_it_while_it_loads_and_while_it_hears() {
     program.send(ToEngine::Begin(Form::SPEECH));
     program.sound(3, 1_000);
     program.send(ToEngine::Finish);
-    program.begun.recv().unwrap();
+    program.begins();
     program.end().unwrap();
 }
 
@@ -246,11 +297,11 @@ fn a_panic_a_broken_frame_and_one_out_of_its_order_end_it() {
     program.send(ToEngine::Begin(Form::SPEECH));
     program.sound(3, 666);
     program.send(ToEngine::Finish);
-    assert!(program.ended.join().unwrap().is_err());
+    assert!(program.ended().is_err());
 
-    let mut program = Program::ready();
-    program.to.as_mut().unwrap().write_all(&[0; 5]).unwrap();
-    assert!(program.ended.join().unwrap().is_err());
+    let program = Program::ready();
+    program.write(vec![0; 5]);
+    assert!(program.ended().is_err());
 
     for frames in [
         vec![ToEngine::Finish],
@@ -260,7 +311,7 @@ fn a_panic_a_broken_frame_and_one_out_of_its_order_end_it() {
         for frame in frames {
             program.send(frame);
         }
-        assert!(program.ended.join().unwrap().is_err());
+        assert!(program.ended().is_err());
     }
 }
 

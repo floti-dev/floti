@@ -10,8 +10,6 @@ mod names;
 mod ordinary;
 mod rules;
 
-pub use ordinary::is_ordinary;
-
 /// A word the user wants written their way.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OwnWord {

@@ -64,12 +64,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Linux on the oldest Ubuntu there is here, so that it asks for an old glibc.
         include:
           - { system: windows-x64, runner: windows-latest, suffix: .exe }
           - { system: windows-arm64, runner: windows-11-arm, suffix: .exe }
           - { system: macos-arm64, runner: macos-latest }
-          - { system: linux-x64, runner: ubuntu-latest }
-          - { system: linux-arm64, runner: ubuntu-24.04-arm }
+          - { system: linux-x64, runner: ubuntu-22.04 }
+          - { system: linux-arm64, runner: ubuntu-22.04-arm }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     defaults:
@@ -98,12 +99,12 @@ jobs:
           cp "target/$target/release/floti-speech-engine${{ matrix.suffix }}" "$program"
           ls -l out
           echo "PROGRAM=$program" >>"$GITHUB_ENV"
+          echo "TARGET=$target" >>"$GITHUB_ENV"
 
       - name: Its cores
         run: |
           set -euo pipefail
-          target=$(sed -n 's/^\[target\.\([^.]*\)\]$/\1/p' runtime/cargo.toml)
-          cargo test --release --locked -p floti-speech-engine --features model --config runtime/cargo.toml ${target:+--target "$target"} \
+          cargo test --release --locked -p floti-speech-engine --features model --config runtime/cargo.toml --target "$TARGET" \
             --test engine -- cores --nocapture
 
       # No C++ runtime or library that a computer may lack.
@@ -111,7 +112,13 @@ jobs:
         run: |
           set -euo pipefail
           case $SYSTEM in
-            linux-*) file -b "$PROGRAM" | tee asks.txt; grep -q 'statically linked\|static-pie linked' asks.txt ;;
+            linux-*)
+              objdump -p "$PROGRAM" | sed -n 's/^ *NEEDED *//p' | tee asks.txt
+              grep -qx 'libc\.so\.6' asks.txt
+              ! grep -v '^\(libc\|libm\|libdl\|libpthread\|librt\|ld-linux-[a-z0-9_-]*\)\.so\.[0-9]$' asks.txt
+              newest=$(objdump -T "$PROGRAM" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+              echo "It asks for $newest."
+              [[ $(printf '%s\n' "$newest" GLIBC_2.34 | sort -V | tail -1) == GLIBC_2.34 ]] ;;
             macos-*) otool -L "$PROGRAM" | tail -n +2 | tee asks.txt; ! grep -v '/usr/lib/\|/System/Library/' asks.txt ;;
             windows-*)
               studio=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property installationPath)
@@ -214,7 +221,6 @@ jobs:
 
           existing=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
           ! grep -qx "refs/tags/$tag" <<<"$existing" || { echo "::error::$tag exists already: a new release needs a new version in crates/speech-engine/Cargo.toml."; exit 1; }
-          latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
 
           # A run that failed partway leaves a draft, which has no tag yet.
           if gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null | grep -qx true; then
@@ -241,5 +247,5 @@ jobs:
           [[ $(jq -r .isDraft <<<"$release") == false ]] || { echo "::error::$tag is still a draft"; exit 1; }
           [[ $(jq -r '.assets[].name' <<<"$release" | sort) == "$(ls | sort)" ]] || { echo "::error::$tag does not have the files it should"; exit 1; }
           [[ $(gh api "repos/$GH_REPO/commits/$tag" --jq .sha) == "$GITHUB_SHA" ]] || { echo "::error::$tag is not at $GITHUB_SHA"; exit 1; }
-          [[ $now == "$latest" ]] || { echo "::error::/releases/latest answered $latest before and answers $now now"; exit 1; }
-          echo "**Released [\`$tag\`](https://github.com/$GH_REPO/releases/tag/$tag)**. \`/releases/latest\` still answers \`$latest\`." >>"$GITHUB_STEP_SUMMARY"
+          [[ $now != "$tag" ]] || { echo "::error::/releases/latest answers $tag, which floti's updater cannot use"; exit 1; }
+          echo "**Released [\`$tag\`](https://github.com/$GH_REPO/releases/tag/$tag)**. \`/releases/latest\` answers \`$now\`." >>"$GITHUB_STEP_SUMMARY"
