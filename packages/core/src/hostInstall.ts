@@ -82,6 +82,30 @@ export const SETUP_AT_NEXT_SIGN_IN_EXIT = 10
 /** What the Windows install command says in place of that status. */
 export const SETUP_AT_NEXT_SIGN_IN_LINE = 'The Floti host starts at the next sign-in.'
 
+/** `floti update-stop`'s status when no host is running there (`crates/host/src/update_stop.rs`). */
+export const NO_HOST_EXIT = 3
+
+/** floti's status for a command line it does not know. */
+export const USAGE_EXIT = 2
+
+/**
+ * The status floti ended with there. A PowerShell login gives every status
+ * but 0 as 1, so where it is 1 what floti said tells which it was; so does
+ * the Windows install command, which exits 0 for a setup that waits.
+ */
+export function flotiStatus(run: { code: number | null; stdout: string; stderr: string }): number | null {
+  const said = `${run.stderr}\n${run.stdout}`
+  if ((run.code === 0 || run.code === 1) && said.includes(SETUP_AT_NEXT_SIGN_IN_LINE)) return SETUP_AT_NEXT_SIGN_IN_EXIT
+  if (run.code !== 1) return run.code
+  if (/^floti update-stop: no host is running on this computer\./m.test(said)) return NO_HOST_EXIT
+  if (/^usage: floti /m.test(said)) return USAGE_EXIT
+  if (/^floti \S+ is up to date on /m.test(said)) return UPDATE_UP_TO_DATE_EXIT
+  return run.code
+}
+
+/** The first floti with `floti update --preview`. */
+export const UPDATE_PREVIEW_SINCE = '3.6.0'
+
 /** `floti connect`'s line when no host is running on that computer (`crates/host/src/connect.rs`). */
 export const NO_HOST_LINE = 'floti connect: no Floti host is running there.'
 

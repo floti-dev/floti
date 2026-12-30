@@ -425,6 +425,22 @@ describe('the add-a-host dialog', () => {
     expect(w.button('Update host and end 2 sessions on build-box')).toBeTruthy()
   })
 
+  it('a computer whose floti is too old is offered floti update, and one already up to date says so', async () => {
+    const w = world()
+    await pick(w)
+    await userEvent.click(w.button('Connect'))
+    const offer: InstallOffer = { ...OFFER, found: { version: '2.9.0', protocol: '3.1' }, action: 'update', how: 'flotiUpdate' }
+    w.checks[0]?.answer.resolve({ kind: 'offer', id: 'offer-1', offer })
+    await vi.waitFor(() => expect(w.step()).toBe('install'))
+    expect(w.dialog().textContent).toContain('Runs floti update on build-box.')
+    await userEvent.click(w.button('Update host on build-box'))
+    const lastLine = 'floti 2.9.0 is up to date on stable (its newest is 2.9.0).'
+    w.installs[0]?.answer.resolve({ ok: null, ended: 'upToDate', lastLine })
+    await vi.waitFor(() => expect(w.step()).toBe('failed'))
+    expect(w.dialog().textContent).toContain('The host update failed on build-box')
+    expect(w.dialog().querySelector('[data-add-host-line]')?.textContent).toBe(lastLine)
+  })
+
   it('the added screen is a title, one line and the choices, with no explaining paragraphs', async () => {
     const w = world()
     await pick(w)

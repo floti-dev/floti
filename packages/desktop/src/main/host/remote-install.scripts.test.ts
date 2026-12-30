@@ -199,6 +199,11 @@ describe.runIf(WINDOWS)('the check and the install, through each shell of a Wind
       expect(said.filter((line) => line.includes('<') || line.includes('CLIXML'))).toEqual([])
       expect(said).toContain(`Installing floti ${VERSION}.`)
       expect(outcome).toEqual({ ok: true, floti: installed, startsAtNextSignIn: true })
+      // The path kept, which has a space, is one this shell runs.
+      expect(await installer(run).check({ transport: { kind: 'ssh', target: 'me@build-box' }, floti: installed })).toMatchObject({
+        kind: 'ready',
+        found: { version: VERSION }
+      })
     }
   )
 })

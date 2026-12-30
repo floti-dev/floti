@@ -9,6 +9,7 @@ import {
   hostFlotiOlder,
   hostUpdatePlan,
   welcomedHostUpdatePlan,
+  flotiStatus,
   flotiUpdateWorkingLine,
   parseProtocol,
   installCommand,
@@ -112,6 +113,16 @@ describe('the lines sent to a computer', () => {
     expect(parseStandaloneProbe('Welcome!\n/Users/me/.local/bin/floti\nfloti 3.0.0 protocol 3.0 macos arm64\n')).toBeNull()
   })
 
+  it('reads the status floti ended with from its words where a PowerShell login gives 1', () => {
+    const said = (code: number, stdout: string, stderr = ''): number | null => flotiStatus({ code, stdout, stderr })
+    expect(said(1, '', 'floti update-stop: no host is running on this computer.\r\n')).toBe(3)
+    expect(said(1, '', 'usage: floti host\n')).toBe(2)
+    expect(said(1, 'floti 3.0.0 is up to date on stable (its newest is 3.0.0).\n')).toBe(4)
+    expect(said(0, 'The Floti host starts at the next sign-in.\n')).toBe(10)
+    expect(said(1, '', 'floti update: no network.\n')).toBe(1)
+    expect(said(7, 'usage: floti host\n')).toBe(7)
+  })
+
   it('tells a preview, which floti.dev’s install scripts never reach, from a stable release', () => {
     expect(isPreview('3.2.0-preview.3')).toBe(true)
     expect(isPreview('3.2.0')).toBe(false)
@@ -182,9 +193,12 @@ describe('S16: the floti a host keeps by its full path', () => {
   it('starts every line with it, quoted as the bridge quotes it', () => {
     expect(flotiLine(undefined, 'version')).toBe('floti version')
     expect(flotiLine('/home/me/.local/bin/floti', 'setup')).toBe('/home/me/.local/bin/floti setup')
-    expect(flotiLine('C:\\Users\\Me Too\\AppData\\Local\\Programs\\Floti\\bin\\floti.exe', 'version')).toBe(
-      '"C:\\Users\\Me Too\\AppData\\Local\\Programs\\Floti\\bin\\floti.exe" version'
-    )
+    // PowerShell reads a quoted path as text: a Windows path goes unquoted,
+    // and one that must be quoted goes through cmd.
+    expect(flotiLine('C:\\Users\\me\\floti.exe', 'connect --host-key')).toBe('C:/Users/me/floti.exe connect --host-key')
+    expect(flotiLine('C:\\Users\\Me Too\\floti.exe', 'version')).toBe('cmd /c call "C:\\Users\\Me Too\\floti.exe" version')
+    expect(flotiLine('C:\\Users\\Me&You\\floti.exe', 'version')).toBe('cmd /c call "C:\\Users\\Me&You\\floti.exe" version')
+    expect(flotiLine('/home/me too/floti', 'version')).toBe('"/home/me too/floti" version')
   })
 
   it('keeps only a full path a shell reads as one word, as the bridge does', () => {

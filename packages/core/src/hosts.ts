@@ -102,13 +102,23 @@ export function flotiPathProblem(path: unknown): string | null {
   return null
 }
 
+/** What `cmd` or PowerShell reads as more than part of an unquoted Windows path. */
+const WINDOWS_PATH_READ = /[ \t&()<>^|;,'=@{}]/
+
 /**
- * The line that runs floti with `rest` on the host's computer: `floti <rest>`,
- * or `<path> <rest>` with the path in double quotes when it holds a blank or a
- * backslash, as `Transport::line` in crates/host/src/bridge.rs writes it.
+ * The line that runs floti with `rest` on the host's computer, as
+ * `floti_line` in crates/host/src/bridge.rs writes it: `floti <rest>`, or
+ * `<path> <rest>`. PowerShell reads a quoted path as text, so a Windows path
+ * goes unquoted with forward slashes, and one that must be quoted goes
+ * through `cmd /c call`, which keeps the quotes. `rest` holds no quote. A
+ * POSIX path is in double quotes when it holds a blank or a backslash.
  */
 export function flotiLine(floti: string | undefined, rest: string): string {
   if (floti === undefined) return `floti ${rest}`
+  if (/^[A-Za-z]:[\\/]/.test(floti)) {
+    if (WINDOWS_PATH_READ.test(floti)) return `cmd /c call "${floti}" ${rest}`
+    return `${floti.replace(/\\/g, '/')} ${rest}`
+  }
   return /[ \t\\]/.test(floti) ? `"${floti}" ${rest}` : `${floti} ${rest}`
 }
 

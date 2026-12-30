@@ -364,8 +364,7 @@ export function AddHostDialog({
           connect(who, outcome.floti, offer.system)
           return
         }
-        // Adding a host installs; only an added host's Update floti runs floti update.
-        const step = outcome.ok === false ? outcome.step : 'install'
+        const step = outcome.ok === false ? outcome.step : offer.how === 'flotiUpdate' ? 'update' : 'install'
         fail(who, { lastLine: outcome.lastLine ?? '', cause: { kind: 'install', step } }, { step: 'check' })
       },
       (error: unknown) => {
@@ -937,7 +936,9 @@ function InstallScreen({ name, offer }: { name: string; offer: InstallOffer }): 
   const { found, system, action, talks } = offer
   return (
     <div data-add-host-install={action} className="flex flex-col gap-3.5">
-      <p className="text-secondary text-fg-muted">Installs for your account on {name}.</p>
+      <p className="text-secondary text-fg-muted">
+        {offer.how === 'flotiUpdate' ? `Runs floti update on ${name}.` : `Installs for your account on ${name}.`}
+      </p>
       <div className="flex items-center gap-2.5 rounded-field bg-field px-3 py-2">
         <ServerIcon width={14} height={14} className="shrink-0 text-fg-subtle" />
         <span className="flex min-w-0 flex-1 flex-col">

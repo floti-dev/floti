@@ -216,37 +216,48 @@ login's shell is. Where the login's PATH has no `floti` yet, the app finds it
 where the scripts put it and keeps its full path, which the host's bridge is
 given with `--floti`.
 
+A line that names floti by its path (`flotiLine`, and `floti_line` in the
+bridge) has to run in all three shells, and PowerShell reads a quoted path as
+text: a Windows path goes unquoted with forward slashes, and one with a space
+or another character a shell reads goes as `cmd /c call "<path>"`. A
+PowerShell login also gives every status but 0 as 1, so floti's own words say
+which status it was (`flotiStatus`).
+
 A desktop build that was never released (dev, a local build: one with no
-`floti-SHA256SUMS` beside it) offers nothing on another computer, only a line
-saying to install floti there by hand.
+`floti-SHA256SUMS` beside it) installs and updates nothing on another
+computer, only a line saying to install floti there by hand.
 
 An added host whose floti is older than this desktop's gets **Update host**,
 in Settings > Computers & phones and on its line in the sidebar, whether or
 not this desktop can still talk to it (`checkUpdate` in
 `packages/desktop/src/main/host/remote-install.ts`). Where the floti there has
 `floti update` (protocol 3.1 and later, `hasFlotiUpdate`), Update host runs it
-at once with no question, and stops nothing first:
+at once with no question, and stops nothing first. Adding a computer whose
+floti is too old to talk to offers the same, never the install.
 
 - A connected host is told to look for a new version first (`update:check`),
   so an old last check does not count. A newer one on its channel is installed
   by `floti update --from-desktop` there (`update:install`), the row showing
   each step from `update:state`. That replaces the desktop app too where the
   computer has one. The update went well only once the link connects again on
-  a newer floti.
+  a newer floti. An update already running there is followed, and a check that
+  fails says why.
 - A host that is not connected, that this desktop is too old or too new to
   talk to, or that does not keep floti up to date, runs `floti update
   --floti-only` over the login.
 - A desktop on a preview runs `floti update --preview <its version>` over the
-  login, which leaves the host's channel as it is.
+  login, which leaves the host's channel as it is. A floti from before 3.6.0,
+  which has no `--preview`, is updated with `--floti-only` first.
 
 Status 4, or a check that finds nothing newer, says floti is up to date and is
 no failure. A floti without `floti update` is updated by the install command,
 after `floti update-stop --stop` has ended its host; the offer says first how
 many sessions that ends.
 
-No wait is unbounded: the row's Stop waiting, or ten minutes
-(`UPDATE_PATIENCE_MS`), ends a check, an install or an update, saying it may
-still be running there.
+No wait is unbounded. A check is given up after a minute
+(`CHECK_PATIENCE_MS`). The row's Stop waiting, or ten minutes
+(`UPDATE_PATIENCE_MS`), ends an install or an update, saying it may still be
+running there.
 
 Beside `floti` goes the Node runtime the local host runs plugin services on.
 `scripts/node-runtime.json` pins its version (a Node 24 LTS release) and, for
