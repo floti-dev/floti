@@ -5,6 +5,11 @@
 //! host too. A file whole and with the hash it is to have is renamed into
 //! place and written down in [`RECORD`]; a file that is not in the record is
 //! never used.
+//!
+//! Only files that the pieces or the record name are ever touched, each by its
+//! name in the folder: whatever else is there stays. The folder itself may be
+//! a link, for a user who keeps the model on another disk. A file of ours that
+//! is a link is not ours: it is unlinked, and never read or written through.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
@@ -14,11 +19,17 @@ use std::path::{Path, PathBuf};
 use super::pieces::Piece;
 use crate::platform::downloads::Downloads;
 use crate::platform::held_files::{self, HeldFiles};
+use crate::platform::links;
 use crate::sha256::Sha256;
 use crate::update::network::{FetchError, Resume, Stop};
 
-/// The file that says which pieces are in place, each with its hash.
+/// The file that says which pieces are in place, each with its hash. A part is
+/// in it too from before it begins to come, so that one no piece wants any more
+/// is known by its name.
 pub const RECORD: &str = "pieces.json";
+
+/// The record as it is written, before it takes the old one's place.
+const RECORD_NEW: &str = "pieces.json.new";
 
 /// What is left free on the disk beside what is downloaded.
 const ROOM_TO_SPARE: u64 = 200 * 1000 * 1000;
@@ -61,14 +72,17 @@ impl Files {
     }
 
     fn part(&self, piece: &Piece) -> PathBuf {
-        let hash = piece.sha256.get(..12).unwrap_or(&piece.sha256);
-        self.folder.join(format!("{}.{hash}.part", piece.name))
+        self.folder.join(part_name(piece))
     }
 
     /// The hash of each piece in place. A record that is not there or cannot
     /// be read has none.
     fn record(&self) -> BTreeMap<String, String> {
-        fs::read(self.folder.join(RECORD))
+        let path = self.folder.join(RECORD);
+        if links::is_link(&path) {
+            return BTreeMap::new();
+        }
+        fs::read(path)
             .ok()
             .and_then(|record| serde_json::from_slice(&record).ok())
             .unwrap_or_default()
@@ -125,6 +139,8 @@ impl Files {
             }
             // What is there under its name is not it.
             record.remove(&piece.name);
+            record.insert(part_name(piece), piece.sha256.clone());
+            self.write_down(&record).map_err(|err| unwritten(&err))?;
             let before = self.here(pieces) - length(&self.part(piece)).min(piece.bytes);
             self.fetch(piece, before, means)?;
             let place = self.folder.join(&piece.name);
@@ -134,13 +150,56 @@ impl Files {
                     .let_run(&self.part(piece))
                     .map_err(|err| unwritten(&err))?;
             }
+            unlink(&place).map_err(|err| unwritten(&err))?;
             retry(&mut || fs::rename(self.part(piece), &place)).map_err(|err| unwritten(&err))?;
+            record.remove(&part_name(piece));
             record.insert(piece.name.clone(), piece.sha256.clone());
             self.write_down(&record).map_err(|err| unwritten(&err))?;
         }
-        let kept = |name: &str| name == RECORD || pieces.iter().any(|piece| piece.name == name);
-        if let Err(err) = self.clear(&kept) {
+        if let Err(err) = self.clear_old(pieces, record) {
             log_line!("floti host: old files of voice typing could not be deleted: {err}");
+        }
+        Ok(())
+    }
+
+    /// Deletes what the record names and no piece is any more.
+    fn clear_old(&self, pieces: &[Piece], mut record: BTreeMap<String, String>) -> io::Result<()> {
+        let old: Vec<String> = record
+            .keys()
+            .filter(|name| !pieces.iter().any(|piece| piece.name == **name))
+            .cloned()
+            .collect();
+        if old.is_empty() {
+            return Ok(());
+        }
+        for name in old {
+            self.delete(&name)?;
+            record.remove(&name);
+        }
+        self.write_down(&record)
+    }
+
+    /// Hashes the pieces in place, and takes those that are not what they were
+    /// out of the record, so that they are fetched again.
+    pub fn check(&self, pieces: &[Piece], stop: &Stop) -> Result<(), Ended> {
+        let mut record = self.record();
+        let mut damaged = false;
+        for piece in pieces {
+            if !self.has(&record, piece) {
+                continue;
+            }
+            // One that cannot be read is as good as damaged.
+            if hash_of(&self.folder.join(&piece.name), stop)?.as_ref() != Some(&piece.sha256) {
+                log_line!(
+                    "floti host: {} of voice typing is damaged and is downloaded again",
+                    piece.name
+                );
+                record.remove(&piece.name);
+                damaged = true;
+            }
+        }
+        if damaged {
+            self.write_down(&record).map_err(|err| unwritten(&err))?;
         }
         Ok(())
     }
@@ -149,6 +208,7 @@ impl Files {
     /// `before` is what is here of the others.
     fn fetch(&self, piece: &Piece, before: u64, means: &mut Means<'_>) -> Result<(), Ended> {
         let path = self.part(piece);
+        unlink(&path).map_err(|err| unwritten(&err))?;
         let mut part = Part::open(&path, piece, means.stop)?;
         let mut fruitless = 0;
         while part.length < piece.bytes {
@@ -195,36 +255,78 @@ impl Files {
 
     /// Replaces the record whole.
     fn write_down(&self, record: &BTreeMap<String, String>) -> io::Result<()> {
-        let new = self.folder.join(format!("{RECORD}.new"));
+        let new = self.folder.join(RECORD_NEW);
+        let place = self.folder.join(RECORD);
+        unlink(&new)?;
         fs::write(&new, serde_json::to_vec(record)?)?;
-        retry(&mut || fs::rename(&new, self.folder.join(RECORD)))
+        unlink(&place)?;
+        retry(&mut || fs::rename(&new, &place))
     }
 
-    /// Deletes everything downloaded. The folder holds nothing else.
-    pub fn remove(&self) -> io::Result<()> {
-        // First, so nothing counts as in place once some of it is gone.
-        match fs::remove_file(self.folder.join(RECORD)) {
-            Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
-            _ => {}
+    /// Deletes everything downloaded. The record goes last: until then a file
+    /// that could not be deleted is still known by its name.
+    pub fn remove(&self, pieces: &[Piece]) -> io::Result<()> {
+        let recorded = self.record().into_keys();
+        let named = pieces
+            .iter()
+            .flat_map(|piece| [piece.name.clone(), part_name(piece)]);
+        for name in named.chain(recorded) {
+            self.delete(&name)?;
         }
-        self.clear(&|_| false)
+        self.delete(RECORD_NEW)?;
+        self.delete(RECORD)
     }
 
-    /// Deletes the files in the folder but those `kept` names. It never goes
-    /// into a folder or through a link in it.
-    fn clear(&self, kept: &dyn Fn(&str) -> bool) -> io::Result<()> {
-        let entries = match fs::read_dir(&self.folder) {
-            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
-            entries => entries?,
-        };
-        for entry in entries {
-            let entry = entry?;
-            let name = entry.file_name();
-            if entry.file_type()?.is_file() && !name.to_str().is_some_and(kept) {
-                retry(&mut || fs::remove_file(entry.path()))?;
-            }
+    /// Deletes the file called `name` in the folder, or unlinks the link. A
+    /// folder of that name is not ours, and a name that leads anywhere else is
+    /// none we gave.
+    fn delete(&self, name: &str) -> io::Result<()> {
+        if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', ':']) {
+            return Ok(());
         }
-        Ok(())
+        let path = self.folder.join(name);
+        if fs::symlink_metadata(&path).is_ok_and(|found| found.is_dir()) {
+            return Ok(());
+        }
+        remove(&path)
+    }
+}
+
+/// What `piece` is called while it comes in.
+fn part_name(piece: &Piece) -> String {
+    let hash = piece.sha256.get(..12).unwrap_or(&piece.sha256);
+    format!("{}.{hash}.part", piece.name)
+}
+
+/// Removes the link at `path`, if it is one.
+fn unlink(path: &Path) -> io::Result<()> {
+    if links::is_link(path) {
+        remove(path)?;
+    }
+    Ok(())
+}
+
+/// Removes the file or the link at `path`, which is no folder.
+fn remove(path: &Path) -> io::Result<()> {
+    held_files::remove_tree(&links::Native, path).map_err(io::Error::other)
+}
+
+/// The hash of the file at `path`, or `None` when it cannot be read.
+fn hash_of(path: &Path, stop: &Stop) -> Result<Option<String>, Ended> {
+    let Ok(mut file) = File::open(path) else {
+        return Ok(None);
+    };
+    let mut hash = Sha256::new();
+    let mut chunk = vec![0; CHUNK];
+    loop {
+        if stop.is_asked() {
+            return Err(Ended::Stopped);
+        }
+        match file.read(&mut chunk) {
+            Ok(0) => return Ok(Some(hash.finish_hex())),
+            Ok(read) => hash.update(&chunk[..read]),
+            Err(_) => return Ok(None),
+        }
     }
 }
 
@@ -308,8 +410,12 @@ fn retry(op: &mut dyn FnMut() -> io::Result<()>) -> io::Result<()> {
     )
 }
 
+/// How long the file at `path` is: 0 for one that is not there, and for a link.
 fn length(path: &Path) -> u64 {
-    fs::metadata(path).map_or(0, |found| found.len())
+    fs::symlink_metadata(path)
+        .ok()
+        .filter(fs::Metadata::is_file)
+        .map_or(0, |found| found.len())
 }
 
 fn failed(why: &str) -> Ended {

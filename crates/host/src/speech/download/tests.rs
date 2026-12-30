@@ -4,7 +4,7 @@ use url::Url;
 
 use super::*;
 use crate::sha256::hex_digest;
-use crate::testkit::TestDirs;
+use crate::testkit::{TestDirs, link_file, link_folder};
 
 /// A server's answers in the order they are given, each to one ask.
 #[derive(Default)]
@@ -111,7 +111,7 @@ struct World {
     came: Vec<u64>,
     /// How many tries that brought nothing it puts up with.
     patience: u32,
-    _dirs: TestDirs,
+    dirs: TestDirs,
 }
 
 impl World {
@@ -122,7 +122,7 @@ impl World {
             disk: Disk(None, Mutex::default()),
             came: Vec::new(),
             patience: 0,
-            _dirs: dirs,
+            dirs,
         }
     }
 
@@ -276,15 +276,105 @@ fn a_newer_piece_takes_the_place_of_the_old_and_the_rest_stays() {
     );
 }
 
+/// A world with the model in place, and that piece.
+fn with_model() -> (World, [Piece; 1]) {
+    let mut world = World::new();
+    let pieces = [piece("model", MODEL, false)];
+    let server = Server::answering([Answer::Rest(MODEL)]);
+    world.complete(&server, &pieces).unwrap();
+    (world, pieces)
+}
+
+#[test]
+fn a_damaged_file_is_found_and_comes_again() {
+    let (mut world, pieces) = with_model();
+    let model = world.files.folder().join("model");
+    let look = |world: &World| world.files.check(&pieces, &Stop::default()).unwrap();
+    look(&world);
+    assert!(world.files.are_whole(&pieces), "nothing is wrong with it");
+
+    fs::write(&model, vec![b'x'; MODEL.len()]).unwrap();
+    assert!(world.files.are_whole(&pieces), "its length says nothing");
+    look(&world);
+    assert!(!world.files.are_whole(&pieces));
+    let server = Server::answering([Answer::Rest(MODEL)]);
+    world.complete(&server, &pieces).unwrap();
+    assert_eq!(fs::read(&model).unwrap(), MODEL);
+}
+
+#[test]
+fn a_folder_kept_elsewhere_is_used_and_only_our_files_in_it_go() {
+    let mut world = World::new();
+    let elsewhere = world.dirs.folder("another disk");
+    link_folder(&elsewhere, world.files.folder());
+    fs::write(elsewhere.join("a letter"), "dear").unwrap();
+    let old = [
+        piece("library", ENGINE, false),
+        piece("model", MODEL, false),
+    ];
+    let server = Server::answering([Answer::Rest(ENGINE), Answer::Cut(MODEL, 9), Answer::Silence]);
+    assert!(world.complete(&server, &old).is_err());
+
+    // Neither the old library nor the old model's part is any piece's now.
+    let new = [piece("model", ENGINE, false)];
+    let server = Server::answering([Answer::Rest(ENGINE)]);
+    world.complete(&server, &new).unwrap();
+    assert_eq!(world.names(), ["a letter", "model", RECORD]);
+    world.files.remove(&new).unwrap();
+    assert_eq!(world.names(), ["a letter"]);
+}
+
+#[test]
+fn a_link_in_the_place_of_a_file_is_unlinked_and_not_written_through() {
+    let (mut world, pieces) = with_model();
+    let folder = world.files.folder().to_path_buf();
+    let theirs = world.dirs.root().join("theirs");
+    fs::write(&theirs, MODEL).unwrap();
+    let part = world.files.part(&pieces[0]);
+    for name in [folder.join("model"), part, folder.join(RECORD_NEW)] {
+        let _ = fs::remove_file(&name);
+        link_file(&theirs, &name);
+    }
+    assert!(!world.files.are_whole(&pieces), "a link is not our file");
+    let server = Server::answering([Answer::Rest(MODEL)]);
+    world.complete(&server, &pieces).unwrap();
+    assert_eq!(
+        server.asked(),
+        [0],
+        "what the link led to is not gone on with"
+    );
+    assert!(!links::is_link(&folder.join("model")));
+
+    fs::remove_file(folder.join("model")).unwrap();
+    link_file(&theirs, &folder.join("model"));
+    world.files.remove(&pieces).unwrap();
+    assert_eq!(world.names(), Vec::<String>::new());
+    assert_eq!(fs::read(&theirs).unwrap(), MODEL);
+}
+
+#[test]
+fn a_record_that_names_a_file_elsewhere_deletes_nothing_there() {
+    let (world, pieces) = with_model();
+    let theirs = world.dirs.root().join("theirs");
+    fs::write(&theirs, "x").unwrap();
+    let record = BTreeMap::from([
+        ("../theirs".to_owned(), String::new()),
+        (theirs.to_string_lossy().into_owned(), String::new()),
+    ]);
+    world.files.write_down(&record).unwrap();
+    world.files.remove(&pieces).unwrap();
+    assert!(theirs.exists());
+}
+
 #[test]
 fn removing_takes_what_came_and_no_folder() {
     let mut world = World::new();
-    world.files.remove().unwrap();
     let pieces = [piece("engine", ENGINE, true), piece("model", MODEL, false)];
+    world.files.remove(&pieces).unwrap();
     let server = Server::answering([Answer::Rest(ENGINE), Answer::Cut(MODEL, 9), Answer::Silence]);
     assert!(world.complete(&server, &pieces).is_err());
     fs::create_dir(world.files.folder().join("a folder")).unwrap();
-    world.files.remove().unwrap();
+    world.files.remove(&pieces).unwrap();
     assert_eq!(world.names(), ["a folder"]);
     assert_eq!(world.files.here(&pieces), 0);
 }

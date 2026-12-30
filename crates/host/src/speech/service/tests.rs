@@ -2,6 +2,8 @@ use std::io;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
 
+use floti_speech_engine::{FromEngine, ToEngine};
+use tokio::sync::mpsc::{Receiver, Sender, channel};
 use url::Url;
 
 use super::*;
@@ -46,7 +48,28 @@ impl Resume for Server {
     }
 }
 
+/// An engine as a test plays it. It exits when the test drops it, whatever it
+/// was told.
+struct Played {
+    say: Sender<FromEngine>,
+    _heard: Receiver<ToEngine>,
+}
+
+/// Hands each engine that is started to the test.
+struct Stage(Mutex<mpsc::Sender<Played>>);
+
+impl Engines for Stage {
+    fn start(&self) -> Running {
+        let (to, heard) = channel(100);
+        let (say, said) = channel(100);
+        let played = Played { say, _heard: heard };
+        let _ = lock(&self.0).send(played);
+        Running::new(to, said, || {})
+    }
+}
+
 struct World {
+    engines: mpsc::Receiver<Played>,
     speech: Speech,
     told: mpsc::Receiver<SpeechState>,
     answer: mpsc::Sender<bool>,
@@ -65,6 +88,7 @@ impl World {
         let answers = Arc::new(Mutex::new(answers));
         let asked = Arc::new(AtomicU32::new(0));
         let asking = Arc::clone(&asked);
+        let (started, engines) = mpsc::channel();
         let pieces = vec![Piece {
             name: "engine".into(),
             url: Url::parse("https://example.com/engine").unwrap(),
@@ -85,14 +109,34 @@ impl World {
                 }))
             }),
             &[],
+            Arc::new(Stage(Mutex::new(started))),
         );
         Self {
+            engines,
             speech,
             told,
             answer,
             asked,
             dirs,
         }
+    }
+
+    /// One that is on and ready, and its following of the setting.
+    fn ready() -> (Self, impl Fn(bool) + Send + Sync) {
+        let world = Self::new();
+        let turn = world.speech.follow();
+        turn(true);
+        world.answer.send(true).unwrap();
+        world.told(|part| part.standing == SpeechStanding::Ready);
+        (world, turn)
+    }
+
+    fn engine(&self) -> Played {
+        self.engines.recv_timeout(PATIENCE).expect("one is started")
+    }
+
+    fn file(&self) -> std::path::PathBuf {
+        self.dirs.data.join(SPEECH_FOLDER).join("engine")
     }
 
     /// The next state told that `wanted` accepts.
@@ -110,7 +154,7 @@ fn failed(part: &SpeechPart) -> bool {
     matches!(part.standing, SpeechStanding::Failed { .. })
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn nothing_is_downloaded_until_it_is_turned_on_and_then_once() {
     let world = World::new();
     let off = world.speech.state().speech;
@@ -146,7 +190,7 @@ async fn nothing_is_downloaded_until_it_is_turned_on_and_then_once() {
     assert_eq!(next.asked.load(Ordering::SeqCst), 0);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_download_that_failed_goes_on_when_it_is_asked_for_again_and_not_by_itself() {
     let world = World::new();
     let turn = world.speech.follow();
@@ -181,7 +225,7 @@ async fn turned_off_a_download_stops_and_what_came_can_be_deleted() {
     assert_eq!(left.count(), 0);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn where_there_is_no_engine_it_is_not_available_on_or_off() {
     let dirs = TestDirs::new();
     let (tell, told) = mpsc::channel();
@@ -191,6 +235,7 @@ async fn where_there_is_no_engine_it_is_not_available_on_or_off() {
         Box::new(move |state| tell.send(state.clone()).unwrap()),
         Box::new(|| unreachable!("nothing is downloaded")),
         &[],
+        Arc::new(NoEngine),
     );
     let turn = speech.follow();
     turn(true);
@@ -201,4 +246,74 @@ async fn where_there_is_no_engine_it_is_not_available_on_or_off() {
     assert_eq!(speech.available().unwrap_err(), UNAVAILABLE);
     let refused = speech.start(ClientId(1)).map(|_| ());
     assert_eq!(refused.unwrap_err(), UNAVAILABLE);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_engine_that_cannot_load_has_the_damaged_file_downloaded_again_once() {
+    let (world, _turn) = World::ready();
+    let asked = world.asked.load(Ordering::SeqCst);
+    // As long as the right one, so nothing shows until it is used.
+    std::fs::write(world.file(), vec![b'x'; ENGINE.len()]).unwrap();
+    let talks = world.speech.talks();
+    let id = world.speech.start(ClientId(1)).unwrap().await.unwrap();
+    let engine = world.engine();
+    let why = || FromEngine::Failed("The model could not be read.".into());
+    engine.say.send(why()).await.unwrap();
+    let failed = talks.finish(ClientId(1), id).await;
+    assert_eq!(failed.unwrap_err(), "The model could not be read.");
+    drop(engine);
+    world.told(|part| part.standing == SpeechStanding::Downloading);
+    assert!(world.speech.start(ClientId(1)).is_err());
+    world.answer.send(true).unwrap();
+    world.told(|part| part.standing == SpeechStanding::Ready);
+    assert_eq!(std::fs::read(world.file()).unwrap(), ENGINE);
+    assert_eq!(world.asked.load(Ordering::SeqCst), asked + 1);
+
+    // Another that cannot load finds nothing new to look for.
+    let id = world.speech.start(ClientId(1)).unwrap().await.unwrap();
+    world.engine().say.send(why()).await.unwrap();
+    talks.finish(ClientId(1), id).await.unwrap_err();
+    talks.gone().await.unwrap();
+    assert_eq!(world.speech.state().speech.standing, SpeechStanding::Ready);
+    assert_eq!(world.asked.load(Ordering::SeqCst), asked + 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_waits_for_the_engine_to_exit_and_nobody_waits_for_the_deleting() {
+    let (world, turn) = World::ready();
+    let _begun = world.speech.start(ClientId(1)).unwrap().await.unwrap();
+    let engine = world.engine();
+    turn(false);
+    std::thread::scope(|threads| {
+        let removing = threads.spawn(|| world.speech.remove());
+        // The engine was told to end and has not: its file is still in use.
+        let refused = world.speech.start(ClientId(2)).map(|_| ());
+        assert_eq!(refused.unwrap_err(), "Voice typing is off.");
+        assert!(world.file().exists());
+        assert!(!removing.is_finished());
+        drop(engine);
+        removing.join().unwrap().unwrap();
+    });
+    assert!(!world.file().exists());
+    assert_eq!(world.speech.state().speech.here, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nobody_begins_to_talk_past_its_being_turned_off() {
+    let (world, turn) = World::ready();
+    for _ in 0..200 {
+        let begun = std::thread::scope(|threads| {
+            let begins = threads.spawn(|| world.speech.start(ClientId(1)));
+            turn(false);
+            begins.join().unwrap()
+        });
+        // Begun before it was turned off, it is over with it.
+        if let Ok(begun) = begun {
+            let id = begun.await.unwrap();
+            let talks = world.speech.talks();
+            assert!(talks.sound(ClientId(1), id, vec![1]).await.is_err());
+        }
+        turn(true);
+        while world.engines.try_recv().is_ok() {}
+    }
 }

@@ -8,8 +8,14 @@
 //! first is done.
 //!
 //! An engine that ends while it is at a text takes that text with it and
-//! nothing else: the others go to the next one.
+//! nothing else: the others go to the next one. One that ends before it has
+//! loaded its model fails everybody who waits, as the next would do no better,
+//! and that is told, for the files to be looked at.
+//!
+//! The engine is given no more than it reads: the rest of a text's sound waits
+//! in the text, which holds ten minutes at most.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,7 +25,7 @@ use floti_speech_engine::{Form, FromEngine, MOST_BYTES, ToEngine};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Instant, sleep_until};
 
-use super::engine::{Engines, Running};
+use super::engine::{Engines, Next, Running};
 use crate::session::ClientId;
 
 /// How long an engine nobody talks to is kept.
@@ -35,9 +41,10 @@ const SOUND_MAX: usize = SPEECH_SECONDS_MAX as usize * BYTES_A_SECOND;
 /// sound there can be, and a minute.
 const UNFINISHED: Duration = Duration::from_secs(SPEECH_SECONDS_MAX as u64 + 60);
 
-/// How long an engine may take over the end of a text, loading included,
-/// before it counts as hung, beside as long as the sound itself is.
-const ANSWERS_WITHIN: Duration = Duration::from_secs(60);
+/// How long an engine may read nothing, with something waiting for it, before
+/// it counts as hung; and how long it may take over the end of a text, loading
+/// included, beside as long as the sound itself is.
+const HUNG_AFTER: Duration = Duration::from_secs(60);
 
 /// The finished texts of one client that may wait at a time.
 const WAITING_MAX: usize = 4;
@@ -47,7 +54,7 @@ const THROWN_AWAY: &str = "That recording was thrown away.";
 const TOO_LONG: &str = "That is ten minutes, the most one recording holds.";
 const PIECE_TOO_BIG: &str = "That is more sound than fits in one piece.";
 const TOO_MANY: &str = "The recordings before this one are still being written down.";
-const TURNED_OFF: &str = "Voice typing was turned off.";
+pub const TURNED_OFF: &str = "Voice typing was turned off.";
 const STOPPED: &str = "Voice typing stopped working on that recording. Try again.";
 const HUNG: &str = "Voice typing took too long over that recording. Try again.";
 
@@ -59,7 +66,10 @@ enum Ask {
     Finish(ClientId, u64, Reply<String>),
     Cancel(ClientId, u64),
     Left(ClientId),
-    End(oneshot::Sender<()>),
+    End(&'static str),
+    Gone(oneshot::Sender<()>),
+    /// An engine that was let go of has exited.
+    Exited,
 }
 
 /// Whoever talks to this computer. What is asked is done in the order it is
@@ -69,10 +79,12 @@ enum Ask {
 pub struct Talks(mpsc::UnboundedSender<Ask>);
 
 impl Talks {
-    /// Call it from inside a Tokio runtime.
-    pub fn new(engines: Arc<dyn Engines>) -> Self {
+    /// `unloaded` is told of an engine that ended before it had loaded its
+    /// model. Call it from inside a Tokio runtime.
+    pub fn new(engines: Arc<dyn Engines>, unloaded: Box<dyn Fn() + Send>) -> Self {
         let (ask, asked) = mpsc::unbounded_channel();
-        tokio::spawn(serve(Work::new(engines), asked));
+        let work = Work::new(engines, unloaded, ask.downgrade());
+        tokio::spawn(serve(work, asked));
         Self(ask)
     }
 
@@ -109,11 +121,17 @@ impl Talks {
         let _ = self.0.send(Ask::Left(client));
     }
 
-    /// Throws everything away and ends the engine; answers once it has exited.
-    pub fn end(&self) -> oneshot::Receiver<()> {
-        let (reply, ended) = oneshot::channel();
-        let _ = self.0.send(Ask::End(reply));
-        ended
+    /// Throws everything away, telling whoever waits `why`, and ends the
+    /// engine.
+    pub fn end(&self, why: &'static str) {
+        let _ = self.0.send(Ask::End(why));
+    }
+
+    /// Answers once every engine that was ended has exited.
+    pub fn gone(&self) -> oneshot::Receiver<()> {
+        let (reply, gone) = oneshot::channel();
+        let _ = self.0.send(Ask::Gone(reply));
+        gone
     }
 }
 
@@ -126,15 +144,15 @@ async fn serve(mut work: Work, mut asked: mpsc::UnboundedReceiver<Ask>) {
                 Some(ask) => work.asked(ask),
                 None => return,
             },
-            said = said(&mut work.engine) => work.said(said),
+            next = heard(&mut work.engine, work.stuck.is_some()) => work.heard(next),
             () = sleep_until(next.unwrap_or_else(Instant::now)), if next.is_some() => work.late(),
         }
     }
 }
 
-async fn said(engine: &mut Option<Running>) -> Option<FromEngine> {
+async fn heard(engine: &mut Option<Running>, waiting: bool) -> Next {
     match engine {
-        Some(engine) => engine.said().await,
+        Some(engine) => engine.next(waiting).await,
         None => std::future::pending().await,
     }
 }
@@ -145,7 +163,7 @@ struct Talk {
     client: ClientId,
     begun: Instant,
     /// The sound the engine has not been given yet.
-    held: Vec<Vec<u8>>,
+    held: VecDeque<Vec<u8>>,
     /// How much came in all.
     bytes: usize,
     /// Who waits for the text, once it was all said.
@@ -169,25 +187,44 @@ struct Work {
     engines: Arc<dyn Engines>,
     engine: Option<Running>,
     at: At,
-    /// Why the engine is about to end, when it said.
-    why: Option<String>,
+    /// The engine has loaded its model.
+    loaded: bool,
+    /// Since when something waits for the engine to read what it has.
+    stuck: Option<Instant>,
     /// Since when the engine has had nothing to do.
     idle: Option<Instant>,
     /// In the order they were begun.
     talks: Vec<Talk>,
     last: u64,
+    /// Told of an engine that ended before it had loaded.
+    unloaded: Box<dyn Fn() + Send>,
+    /// How many engines were let go of and have not exited, and who waits for
+    /// there to be none.
+    going: usize,
+    gone: Vec<oneshot::Sender<()>>,
+    /// Weak, so that this ends with the last [`Talks`].
+    own: mpsc::WeakUnboundedSender<Ask>,
 }
 
 impl Work {
-    fn new(engines: Arc<dyn Engines>) -> Self {
+    fn new(
+        engines: Arc<dyn Engines>,
+        unloaded: Box<dyn Fn() + Send>,
+        own: mpsc::WeakUnboundedSender<Ask>,
+    ) -> Self {
         Self {
             engines,
             engine: None,
             at: At::Nothing,
-            why: None,
+            loaded: false,
+            stuck: None,
             idle: None,
             talks: Vec::new(),
             last: 0,
+            unloaded,
+            going: 0,
+            gone: Vec::new(),
+            own,
         }
     }
 
@@ -238,16 +275,43 @@ impl Work {
                 self.throw_away(|talk| talk.client == client && talk.id == id, THROWN_AWAY);
             }
             Ask::Left(client) => self.throw_away(|talk| talk.client == client, THROWN_AWAY),
-            Ask::End(ended) => {
-                self.throw_away(|_| true, TURNED_OFF);
-                self.at = At::Nothing;
-                let engine = self.engine.take();
-                tokio::spawn(async move {
-                    if let Some(engine) = engine {
-                        engine.ended().await;
-                    }
-                    let _ = ended.send(());
-                });
+            Ask::End(why) => {
+                self.throw_away(|_| true, why);
+                self.let_go();
+            }
+            Ask::Gone(reply) => {
+                self.gone.push(reply);
+                self.tell_gone();
+            }
+            Ask::Exited => {
+                self.going -= 1;
+                self.tell_gone();
+            }
+        }
+    }
+
+    /// Ends the engine, if there is one, whatever it is at.
+    fn let_go(&mut self) {
+        self.at = At::Nothing;
+        self.stuck = None;
+        self.loaded = false;
+        let Some(engine) = self.engine.take() else {
+            return;
+        };
+        self.going += 1;
+        let own = self.own.clone();
+        tokio::spawn(async move {
+            engine.ended().await;
+            if let Some(own) = own.upgrade() {
+                let _ = own.send(Ask::Exited);
+            }
+        });
+    }
+
+    fn tell_gone(&mut self) {
+        if self.going == 0 {
+            for reply in self.gone.drain(..) {
+                let _ = reply.send(());
             }
         }
     }
@@ -266,7 +330,7 @@ impl Work {
             id: self.last,
             client,
             begun: Instant::now(),
-            held: Vec::new(),
+            held: VecDeque::new(),
             bytes: 0,
             finish: None,
             lost: None,
@@ -289,95 +353,128 @@ impl Work {
             return Err(TOO_LONG.to_owned());
         }
         talk.bytes += sound.len();
-        talk.held.push(sound);
+        talk.held.push_back(sound);
         Ok(())
     }
 
     /// Gives the engine what it can be given, and starts one when somebody
     /// talks and there is none.
     fn go_on(&mut self) {
-        // A text that was thrown away while the engine heard it.
-        if let At::Hearing(id) = self.at
-            && !self.talks.iter().any(|talk| talk.id == id)
-        {
-            self.send(ToEngine::Cancel);
-            self.at = At::Nothing;
+        if self.engine.is_none() && self.wanted().is_some() {
+            self.engine = Some(self.engines.start());
         }
-        if let At::Nothing = self.at {
-            // One that was said whole goes before one that is still spoken.
-            let wanted = |talk: &&Talk| talk.lost.is_none();
-            let next = self
-                .talks
-                .iter()
-                .filter(wanted)
-                .find(|talk| talk.finish.is_some())
-                .or_else(|| self.talks.iter().find(wanted))
-                .map(|talk| talk.id);
-            if let Some(id) = next {
-                if self.engine.is_none() {
-                    self.why = None;
-                    self.engine = Some(self.engines.start());
+        while let Some(engine) = &self.engine
+            && let Some((frame, then)) = Self::next_frame(self.at, self.wanted(), &mut self.talks)
+        {
+            if let Err(frame) = engine.send(frame) {
+                // It goes when there is room.
+                if let (ToEngine::Sound(sound), At::Hearing(id)) = (frame, self.at)
+                    && let Some(talk) = self.talks.iter_mut().find(|talk| talk.id == id)
+                {
+                    talk.held.push_front(sound);
                 }
-                self.send(ToEngine::Begin(Form::SPEECH));
-                self.at = At::Hearing(id);
+                self.stuck = self.stuck.or_else(|| Some(Instant::now()));
+                self.idle = None;
+                return;
             }
+            self.stuck = None;
+            self.at = then;
         }
-        if let At::Hearing(id) = self.at
-            && let Some(engine) = &self.engine
-            && let Some(talk) = self.talks.iter_mut().find(|talk| talk.id == id)
-        {
-            for sound in talk.held.drain(..) {
-                engine.send(ToEngine::Sound(sound));
-            }
-            if talk.finish.is_some() {
-                engine.send(ToEngine::Finish);
-                let sound = Duration::from_secs((talk.bytes / BYTES_A_SECOND) as u64);
-                self.at = At::Finishing(id, Instant::now() + ANSWERS_WITHIN + sound);
-            }
-        }
+        self.stuck = None;
         self.idle = match (&self.engine, self.at) {
             (Some(_), At::Nothing) => self.idle.or_else(|| Some(Instant::now())),
             _ => None,
         };
     }
 
-    fn send(&self, frame: ToEngine) {
-        if let Some(engine) = &self.engine {
-            engine.send(frame);
-        }
+    /// The text the engine is to hear next: one that was said whole goes before
+    /// one that is still spoken.
+    fn wanted(&self) -> Option<u64> {
+        let mut wanted = self.talks.iter().filter(|talk| talk.lost.is_none());
+        let first = wanted.clone().next();
+        wanted
+            .find(|talk| talk.finish.is_some())
+            .or(first)
+            .map(|talk| talk.id)
     }
 
-    fn said(&mut self, said: Option<FromEngine>) {
-        match (said, self.at) {
-            (Some(FromEngine::Text(text)), At::Finishing(id, _)) => {
-                self.at = At::Nothing;
-                self.answer(id, Ok(text));
-            }
-            (Some(FromEngine::Failed(why)), At::Finishing(id, _)) => {
-                self.at = At::Nothing;
-                self.answer(id, Err(why));
-            }
-            (Some(FromEngine::Failed(why)), _) => self.why = Some(why),
-            (Some(FromEngine::Loaded | FromEngine::Text(_)), _) => {}
-            (None, _) => {
-                let why = self.why.take().unwrap_or_else(|| STOPPED.to_owned());
-                self.lose(&why);
-            }
-        }
-    }
-
-    /// The engine is gone, and the text it was at with it.
-    fn lose(&mut self, why: &str) {
-        self.engine = None;
-        match std::mem::replace(&mut self.at, At::Nothing) {
-            At::Nothing => {}
+    /// What an engine that is `at` this is to be sent next, and what it is at
+    /// then. The sound is taken out of its text.
+    fn next_frame(at: At, wanted: Option<u64>, talks: &mut [Talk]) -> Option<(ToEngine, At)> {
+        match at {
+            At::Nothing => wanted.map(|id| (ToEngine::Begin(Form::SPEECH), At::Hearing(id))),
             At::Hearing(id) => {
-                if let Some(talk) = self.talks.iter_mut().find(|talk| talk.id == id) {
-                    talk.lost = Some(why.to_owned());
-                    talk.held = Vec::new();
+                let Some(talk) = talks.iter_mut().find(|talk| talk.id == id) else {
+                    // It was thrown away while the engine heard it.
+                    return Some((ToEngine::Cancel, At::Nothing));
+                };
+                if let Some(sound) = talk.held.pop_front() {
+                    return Some((ToEngine::Sound(sound), at));
+                }
+                talk.finish.as_ref()?;
+                let sound = Duration::from_secs((talk.bytes / BYTES_A_SECOND) as u64);
+                let by = Instant::now() + HUNG_AFTER + sound;
+                Some((ToEngine::Finish, At::Finishing(id, by)))
+            }
+            At::Finishing(..) => None,
+        }
+    }
+
+    fn heard(&mut self, next: Next) {
+        match next {
+            // `go_on` makes use of it.
+            Next::Room => {}
+            Next::Said(FromEngine::Loaded) => self.loaded = true,
+            Next::Said(FromEngine::Text(text)) => {
+                self.loaded = true;
+                if let At::Finishing(id, _) = self.at {
+                    self.at = At::Nothing;
+                    self.answer(id, Ok(text));
                 }
             }
-            At::Finishing(id, _) => self.answer(id, Err(why.to_owned())),
+            Next::Said(FromEngine::Failed(why)) if !self.loaded => self.not_loaded(&why),
+            Next::Said(FromEngine::Failed(why)) => {
+                if let At::Finishing(id, _) = self.at {
+                    self.at = At::Nothing;
+                    self.answer(id, Err(why));
+                }
+            }
+            Next::Exited if !self.loaded => self.not_loaded(STOPPED),
+            Next::Exited => self.lose(STOPPED),
+        }
+    }
+
+    /// The engine is given up, and the text it was at with it.
+    fn lose(&mut self, why: &str) {
+        let at = self.at;
+        self.let_go();
+        if let At::Hearing(id) | At::Finishing(id, _) = at {
+            self.fail(id, why);
+        }
+    }
+
+    /// The engine could not load its model: that is the end of it for
+    /// everybody who waits.
+    fn not_loaded(&mut self, why: &str) {
+        self.let_go();
+        let waiting: Vec<u64> = self.talks.iter().map(|talk| talk.id).collect();
+        for id in waiting {
+            self.fail(id, why);
+        }
+        (self.unloaded)();
+    }
+
+    /// There will be no text of this: whoever waits for it is told, or whoever
+    /// still talks, at the next thing they ask of it.
+    fn fail(&mut self, id: u64, why: &str) {
+        let Some(talk) = self.talks.iter_mut().find(|talk| talk.id == id) else {
+            return;
+        };
+        if talk.finish.is_some() {
+            self.answer(id, Err(why.to_owned()));
+        } else {
+            talk.held.clear();
+            talk.lost.get_or_insert_with(|| why.to_owned());
         }
     }
 
@@ -387,23 +484,24 @@ impl Work {
             At::Finishing(_, by) => Some(by),
             _ => None,
         };
+        let stuck = self.stuck.map(|since| since + HUNG_AFTER);
         let idle = self.idle.map(|since| since + IDLE);
         let unfinished = self
             .talks
             .iter()
             .filter(|talk| talk.finish.is_none())
             .map(|talk| talk.begun + UNFINISHED);
-        unfinished.chain(answer).chain(idle).min()
+        unfinished.chain(answer).chain(stuck).chain(idle).min()
     }
 
     fn late(&mut self) {
         let now = Instant::now();
         if self.idle.is_some_and(|since| now >= since + IDLE) {
-            self.engine = None;
+            self.let_go();
+            self.idle = None;
         }
-        if let At::Finishing(_, by) = self.at
-            && now >= by
-        {
+        let unanswered = matches!(self.at, At::Finishing(_, by) if now >= by);
+        if unanswered || self.stuck.is_some_and(|since| now >= since + HUNG_AFTER) {
             self.lose(HUNG);
         }
         self.throw_away(
