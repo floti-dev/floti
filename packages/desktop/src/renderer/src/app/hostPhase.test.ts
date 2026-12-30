@@ -40,7 +40,7 @@ describe('hostPhase', () => {
     const notFound = 'bash: line 1: floti: command not found'
     expect(hostPhase(BUILD_BOX, { state: 'missing', lastLine: notFound }, WAS_LIVE)).toEqual({
       kind: 'reconnecting',
-      failure: { reason: 'The Floti host isn’t installed on build-box', lastLine: notFound, retrying: true }
+      failure: { reason: 'Host missing on build-box', lastLine: notFound, retrying: true }
     })
   })
 
@@ -51,12 +51,12 @@ describe('hostPhase', () => {
     })
     expect(hostPhase(BUILD_BOX, { state: 'failed', lastLine: 'something nobody has seen' }, NEVER)).toEqual({
       kind: 'unreachable',
-      failure: { reason: 'Floti could not connect to build-box', lastLine: 'something nobody has seen', retrying: true }
+      failure: { reason: 'Can’t connect to build-box', lastLine: 'something nobody has seen', retrying: true }
     })
     const notFound = 'bash: line 1: floti: command not found'
     expect(hostPhase(BUILD_BOX, { state: 'missing', lastLine: notFound }, NEVER)).toEqual({
       kind: 'unreachable',
-      failure: { reason: 'The Floti host isn’t installed on build-box', lastLine: notFound, retrying: true }
+      failure: { reason: 'Host missing on build-box', lastLine: notFound, retrying: true }
     })
   })
 
@@ -68,11 +68,11 @@ describe('hostPhase', () => {
       })
       expect(hostPhase(BUILD_BOX, { state: 'tooOld', host: '3.1', client: '3.2' }, listing)).toEqual({
         kind: 'unreachable',
-        failure: { reason: 'The Floti host on build-box is too old for this Floti desktop', retrying: false }
+        failure: { reason: 'Host needs an update on build-box', retrying: false }
       })
       expect(hostPhase(BUILD_BOX, { state: 'newer', host: '4.0', client: '3.2' }, listing)).toEqual({
         kind: 'unreachable',
-        failure: { reason: 'The Floti host on build-box is newer than this Floti desktop', retrying: false }
+        failure: { reason: 'The host on build-box needs a newer desktop app', retrying: false }
       })
     }
   })
