@@ -629,6 +629,25 @@ own computer, over `speech:*` (`server/features/speech.rs`).
   gets a recording's sound as it comes, four pieces ahead of what it has read at
   most, and one that reads nothing for a minute is ended. It is at one at a
   time; another client's waits in the host's memory.
+- `cleanup.rs` has a language model (Gemma 4 E2B) turn what was said into what was
+  meant, while the host's `speechCleanup` setting is on. It is a part of its own
+  as speech is (`service.rs` has what both do), with its files in
+  `speech-cleanup/`, and a program of its own (`crates/cleanup-engine`), which
+  knows nothing of dictation: it goes on with a prompt. It is started as somebody
+  begins to talk and ended after 5 minutes without a text. A slow computer reads
+  its prompts for a minute, so that is done after the download, before the part
+  is ready, and again when the user's own words change. It is not started
+  where less memory is free than the model takes, with the speech model's share
+  while that is not loaded, or where that cannot be told, or on a processor it is not
+  built for (`cleanup/processor.rs`), and `SpeechPart.note` says so.
+- What to ask the model and which answers to believe is `crates/speech-cleanup`'s.
+  Where a phrase such as "scratch that" is heard, the model says how the sentence
+  ends up, and the edit that comes closest is made on the words that were said,
+  if what goes and what comes are of a kind. Then it writes the text anew, and a
+  text with a number, a negation or a name too many or too few is turned down.
+  A text that is too short, not English, turned down or not back within 4
+  seconds, and one more for each 25 words, stands as it was. `speech:finish`
+  answers both, as `heard` and `text`.
 - What the engine heard goes through `floti_speech_text::tidy` with the user's
   custom words (`speechWords`) and the names of the running sessions, the projects,
   the plugins, the files open in panels and the pages plugins linked.

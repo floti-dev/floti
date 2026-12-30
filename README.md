@@ -148,7 +148,9 @@ hands it to that phone's push service, Google's or Apple's. Both the relay
 and the push service see that a message was sent and when, and only the
 phone can read it. Speech dictation, which is off until you turn it on,
 downloads its speech model from Hugging Face and its engine from GitHub
-once, and then writes down what you say on that computer.**
+once, and then writes down what you say on that computer. Improved
+dictation, off until you turn it on too, downloads a language model and
+its engine from the same two places once, and runs on that computer.**
 
 **Floti listens only on this machine.** Its windows reach the local host over
 the host's local socket, which only your OS account can open. The local host

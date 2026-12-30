@@ -63,6 +63,7 @@ impl HostWorld {
                 updates: None,
                 tailscale: Default::default(),
                 speech: Default::default(),
+                speech_cleanup: Default::default(),
             },
         });
         let client = TestClient::connect(&endpoint, &[]).await;

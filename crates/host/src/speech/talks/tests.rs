@@ -101,9 +101,12 @@ async fn sound_goes_to_the_engine_as_it_comes_and_the_text_comes_back() {
     assert_eq!(engine.hears().await, ToEngine::Sound(vec![2]));
     let text = talks.finish(ME, id);
     assert_eq!(engine.hears().await, ToEngine::Finish);
+    let loaded = talks.loaded();
+    assert!(!loaded.load(Ordering::Relaxed));
     engine.is_loaded();
     engine.says("hello");
     assert_eq!(text.await.unwrap(), "hello");
+    assert!(loaded.load(Ordering::Relaxed));
     assert_eq!(talks.finish(ME, id).await.unwrap_err(), UNKNOWN);
 
     // The next goes to the same engine.

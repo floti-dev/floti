@@ -8,8 +8,7 @@
 //! Of every other one only a reader can tell, so it is printed. `--least` fails
 //! when fewer count than that. `--record` writes down every answer of the model,
 //! which is what the tests of this crate go by. `--read` is the folder where the
-//! engine keeps the beginnings it has read. `--heard` is for the texts with words
-//! that may or may not be one of the user's own.
+//! engine keeps the beginnings it has read.
 
 use std::io::BufReader;
 use std::process::{ChildStdin, ChildStdout, Command, Stdio};
@@ -17,7 +16,7 @@ use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
 use floti_cleanup_engine::{FromEngine, Request, ToEngine};
-use floti_speech_cleanup::{Cleanup, Model, Prompt, is_for_cleanup, sure_words};
+use floti_speech_cleanup::{Cleanup, Model, Prompt, is_for_cleanup};
 use floti_speech_text::{Names, OwnWord, tidy};
 use serde_json::{Value, json};
 
@@ -79,19 +78,16 @@ fn limit(words: usize) -> Duration {
 fn main() {
     let mut args = std::env::args().skip(1);
     let (program, model) = (args.next().unwrap(), args.next().unwrap());
-    let mut names = false;
     let (mut least, mut record, mut read, mut lists) = (0, None, None, Vec::new());
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--least" => least = args.next().unwrap().parse().unwrap(),
             "--record" => record = args.next(),
             "--read" => read = args.next(),
-            "--heard" => names = true,
             _ => lists.push(arg),
         }
     }
-    let own = if names { heard_words() } else { own_words() };
-    let sure = sure_words(&own);
+    let own = own_words();
     let cleanup = Cleanup::new(&own);
     let started = Instant::now();
     let mut child = Command::new(program)
@@ -130,7 +126,7 @@ fn main() {
             let given = tidy(
                 said,
                 &Names {
-                    own: &sure,
+                    own: &own,
                     known: &[],
                 },
             );
@@ -188,20 +184,6 @@ fn main() {
     drop(engine);
     assert!(child.wait().unwrap().success());
     assert!(right >= least, "{right} is fewer than {least}");
-}
-
-fn heard_words() -> Vec<OwnWord> {
-    let own = |word: &str, heard: &str, what: &str| OwnWord {
-        word: word.into(),
-        heard: vec![heard.into()],
-        what: Some(what.into()),
-    };
-    vec![
-        own("Floti", "floaty", "the app that runs coding agents"),
-        own("Trackr", "tracker", "keeps tasks and epics"),
-        own("Codex", "codecs", "a coding agent"),
-        own("Notion", "motion", "where the team keeps its notes"),
-    ]
 }
 
 fn own_words() -> Vec<OwnWord> {

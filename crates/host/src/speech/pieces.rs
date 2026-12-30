@@ -63,14 +63,22 @@ struct Published {
     program: bool,
 }
 
+/// An engine at a version, for one kind of computer.
 macro_rules! engine {
-    ($os:literal, $arch:literal, $name:literal, $bytes:literal, $sha256:literal) => {
+    ($engine:literal, $version:literal, $os:literal, $arch:literal, $name:literal, $bytes:literal, $sha256:literal) => {
         Published {
-            name: concat!("floti-speech-engine-0.1.0-", $name),
+            name: concat!("floti-", $engine, "-", $version, "-", $name),
             target: Some(($os, $arch)),
             url: concat!(
-                "https://github.com/floti-dev/floti/releases/download/speech-engine-v0.1.0/",
-                "floti-speech-engine-0.1.0-",
+                "https://github.com/floti-dev/floti/releases/download/",
+                $engine,
+                "-v",
+                $version,
+                "/floti-",
+                $engine,
+                "-",
+                $version,
+                "-",
                 $name
             ),
             bytes: $bytes,
@@ -86,6 +94,8 @@ macro_rules! engine {
 /// downloaded to it.
 const ENGINES: &[Published] = &[
     engine!(
+        "speech-engine",
+        "0.1.0",
         "windows",
         "x86_64",
         "windows-x64.exe",
@@ -93,6 +103,8 @@ const ENGINES: &[Published] = &[
         "bad70cadcca91d80005fdd4d70d38b2d7ceb2e5936cc6a389f4865a94eae09a2"
     ),
     engine!(
+        "speech-engine",
+        "0.1.0",
         "windows",
         "aarch64",
         "windows-arm64.exe",
@@ -100,6 +112,8 @@ const ENGINES: &[Published] = &[
         "3083627a7c0e33e029af6ebc72f5e5e1e1332acc3055b7c569a6bbbcded484c5"
     ),
     engine!(
+        "speech-engine",
+        "0.1.0",
         "macos",
         "aarch64",
         "macos-arm64",
@@ -107,6 +121,8 @@ const ENGINES: &[Published] = &[
         "f8680e6acd123dcfb6dfad8ab337be210e891aa46de91a9ce8019b957a7f5c1c"
     ),
     engine!(
+        "speech-engine",
+        "0.1.0",
         "linux",
         "x86_64",
         "linux-x64",
@@ -114,6 +130,8 @@ const ENGINES: &[Published] = &[
         "d70f8558b8e2dab50db955f6f4e67edf58b6e31700c061c03601cedbc51ad4b2"
     ),
     engine!(
+        "speech-engine",
+        "0.1.0",
         "linux",
         "aarch64",
         "linux-arm64",
@@ -166,9 +184,55 @@ const MODEL: &[Published] = &[
 ];
 
 /// The program that runs the language model, for each kind of computer it is
-/// built for, from a GitHub release of its own. A computer with none here has no
-/// cleanup.
-const CLEANUP_ENGINES: &[Published] = &[];
+/// built for, as [`ENGINES`] are (`.github/workflows/cleanup-engine.yml`). A
+/// computer with none here has no cleanup.
+const CLEANUP_ENGINES: &[Published] = &[
+    engine!(
+        "cleanup-engine",
+        "0.1.0",
+        "windows",
+        "x86_64",
+        "windows-x64.exe",
+        4_842_496,
+        "db838b4ddef47031817df37e8d21ccf08558694c503bbb8f4176aa7341164a92"
+    ),
+    engine!(
+        "cleanup-engine",
+        "0.1.0",
+        "windows",
+        "aarch64",
+        "windows-arm64.exe",
+        4_477_952,
+        "c5b730ca87fab68ea66794aaf46dc17e15034c8ecbc5b3f01e76e635a21d265f"
+    ),
+    engine!(
+        "cleanup-engine",
+        "0.1.0",
+        "macos",
+        "aarch64",
+        "macos-arm64",
+        4_073_104,
+        "08c2ca6c50d92ec308fa9ef0bb6b1fa8678c499fc2cd962a54528df3df945d91"
+    ),
+    engine!(
+        "cleanup-engine",
+        "0.1.0",
+        "linux",
+        "x86_64",
+        "linux-x64",
+        6_116_096,
+        "aa14cc297740b1be8dca0cb584c6fbfde6ef739e8932b9fd3fc80e3f774e9dff"
+    ),
+    engine!(
+        "cleanup-engine",
+        "0.1.0",
+        "linux",
+        "aarch64",
+        "linux-arm64",
+        5_042_944,
+        "aa25266316e47c377dbb7ea2faa6da07e918aac88e8b9a3e148fa7176a0f52d6"
+    ),
+];
 
 /// Gemma 4 E2B by Google, Apache-2.0, as llama.cpp's authors publish it.
 const CLEANUP_MODEL: &[Published] = &[Published {
@@ -235,7 +299,7 @@ mod tests {
     }
 
     #[test]
-    fn every_system_floti_has_gets_one_engine() {
+    fn every_system_floti_has_gets_one_engine_of_each_kind() {
         for (os, arch) in [
             ("windows", "x86_64"),
             ("windows", "aarch64"),
@@ -243,10 +307,12 @@ mod tests {
             ("linux", "x86_64"),
             ("linux", "aarch64"),
         ] {
-            let pieces = published(ENGINES, MODEL, os, arch).unwrap();
-            let programs: Vec<_> = pieces.iter().filter(|piece| piece.program).collect();
-            assert_eq!(programs.len(), 1, "{os} {arch}");
-            assert_eq!(programs[0].name.ends_with(".exe"), os == "windows");
+            for (engines, model) in [(ENGINES, MODEL), (CLEANUP_ENGINES, CLEANUP_MODEL)] {
+                let pieces = published(engines, model, os, arch).unwrap();
+                let programs: Vec<_> = pieces.iter().filter(|piece| piece.program).collect();
+                assert_eq!(programs.len(), 1, "{os} {arch}");
+                assert_eq!(programs[0].name.ends_with(".exe"), os == "windows");
+            }
         }
         assert!(published(ENGINES, MODEL, "macos", "x86_64").is_none());
     }
@@ -265,6 +331,11 @@ mod tests {
             assert!(!piece.name.contains(['/', '\\']), "{}", piece.name);
             assert!(named.insert((piece.name, piece.target)), "{}", piece.name);
         }
+        let speech = published(ENGINES, MODEL, "linux", "x86_64").unwrap();
+        assert_eq!(
+            speech[0].url.as_str(),
+            "https://github.com/floti-dev/floti/releases/download/speech-engine-v0.1.0/floti-speech-engine-0.1.0-linux-x64"
+        );
         let model: u64 = MODEL.iter().map(|piece| piece.bytes).sum();
         assert_eq!(model, 671_607_391);
     }

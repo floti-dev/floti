@@ -63,12 +63,34 @@ pub trait PrivateFiles {
     /// Fails with [`io::ErrorKind::AlreadyExists`] when something is there.
     fn create_new(&self, path: &Path) -> io::Result<File>;
 
+    /// Creates the folder `path`, which must not exist, for the current user
+    /// alone, and so whatever any program makes in it.
+    fn create_folder(&self, path: &Path) -> io::Result<()>;
+
     /// Makes a rename inside `folder` durable, where the OS needs telling.
     fn sync_folder(&self, folder: &Path) -> io::Result<()>;
 
-    /// Whether the file at `path` can be opened by the current user alone,
-    /// as [`write`](Self::write) leaves it.
+    /// Whether the file or folder at `path` can be opened by the current user
+    /// alone, as [`write`](Self::write) and
+    /// [`private_folder`](Self::private_folder) leave it.
     fn owner_only(&self, path: &Path) -> Result<bool>;
+
+    /// Has a folder at `path` that is the current user's alone, and refuses
+    /// what is there otherwise: a link, or a folder others can open. Its
+    /// parent must exist.
+    fn private_folder(&self, path: &Path) -> Result<()> {
+        match fs::symlink_metadata(path) {
+            Ok(found) if found.is_dir() && self.owner_only(path)? => Ok(()),
+            Ok(_) => Err(Error::Refused(format!(
+                "{} is not a folder of this user's alone.",
+                path.display()
+            ))),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => self
+                .create_folder(path)
+                .map_err(|source| Error::path("create", path, source)),
+            Err(source) => Err(Error::path("check", path, source)),
+        }
+    }
 
     /// Replaces the file at `path` with `bytes`, atomically, owner-only. The
     /// folder must exist.

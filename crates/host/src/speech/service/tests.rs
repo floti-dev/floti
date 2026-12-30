@@ -8,6 +8,7 @@ use url::Url;
 
 use super::*;
 use crate::sha256::hex_digest;
+use crate::speech::engine::Running;
 use crate::testkit::{PATIENCE, TestDirs};
 use crate::update::network::FetchError;
 
@@ -71,7 +72,7 @@ impl Engines for Stage {
 struct World {
     engines: mpsc::Receiver<Played>,
     speech: Speech,
-    told: mpsc::Receiver<SpeechState>,
+    told: mpsc::Receiver<SpeechPart>,
     answer: mpsc::Sender<bool>,
     asked: Arc<AtomicU32>,
     dirs: TestDirs,
@@ -142,9 +143,9 @@ impl World {
     /// The next state told that `wanted` accepts.
     fn told(&self, wanted: impl Fn(&SpeechPart) -> bool) -> SpeechPart {
         loop {
-            let state = self.told.recv_timeout(PATIENCE).expect("it is told");
-            if wanted(&state.speech) {
-                return state.speech;
+            let part = self.told.recv_timeout(PATIENCE).expect("it is told");
+            if wanted(&part) {
+                return part;
             }
         }
     }
@@ -157,7 +158,7 @@ fn failed(part: &SpeechPart) -> bool {
 #[tokio::test(flavor = "multi_thread")]
 async fn nothing_is_downloaded_until_it_is_turned_on_and_then_once() {
     let world = World::new();
-    let off = world.speech.state().speech;
+    let off = world.speech.state();
     assert_eq!(off.standing, SpeechStanding::Off);
     assert_eq!((off.bytes, off.here), (9, 0), "the size is said before");
     assert!(
@@ -245,17 +246,23 @@ async fn where_there_is_no_engine_it_is_not_available_on_or_off() {
         Box::new(move |state| tell.send(state.clone()).unwrap()),
         Box::new(|| unreachable!("nothing is downloaded")),
         &[],
-        Arc::new(NoEngine),
+        Arc::new(Stage(Mutex::new(mpsc::channel().0))),
     );
     let turn = speech.follow();
     turn(true);
     speech.again();
     turn(false);
     assert_eq!(told.try_iter().count(), 0);
-    assert_eq!(speech.state().speech.standing, SpeechStanding::Unavailable);
-    assert_eq!(speech.available().unwrap_err(), UNAVAILABLE);
+    assert_eq!(speech.state().standing, SpeechStanding::Unavailable);
+    assert_eq!(
+        speech.available().unwrap_err(),
+        "Speech dictation is not available on this computer."
+    );
     let refused = speech.start(ClientId(1), SoundEncoding::Pcm16).map(|_| ());
-    assert_eq!(refused.unwrap_err(), UNAVAILABLE);
+    assert_eq!(
+        refused.unwrap_err(),
+        "Speech dictation is not available on this computer."
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -299,7 +306,7 @@ async fn an_engine_that_cannot_load_has_the_damaged_file_downloaded_again_once()
     world.engine().say.send(why()).await.unwrap();
     talks.finish(ClientId(1), id).await.unwrap_err();
     talks.gone().await.unwrap();
-    assert_eq!(world.speech.state().speech.standing, SpeechStanding::Ready);
+    assert_eq!(world.speech.state().standing, SpeechStanding::Ready);
     assert_eq!(world.asked.load(Ordering::SeqCst), asked + 1);
 }
 
@@ -328,7 +335,7 @@ async fn deleting_waits_for_the_engine_to_exit_and_nobody_waits_for_the_deleting
         removing.join().unwrap().unwrap();
     });
     assert!(!world.file().exists());
-    assert_eq!(world.speech.state().speech.here, 0);
+    assert_eq!(world.speech.state().here, 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]

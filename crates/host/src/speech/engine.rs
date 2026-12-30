@@ -1,10 +1,12 @@
-//! The engine's process: the program that has the speech model in it, and
-//! the frames that go to it and come back (`crates/speech-engine`).
+//! An engine's process: a program that has a model in it, and the frames that
+//! go to it and come back ([`Frames`]). There is one for the speech model
+//! (`crates/speech-engine`) and one for the language model
+//! (`crates/cleanup-engine`).
 //!
-//! It is a program of its own, so that the memory the model takes goes with
+//! Each is a program of its own, so that the memory the model takes goes with
 //! it, and a crash of it takes nothing else along.
 
-use std::io::{BufReader, BufWriter};
+use std::io::{self, BufReader, BufWriter};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -20,34 +22,68 @@ use crate::platform::process_tree::{self, Ending, ProcessTree};
 /// sound beyond them waits in its text, and an engine that says more waits.
 const QUEUE: usize = 4;
 
+/// What the host and an engine say to each other.
+pub trait Frames: Send + 'static {
+    type To: Send + 'static;
+    type From: Send + 'static;
+    /// What the log calls the engine.
+    const NAME: &'static str;
+
+    fn write(frame: &Self::To, to: &mut impl io::Write) -> io::Result<()>;
+    fn read(from: &mut impl io::Read) -> io::Result<Option<Self::From>>;
+    /// What an engine that could not be started says.
+    fn unstarted(err: &io::Error) -> Self::From;
+}
+
+/// The speech engine's.
+pub struct Speaking;
+
+impl Frames for Speaking {
+    type To = ToEngine;
+    type From = FromEngine;
+    const NAME: &'static str = "speech engine";
+
+    fn write(frame: &ToEngine, to: &mut impl io::Write) -> io::Result<()> {
+        frame.write(to)
+    }
+
+    fn read(from: &mut impl io::Read) -> io::Result<Option<FromEngine>> {
+        FromEngine::read(from)
+    }
+
+    fn unstarted(err: &io::Error) -> FromEngine {
+        FromEngine::Failed(format!("Speech dictation could not be started: {err}."))
+    }
+}
+
 /// What can start an engine. The host's is [`Program`]; tests fake it.
-pub trait Engines: Send + Sync {
+pub trait Engines<F: Frames = Speaking>: Send + Sync {
     /// Starts one and answers at once, before it runs. One that cannot be
     /// started says why as an engine that cannot load its model does.
-    fn start(&self) -> Running;
+    fn start(&self) -> Running<F>;
 }
 
 /// What an engine does.
-pub enum Next {
-    Said(FromEngine),
+pub enum Next<F: Frames = Speaking> {
+    Said(F::From),
     /// It takes another frame.
     Room,
     Exited,
 }
 
 /// A started engine. Dropped, it is ended.
-pub struct Running {
-    to: Sender<ToEngine>,
-    said: Receiver<FromEngine>,
+pub struct Running<F: Frames = Speaking> {
+    to: Sender<F::To>,
+    said: Receiver<F::From>,
     end: Option<Box<dyn FnOnce() + Send>>,
 }
 
-impl Running {
+impl<F: Frames> Running<F> {
     /// One that is sent what goes to `to`, answers on `said`, which closes
     /// once it has exited, and is ended with `end`.
     pub fn new(
-        to: Sender<ToEngine>,
-        said: Receiver<FromEngine>,
+        to: Sender<F::To>,
+        said: Receiver<F::From>,
         end: impl FnOnce() + Send + 'static,
     ) -> Self {
         Self {
@@ -59,7 +95,7 @@ impl Running {
 
     /// Sends `frame`, or gives it back when it has not read enough of what was
     /// sent before, or reads no more.
-    pub fn send(&self, frame: ToEngine) -> Result<(), ToEngine> {
+    pub fn send(&self, frame: F::To) -> Result<(), F::To> {
         self.to.try_send(frame).map_err(|err| match err {
             TrySendError::Full(frame) | TrySendError::Closed(frame) => frame,
         })
@@ -67,7 +103,7 @@ impl Running {
 
     /// What happens next with it. With `waiting`, that it takes another frame
     /// is told too. Nothing is lost when the answer is not waited for.
-    pub async fn next(&mut self, waiting: bool) -> Next {
+    pub async fn next(&mut self, waiting: bool) -> Next<F> {
         // One that reads no more never has room, and is heard of by its exit.
         let waiting = waiting && !self.to.is_closed();
         tokio::select! {
@@ -89,32 +125,32 @@ impl Running {
     }
 }
 
-impl Drop for Running {
+impl<F: Frames> Drop for Running<F> {
     fn drop(&mut self) {
         self.end_now();
     }
 }
 
-/// The engine as a program: `program`, given the folder it is in, where the
-/// model's files are too.
+/// An engine as a program, which runs in the folder it is in.
 pub struct Program {
     pub program: PathBuf,
+    /// Its arguments, which say where its model is.
+    pub given: Vec<PathBuf>,
 }
 
-impl Engines for Program {
-    fn start(&self) -> Running {
+impl<F: Frames> Engines<F> for Program {
+    fn start(&self) -> Running<F> {
         let (to, orders) = channel(QUEUE);
         let (tell, said) = channel(QUEUE);
         let process = Arc::new(Process::default());
         let ending = Arc::clone(&process);
         let program = self.program.clone();
+        let given = self.given.clone();
         // Starting it, reading it and waiting for it all block.
         std::thread::spawn(move || {
-            if let Err(err) = run(&program, orders, &tell, &process) {
-                log_line!("floti host: the speech engine could not be started: {err}");
-                let _ = tell.blocking_send(FromEngine::Failed(format!(
-                    "Speech dictation could not be started: {err}."
-                )));
+            if let Err(err) = run::<F>(&program, &given, orders, &tell, &process) {
+                log_line!("floti host: the {} could not be started: {err}", F::NAME);
+                let _ = tell.blocking_send(F::unstarted(&err));
             }
         });
         Running::new(to, said, move || {
@@ -155,16 +191,17 @@ impl Process {
 }
 
 /// Runs the engine until it exits, on this thread.
-fn run(
+fn run<F: Frames>(
     program: &Path,
-    orders: Receiver<ToEngine>,
-    tell: &Sender<FromEngine>,
+    given: &[PathBuf],
+    orders: Receiver<F::To>,
+    tell: &Sender<F::From>,
     process: &Process,
 ) -> std::io::Result<()> {
     let folder = program.parent().unwrap_or(program);
     let mut command = Command::new(program);
     command
-        .arg(folder)
+        .args(given)
         .current_dir(folder)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -183,18 +220,18 @@ fn run(
         child
     };
     if let Some(input) = child.stdin.take() {
-        std::thread::spawn(move || write(orders, input));
+        std::thread::spawn(move || write::<F>(orders, input));
     }
     if let Some(output) = child.stdout.take() {
         let mut output = BufReader::new(output);
         loop {
-            match FromEngine::read(&mut output) {
+            match F::read(&mut output) {
                 Ok(Some(frame)) => {
                     let _ = tell.blocking_send(frame);
                 }
                 Ok(None) => break,
                 Err(err) => {
-                    log_line!("floti host: the speech engine could not be understood: {err}");
+                    log_line!("floti host: the {} could not be understood: {err}", F::NAME);
                     break;
                 }
             }
@@ -205,17 +242,17 @@ fn run(
     let status = child.wait();
     process_tree::Native.untie_tree(child.id());
     if by_itself && let Ok(status) = status {
-        log_line!("floti host: the speech engine ended by itself: {status}");
+        log_line!("floti host: the {} ended by itself: {status}", F::NAME);
     }
     Ok(())
 }
 
 /// Writes what goes to the engine until nobody sends any more, which closes
 /// its input, or it stops reading.
-fn write(mut orders: Receiver<ToEngine>, input: ChildStdin) {
+fn write<F: Frames>(mut orders: Receiver<F::To>, input: ChildStdin) {
     let mut input = BufWriter::new(input);
     while let Some(frame) = orders.blocking_recv() {
-        if frame.write(&mut input).is_err() {
+        if F::write(&frame, &mut input).is_err() {
             return;
         }
     }

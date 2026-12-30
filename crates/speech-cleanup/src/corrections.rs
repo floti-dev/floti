@@ -117,7 +117,8 @@ async fn settle_line(line: &str, begins: &str, model: &mut impl Model) -> String
             most: most_tokens(&asked),
         };
         let answer = model.go_on(prompt).await.unwrap_or_default();
-        if let Some(edited) = meant(&answer, &chunks, cue, span) {
+        let edited = meant(&answer, &chunks, cue, span);
+        if let Some(edited) = edited.filter(|edited| !loses_first_no(&chunks, cue, edited)) {
             // On from where the edit was: what came after the cue is now
             // before it.
             at = (cue.start + edited.len()).saturating_sub(chunks.len());
@@ -125,6 +126,13 @@ async fn settle_line(line: &str, begins: &str, model: &mut impl Model) -> String
         }
     }
     chunks.join(" ")
+}
+
+/// Whether the "no" that the text begins with is gone: it answers what was said
+/// before the text, and takes back nothing in it.
+fn loses_first_no(chunks: &[String], cue: Cue, edited: &[String]) -> bool {
+    let begins = |chunks: &[String]| chunks.first().is_some_and(|first| same(first) == "no");
+    cue.start > 0 && begins(chunks) && !begins(edited)
 }
 
 /// Whether the written text has a word again that was taken back.

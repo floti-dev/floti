@@ -2,6 +2,7 @@
 //! was said. Rewording is fine.
 
 use std::collections::HashSet;
+use std::ops::Range;
 
 use floti_speech_text::words::{ends_sentence, letters_apart, plain_apostrophes, tail_of, word_of};
 
@@ -79,8 +80,7 @@ fn without_marker(line: &str) -> &str {
 }
 
 /// What makes the written text something else than what was said, if anything.
-/// A word that was `heard` may have become the own word beside it.
-pub fn fault(said: &str, written: &str, heard: &[(String, String)]) -> Option<&'static str> {
+pub fn fault(said: &str, written: &str) -> Option<&'static str> {
     let written: Vec<&str> = written.lines().map(without_marker).collect();
     let written = written.join("\n");
     let before: Vec<String> = said.split_whitespace().map(word_of).collect();
@@ -97,24 +97,7 @@ pub fn fault(said: &str, written: &str, heard: &[(String, String)]) -> Option<&'
     if before.len() > 3 && after.len() * 10 < before.len() * least {
         return Some("much shorter");
     }
-    let heard: Vec<&(String, String)> = heard
-        .iter()
-        .filter(|(heard, _)| before.contains(heard))
-        .collect();
-    let is_own = |word: &str| heard.iter().any(|(_, own)| own == word);
-    let count = |word: &str, list: &[String]| list.iter().filter(|each| *each == word).count();
-    for (is_heard, own) in &heard {
-        if count(own, &after) > count(own, &before) + count(is_heard, &before) {
-            return Some("a name added");
-        }
-    }
-    if after
-        .iter()
-        .filter(|word| is_own(word) || is_known(word, &before))
-        .count()
-        * 10
-        < after.len() * 6
-    {
+    if after.iter().filter(|word| is_known(word, &before)).count() * 10 < after.len() * 6 {
         return Some("other words");
     }
 
@@ -126,10 +109,15 @@ pub fn fault(said: &str, written: &str, heard: &[(String, String)]) -> Option<&'
     if new.any(|number| !is_in(&number.digits, &said_numbers)) {
         return Some("a number added");
     }
-    let mut old = said_numbers.iter().filter(|number| number.counts());
-    if old.any(|number| {
-        !is_in(&number.digits, &written_numbers) && !taken_back.contains(&number.place)
-    }) {
+    let old = said_numbers.iter().filter(|number| number.counts());
+    let lost: Vec<usize> = old
+        .filter(|number| !is_in(&number.digits, &written_numbers))
+        .map(|number| number.place)
+        .collect();
+    let numbers: Vec<usize> = said_numbers.iter().map(|number| number.place).collect();
+    if lost.iter().any(|place| !taken_back.contains(place))
+        || too_many_for_their_cue(&lost, &numbers, &cues(said, &before))
+    {
         return Some("a number lost");
     }
 
@@ -142,20 +130,11 @@ pub fn fault(said: &str, written: &str, heard: &[(String, String)]) -> Option<&'
         return Some("a negation lost");
     }
 
-    let is_new = |name: &str| {
-        let word = word_of(name);
-        !before.contains(&word) && !is_own(&word) && !is_like(name, &before)
-    };
+    let is_new = |name: &str| !before.contains(&word_of(name)) && !is_like(name, &before);
     if names(&written).iter().any(|(name, _)| is_new(name)) {
         return Some("a name added");
     }
-    let became = |name: &str| {
-        let word = word_of(name);
-        let mut became = heard.iter().filter(|(heard, _)| *heard == word);
-        became.any(|(_, own)| after.contains(own))
-    };
-    let is_gone =
-        |name: &str, at| !taken_back.contains(&at) && !is_like(name, &after) && !became(name);
+    let is_gone = |name: &str, at| !taken_back.contains(&at) && !is_like(name, &after);
     if names(said).iter().any(|(name, at)| is_gone(name, *at)) {
         return Some("a name lost");
     }
@@ -174,21 +153,49 @@ fn is_known(word: &str, said: &[String]) -> bool {
         .any(|each| each == word || (stem_of_it.is_some() && stem(each) == stem_of_it))
 }
 
-/// The places of the words that take something back, and of those they may take
-/// back. A "no" does so only with a pause after it: "50, no, 15", but not
+/// The places of the words that take something back, those that follow each other
+/// as one. A "no" does so only with a pause after it: "50, no, 15", but not
 /// "there is no other".
-fn taken_back(said: &str, words: &[String]) -> HashSet<usize> {
+fn cues(said: &str, words: &[String]) -> Vec<Range<usize>> {
     let chunks: Vec<&str> = said.split_whitespace().collect();
-    let mut places = HashSet::new();
+    let mut found: Vec<Range<usize>> = Vec::new();
     for at in 1..words.len() {
         for cue in TAKING_BACK {
             let is_here = words[at..].iter().take(cue.len()).eq(cue.iter());
-            if is_here && (*cue != ["no"] || !tail_of(chunks[at]).is_empty()) {
-                places.extend(at.saturating_sub(TAKEN_BACK)..at + cue.len());
+            if !is_here || (*cue == ["no"] && tail_of(chunks[at]).is_empty()) {
+                continue;
+            }
+            let end = at + cue.len();
+            match found.last_mut() {
+                Some(last) if at <= last.end => last.end = last.end.max(end),
+                _ => found.push(at..end),
             }
         }
     }
-    places
+    found
+}
+
+/// The places of the words that take something back, and of those they may take
+/// back.
+fn taken_back(said: &str, words: &[String]) -> HashSet<usize> {
+    let cues = cues(said, words).into_iter();
+    cues.flat_map(|cue| cue.start.saturating_sub(TAKEN_BACK)..cue.end)
+        .collect()
+}
+
+/// Whether more numbers went before a cue than come after it, up to the next
+/// one: "300, and 100, scratch that, 150" takes back the 100 alone. One may
+/// always go, for nothing.
+fn too_many_for_their_cue(lost: &[usize], numbers: &[usize], cues: &[Range<usize>]) -> bool {
+    cues.iter().enumerate().any(|(at, cue)| {
+        let from = at.checked_sub(1).map_or(0, |before| cues[before].end);
+        let next = cues.get(at + 1).map_or(usize::MAX, |next| next.start);
+        let within = |places: &[usize], range: Range<usize>| {
+            let there = places.iter().filter(|place| range.contains(place));
+            there.count()
+        };
+        within(lost, from..cue.start) > within(numbers, cue.end..next).max(1)
+    })
 }
 
 /// Their places. "I don't know" is as often a pause as a statement, so it does

@@ -1,6 +1,7 @@
 use std::fs;
 
 use super::*;
+use crate::platform::links::{self, FolderLinks as _};
 use crate::testkit::TestDirs;
 
 /// The names in `folder`, sorted.
@@ -22,6 +23,24 @@ fn a_write_then_a_read_gives_back_the_bytes() {
     Native.write(&path, &bytes).unwrap();
     assert_eq!(Native.read(&path).unwrap(), Some(bytes));
     assert!(Native.owner_only(&path).unwrap());
+}
+
+#[test]
+fn a_private_folder_is_made_and_one_that_is_not_is_refused() {
+    let dirs = TestDirs::new();
+    let data = dirs.folder("data");
+    let folder = data.join("only mine");
+    for _ in 0..2 {
+        Native.private_folder(&folder).unwrap();
+        assert!(Native.owner_only(&folder).unwrap());
+    }
+
+    let link = data.join("a link");
+    links::Native.link_folder(&folder, &link).unwrap();
+    assert!(Native.private_folder(&link).is_err());
+    let file = data.join("a file");
+    Native.write(&file, b"one").unwrap();
+    assert!(Native.private_folder(&file).is_err());
 }
 
 #[test]

@@ -11,6 +11,7 @@ use floti_host::agent::AgentBackend;
 use floti_host::fake_agent;
 use floti_host::server::{HostConfig, HostRun};
 use floti_host::sha256::hex_digest;
+use floti_host::speech::cleanup::CLEANUP_FOLDER;
 use floti_host::speech::service::SPEECH_FOLDER;
 use floti_host::speech::{Piece, SpeechFrom};
 use floti_host::testkit::{FakeAgent, RunningHost, TestClient, TestDirs};
@@ -49,6 +50,7 @@ impl World {
         let server = Server::start();
         let engine = Path::new(env!("CARGO_BIN_EXE_floti-fake-engine"));
         let name = engine.file_name().unwrap().to_str().unwrap();
+        // The cleanup has the same program, given its model in another way.
         let mut pieces = Vec::new();
         for (name, body, program) in [
             (name, std::fs::read(engine).unwrap(), true),
@@ -65,7 +67,8 @@ impl World {
         }
         let config = HostConfig {
             run: HostRun {
-                speech: SpeechFrom::Pieces(pieces),
+                speech: SpeechFrom::Pieces(pieces.clone()),
+                speech_cleanup: SpeechFrom::Pieces(pieces),
                 ..HostRun::default()
             },
             folders: dirs.folders(),
@@ -97,7 +100,10 @@ impl World {
     }
 
     async fn turn_on(&mut self) {
-        let part = SpeechPartName::Speech;
+        self.turn_on_part(SpeechPartName::Speech).await;
+    }
+
+    async fn turn_on_part(&mut self, part: SpeechPartName) {
         self.client
             .request::<SpeechTurnOn>(&SpeechTurnOnRequest { part })
             .await
@@ -105,7 +111,10 @@ impl World {
     }
 
     async fn turn_off(&mut self, remove: bool) {
-        let part = SpeechPartName::Speech;
+        self.turn_off_part(SpeechPartName::Speech, remove).await;
+    }
+
+    async fn turn_off_part(&mut self, part: SpeechPartName, remove: bool) {
         self.client
             .request::<SpeechTurnOff>(&SpeechTurnOffRequest { part, remove })
             .await
@@ -119,6 +128,16 @@ impl World {
             })
             .await
             .speech
+    }
+
+    async fn cleanup_stands(&mut self, wanted: impl Fn(&SpeechPart) -> bool) -> SpeechPart {
+        self.client
+            .event_on(STATUS, "how the cleanup stands", |state: &SpeechState| {
+                state.cleanup.as_ref().is_some_and(&wanted)
+            })
+            .await
+            .cleanup
+            .expect("there is one")
     }
 
     async fn begin(&mut self) -> Result<u64, String> {
@@ -151,7 +170,9 @@ impl World {
     }
 
     fn files(&self) -> Vec<PathBuf> {
-        files_under(&self.dirs.data.join(SPEECH_FOLDER))
+        let mut files = files_under(&self.dirs.data.join(SPEECH_FOLDER));
+        files.extend(files_under(&self.dirs.data.join(CLEANUP_FOLDER)));
+        files
     }
 
     async fn stop(self) {
@@ -191,7 +212,8 @@ async fn what_is_said_comes_back_as_the_user_would_have_typed_it_and_is_kept_now
     assert_eq!(before.speech.standing, SpeechStanding::Off);
     assert_eq!(before.speech.here, 0);
     assert!(before.speech.bytes > 7, "the size is said before");
-    assert_eq!(before.cleanup, None);
+    let cleanup = before.cleanup.expect("there is one for this computer");
+    assert_eq!(cleanup.standing, SpeechStanding::Off);
     assert_eq!(world.begin().await.unwrap_err(), "Speech dictation is off.");
     assert!(world.files().is_empty(), "nothing is downloaded");
 
@@ -249,7 +271,7 @@ async fn what_is_said_comes_back_as_the_user_would_have_typed_it_and_is_kept_now
 
     let said = "um the xylophone in longship and runestone goes to tracker";
     let text = world.say(said).await.unwrap();
-    assert_eq!(text.heard, said);
+    assert_eq!(text.heard, text.text, "nothing cleaned it up");
     for name in ["Longship", "Runestone", "Trackr"] {
         assert!(text.text.contains(name), "{}", text.text);
     }
@@ -325,5 +347,54 @@ async fn turned_off_it_keeps_the_model_unless_it_is_to_go_too() {
     world.turn_off(true).await;
     world.stands(|part| part.here == 0).await;
     assert_eq!(world.files(), Vec::<PathBuf>::new());
+    world.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cleaned_up_a_text_has_the_last_word_of_the_model_and_the_heard_one_beside_it() {
+    let mut world = World::ready("a model").await;
+    world.turn_on_part(SpeechPartName::Cleanup).await;
+    let is_ready = |part: &SpeechPart| part.standing == SpeechStanding::Ready;
+    world.cleanup_stands(is_ready).await;
+    let own = SpeechWord {
+        word: "Trackr".into(),
+        heard: vec!["tracker".into()],
+        what: Some("keeps tasks and epics".into()),
+    };
+    world
+        .client
+        .request::<WriteSettings>(&HostSettingsPatch {
+            speech_words: Some(vec![own]),
+            ..HostSettingsPatch::default()
+        })
+        .await
+        .expect("the words are kept");
+
+    let text = world.say("we basically keep the epic in tracker").await;
+    let text = text.unwrap();
+    assert_eq!(text.heard, "we basically keep the epic in Trackr");
+    assert_eq!(text.text, "we keep the epic in Trackr");
+    let text = world.say("basically a tracker").await.unwrap();
+    assert_eq!(text.text, text.heard, "three words are too few");
+
+    world.turn_off_part(SpeechPartName::Cleanup, false).await;
+    let is_off = |part: &SpeechPart| part.standing == SpeechStanding::Off;
+    world.cleanup_stands(is_off).await;
+    let text = world.say("we basically keep it as it is").await.unwrap();
+    assert_eq!(text.text, text.heard);
+
+    // It goes with what it works on.
+    world.turn_on_part(SpeechPartName::Cleanup).await;
+    world.cleanup_stands(is_ready).await;
+    world.turn_off(true).await;
+    let settings = world.client.request::<ReadSettings>(&()).await.unwrap();
+    assert!(!settings.speech && !settings.speech_cleanup);
+    assert_eq!(world.files(), Vec::<PathBuf>::new());
+    let part = SpeechPartName::Cleanup;
+    let alone = world
+        .client
+        .request::<SpeechTurnOn>(&SpeechTurnOnRequest { part })
+        .await;
+    assert!(alone.unwrap_err().message.contains("Speech dictation"));
     world.stop().await;
 }

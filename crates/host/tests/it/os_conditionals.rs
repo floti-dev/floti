@@ -17,8 +17,8 @@
 //! moment (`held_files`), how paths are spelled (`path_style`), which
 //! processes hold a file (`file_holders`), which file is which
 //! (`file_identity`), the login shell's environment
-//! (`login_env`), the computer's name (`computer_name`) and what a download
-//! needs of the disk (`downloads`). A
+//! (`login_env`), the computer's name (`computer_name`), what a download
+//! needs of the disk (`downloads`) and how much memory is free (`memory`). A
 //! compile-time OS conditional (`cfg`, `cfg!` or `cfg_attr` naming `windows`, `unix`, `target_os`,
 //! `target_family`, `target_vendor` or `target_env`) may appear only in
 //! those folders, and in `src/platform/mod.rs`, which refuses any other OS.
@@ -55,6 +55,7 @@ const CONCERNS: &[&str] = &[
     "login_env",
     "computer_name",
     "downloads",
+    "memory",
 ];
 
 /// The words that make a `cfg` depend on the OS.

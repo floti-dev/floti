@@ -17,6 +17,7 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use floti_protocol::channel::Later;
@@ -82,7 +83,11 @@ enum Ask {
 /// asked in, which is as soon as the method is called, whether or not its
 /// answer is waited for.
 #[derive(Clone)]
-pub struct Talks(mpsc::UnboundedSender<Ask>);
+pub struct Talks {
+    asks: mpsc::UnboundedSender<Ask>,
+    /// The engine there is has loaded its model.
+    loaded: Arc<AtomicBool>,
+}
 
 impl Talks {
     /// `unloaded` is told of an engine that ended before it had loaded its
@@ -90,18 +95,24 @@ impl Talks {
     pub fn new(engines: Arc<dyn Engines>, unloaded: Box<dyn Fn() + Send>) -> Self {
         let (ask, asked) = mpsc::unbounded_channel();
         let work = Work::new(engines, unloaded, ask.downgrade());
+        let loaded = Arc::clone(&work.loaded);
         tokio::spawn(serve(work, asked));
-        Self(ask)
+        Self { asks: ask, loaded }
     }
 
     fn ask<T: Send + 'static>(&self, ask: impl FnOnce(Reply<T>) -> Ask) -> Later<T> {
         let (reply, answer) = oneshot::channel();
-        let _ = self.0.send(ask(reply));
+        let _ = self.asks.send(ask(reply));
         Box::pin(async move {
             answer
                 .await
                 .unwrap_or_else(|_| Err("The host is stopping.".to_owned()))
         })
+    }
+
+    /// Whether an engine has loaded its model, now and whenever it is read.
+    pub fn loaded(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.loaded)
     }
 
     /// Begins a text of `client`'s, whose sound comes in `encoding`, and
@@ -120,24 +131,24 @@ impl Talks {
     }
 
     pub fn cancel(&self, client: ClientId, id: u64) {
-        let _ = self.0.send(Ask::Cancel(client, id));
+        let _ = self.asks.send(Ask::Cancel(client, id));
     }
 
     /// Throws away whatever `client` said.
     pub fn left(&self, client: ClientId) {
-        let _ = self.0.send(Ask::Left(client));
+        let _ = self.asks.send(Ask::Left(client));
     }
 
     /// Throws everything away, telling whoever waits `why`, and ends the
     /// engine.
     pub fn end(&self, why: &'static str) {
-        let _ = self.0.send(Ask::End(why));
+        let _ = self.asks.send(Ask::End(why));
     }
 
     /// Answers once every engine that was ended has exited.
     pub fn gone(&self) -> oneshot::Receiver<()> {
         let (reply, gone) = oneshot::channel();
-        let _ = self.0.send(Ask::Gone(reply));
+        let _ = self.asks.send(Ask::Gone(reply));
         gone
     }
 }
@@ -196,7 +207,7 @@ struct Work {
     engine: Option<Running>,
     at: At,
     /// The engine has loaded its model.
-    loaded: bool,
+    loaded: Arc<AtomicBool>,
     /// Since when something waits for the engine to read what it has.
     stuck: Option<Instant>,
     /// Since when the engine has had nothing to do.
@@ -224,7 +235,7 @@ impl Work {
             engines,
             engine: None,
             at: At::Nothing,
-            loaded: false,
+            loaded: Arc::default(),
             stuck: None,
             idle: None,
             talks: Vec::new(),
@@ -234,6 +245,10 @@ impl Work {
             gone: Vec::new(),
             own,
         }
+    }
+
+    fn has_loaded(&self) -> bool {
+        self.loaded.load(Ordering::Relaxed)
     }
 
     fn talk(&mut self, client: ClientId, id: u64) -> Option<&mut Talk> {
@@ -302,7 +317,7 @@ impl Work {
     fn let_go(&mut self) {
         self.at = At::Nothing;
         self.stuck = None;
-        self.loaded = false;
+        self.loaded.store(false, Ordering::Relaxed);
         let Some(engine) = self.engine.take() else {
             return;
         };
@@ -445,22 +460,22 @@ impl Work {
         match next {
             // `go_on` makes use of it.
             Next::Room => {}
-            Next::Said(FromEngine::Loaded) => self.loaded = true,
+            Next::Said(FromEngine::Loaded) => self.loaded.store(true, Ordering::Relaxed),
             Next::Said(FromEngine::Text(text)) => {
-                self.loaded = true;
+                self.loaded.store(true, Ordering::Relaxed);
                 if let At::Finishing(id, _) = self.at {
                     self.at = At::Nothing;
                     self.answer(id, Ok(text));
                 }
             }
-            Next::Said(FromEngine::Failed(why)) if !self.loaded => self.not_loaded(&why),
+            Next::Said(FromEngine::Failed(why)) if !self.has_loaded() => self.not_loaded(&why),
             Next::Said(FromEngine::Failed(why)) => {
                 if let At::Finishing(id, _) = self.at {
                     self.at = At::Nothing;
                     self.answer(id, Err(why));
                 }
             }
-            Next::Exited if !self.loaded => self.not_loaded(STOPPED),
+            Next::Exited if !self.has_loaded() => self.not_loaded(STOPPED),
             Next::Exited => self.lose(STOPPED),
         }
     }

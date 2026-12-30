@@ -10,10 +10,10 @@
 /// third-party notices carry.
 const LIST: &str = include_str!("ordinary-words.txt");
 
-/// Words that are missing in the list: of this work, newer than it, or rare.
+/// Words of this work that are newer than the list.
 const NEWER: &[&str] = &[
-    "app", "async", "backend", "codebase", "codec", "codecs", "config", "configs", "dropdown",
-    "floaty", "frontend", "repo", "repos", "todo", "todos", "wifi",
+    "app", "async", "backend", "codebase", "config", "configs", "dropdown", "frontend", "repo",
+    "repos", "todo", "todos", "wifi",
 ];
 
 /// Whether every piece of the word is ordinary, or has no letter in it.
