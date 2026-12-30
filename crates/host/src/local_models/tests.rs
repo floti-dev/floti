@@ -344,6 +344,7 @@ fn what_is_no_model_to_talk_to_is_not_listed() {
     );
     write(own.join("mmproj-F16.gguf"), &projector());
     write(own.join("mtp-model.gguf"), &arch("llama"));
+    write(own.join("MTP-Other.gguf"), &arch("llama"));
     for unfinished in [
         "a.gguf.downloadInProgress",
         "downloading_b.gguf.part",
@@ -354,6 +355,15 @@ fn what_is_no_model_to_talk_to_is_not_listed() {
     let found = look_in(&dirs, &own);
     assert!(found.models.is_empty(), "{:?}", names(&found));
     assert!(found.skipped.is_empty(), "{:?}", found.skipped);
+}
+
+#[test]
+fn a_complete_model_with_a_draft_heads_mark_inside_its_name_is_listed() {
+    let dirs = TestDirs::new();
+    let own = dirs.root().join("own");
+    write(own.join("Some-Model-MTP-Q4_K_M.gguf"), &talking("Built in"));
+    write(own.join("mtp-model.gguf"), &talking("Head"));
+    assert_eq!(names(&look_in(&dirs, &own)), ["Built in"]);
 }
 
 #[test]

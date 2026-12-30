@@ -10,8 +10,9 @@
 //!
 //! A model in several files is one, and is not listed while a part is
 //! missing. Unfinished downloads, whose names do not end in `.gguf`,
-//! projectors, adapters, draft heads, embedding and rerank models and
-//! vocabularies are not listed.
+//! projectors, adapters, draft heads named as llama.cpp names them (the file
+//! name starts with `mtp-` or another such mark), embedding and rerank models
+//! and vocabularies are not listed.
 
 mod gguf;
 mod models;

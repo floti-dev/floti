@@ -28,8 +28,9 @@ const NOT_CONVERSING: [&str; 12] = [
     "t5encoder",
     "wavtokenizer-dec",
 ];
-/// The names llama.cpp knows a draft head by, which works only beside its
-/// model.
+/// What llama.cpp starts the file name of a draft head with, which works only
+/// beside its model. Further into a name the same marks are a complete model
+/// with the head built in, so only the start counts.
 const DRAFT_HEADS: [&str; 4] = ["mtp-", "dflash-", "eagle3-", "dspark-"];
 /// The longest readable part of an id.
 const ID_NAME: usize = 64;
@@ -105,7 +106,7 @@ fn in_directory(
     let mut groups: BTreeMap<(&str, u32), BTreeMap<u32, &Entry>> = BTreeMap::new();
     for entry in &directory.files {
         let lower = entry.file_name.to_ascii_lowercase();
-        if DRAFT_HEADS.iter().any(|head| lower.contains(head)) {
+        if DRAFT_HEADS.iter().any(|head| lower.starts_with(head)) {
             continue;
         }
         let (stem, part, total) = split_name(&entry.file_name);
