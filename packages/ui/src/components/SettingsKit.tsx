@@ -1,10 +1,13 @@
 import type { JSX, ReactNode } from 'react'
-import { createContext, useContext, useId, useState } from 'react'
+import { useContext, useId, useState } from 'react'
 import { cn } from '../lib/cn'
 import { Button } from './Button'
 import { FIELD } from './Field'
 import { iconButtonClass } from './IconButton'
-import { CaretIcon, CheckIcon, WarnIcon } from './icons'
+import { HostSwitch } from './HostSwitch'
+import { BackIcon, CheckIcon, WarnIcon } from './icons'
+import { SettingsPlaceContext } from './settings/place'
+import { settingsSection, type SettingsSectionId } from './SettingsSections'
 
 /**
  * The parts every Settings page is drawn with: the page itself, its groups,
@@ -15,40 +18,53 @@ import { CaretIcon, CheckIcon, WarnIcon } from './icons'
  */
 
 /**
- * A Settings page: its title, the line under it, and its groups, on the
- * pane's own surface at a reading width.
+ * A Settings page: its title, the computer its values are of or its one
+ * action at the right, and its groups. An inner page has the way back to its
+ * parent over its title.
  */
 export function SettingsPage({
+  section,
   title,
   hint,
-  onHost,
-  sole,
   aside,
   children,
   ...rest
 }: {
-  title: string
+  section: SettingsSectionId
+  /** Its name in the list, unless it is one thing's own page. */
+  title?: string | undefined
   hint?: ReactNode | undefined
-  /** A host section's line naming its host (`HostLine`), under the title and above the hint. */
-  onHost?: ReactNode | undefined
-  /** The page is one group: that group draws no heading of its own. */
-  sole: boolean
-  /** Beside the title, at its right: a page's own actions. */
+  /** At the title's right: the page's own actions. */
   aside?: ReactNode | undefined
   children: ReactNode
 } & Record<`data-${string}`, unknown>): JSX.Element {
+  const { choice, onOpen } = useContext(SettingsPlaceContext)
+  const { label, hosted, under } = settingsSection(section)
+  const parent = under === undefined ? null : settingsSection(under)
   return (
-    <div data-settings-pane {...rest} className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-[720px] px-7 py-7">
-        <div data-settings-head className="flex items-start gap-3">
+    <div data-settings-pane data-settings-section={section} {...rest} className="h-full overflow-y-auto">
+      <div className="w-full max-w-[776px] px-7 pt-[17px] pb-7">
+        {parent !== null && onOpen !== undefined && (
+          <Button
+            kind="quiet"
+            size="sm"
+            data-settings-back={parent.id}
+            icon={<BackIcon width={14} height={14} />}
+            className="mb-1 -ml-2"
+            onClick={() => onOpen(parent.id)}
+          >
+            {parent.label}
+          </Button>
+        )}
+        <div data-settings-head className="mb-3 flex min-h-8 flex-wrap items-center gap-x-4 gap-y-2">
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-page text-fg">{title}</h1>
-            {onHost}
+            <h2 className="truncate text-page text-fg">{title ?? label}</h2>
             {hint !== undefined && <p className="mt-1 text-secondary text-fg-muted">{hint}</p>}
           </div>
+          {hosted === true && choice !== undefined && <HostSwitch surface="Settings" form="flat" {...choice} />}
           {aside !== undefined && <div className="flex shrink-0 items-center gap-2">{aside}</div>}
         </div>
-        <SoleGroup.Provider value={sole}>{children}</SoleGroup.Provider>
+        {children}
       </div>
     </div>
   )
@@ -74,177 +90,93 @@ export function useDraft(value: string): [string, (next: string) => void, () => 
 }
 
 /**
- * Whether the group being drawn is its section's only one. Such a group is the
- * page: the section's title already names it, so it draws no heading of its
- * own and its hint becomes the line under that title.
- */
-export const SoleGroup = createContext(false)
-
-/**
- * One group of settings.
- *
- * A section of the page, titled and set off from the one above by a line - not
- * a card: the page stands on the plane and has no box in it (DESIGN.md 3).
- * Future groups append; nothing here knows how many there are.
+ * One group of settings: a region of the page, set off from the one above by a
+ * line. Untitled, its title names it only for a screen reader.
  */
 export function Group({
   name,
   title,
+  heading = title,
   hint,
+  aside,
   untitled = false,
   children
 }: {
   name: string
   title: string
-  hint?: string | undefined
-  /** Drawn with no heading, its title naming the region only: the page's first group, which the title already introduces. */
+  /** The title as it is drawn, where a part of it is set apart: a computer's name. */
+  heading?: ReactNode | undefined
+  hint?: ReactNode | undefined
+  /** At the heading's right: the group's one action, or a note on all of it. */
+  aside?: ReactNode | undefined
   untitled?: boolean | undefined
-  children: ReactNode
+  children?: ReactNode
 }): JSX.Element {
-  // Named by its heading, so each group is a region a screen reader can jump
-  // to, under the title a person reads.
   const headingId = useId()
-  const sole = useContext(SoleGroup)
-  if (sole) {
-    return (
-      <section data-settings-group={name} aria-label={title}>
-        {hint !== undefined && <p className="mt-1 text-secondary text-fg-muted">{hint}</p>}
-        <div className="mt-6">{children}</div>
-      </section>
-    )
-  }
-  if (untitled) {
-    return (
-      <section data-settings-group={name} aria-label={title} className="mt-6">
-        <div>{children}</div>
-      </section>
-    )
-  }
   return (
-    <section
-      data-settings-group={name}
-      aria-labelledby={headingId}
-      className="mt-6"
-    >
+    <section data-settings-group={name} {...(untitled ? { 'aria-label': title } : { 'aria-labelledby': headingId })}>
       {/* Between two groups, never under the page's own title. */}
-      <div aria-hidden className="island-rule mb-5 [[data-settings-head]+section>&]:hidden" />
-      <header className="pb-2.5">
-        <h2
-          id={headingId}
-          className="text-heading text-fg"
-        >
-          {title}
-        </h2>
-        {hint !== undefined && (
-          <p className="mt-1 text-secondary text-fg-muted">{hint}</p>
-        )}
-      </header>
-      <div>{children}</div>
+      <div aria-hidden className="island-rule my-[11px] [[data-settings-head]+section>&]:hidden" />
+      {!untitled && (
+        <header className="flex min-h-7 flex-wrap items-center justify-between gap-x-4">
+          <h3 id={headingId} className="text-heading text-fg">
+            {heading}
+          </h3>
+          {aside !== undefined && <div className="text-body text-fg-muted">{aside}</div>}
+        </header>
+      )}
+      {hint !== undefined && <p className="mb-1 text-secondary text-fg-muted">{hint}</p>}
+      {children}
     </section>
   )
 }
 
-/** Label and hint on the left, control on the right - wrapping when narrow. */
+/** Label and the line under it on the left, the control on the right, under them where it is narrow. */
 export function Row({
   label,
   hint,
   children
 }: {
-  label: string
+  label: ReactNode
   hint?: ReactNode | undefined
-  children: ReactNode
+  children?: ReactNode
 }): JSX.Element {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-1.5">
-      <div className="min-w-[220px] flex-1">
+    <div className="flex min-h-[38px] flex-wrap items-center justify-between gap-x-4 gap-y-1 py-[3px]">
+      <div className="min-w-[180px] flex-1">
         <p className="text-body text-fg">{label}</p>
-        {hint !== undefined && (
-          <p className="mt-0.5 text-meta leading-[1.5] text-fg-muted">{hint}</p>
-        )}
+        {hint !== undefined && <p className="text-secondary text-fg-muted">{hint}</p>}
       </div>
-      <div className="shrink-0">{children}</div>
+      {children !== undefined && <div className="flex min-w-0 items-center justify-end gap-2">{children}</div>}
     </div>
   )
 }
 
-/**
- * A tick with its sentence beside it: the tick at the left, then what it
- * switches and what that means, and the whole row is the tick's label. For a
- * choice that is the page's subject, where `Row` puts the control at the right
- * as the answer to a question. The tick is passed in, as `Row` takes its
- * control, so a caller keeps the hook its driver reaches it by.
- */
-export function CheckRow({
-  label,
-  hint,
-  children
-}: {
-  label: string
-  hint: string | undefined
-  /** The `Checkbox`, named by `label`. */
-  children: ReactNode
-}): JSX.Element {
+/** A setting's place on its page, by its id: where a link or a result of the search leads. */
+export function RowPlace({ id, children }: { id: string; children: ReactNode }): JSX.Element {
   return (
-    <label className="grid cursor-pointer grid-cols-[16px_minmax(0,1fr)] items-start gap-x-2 py-[5px]">
-      <span className="mt-0.5 grid">{children}</span>
-      <span className="min-w-0">
-        <span className="block text-body text-fg">{label}</span>
-        {hint !== undefined && (
-          <span className="block max-w-[68ch] text-secondary text-fg-muted">{hint}</span>
-        )}
-      </span>
-    </label>
+    <div data-settings-row={id} tabIndex={-1} className="-mx-2.5 rounded-raised px-2.5 transition-colors focus:bg-chosen focus:outline-none">
+      {children}
+    </div>
   )
 }
 
-/**
- * A host section's line under its title: the host its values are kept on, in
- * mono.
- */
-export function HostLine({ name }: { name: string }): JSX.Element {
-  return (
-    <p data-settings-host-line={name} className="mt-1 text-secondary text-fg-muted">
-      On <span className="font-mono text-[12px] text-fg">{name}</span>.
-    </p>
-  )
-}
-
-/**
- * Why a host section's values are Unknown: its host cannot be reached. One
- * sentence, above the rows, which keep their places so nothing jumps when the
- * host is back.
- */
-export function ReachNotice({
-  name,
-  onShowHosts
-}: {
-  name: string
-  /** Opens Settings > Hosts, which says more. */
-  onShowHosts?: (() => void) | undefined
-}): JSX.Element {
+/** Why a page's values are Unknown: the computer that keeps them cannot be reached. The rows keep their places. */
+export function ReachNotice({ name }: { name: string }): JSX.Element {
+  const { onOpen } = useContext(SettingsPlaceContext)
   return (
     <div
       role="status"
       data-settings-host-away={name}
-      className="mt-5 mb-1 flex items-start gap-2.5 rounded-field bg-fill-faint px-3 py-2.5"
+      className="mb-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-field bg-fill-faint px-3 py-2 text-body text-fg"
     >
-      <WarnIcon width={13} height={13} className="mt-0.5 shrink-0 text-danger" />
-      <div className="min-w-0">
-        <p className="text-label text-fg">Can’t reach {name}</p>
-        <p className="text-meta leading-[1.5] text-fg-muted">
-          See{' '}
-          {onShowHosts === undefined ? (
-            'Settings › Hosts.'
-          ) : (
-            <>
-              <button type="button" onClick={onShowHosts} className="text-accent-text hover:underline">
-                Settings › Hosts
-              </button>
-              .
-            </>
-          )}
-        </p>
-      </div>
+      <WarnIcon width={14} height={14} className="shrink-0 text-danger" />
+      <span className="min-w-0 flex-1">Can’t connect to {name}.</span>
+      {onOpen !== undefined && (
+        <Button kind="quiet" size="sm" onClick={() => onOpen('computers')}>
+          Computers & phones
+        </Button>
+      )}
     </div>
   )
 }
@@ -252,32 +184,14 @@ export function ReachNotice({
 /** What a value whose host cannot be read shows in its control's place: never a default. */
 export function UnknownValue(): JSX.Element {
   return (
-    <span data-settings-unknown className="font-mono text-[12px] text-fg-subtle">
+    <span data-settings-unknown className="text-body text-fg-subtle">
       Unknown
     </span>
   )
 }
 
-/** A `CheckRow` whose value is not known: a resting box, the label, and Unknown where the sentence was. */
-export function UnknownCheckRow({ label }: { label: string }): JSX.Element {
-  return (
-    <div data-settings-unknown-row={label} className="grid grid-cols-[16px_minmax(0,1fr)] items-start gap-x-2 py-[5px] opacity-60">
-      <span aria-hidden className="mt-0.5 size-4 rounded-mark border-[1.5px] border-off" />
-      <span className="min-w-0">
-        <span className="block text-body text-fg">{label}</span>
-        <UnknownValue />
-      </span>
-    </div>
-  )
-}
-
-/** Between rows in a group: room, and no line. Lines are between groups. */
-export function Divider(): JSX.Element {
-  return <div aria-hidden className="h-1.5" />
-}
-
 export function Actions({ children }: { children: ReactNode }): JSX.Element {
-  return <div className="mt-3 flex flex-wrap gap-2">{children}</div>
+  return <div className="mt-2 flex flex-wrap gap-2">{children}</div>
 }
 
 /**
@@ -322,31 +236,23 @@ export function Verdict({
 /** A machine fact: a label and a mono value that can be selected. */
 export function Fact({ label, children }: { label: string; children: ReactNode }): JSX.Element {
   return (
-    <div className="flex items-baseline gap-3">
-      <dt className="w-[60px] shrink-0 text-meta text-fg-subtle">
-        {label}
-      </dt>
-      <dd className="min-w-0 flex-1 truncate font-mono text-[12px] text-fg-muted select-text">
-        {children}
-      </dd>
+    <div className="grid min-h-[26px] grid-cols-[110px_minmax(0,1fr)] items-center">
+      <dt className="text-body text-fg-muted">{label}</dt>
+      <dd className="truncate font-mono text-code text-fg select-text">{children}</dd>
     </div>
   )
 }
 
 /**
- * A bounded integer with two buttons.
- *
- * Buttons rather than a text field because the range is small and every value
- * in it is one the user might want to sit and look at: this is a setting people
- * nudge until the terminal looks right, and every nudge repaints every open
- * pane. It also means the control cannot produce a value the validator would
- * reject, so the two never have to disagree.
+ * A bounded integer: a step down, the number, a step up. The number can be
+ * typed over too, and is brought inside its bounds when it is left.
  */
 export function Stepper({
   value,
   min,
   max,
   label,
+  disabled = false,
   onChange,
   ...rest
 }: {
@@ -354,32 +260,22 @@ export function Stepper({
   min: number
   max: number
   label: string
+  disabled?: boolean | undefined
   onChange: (value: number) => void
 } & Record<`data-${string}`, unknown>): JSX.Element {
   return (
-    <div
-      {...rest}
-      className="flex items-center gap-0.5"
-    >
-      <StepButton
-        label={`Decrease ${label.toLowerCase()}`}
-        glyph="−"
-        disabled={value <= min}
-        onClick={() => onChange(Math.max(min, value - 1))}
+    <div {...rest} className="flex items-center gap-0.5">
+      <StepButton label={`Decrease ${label.toLowerCase()}`} glyph="−" disabled={disabled || value <= min} onClick={() => onChange(Math.max(min, value - 1))} />
+      <NumberInput
+        value={value}
+        min={min}
+        max={max}
+        label={label}
+        disabled={disabled}
+        onCommit={onChange}
+        className="h-6 w-[38px] rounded-small bg-transparent text-center font-mono text-code text-fg tabular-nums outline-none hover:bg-fill-faint focus:bg-fill disabled:text-off"
       />
-      <span
-        aria-live="polite"
-        aria-label={label}
-        className="w-9 text-center font-mono text-[12.5px] tabular-nums text-fg"
-      >
-        {value}
-      </span>
-      <StepButton
-        label={`Increase ${label.toLowerCase()}`}
-        glyph="+"
-        disabled={value >= max}
-        onClick={() => onChange(Math.min(max, value + 1))}
-      />
+      <StepButton label={`Increase ${label.toLowerCase()}`} glyph="+" disabled={disabled || value >= max} onClick={() => onChange(Math.min(max, value + 1))} />
     </div>
   )
 }
@@ -402,7 +298,7 @@ export function StepButton({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className={cn(iconButtonClass('sm'), 'bg-fill-faint text-[14px] leading-none hover:bg-fill-strong')}
+      className={cn(iconButtonClass('row'), 'text-[17px] leading-none font-light text-fg')}
     >
       {glyph}
     </button>
@@ -427,6 +323,35 @@ export function NumberField({
   max: number
   label: string
   onCommit: (value: number) => void
+} & Record<`data-${string}`, unknown>): JSX.Element {
+  return (
+    <NumberInput
+      {...rest}
+      value={value}
+      min={min}
+      max={max}
+      label={label}
+      onCommit={onCommit}
+      className={cn(FIELD, 'h-[30px] w-[92px] text-right font-mono text-code tabular-nums')}
+    />
+  )
+}
+
+function NumberInput({
+  value,
+  min,
+  max,
+  label,
+  onCommit,
+  ...rest
+}: {
+  value: number
+  min: number
+  max: number
+  label: string
+  disabled?: boolean | undefined
+  onCommit: (value: number) => void
+  className: string
 } & Record<`data-${string}`, unknown>): JSX.Element {
   const [draft, setDraft, reset] = useDraft(String(value))
 
@@ -454,10 +379,6 @@ export function NumberField({
         if (e.key === 'Escape') reset()
       }}
       {...rest}
-      className={cn(
-        FIELD,
-        'h-[30px] w-[92px] text-right font-mono text-[12.5px] tabular-nums'
-      )}
     />
   )
 }
@@ -480,24 +401,15 @@ export function Select({
   children: ReactNode
 } & Record<`data-${string}`, unknown>): JSX.Element {
   return (
-    <span className="relative block">
-      <select
-        value={value}
-        aria-label={label}
-        onChange={(e) => onChange(e.target.value)}
-        {...rest}
-        className={cn(
-          'field h-[30px] w-[220px] appearance-none pr-7 pl-2.5 text-[13px] focus:outline-none'
-        )}
-      >
-        {children}
-      </select>
-      <CaretIcon
-        width={9}
-        height={9}
-        className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 rotate-90 text-fg-muted"
-      />
-    </span>
+    <select
+      value={value}
+      aria-label={label}
+      onChange={(e) => onChange(e.target.value)}
+      {...rest}
+      className="field h-[30px] max-w-[220px] min-w-0 cursor-pointer appearance-none truncate px-2.5 text-[13px] focus:outline-none"
+    >
+      {children}
+    </select>
   )
 }
 

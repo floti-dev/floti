@@ -148,30 +148,24 @@ export {
   SETTINGS_SECTIONS,
   SettingsSections,
   pluginSection,
-  settingsGroupOf,
+  settingsPageOf,
+  settingsSection,
+  settingsSectionNamed,
   type SettingsGroup,
-  type SettingsHostPick,
-  type SettingsPluginLink,
   type SettingsSection,
   type SettingsSectionId,
   type SettingsSectionsProps
 } from './components/SettingsSections'
 export { AddHostDialog, type AddHostActions, type AddHostDialogProps } from './components/AddHostDialog'
-export {
-  HostsSettings,
-  type HostInstallActions,
-  type HostsSettingsProps,
-  type SettingsHost
-} from './components/HostsSettings'
-export type { HostReach } from './components/HostReach'
-export type { HostSharing } from './components/HostSharing'
-export {
-  DevicesSettings,
-  type DevicesSettingsProps,
-  type SettingsAttachedDevice,
-  type SettingsDevicesHost,
-  type SettingsPhone
-} from './components/DevicesSettings'
+export type { HostInstallActions, SettingsHost } from './components/settings/HostInstall'
+export type { HostReach } from './components/settings/reach'
+export type { HostSharing } from './components/settings/SharingPage'
+export type {
+  DevicesSettingsProps,
+  SettingsAttachedDevice,
+  SettingsDevicesHost,
+  SettingsPhone
+} from './components/settings/devices'
 export { AddPhoneDialog, type AddPhoneDialogProps } from './components/AddPhoneDialog'
 export { VersionBanner, type VersionBannerProps } from './components/VersionBanner'
 export { agentBanner, type AgentBannerKind } from './lib/agentBanner'

@@ -99,7 +99,7 @@ describe('installing floti on a host’s computer, from the desktop', () => {
       kind: 'offer',
       id: 'offer-1',
       offer: {
-        system: { os: 'linux', cpu: 'x64', label: 'Linux · x86_64' },
+        system: { os: 'linux', cpu: 'x64', label: 'Linux x86_64' },
         found: null,
         action: 'install',
         how: 'copy',
@@ -155,7 +155,7 @@ describe('installing floti on a host’s computer, from the desktop', () => {
   it('S11: a computer of another OS or CPU is sent the release’s address and SHA-256 to fetch from itself, and this PC runs nothing but the transport', async () => {
     const w = world([SET_UP, NO_FLOTI, [SYSTEM_LINE, { stdout: 'Linux aarch64\n' }], INSTALLED])
     const check = await w.installer.check({ transport: SSH })
-    expect(check).toMatchObject({ kind: 'offer', offer: { how: 'download', system: { label: 'Linux · aarch64' } } })
+    expect(check).toMatchObject({ kind: 'offer', offer: { how: 'download', system: { label: 'Linux aarch64' } } })
     expect(await w.installer.install('offer-1')).toMatchObject({ ok: true })
     const put = w.runs[3]
     expect(put?.stdinFile).toBeNull()
@@ -170,8 +170,8 @@ describe('installing floti on a host’s computer, from the desktop', () => {
     const w = world([NO_FLOTI, [SYSTEM_LINE, { stdout: 'FreeBSD arm64\n' }]])
     expect(await w.installer.check({ transport: SSH })).toEqual({
       kind: 'noBuild',
-      system: { os: null, cpu: 'arm64', label: 'FreeBSD · arm64' },
-      reason: 'The Floti host isn’t available for FreeBSD · arm64 yet.'
+      system: { os: null, cpu: 'arm64', label: 'FreeBSD arm64' },
+      reason: 'Floti can’t run a host on FreeBSD arm64.'
     })
     await expect(w.installer.install('offer-1')).rejects.toThrow()
   })
@@ -192,7 +192,7 @@ describe('installing floti on a host’s computer, from the desktop', () => {
     expect(await w.installer.check({ transport: SSH })).toEqual({
       kind: 'ready',
       found: { version: '2.6.0', protocol: '1.2' },
-      system: { os: 'macos', cpu: 'arm64', label: 'macOS · arm64' },
+      system: { os: 'macos', cpu: 'arm64', label: 'macOS arm64' },
       floti: '/Users/me/.local/bin/floti'
     })
     expect(w.lines()).toEqual(['floti version', SYSTEM_LINE, probe])
@@ -220,7 +220,7 @@ describe('installing floti on a host’s computer, from the desktop', () => {
     expect(await w.installer.check({ transport: SSH })).toEqual({
       kind: 'ready',
       found: { version: '2.5.0', protocol: '1.2' },
-      system: { os: 'linux', cpu: 'x64', label: 'Linux · x64' }
+      system: { os: 'linux', cpu: 'x64', label: 'Linux x64' }
     })
     expect(w.lines()).toEqual(['floti version'])
   })
@@ -707,7 +707,7 @@ describe('updating an added host’s floti from the desktop', () => {
       kind: 'offer',
       id: 'offer-1',
       offer: {
-        system: { os: 'linux', cpu: 'x64', label: 'Linux · x64' },
+        system: { os: 'linux', cpu: 'x64', label: 'Linux x64' },
         found: { version: '2.5.0', protocol: '3.1' },
         action: 'update',
         how: 'flotiUpdate',

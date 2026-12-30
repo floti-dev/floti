@@ -52,21 +52,21 @@ import {
  * them before they exist.
  */
 
-/** The Settings sections a setting sits in, by the ids `SettingsSections` gives them. */
+/** The Settings pages a setting sits on, by the ids `SettingsSections` gives them. */
 export type SettingSection =
-  | 'general'
   | 'appearance'
-  | 'terminal'
-  | 'sessions'
+  | 'keyboard'
   | 'speech'
-  | 'files'
+  | 'terminal'
   | 'browser'
-  | 'hosts'
-  | 'programs'
-  | 'tools'
-  | 'agents'
-  | 'workspace'
+  | 'sessions'
   | 'archive'
+  | 'agents'
+  | 'permissions'
+  | 'programs'
+  | 'workspace'
+  | 'computers'
+  | 'sharing'
   | 'updates'
 
 export type SettingKey = keyof AppSettings
@@ -146,7 +146,7 @@ export const STATE_KEYS: Readonly<Partial<Record<SettingKey, string>>> = {
   walkthrough: 'where the guided first run stands',
   railHidden: 'what a right-click took off the rail',
   browserProjectUrls: 'the last address each project’s browser was on',
-  hosts: 'the hosts on other computers, added and removed in Settings > Hosts with their own dialog',
+  hosts: 'the hosts on other computers, added and removed in Settings > Computers & phones with their own dialog',
   profilesCopiedToHostAt: 'when profiles were copied into the host',
   pluginsCopiedToHostAt: 'when plugins were copied into the host',
   noticesSeen: 'the newest notice shown from each host',
@@ -179,6 +179,19 @@ function plain(
 
 export const SESSION_VIEW_LABELS: Readonly<Record<SessionView, string>> = { terminal: 'Terminal', chat: 'Chat' }
 
+/** What the page writes under Agent levels, for each number it takes. */
+const agentDepthHints = (): Record<string, string> =>
+  Object.fromEntries(
+    Array.from({ length: AGENT_DEPTH.max - AGENT_DEPTH.min + 1 }, (_, at) => AGENT_DEPTH.min + at).map((levels) => [
+      String(levels),
+      levels === 1
+        ? 'Only your session can start agents.'
+        : levels === 2
+          ? 'Your session starts a reviewer, who starts a tester.'
+          : `Agents can pass work down ${String(levels)} levels from your session.`
+    ])
+  )
+
 function build(): readonly SettingEntry[] {
   return [
     plain({
@@ -202,29 +215,30 @@ function build(): readonly SettingEntry[] {
       label: 'Panel key',
       description:
         'Press it, then another key: an arrow goes to a panel, and the rest are listed if you wait. Press it twice to send it to the program.',
-      section: 'general',
+      hint: 'Press it, then an arrow to switch panels.',
+      section: 'keyboard',
       values: { kind: 'key' }
     }),
     plain({
       key: 'nextSessionKey',
-      label: 'Next session',
+      label: 'Next session or group',
       description: 'Goes to the next group or session in the order of the sidebar.',
       hint: null,
-      section: 'general',
+      section: 'keyboard',
       values: { kind: 'sessionKey', standard: DEFAULT_NEXT_SESSION_KEY }
     }),
     plain({
       key: 'previousSessionKey',
-      label: 'Previous session',
+      label: 'Previous session or group',
       description: 'Goes to the group or session before this one in the order of the sidebar.',
       hint: null,
-      section: 'general',
+      section: 'keyboard',
       values: { kind: 'sessionKey', standard: DEFAULT_PREVIOUS_SESSION_KEY }
     }),
 
     plain({
       key: 'scanRoots',
-      label: 'Folders Floti scans',
+      label: 'Project folders',
       description:
         'The folders Floti looks in for workspaces and projects. Removing a folder only stops Floti scanning it.',
       section: 'workspace',
@@ -249,7 +263,7 @@ function build(): readonly SettingEntry[] {
       values: {
         kind: 'choice',
         options: [
-          { value: 'system', label: 'Follow the system' },
+          { value: 'system', label: 'Match system appearance' },
           { value: 'light', label: 'Light' },
           { value: 'dark', label: 'Dark' }
         ]
@@ -271,7 +285,7 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'paneGap',
-      label: 'Space between panels',
+      label: 'Panel spacing',
       description: `Space between panels in pixels, ${String(PANE_GAP.min)} to ${String(PANE_GAP.max)}.`,
       hint: null,
       section: 'appearance',
@@ -287,9 +301,9 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'density',
-      label: 'Density',
+      label: 'List and header spacing',
       description: 'Compact reduces the spacing in lists and headers. Text size stays the same.',
-      hint: 'Spacing in lists and headers.',
+      hint: null,
       section: 'appearance',
       values: {
         kind: 'choice',
@@ -301,7 +315,7 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'accentColor',
-      label: 'Accent',
+      label: 'Accent color',
       description: "The theme's own, or one of these, fitted to stay readable on it.",
       hint: null,
       section: 'appearance',
@@ -309,7 +323,7 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'messageColor',
-      label: 'Your messages',
+      label: 'Your chat messages',
       description: "What your own messages in a chat stand on: the theme's own, grey, or one of the accents.",
       hint: null,
       section: 'appearance',
@@ -321,13 +335,13 @@ function build(): readonly SettingEntry[] {
       label: 'Font',
       description:
         'Choose one font. If it lacks a character, Floti draws that character with a default font (Cascadia Mono, SF Mono, Menlo or Consolas).',
-      hint: 'The name of an installed font.',
+      hint: null,
       section: 'terminal',
       values: { kind: 'font' }
     }),
     plain({
       key: 'terminalFontSize',
-      label: 'Size',
+      label: 'Font size',
       description: `Point size, ${String(TERMINAL_FONT_SIZE.min)} to ${String(TERMINAL_FONT_SIZE.max)}.`,
       hint: null,
       section: 'terminal',
@@ -350,7 +364,7 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'terminalCursorStyle',
-      label: 'Cursor',
+      label: 'Cursor shape',
       description: 'The shape of the cursor in every terminal.',
       hint: null,
       section: 'terminal',
@@ -365,7 +379,7 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'terminalCursorBlink',
-      label: 'Blink the cursor',
+      label: 'Blink cursor',
       description: 'Whether the cursor blinks in every terminal.',
       hint: null,
       section: 'terminal',
@@ -373,15 +387,15 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'terminalScrollback',
-      label: 'Scrollback',
+      label: 'Lines kept per terminal',
       description: 'Lines kept in each terminal. Lowering this limit immediately discards older lines.',
-      hint: 'Lines kept in each terminal. Lowering it discards older lines at once.',
+      hint: 'Lowering this limit deletes older lines immediately.',
       section: 'terminal',
       values: integer(TERMINAL_SCROLLBACK)
     }),
     plain({
       key: 'terminalShell',
-      label: 'Shell',
+      label: 'Terminal shell',
       description: 'What a terminal runs. Sessions are unaffected.',
       hint: null,
       section: 'programs',
@@ -391,14 +405,14 @@ function build(): readonly SettingEntry[] {
 
     plain({
       key: 'sessionMcp',
-      label: 'Let sessions see each other',
+      label: 'Read and manage other sessions',
       description:
         'Sessions Floti hosts can list every session running here - its name, its directory, whether it is busy or waiting on you - and, for the ones Floti started, what they are holding: child processes and listening ports. They can read the conversation of any session, past ones too, and stop, rename and resume one, with a toast on your screen.',
       hint: {
-        true: 'Sessions Floti hosts can list every session running here - its name, its directory, whether it is busy or waiting on you - and, for the ones Floti started, what they are holding: child processes and listening ports. Each can also give itself a title saying what it is doing, shown beside its name here and in History, and send another session Floti hosts a message, typed in as its next turn once it is free, never over your typing, and send your phone a notification. Each can read the conversation of any session, past ones too, and stop, rename and resume one, with a toast on your screen.',
-        false: 'Off. Floti serves the tools to nobody, sessions are started without them, give themselves no titles, send each other nothing and send your phone nothing themselves.'
+        true: 'Includes past conversations and permission to send messages or stop sessions. Sessions also see names, folders, status, processes and ports, title themselves, send phone alerts, and rename and resume sessions.',
+        false: 'Sessions can’t name themselves or send alerts.'
       },
-      section: 'tools',
+      section: 'permissions',
       values: { kind: 'boolean' },
       scope: 'host'
     }),
@@ -414,7 +428,7 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'newSessionView',
-      label: 'New sessions open in',
+      label: 'Open new sessions in',
       description:
         'The view a new session opens in: its terminal, or its conversation as a chat. Either can be switched to the other at any time.',
       hint: null,
@@ -423,10 +437,10 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'notifyDefault',
-      label: 'Phone notifications',
+      label: 'Notify me',
       description:
         'What your phone is told about each session. To choose something else for one session, use the menu in its header. A session that another session started does not notify you when it finishes unless you choose Every response for it.',
-      hint: 'The menu in a session’s header changes it for that session.',
+      hint: null,
       section: 'sessions',
       values: {
         kind: 'choice',
@@ -439,32 +453,31 @@ function build(): readonly SettingEntry[] {
       label: 'Notify my phone while I use a computer',
       description:
         'Off, your phone is notified only while it is where you last used Floti. A notification you asked an agent for is sent either way, unless the session’s notifications are off.',
-      hint: 'Off, only while your phone is where you last used Floti.',
+      hint: 'Off keeps your phone quiet while you’re using Floti on a computer.',
       section: 'sessions',
       values: { kind: 'boolean' },
       scope: 'host'
     }),
     plain({
       key: 'restoreWithoutAsking',
-      label: 'Resume sessions after a crash without asking',
-      description:
-        'When Floti stops without shutting down, the next start reopens every session it was running, where it was. Off, it lists them and asks which to reopen.',
+      label: 'After a crash',
+      description: 'What the next start does with the sessions Floti was running when it stopped without shutting down. On, Resume all: it reopens every one, where it was. Off, Ask which to reopen: it lists them and asks.',
       hint: null,
       section: 'sessions',
       values: { kind: 'boolean' }
     }),
     {
       key: 'quitSessions',
-      label: 'When you quit Floti',
+      label: 'When I quit Floti',
       description:
         'What quitting Floti does to the sessions it started on a host: end them, after asking when any are running, or keep them running there. Kept on this device, for each host.',
-      hint: 'Sessions on this PC.',
+      hint: 'Only sessions started from this device.',
       section: 'sessions',
       values: {
         kind: 'choice',
         options: [
-          { value: 'end', label: 'End sessions started from this PC' },
-          { value: 'keep', label: 'Keep sessions running' }
+          { value: 'keep', label: 'Keep running' },
+          { value: 'end', label: 'End sessions' }
         ]
       },
       scope: 'host',
@@ -476,34 +489,37 @@ function build(): readonly SettingEntry[] {
 
     plain({
       key: 'sessionAgents',
-      label: 'Let sessions start other agents',
+      label: 'Let sessions start agents',
       description:
         'Every session you start gets the floti-agents tools and floti agent. A profile can turn it off for its own sessions.',
-      section: 'tools',
+      hint: null,
+      section: 'agents',
       values: { kind: 'boolean' },
       scope: 'host'
     }),
     plain({
       key: 'desktopMcp',
-      label: 'Let sessions open views and change settings',
+      label: 'Open views and change settings',
       description:
         "Every session you start gets the floti-desktop tools and floti desktop: asked to show you something, it opens a file, a project's page or Settings beside it, shows a folder in Files or offers History. The keyboard stays where it is, and a session you are not looking at changes nothing on show. It can read and change these settings, and add and remove plugins, with a toast you can undo.",
-      section: 'tools',
+      hint: 'Sessions can also add or remove plugins and run diagnostics.',
+      section: 'permissions',
       values: { kind: 'boolean' },
       scope: 'host'
     }),
     plain({
       key: 'artifacts',
-      label: 'Let sessions make artifacts',
+      label: 'Create and edit artifacts',
       description:
         'Every session you start gets the floti-artifacts tools and their skill: it can publish a page Floti keeps, and find, read and change the ones kept there.',
-      section: 'tools',
+      hint: 'Sessions can read saved artifacts and publish pages.',
+      section: 'permissions',
       values: { kind: 'boolean' },
       scope: 'host'
     }),
     plain({
       key: 'agentChildrenPerParent',
-      label: 'Concurrent agents per session',
+      label: 'Agents per session',
       description: 'How many agents one session can run at once. A start past the limit is refused.',
       hint: null,
       section: 'agents',
@@ -512,17 +528,17 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'agentCommandsPerParent',
-      label: 'Concurrent commands per session',
+      label: 'Commands per session',
       description:
         'How many commands one session can run at once with floti agent run. Commands and agents are counted separately. A run past the limit is refused.',
-      hint: 'Commands run with floti agent run.',
+      hint: null,
       section: 'agents',
       values: integer(AGENT_COMMANDS_PER_PARENT),
       scope: 'host'
     }),
     plain({
       key: 'agentSessionsPerHost',
-      label: 'Concurrent agents on this host',
+      label: 'Agents on this computer',
       description:
         'How many sessions started by agents can run on one host at once. Sessions you start yourself do not count toward these limits.',
       hint: null,
@@ -532,19 +548,19 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'agentDepth',
-      label: 'Levels of agents',
+      label: 'Agent levels',
       description:
         'How many levels of agents can start other agents. At 2, a session can start an agent, and that agent can start one more.',
-      hint: 'At 2, a session’s agents can start agents of their own.',
+      hint: agentDepthHints(),
       section: 'agents',
       values: integer(AGENT_DEPTH),
       scope: 'host'
     }),
     plain({
       key: 'agentStartsPerParent',
-      label: 'Total agent starts per session',
+      label: 'Total agents started',
       description: 'How many sessions one session can start in total, including ones that have finished.',
-      hint: null,
+      hint: 'Includes agents that have finished.',
       section: 'agents',
       values: integer(AGENT_STARTS_PER_PARENT),
       scope: 'host'
@@ -555,7 +571,7 @@ function build(): readonly SettingEntry[] {
       label: 'Wrap long lines',
       description: 'Notes always wrap while you edit them.',
       hint: null,
-      section: 'files',
+      section: 'browser',
       values: { kind: 'boolean' }
     }),
 
@@ -576,7 +592,7 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'browserSearch',
-      label: 'Search from the address bar',
+      label: 'Address bar search',
       description:
         'What the address bar does with something that is not an address: send it to a search engine when you press Enter, or say it is not an address. Nothing is sent while you type.',
       hint: null,
@@ -588,14 +604,11 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'browserMcp',
-      label: 'Let sessions drive the browser',
+      label: 'Control the browser',
       description:
         'Sessions can open and control their own pages. They can read and control one of your pages only after you share it from the browser bar.',
-      hint: {
-        true: 'Sessions can open and control their own pages. They can read and control one of your pages only after you share it from the browser bar. Floti serves the tools on a loopback port with a token unique to each session.',
-        false: 'Off. Floti opens no port at all and sessions are started without the tools, exactly as they were before.'
-      },
-      section: 'tools',
+      hint: 'Sessions can use their own pages and any you share with them.',
+      section: 'permissions',
       values: { kind: 'boolean' },
       scope: 'host'
     }),
@@ -604,28 +617,28 @@ function build(): readonly SettingEntry[] {
       label: 'Limit sessions to localhost',
       description:
         'Limits the browser tools of sessions on any host to localhost, even when the browser pane can open more. Off, sessions can open the same sites as the browser pane. Kept on this device.',
-      hint: 'Off, sessions can open every site the browser can.',
+      hint: 'Otherwise, sessions can open any site allowed above.',
       section: 'browser',
       values: { kind: 'boolean' }
     }),
 
     plain({
       key: 'reachAnywhere',
-      label: 'Reach this computer from anywhere',
+      label: 'Allow phone access from any network',
       description:
         'Your phone can reach this computer from any network while Floti runs on it. A relay passes the traffic on and cannot read it.',
-      hint: 'Your phone can connect from any network. The relay cannot read the traffic.',
-      section: 'hosts',
+      hint: null,
+      section: 'computers',
       values: { kind: 'boolean' },
       scope: 'host'
     }),
     plain({
       key: 'sharePages',
-      label: 'Share web pages',
+      label: 'Share web pages with your tailnet',
       description:
         'Web pages your sessions serve get a link that opens on your other devices. Anyone on your tailnet can open them. You and agents can also make public links, which anyone can open. This computer’s name becomes public in certificate records. Needs Tailscale.',
-      hint: 'Anyone on your tailnet can open them. You and agents can also make public links, which anyone can open. This computer’s name becomes public in certificate records.',
-      section: 'hosts',
+      hint: 'You and agents can create links anyone can open. Certificate records will show this computer’s name publicly.',
+      section: 'sharing',
       values: { kind: 'boolean' },
       scope: 'host'
     }),
@@ -676,8 +689,8 @@ function build(): readonly SettingEntry[] {
       key: 'reachRelay',
       label: 'Relay',
       description: 'The https:// address of a relay you run. Leave it empty to use the public ones.',
-      hint: 'The https:// address of a relay you run.',
-      section: 'hosts',
+      hint: null,
+      section: 'computers',
       values: { kind: 'relay' },
       scope: 'host'
     }),
@@ -687,7 +700,7 @@ function build(): readonly SettingEntry[] {
       label: 'Relay for phone notifications',
       description:
         'The https:// address of the relay that hands notifications to your phone’s push service. It cannot read them. Nothing is sent to it until a phone has notifications on.',
-      section: 'hosts',
+      section: 'computers',
       values: { kind: 'pushRelay' },
       scope: 'host'
     }),
@@ -695,8 +708,8 @@ function build(): readonly SettingEntry[] {
       key: 'reachSshPort',
       label: 'SSH port',
       description: 'The port of the SSH server on this computer. A phone reaches nothing else.',
-      hint: 'The only port a phone can reach this way.',
-      section: 'hosts',
+      hint: 'Phones can reach only this port.',
+      section: 'computers',
       values: integer(REACH_SSH_PORT),
       scope: 'host'
     }),
@@ -705,7 +718,7 @@ function build(): readonly SettingEntry[] {
       key: 'transcriptArchiveMaxBytes',
       label: 'Archive size limit',
       description: 'Floti removes the oldest archived conversations first. Lowering this limit can delete saved copies immediately.',
-      hint: 'The oldest conversations are deleted first, at once if you lower it.',
+      hint: 'Lowering this limit can delete the oldest copies immediately.',
       section: 'archive',
       values: integer(TRANSCRIPT_ARCHIVE_BYTES),
       scope: 'host'
@@ -713,10 +726,10 @@ function build(): readonly SettingEntry[] {
 
     plain({
       key: 'updateCheck',
-      label: 'Update automatically',
+      label: 'Install updates automatically',
       description:
         "This PC's host checks for a new version at most once a day and installs it without ending sessions. Check now works either way.",
-      hint: 'Checks floti.dev once a day.',
+      hint: 'Checks once a day.',
       section: 'updates',
       values: { kind: 'boolean' },
       scope: 'host'

@@ -3,7 +3,7 @@ import type { HostSettings, NotifyLevel } from '../../../../crates/floti-protoco
 /** What each level is called, as on the desktop (`NOTIFY_LEVEL_LABELS`). */
 export const LEVEL_NAMES: Readonly<Record<NotifyLevel, string>> = {
   every: 'Every response',
-  needsMe: 'Only when it needs me',
+  needsMe: 'When I’m needed',
   off: 'Off'
 }
 

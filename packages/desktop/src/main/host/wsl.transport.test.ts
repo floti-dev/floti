@@ -117,7 +117,7 @@ function lister(env: NodeJS.ProcessEnv, hosts: RemoteHost[], states: Record<stri
   })
 }
 
-describe('the WSL distros Add a host lists', () => {
+describe('the WSL distros Add computer lists', () => {
   it('S1: this PC’s distros are found through its own wsl.exe --list --quiet, with no ssh run', async () => {
     const log = await transportLog('wsl list here')
     const lists = await lister(
@@ -259,7 +259,7 @@ describe('checking a WSL distro through wsl.exe', () => {
     expect(await installer(env).check({ transport: DEBIAN })).toMatchObject({
       kind: 'ready',
       found: { version: '2.6.0' },
-      system: { label: 'Linux · x64' }
+      system: { label: 'Linux x64' }
     })
   })
 

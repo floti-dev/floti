@@ -297,7 +297,7 @@ export type NotifyLevel = (typeof NOTIFY_LEVELS)[number]
 /** What each level is called, wherever it is chosen. */
 export const NOTIFY_LEVEL_LABELS: Readonly<Record<NotifyLevel, string>> = {
   every: 'Every response',
-  needsMe: 'Only when it needs me',
+  needsMe: 'When I’m needed',
   off: 'Off'
 }
 

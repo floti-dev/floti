@@ -10,12 +10,12 @@ import {
 import { cn } from '../../lib/cn'
 import { homeWindow } from '../../lib/ownWindow'
 import { isMac } from '../../lib/platform'
+import { Button } from '../Button'
 import { TextInput } from '../Field'
 import { Segmented } from '../Segmented'
-import { Action, Divider, Group, NumberField, Row, Stepper, useDraft } from '../SettingsKit'
-import { Switch } from '../Switch'
+import { Group, NumberField, Row, SettingsPage, Stepper, useDraft } from '../SettingsKit'
 import type { TerminalSettings, SettingsPaneProps } from './data'
-import { labelOf, hintOf, drawerOf, type SettingRow } from './rows'
+import { labelOf, hintOf, drawerOf, SwitchRow, type SettingRow } from './rows'
 
 export const TERMINAL_ROWS: readonly SettingRow[] = [
   {
@@ -38,7 +38,7 @@ export const TERMINAL_ROWS: readonly SettingRow[] = [
           value={terminal.terminalFontSize}
           min={TERMINAL_FONT_SIZE.min}
           max={TERMINAL_FONT_SIZE.max}
-          label="Terminal font size"
+          label={labelOf('terminalFontSize')}
           data-settings-terminal-size={String(terminal.terminalFontSize)}
           onChange={(terminalFontSize) => onChange({ terminalFontSize })}
         />
@@ -51,7 +51,8 @@ export const TERMINAL_ROWS: readonly SettingRow[] = [
     page: 'terminal',
     group: 'Terminal',
     label: labelOf('terminalTextSmoothing'),
-    draw: ({ terminal, onTerminalChange: onChange }) => (
+    // A Mac smooths all text in gray, so there is nothing to choose.
+    draw: ({ terminal, onTerminalChange: onChange }) => isMac() ? null : (
       <Row label={labelOf('terminalTextSmoothing')} hint={hintOf('terminalTextSmoothing')}>
         <Segmented
           label={labelOf('terminalTextSmoothing')}
@@ -72,7 +73,7 @@ export const TERMINAL_ROWS: readonly SettingRow[] = [
     draw: ({ terminal, onTerminalChange: onChange }) => (
       <Row label={labelOf('terminalCursorStyle')} hint={hintOf('terminalCursorStyle')}>
         <Segmented
-          label="Cursor style"
+          label={labelOf('terminalCursorStyle')}
           mark="data-settings-terminal-cursor"
           options={TERMINAL_CURSOR_STYLES.map((style) => ({ id: style, name: CURSOR_LABEL[style] }))}
           chosen={terminal.terminalCursorStyle}
@@ -88,15 +89,13 @@ export const TERMINAL_ROWS: readonly SettingRow[] = [
     group: 'Terminal',
     label: labelOf('terminalCursorBlink'),
     draw: ({ terminal, onTerminalChange: onChange }) => (
-      <Row label={labelOf('terminalCursorBlink')} hint={hintOf('terminalCursorBlink')}>
-        <span data-settings-terminal-blink={String(terminal.terminalCursorBlink)}>
-          <Switch
-            on={terminal.terminalCursorBlink}
-            onChange={(terminalCursorBlink) => onChange({ terminalCursorBlink })}
-            label="Blink the terminal cursor"
-          />
-        </span>
-      </Row>
+      <SwitchRow
+        label={labelOf('terminalCursorBlink')}
+        hint={hintOf('terminalCursorBlink')}
+        mark="data-settings-terminal-blink"
+        on={terminal.terminalCursorBlink}
+        onChange={(terminalCursorBlink) => onChange({ terminalCursorBlink })}
+      />
     )
   },
   {
@@ -111,7 +110,7 @@ export const TERMINAL_ROWS: readonly SettingRow[] = [
           value={terminal.terminalScrollback}
           min={TERMINAL_SCROLLBACK.min}
           max={TERMINAL_SCROLLBACK.max}
-          label="Scrollback lines"
+          label={labelOf('terminalScrollback')}
           data-settings-terminal-scrollback={String(terminal.terminalScrollback)}
           onCommit={(terminalScrollback) => onChange({ terminalScrollback })}
         />
@@ -125,33 +124,15 @@ export function TerminalPage({ data }: { data: SettingsPaneProps }): JSX.Element
   const { terminal, terminalFontStack: fontStack } = data
   const draw = drawerOf(TERMINAL_ROWS, data)
   return (
-    <Group name="terminal" title="Terminal">
-      {draw('terminalFontFamily')}
-
-      <Divider />
-
-      {draw('terminalFontSize')}
-
-      <Divider />
-
-      {/* A Mac smooths all text in gray, so there is nothing to choose. */}
-      {!isMac() && (
-        <>
-          {draw('terminalTextSmoothing')}
-
-          <Divider />
-        </>
-      )}
-
-      {draw('terminalCursorStyle')}
-
-      <Divider />
-
-      {draw('terminalCursorBlink')}
-
-      <Divider />
-
-      {draw('terminalScrollback')}
+    <SettingsPage section="terminal">
+      <Group name="terminal" title="Terminal" untitled>
+        {draw('terminalFontFamily')}
+        {draw('terminalFontSize')}
+        {draw('terminalTextSmoothing')}
+        {draw('terminalCursorStyle')}
+        {draw('terminalCursorBlink')}
+        {draw('terminalScrollback')}
+      </Group>
 
       {/* Plain DOM at the chosen font, not an xterm instance: the point is to
           see the choice before any terminal repaints, and a second terminal in
@@ -183,9 +164,9 @@ export function TerminalPage({ data }: { data: SettingsPaneProps }): JSX.Element
         </div>
       </div>
       <p className="mt-1.5 text-meta leading-[1.5] text-fg-subtle">
-        Terminals use these colors in every theme.
+        Terminal colors stay the same across themes.
       </p>
-    </Group>
+    </SettingsPage>
   )
 }
 
@@ -250,7 +231,7 @@ function FontRow({
           <TextInput
             mono
             data-settings-terminal-font={saved}
-            aria-label="Terminal font family"
+            aria-label={labelOf('terminalFontFamily')}
             placeholder="Default fonts"
             spellCheck={false}
             value={draft}
@@ -262,26 +243,18 @@ function FontRow({
             }}
             className="h-[30px] w-[190px]"
           />
-          <Action
-            data-settings-terminal-font-clear
-            onClick={() => onChange({ terminalFontFamily: null })}
-            disabled={terminal.terminalFontFamily === null}
-            title={
-              terminal.terminalFontFamily === null
-                ? 'Already using the default fonts'
-                : 'Restore default fonts'
-            }
-          >
-            Clear
-          </Action>
+          {terminal.terminalFontFamily !== null && (
+            <Button kind="quiet" data-settings-terminal-font-clear onClick={() => onChange({ terminalFontFamily: null })}>
+              Use default
+            </Button>
+          )}
         </div>
         {terminal.terminalFontFamily !== null && !fontInstalled(terminal.terminalFontFamily) && (
           <p
             data-settings-terminal-font-missing={terminal.terminalFontFamily}
             className="max-w-[280px] text-right text-meta leading-[1.5] text-warn"
           >
-            {terminal.terminalFontFamily} is not installed on this PC. Terminals use the default
-            fonts.
+            Using default fonts until you install {terminal.terminalFontFamily}.
           </p>
         )}
       </div>

@@ -1,4 +1,4 @@
-import type { JSX } from 'react'
+import { Fragment, useState, type JSX } from 'react'
 import {
   ACCENT_SWATCHES,
   canvasOf,
@@ -8,7 +8,6 @@ import {
   deriveAccent,
   deriveMessage,
   GREY_MESSAGES,
-  terminalLook,
   type MessageColor,
   PANE_GAP,
   type Density,
@@ -18,17 +17,36 @@ import {
   type ThemeTokens
 } from '@floti/core/types'
 import { cn } from '../../lib/cn'
-import { Checkbox } from '../Checkbox'
+import { Button } from '../Button'
 import { Segmented } from '../Segmented'
-import { Action, Divider, Group, Row, Stepper } from '../SettingsKit'
-import { CheckIcon } from '../icons'
+import { Group, Row, RowPlace, SettingsPage, Stepper } from '../SettingsKit'
+import { CheckIcon, FolderIcon } from '../icons'
 import type { SettingsPaneProps } from './data'
-import { labelOf, hintOf, NOTHING, drawerOf, type SettingRow } from './rows'
+import { labelOf, hintOf, drawerOf, SwitchRow, type SettingRow } from './rows'
+
+const MATCH_SYSTEM = 'Match system appearance'
 
 export const APPEARANCE_ROWS: readonly SettingRow[] = [
   { id: 'theme', keys: ['theme'], page: 'appearance', group: 'Appearance', label: labelOf('theme') },
   { id: 'themeDark', keys: ['themeDark'], page: 'appearance', group: 'Appearance', label: labelOf('themeDark') },
   { id: 'themeLight', keys: ['themeLight'], page: 'appearance', group: 'Appearance', label: labelOf('themeLight') },
+  {
+    id: 'matchSystem',
+    keys: ['theme'],
+    page: 'appearance',
+    group: 'Appearance',
+    label: MATCH_SYSTEM,
+    draw: ({ appearance: { theme }, onAppearanceChange, themeState }) => (
+      <SwitchRow
+        label={MATCH_SYSTEM}
+        mark="data-settings-theme-follow"
+        on={theme === 'system'}
+        // Off keeps the theme on screen, so the click changes nothing there: it
+        // only stops the system's next change moving it.
+        onChange={(on) => onAppearanceChange({ theme: on ? 'system' : (themeState?.resolved ?? 'dark') })}
+      />
+    )
+  },
   {
     id: 'paneGap',
     keys: ['paneGap'],
@@ -96,9 +114,9 @@ export const APPEARANCE_ROWS: readonly SettingRow[] = [
       const showing = state?.applied ?? null
       return (
         <Row label={labelOf('accentColor')} hint={hintOf('accentColor')}>
-          <div role="radiogroup" aria-label={labelOf('accentColor')} className="flex items-center gap-2.5 px-1">
+          <div role="radiogroup" aria-label={labelOf('accentColor')} className="flex flex-wrap items-center gap-[11px] pr-1">
             <AccentSwatch
-              name={`${showing?.name ?? 'The theme'}'s own`}
+              name="Theme default"
               mark="theme"
               color={state === null ? null : themeAccent(all, state)}
               selected={settings.accentColor === null}
@@ -131,11 +149,10 @@ export const APPEARANCE_ROWS: readonly SettingRow[] = [
     label: labelOf('messageColor'),
     draw: ({ appearance: settings, onAppearanceChange: onChange, themes, themeState: state }) => {
       const all = themes?.themes ?? []
-      const showing = state?.applied ?? null
       return (
         <Row label={labelOf('messageColor')} hint={hintOf('messageColor')}>
-          <div role="radiogroup" aria-label={labelOf('messageColor')} className="flex items-center gap-2.5 px-1">
-            {[{ name: `${showing?.name ?? 'The theme'}'s own`, hex: null }, { name: 'Grey', hex: GREY_MESSAGES }, ...ACCENT_SWATCHES].map(
+          <div role="radiogroup" aria-label={labelOf('messageColor')} className="flex flex-wrap items-center gap-[11px] pr-1">
+            {[{ name: 'Theme default', hex: null }, { name: 'Gray', hex: GREY_MESSAGES }, ...ACCENT_SWATCHES].map(
               ({ name, hex }) => (
                 <AccentSwatch
                   key={name}
@@ -155,41 +172,27 @@ export const APPEARANCE_ROWS: readonly SettingRow[] = [
 ]
 
 /**
- * Themes, shape and accent.
+ * Settings > Appearance: the theme, its colors and the window's shape.
  *
- * Under the cards are **two slots and a switch**, not one choice: `themeDark`
- * and `themeLight` each name a theme, and `theme` says which slot is on
- * screen - one of them always, or whichever Windows is in. That is what lets
- * "Follow Windows" mean something once there is more than one theme of a kind,
- * and it is why the title bar's three-way toggle still works unchanged.
- *
- * So a card writes its **own kind's** slot. Following Windows, that is all it
- * does, and a card of the kind Windows is not in today is recorded for later -
- * which is why, while following, the two cards in the slots carry a tag saying
- * when each one shows: a click that changed nothing on screen still visibly
- * moved something. Not following, a card also pins the preference to its
- * kind, so whatever was clicked is what is on screen.
- *
- * The selected ring is on the theme the main process says is showing, never on
- * this pane's guess at it - a slot naming a deleted file resolves to a
- * built-in, and the ring says so.
+ * A dark theme and a light one are chosen (`themeDark`, `themeLight`), and
+ * `theme` says which is on screen: one of them, or whichever the system is in.
+ * So a preview sets the theme of its own kind, and, while the system is not
+ * matched, puts it on screen too. While it is, both chosen ones are marked.
  */
 export function AppearancePage({ data }: { data: SettingsPaneProps }): JSX.Element {
-  const { appearance: settings, onAppearanceChange: onChange, themes, themeState: state, onOpenThemesFolder: onOpenFolder, onDuplicateTheme: onDuplicate } = data
+  const { appearance: settings, onAppearanceChange: onChange, themes, themeState: state } = data
+  const [customOpen, setCustomOpen] = useState(false)
   const draw = drawerOf(APPEARANCE_ROWS, data)
   const all = themes?.themes ?? []
   const follow = settings.theme === 'system'
   const showing = state?.applied ?? null
 
-  // What each slot actually shows: its theme, or the built-in standing in for
-  // one that is not there - the same rule `resolveTheme` applies.
-  const slotTheme = (kind: ThemeKind): ThemeDefinition | undefined => {
+  // The theme each kind shows: the one chosen, or the built-in standing in for
+  // one that is not there, as `resolveTheme` has it.
+  const chosenOf = (kind: ThemeKind): string | undefined => {
     const wanted = kind === 'dark' ? settings.themeDark : settings.themeLight
-    return all.find((t) => t.id === wanted) ?? all.find((t) => t.id === DEFAULT_THEME_ID[kind])
+    return (all.find((t) => t.id === wanted) ?? all.find((t) => t.id === DEFAULT_THEME_ID[kind]))?.id
   }
-  const dark = slotTheme('dark')
-  const light = slotTheme('light')
-
   const pick = (theme: ThemeDefinition): void => {
     const slot = theme.kind === 'dark' ? { themeDark: theme.id } : { themeLight: theme.id }
     onChange(follow ? slot : { ...slot, theme: theme.kind })
@@ -201,106 +204,88 @@ export function AppearancePage({ data }: { data: SettingsPaneProps }): JSX.Eleme
   ]
 
   return (
-    <Group name="appearance" title="Appearance">
-      <div
-        role="radiogroup"
-        aria-label={labelOf('theme')}
-        data-settings-theme={settings.theme}
-        className="grid grid-cols-[repeat(auto-fill,minmax(164px,1fr))] gap-2.5 pt-1"
-      >
-        {all.map((theme) => (
-          <ThemeCard
-            key={theme.id}
-            theme={theme}
-            showing={showing?.id === theme.id}
-            slot={
-              !follow ? null : theme.id === dark?.id ? 'dark' : theme.id === light?.id ? 'light' : null
-            }
-            onPick={() => pick(theme)}
-          />
-        ))}
-      </div>
-
-      <label className="mt-3 flex items-center gap-2.5 text-body text-fg-muted">
-        <Checkbox
-          checked={follow}
-          // Turning it off pins whatever is showing now, so the click changes
-          // nothing on screen - it only stops the next Windows change moving it.
-          onChange={() => onChange({ theme: follow ? (state?.resolved ?? 'dark') : 'system' })}
-          label="Use system appearance"
-          mark="data-settings-theme-follow"
-        />
-        <span>
-          Match the system: {light?.name ?? 'the light theme'} or {dark?.name ?? 'the dark theme'}
-        </span>
-      </label>
-
-      {problems.length > 0 && (
-        <ul
-          data-settings-theme-problems={problems.length}
-          className="mt-3 space-y-1 rounded-field bg-notice-warn px-3 py-2 text-secondary"
+    <SettingsPage
+      section="appearance"
+      aside={
+        <Button
+          kind="quiet"
+          className="-mr-2"
+          aria-expanded={customOpen}
+          data-settings-custom-themes
+          icon={<FolderIcon width={14} height={14} />}
+          onClick={() => setCustomOpen((open) => !open)}
         >
-          {problems.map((problem, index) => (
-            <li key={`${problem.file}:${String(index)}`} className="flex gap-2">
-              <span className="shrink-0 font-mono text-meta text-warn">{problem.file}</span>
-              <span className="min-w-0 text-fg-muted">{problem.message}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 py-1.5">
-        <div className="min-w-[220px] flex-1">
-          <p className="text-body text-fg">Your own themes</p>
-          <p className="mt-0.5 text-meta leading-[1.5] text-fg-subtle">
-            Each is a JSON file in this folder.
-          </p>
-          {/* Its own line, truncated from the left of nothing: a path wrapped
-              mid-sentence breaks at whichever backslash the width lands on. */}
-          <p
-            data-settings-themes-dir
-            title={themes?.dir}
-            className="mt-1 truncate font-mono text-meta text-fg-muted select-text"
+          Custom themes
+        </Button>
+      }
+    >
+      <Group name="appearance" title="Appearance" untitled>
+        {customOpen && <CustomThemes data={data} />}
+        <RowPlace id="theme">
+          <div
+            role="radiogroup"
+            aria-label={labelOf('theme')}
+            data-settings-theme={settings.theme}
+            className="grid grid-cols-[repeat(auto-fill,minmax(min(118px,45%),1fr))] gap-3 pb-1.5"
           >
-            {themes?.dir ?? NOTHING}
-          </p>
-        </div>
-        <div className="flex shrink-0 gap-2">
-          <Action
-            data-settings-theme-duplicate={showing?.id ?? ''}
-            disabled={showing === null}
-            onClick={() => {
-              if (showing !== null) onDuplicate(showing.id)
-            }}
-          >
-            Duplicate {showing?.name ?? 'theme'}
-          </Action>
-          <Action data-settings-themes-open onClick={onOpenFolder}>
-            Open folder
-          </Action>
-        </div>
-      </div>
-
-      <div className="mt-2">
-        {draw('paneGap')}
-
-        <Divider />
-
-        {draw('cornerRadius')}
-
-        <Divider />
-
-        {draw('density')}
-
-        <Divider />
-
+            {all.map((theme) => (
+              <ThemeCard
+                key={theme.id}
+                theme={theme}
+                showing={showing?.id === theme.id}
+                slot={follow && chosenOf(theme.kind) === theme.id ? theme.kind : null}
+                onPick={() => pick(theme)}
+              />
+            ))}
+          </div>
+        </RowPlace>
+        {problems.length > 0 && (
+          <ul data-settings-theme-problems={problems.length} className="my-2 space-y-1 rounded-field bg-notice-warn px-3 py-2 text-secondary">
+            {problems.map((problem, index) => (
+              <li key={`${problem.file}:${String(index)}`} className="flex gap-2">
+                <span className="shrink-0 font-mono text-meta text-warn">{problem.file}</span>
+                <span className="min-w-0 text-fg-muted">{problem.message}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {draw('matchSystem')}
         {draw('accentColor')}
-
-        <Divider />
-
         {draw('messageColor')}
-      </div>
-    </Group>
+      </Group>
+      <Group name="spacing" title="Spacing" untitled>
+        {draw('density')}
+        {draw('paneGap')}
+        {draw('cornerRadius')}
+      </Group>
+    </SettingsPage>
+  )
+}
+
+/** Where the user's own themes are, and a copy of the one on screen to start one from. */
+function CustomThemes({ data }: { data: SettingsPaneProps }): JSX.Element {
+  const { themes, themeState, onOpenThemesFolder, onDuplicateTheme } = data
+  const showing = themeState?.applied ?? null
+  return (
+    <div data-settings-custom-themes-open className="mb-3 rounded-field bg-fill-faint px-3 py-2">
+      <Row label="Save themes as JSON files here.">
+        <Button
+          data-settings-theme-duplicate={showing?.id ?? ''}
+          disabled={showing === null}
+          onClick={() => {
+            if (showing !== null) onDuplicateTheme(showing.id)
+          }}
+        >
+          Duplicate {showing?.name ?? 'theme'}
+        </Button>
+        <Button data-settings-themes-open onClick={onOpenThemesFolder}>
+          Open folder
+        </Button>
+      </Row>
+      <p data-settings-themes-dir title={themes?.dir} className="truncate font-mono text-code text-fg-muted select-text">
+        {themes?.dir ?? 'Loading…'}
+      </p>
+    </div>
   )
 }
 
@@ -355,10 +340,7 @@ function AccentSwatch({
   )
 }
 
-/**
- * One theme as a card: a miniature of the window in that theme's own colours,
- * its name and kind, and - while following Windows - which slot it fills.
- */
+/** One theme: a miniature of the window in its own colors, its name, and a check while it is chosen. */
 function ThemeCard({
   theme,
   showing,
@@ -367,90 +349,64 @@ function ThemeCard({
 }: {
   theme: ThemeDefinition
   showing: boolean
+  /** The system's appearance it is chosen for, while that is matched. */
   slot: ThemeKind | null
   onPick: () => void
 }): JSX.Element {
+  const chosen = showing || slot !== null
   return (
     <button
       type="button"
       role="radio"
       aria-checked={showing}
       data-settings-theme-card={theme.id}
-      title={theme.file === null ? `${theme.name}, built in` : `${theme.name}, from ${theme.file}`}
+      title={theme.file === null ? 'Built in' : `From ${theme.file}`}
       onClick={onPick}
-      className={cn(
-        'min-w-0 rounded-field p-1.5 text-left transition-colors',
-        showing ? 'bg-chosen hover:bg-chosen-hover' : 'hover:bg-fill-faint active:bg-fill'
-      )}
+      className="group min-w-0 text-left"
     >
-      <ThemeSwatch tokens={theme.tokens} kind={theme.kind} />
-      <span className="flex min-w-0 items-center gap-1.5 px-1 pt-2 pb-0.5">
-        <span className="truncate text-control text-fg">{theme.name}</span>
-        <span className="shrink-0 text-meta text-fg-subtle">
-          {theme.kind === 'dark' ? 'Dark' : 'Light'}
-        </span>
+      <ThemePreview tokens={theme.tokens} kind={theme.kind} />
+      <span className="flex min-w-0 items-center gap-2 px-0.5 pt-1.5">
+        <span className={cn('truncate text-body transition-colors group-hover:text-fg', chosen ? 'text-fg' : 'text-fg-muted')}>{theme.name}</span>
         <span className="flex-1" />
         {slot !== null && (
-          <span
-            data-settings-theme-slot={slot}
-            className="shrink-0 text-meta text-fg-muted"
-          >
-            when {slot}
+          <span data-settings-theme-slot={slot} className="shrink-0 text-meta text-fg-muted">
+            {slot === 'dark' ? 'Dark' : 'Light'}
           </span>
         )}
-        {showing && <CheckIcon width={12} height={12} className="shrink-0 text-accent" />}
+        {chosen && <CheckIcon width={14} height={14} className="shrink-0 text-fg" />}
       </span>
     </button>
   )
 }
 
-/**
- * The window, small: canvas, rail, the sidebar's card and two session panes whose
- * bodies are the terminal's ground under that theme, whichever is on screen.
- * Inline colours, from the theme's own parsed tokens; the ground of a terminal
- * that follows no theme is the stylesheet's.
- */
-function ThemeSwatch({ tokens, kind }: { tokens: ThemeTokens; kind: ThemeKind }): JSX.Element {
-  const terminal = terminalLook(tokens, kind)?.ground
-  const card = { backgroundColor: tokens.bg, borderColor: tokens.border }
-  const bar = (width: string, color: string): JSX.Element => (
-    <span className="h-[3px] rounded-full" style={{ width, backgroundColor: color }} />
-  )
+/** The window, small: the canvas, the sidebar's card with a session chosen in it, and a chat's. In the theme's own tokens. */
+function ThemePreview({ tokens, kind }: { tokens: ThemeTokens; kind: ThemeKind }): JSX.Element {
+  const { fg, accent } = tokens
+  const muted = tokens['fg-muted']
+  const chosen = deriveMessage(tokens, kind, GREY_MESSAGES)
+  const bar = (x: number, y: number, width: number, fill: string): JSX.Element => <rect x={x} y={y} width={width} height="2" rx="1" fill={fill} />
   return (
-    <span
-      aria-hidden
-      className="flex h-[78px] gap-[3px] overflow-hidden rounded-small p-[5px] ring-1 ring-border"
-      style={{ backgroundColor: canvasOf(tokens) }}
-    >
-      <span className="flex w-[6px] shrink-0 flex-col gap-[3px] pt-px">
-        <span className="h-[6px] rounded-xs" style={{ backgroundColor: tokens.accent }} />
-        <span className="h-[6px] rounded-xs" style={{ backgroundColor: tokens['border-strong'] }} />
-        <span className="h-[6px] rounded-xs" style={{ backgroundColor: tokens['border-strong'] }} />
-      </span>
-      <span
-        className="flex w-[36px] shrink-0 flex-col gap-[4px] rounded-xs border px-[3px] py-[5px]"
-        style={card}
-      >
-        {bar('70%', tokens['fg-subtle'])}
-        {bar('90%', tokens.accent)}
-        {bar('60%', tokens['fg-subtle'])}
-        {bar('80%', tokens['fg-subtle'])}
-      </span>
-      {[1, 0.8].map((grow) => (
-        <span
-          key={grow}
-          className="flex min-w-0 flex-col overflow-hidden rounded-xs border"
-          style={{ ...card, flexGrow: grow, flexBasis: 0 }}
-        >
-          <span
-            className="flex h-[10px] shrink-0 items-center px-[3px]"
-            style={{ borderBottom: `1px solid ${tokens.border}` }}
-          >
-            <span className="h-[4px] w-[18px] rounded-xs" style={{ backgroundColor: tokens.active }} />
-          </span>
-          <span data-swatch-terminal className="flex-1 bg-terminal-fixed" style={{ backgroundColor: terminal }} />
-        </span>
+    <svg data-theme-preview aria-hidden viewBox="0 0 126 65" width="100%" className="block rounded-raised bg-border p-px">
+      <rect width="126" height="65" rx="6" fill={canvasOf(tokens)} />
+      <rect x="5" y="5" width="35" height="55" rx="3" fill={tokens.bg} />
+      <rect x="43" y="5" width="78" height="55" rx="3" fill={tokens.bg} />
+      {bar(10, 11, 15, fg)}
+      <rect x="8" y="19" width="29" height="8" rx="2" fill={chosen} />
+      {[14, 10, 17, 13].map((width, at) => (
+        <Fragment key={at}>
+          <circle cx="12.5" cy={23 + at * 8} r="1.5" fill={at === 0 ? accent : muted} />
+          {bar(17, 22 + at * 8, width, at === 0 ? fg : muted)}
+        </Fragment>
       ))}
-    </span>
+      {bar(49, 11, 19, fg)}
+      <rect x="86" y="18" width="29" height="8" rx="3" fill={tokens.message} />
+      {bar(90, 21, 21, fg)}
+      <circle cx="51" cy="32" r="2" fill={accent} />
+      {bar(56, 31, 45, fg)}
+      {bar(56, 36, 34, muted)}
+      {bar(56, 41, 20, muted)}
+      <rect x="49" y="49" width="66" height="6" rx="2" fill={chosen} />
+      <circle cx="111" cy="52" r="2" fill={accent} />
+    </svg>
   )
 }

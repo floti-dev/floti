@@ -26,7 +26,8 @@ export function AddPhone({ phones, host, thisComputer, onCopy, onClose }: AddPho
   }, [phones, opened])
   return (
     <AddPhoneDialog
-      title={thisComputer ? 'Add a phone' : `Add a phone to ${host.name}`}
+      title={thisComputer ? 'Add phone' : `Add phone to ${host.name}`}
+      computer={host.name}
       {...adding}
       onCopy={onCopy}
       onRetry={() => started.current?.retry()}

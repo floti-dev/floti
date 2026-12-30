@@ -3,8 +3,7 @@ import type { SecretPluginChoice, SettingsHostView } from '@floti/ui'
 import type { PluginInfo } from '../../../shared/ipc'
 
 /**
- * Settings' Floti host group (the design's S1-S8): the settings of the host
- * its switch picks, and where a change goes.
+ * The settings of the computer Settings' picker picks, and where a change goes.
  *
  * - The values are that host's as it keeps them: This PC's are the window's
  *   own settings with its host's laid over; a host on another computer's are
@@ -60,6 +59,7 @@ export function settingsHostFor({
   const onThisPc = host === LOCAL_HOST_KEY
   const values = !reached ? null : onThisPc ? local : remote(host)
   const view: SettingsHostView = {
+    id: host,
     name,
     remote: !onThisPc,
     unknown: !reached
@@ -87,7 +87,7 @@ export function settingsHostFor({
 
 /**
  * The plugins a secret on `host` may be shared with: the ones on that host
- * that are on. Settings › Secrets passes the host its switch picks, and a
+ * that are on. Settings > Plugins > Secrets passes the host its picker picks, and a
  * plugin's own request for a secret passes the host the plugin runs on.
  */
 export function secretChoicesOn(

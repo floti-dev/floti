@@ -76,7 +76,7 @@ describe('the add-a-host check through the fake ssh', () => {
     expect(await installer(env).check({ transport: FAKE })).toMatchObject({
       kind: 'ready',
       found: { version: '2.6.0' },
-      system: { label: 'Linux · x64' }
+      system: { label: 'Linux x64' }
     })
   })
 

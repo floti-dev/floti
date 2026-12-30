@@ -46,7 +46,7 @@ export interface RemoteSystem {
   os: FlotiOs | null
   /** `x64`, `arm64`, or the machine's own word for any other CPU. */
   cpu: string
-  /** What the window shows: `Linux · x86_64`, in that computer's own words. */
+  /** What the window shows: `Linux x86_64`, in that computer's own words. */
   label: string
 }
 
@@ -190,19 +190,19 @@ export const UPDATE_UP_TO_DATE_EXIT = 4
 export function describeUnsettledUpdate(ended: UnsettledUpdate, host: string): { title: string; fix: string } {
   if (ended === 'upToDate') {
     return {
-      title: `The Floti host on ${host} is up to date on its channel`,
+      title: `Host on ${host} is up to date`,
       fix: `To use this app’s version instead, install it on ${host}.`
     }
   }
   if (ended === 'stoppedWaiting') {
     return {
-      title: `Floti stopped waiting for the update on ${host}`,
-      fix: `The update may still be running. Check the version in Settings › Hosts when ${host} reconnects.`
+      title: `Stopped waiting for the update on ${host}`,
+      fix: `The update may still be running. Check the version in Computers & phones when ${host} reconnects.`
     }
   }
   return {
-    title: `Floti couldn’t confirm the update on ${host}`,
-    fix: `Check the version in Settings › Hosts, or run floti update in a terminal on ${host}.`
+    title: `Couldn’t confirm the update on ${host}`,
+    fix: `Check the version in Computers & phones, or run floti update in a terminal on ${host}.`
   }
 }
 
@@ -225,14 +225,6 @@ export function hasFlotiUpdate(protocol: ProtocolVersionNumbers): boolean {
 export function parseProtocol(text: string): ProtocolVersionNumbers | null {
   const match = /^(\d+)\.(\d+)$/.exec(text.trim())
   return match === null ? null : { major: Number(match[1]), minor: Number(match[2]) }
-}
-
-/**
- * The sentence Settings > Hosts says about a connected host on another
- * computer whose floti is older than this desktop's, naming both versions.
- */
-export function olderHostSentence(name: string, hostVersion: string, carriedVersion: string): string {
-  return `${name} runs host ${hostVersion}. This app includes ${carriedVersion}.`
 }
 
 /**
@@ -354,8 +346,8 @@ export function hostFlotiOlder(hostVersion: string, carriedVersion: string): boo
 }
 
 /**
- * Which of this PC's host and this desktop is behind the other, as Settings >
- * Hosts and the status bar say it: from the floti version the host's welcome
+ * Which of this PC's host and this desktop is behind the other, as
+ * Settings > Computers & phones and the status bar say it: from the floti version the host's welcome
  * named, or, when it refused this desktop's hello, from the protocol versions it
  * named. `host` and `desktop` name each side the same way: a floti version
  * (`2.4.0`), or `protocol 1.3` when that is all the refusal said.
@@ -483,7 +475,7 @@ export type WelcomedHostUpdate =
  * keeper carries every session and plain terminal over, whatever their
  * number, and nothing ends. A host with no keeper, or a keeper on another
  * link, would end them all, so it is left running, keeping its offer in
- * Settings › Hosts.
+ * Settings > Computers & phones.
  */
 export function welcomedHostUpdatePlan(facts: WelcomedHostFacts): WelcomedHostUpdate {
   if (facts.remote || !hostFlotiOlder(facts.hostVersion, facts.desktopVersion)) return { kind: 'keep', why: null }
@@ -491,7 +483,7 @@ export function welcomedHostUpdatePlan(facts: WelcomedHostFacts): WelcomedHostUp
   if (target === undefined) return { kind: 'askTarget' }
   if (target.kind === 'cannot') return { kind: 'keep', why: target.sentence }
   const kept = `Floti did not restart the host on this computer from ${facts.hostVersion} to ${target.to}`
-  const offered = 'You can restart the host from Settings › Hosts.'
+  const offered = 'You can restart the host in Computers & phones.'
   if (target.to !== facts.desktopVersion) {
     return {
       kind: 'keep',
@@ -511,7 +503,7 @@ export function welcomedHostUpdatePlan(facts: WelcomedHostFacts): WelcomedHostUp
   return { kind: 'restart', to: target.to }
 }
 
-/** The sentence Settings > Hosts and the status bar's hover say about this PC's host's version, naming both sides. */
+/** The sentence the status bar's hover says about this PC's host's version, naming both sides. */
 export function localHostVersionsSentence(versions: LocalHostVersions): string {
   const { host, desktop } = versions
   if (versions.older === 'desktop') {
@@ -603,20 +595,20 @@ export function parseSystemLine(output: string): RemoteSystem | null {
         : kernel === 'Windows_NT' || /^(MINGW|MSYS|CYGWIN)/.test(kernel)
           ? 'windows'
           : null
-  const label = `${os === null ? kernel : OS_LABEL[os]} · ${machine}`
+  const label = `${os === null ? kernel : OS_LABEL[os]} ${machine}`
   return { os, cpu: cpuOf(machine), label }
 }
 
 /** A computer's OS and CPU as a host keeps them (`RemoteHost.system`): the two words of its label. */
 export function hostSystem(system: RemoteSystem): HostSystem {
-  const [os = system.label, cpu = system.cpu] = system.label.split(' · ')
+  const [os = system.label, cpu = system.cpu] = system.label.split(' ')
   return { os, cpu }
 }
 
 /** What a floti's own version line says of the computer it runs on. */
 export function systemOfBuild(os: string, cpu: string): RemoteSystem {
   const known = os === 'windows' || os === 'macos' || os === 'linux' ? os : null
-  return { os: known, cpu, label: `${known === null ? os : OS_LABEL[known]} · ${cpu}` }
+  return { os: known, cpu, label: `${known === null ? os : OS_LABEL[known]} ${cpu}` }
 }
 
 /**
@@ -734,7 +726,7 @@ export function chooseSource(options: {
     return { how: 'copy' }
   }
   const target = FLOTI_TARGETS.find((each) => each.os === system.os && each.cpu === system.cpu)
-  if (target === undefined) return { how: 'none', reason: `The Floti host isn’t available for ${system.label} yet.` }
+  if (target === undefined) return { how: 'none', reason: `Floti can’t run a host on ${system.label}.` }
   const file = releaseFileName(options.version, target.os, target.cpu)
   const sha256 = options.sums?.get(file)
   if (sha256 === undefined) {
@@ -778,8 +770,8 @@ export function describeInstallFailure(
 ): { title: string; fix: string } {
   if (step === 'install' && detail.version !== undefined && saysDownloadNotFound(detail.said ?? detail.lastLine ?? '')) {
     return {
-      title: `The Floti host ${detail.version} has no published build to download`,
-      fix: 'Update Floti desktop, then try again.'
+      title: `Host ${detail.version} has no published build to download`,
+      fix: 'Update Floti on this PC, then try again.'
     }
   }
   if (step === 'update') {
@@ -801,7 +793,7 @@ export function describeInstallFailure(
     }
   }
   return {
-    title: `Installing the Floti host on ${host} failed`,
+    title: `Couldn’t install on ${host}`,
     fix: `Check that ${folder} on ${host} can be written to, then try again.`
   }
 }

@@ -1,5 +1,4 @@
 import type { JSX } from 'react'
-import { settingEntry } from '@floti/core/types'
 import { COPY_REFUSED, useCopyFeedback } from '../lib/copyFeedback'
 import { buttonClass } from './Button'
 import { DialogFooter, DialogHeader, DialogProblem, primaryButton } from './DialogParts'
@@ -7,12 +6,14 @@ import { CheckIcon, PhoneIcon } from './icons'
 import { Overlay } from './Overlay'
 
 /**
- * Settings > Devices > Add a phone: the code a phone's camera reads, and the
+ * Settings > Computers & phones > Add phone: the code a phone's camera reads, and the
  * phone's name once it has come. Asking for the code, renewing it and ending
  * it are the caller's; this shows how that stands.
  */
 export interface AddPhoneDialogProps {
   title: string
+  /** The computer it is added to, by name. */
+  computer: string
   /** The code, once a phone can come with it: its text, and the rows of its QR code, `1` for a dark module. */
   code: { text: string; rows: readonly string[] } | null
   /** Whether asking for the code turned on reaching the host from anywhere. */
@@ -29,6 +30,7 @@ export interface AddPhoneDialogProps {
 
 export function AddPhoneDialog({
   title,
+  computer,
   code,
   turnsOnReach,
   problem,
@@ -54,13 +56,13 @@ export function AddPhoneDialog({
             ) : (
               problem === null && (
                 <p role="status" className="grid min-h-[300px] place-items-center text-secondary text-fg-muted">
-                  Connecting to a relay…
+                  Connecting…
                 </p>
               )
             )}
             {turnsOnReach && (
               <p data-add-phone-turns-on className="mt-3 text-secondary text-fg-muted">
-                Adding a phone turns on {settingEntry('reachAnywhere').label}.
+                Adding a phone allows access to {computer} from any network.
               </p>
             )}
             {problem !== null && <DialogProblem>{problem}</DialogProblem>}

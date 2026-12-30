@@ -1,25 +1,25 @@
 import type { JSX } from 'react'
 import { formatBytes } from '../../lib/time'
-import { Divider, Fact, Group, Row, Select, UnknownValue, Verdict } from '../SettingsKit'
+import { Fact, Group, Row, Select, UnknownValue, Verdict } from '../SettingsKit'
 import { isUnknown, type SettingsPaneProps } from './data'
-import { labelOf, hintOf, NOTHING, count, drawerOf, type SettingRow } from './rows'
+import { HostedPage } from './HostedPage'
+import { labelOf, hintOf, drawerOf, count, type SettingRow } from './rows'
+
+/** A size as the archive is spoken of: `86 MB`, with no `.0`. */
+export const archiveSize = (bytes: number): string => formatBytes(bytes).replace('.0 ', ' ')
 
 export const ARCHIVE_ROWS: readonly SettingRow[] = [
   {
     id: 'transcriptArchiveMaxBytes',
     keys: ['transcriptArchiveMaxBytes'],
     page: 'archive',
-    group: 'Transcript archive',
+    group: 'Session archive',
     label: labelOf('transcriptArchiveMaxBytes'),
     draw: (data) => {
       const { transcriptArchiveMaxBytes: maxBytes, onTranscriptArchiveMaxBytesChange: onMaxBytesChange } = data
-      // A ceiling set outside the offered list - by a check, or by a build that
-      // offered different sizes - is added to the list rather than silently
-      // replaced by the nearest one, which would make the select lie about what is
-      // in force the moment it painted.
-      const choices = ARCHIVE_CEILINGS.some((choice) => choice.bytes === maxBytes)
-        ? ARCHIVE_CEILINGS
-        : [{ bytes: maxBytes, label: formatBytes(maxBytes) }, ...ARCHIVE_CEILINGS]
+      // A limit set outside the offered sizes is added to them, so the one in
+      // force is always the one shown.
+      const choices = ARCHIVE_LIMITS.includes(maxBytes) ? ARCHIVE_LIMITS : [maxBytes, ...ARCHIVE_LIMITS]
       return (
         <Row label={labelOf('transcriptArchiveMaxBytes')} hint={hintOf('transcriptArchiveMaxBytes')}>
           {isUnknown(data) ? (
@@ -27,13 +27,13 @@ export const ARCHIVE_ROWS: readonly SettingRow[] = [
           ) : (
             <Select
               value={String(maxBytes)}
-              label="How much of the database the archive may use"
+              label={labelOf('transcriptArchiveMaxBytes')}
               data-settings-archive-max={String(maxBytes)}
               onChange={(value) => onMaxBytesChange(Number(value))}
             >
-              {choices.map((choice) => (
-                <option key={choice.bytes} value={String(choice.bytes)}>
-                  {choice.label}
+              {choices.map((bytes) => (
+                <option key={bytes} value={String(bytes)}>
+                  {archiveSize(bytes)}
                 </option>
               ))}
             </Select>
@@ -45,92 +45,60 @@ export const ARCHIVE_ROWS: readonly SettingRow[] = [
 ]
 
 /**
- * What Floti has kept, and the one knob over it.
- *
- * The figures are stated rather than drawn. A bar with no number on it would
- * be exactly the wrong answer here: the whole reason this group exists is that
- * `desktop.db` is the user's file and a feature that grows it silently is one they
- * find out about from their disk. So the sentence says how many conversations,
- * how many messages, how many bytes, and how many bytes out of how many - and,
- * when the ceiling has actually bitten, how many conversations it dropped.
- *
- * There is no on/off switch and that is deliberate; the field's comment in
- * `types.ts` has the argument. What can be turned down is the ceiling.
+ * Settings > Sessions > Session archive: how much the picked computer keeps of
+ * ended sessions, and the one limit on it. The numbers are said, not drawn:
+ * the archive grows a file of the user's.
  */
 export function ArchivePage({ data }: { data: SettingsPaneProps }): JSX.Element {
-  const { archiveStats: read, transcriptArchiveMaxBytes: maxBytes } = data
+  const { archiveStats, transcriptArchiveMaxBytes: maxBytes } = data
   const unknown = isUnknown(data)
-  const stats = unknown ? null : read
+  const stats = unknown ? null : archiveStats
   const used = stats?.storedBytes ?? 0
   const percent = maxBytes > 0 ? (used / maxBytes) * 100 : 0
-  // Two significant figures below 1%, so a real archive on a default ceiling
-  // reads "0.00014%" rather than "0%" - which would say "nothing is stored"
-  // about something that is.
+  // Two significant figures below 1%, so what is stored never reads "0%".
   const percentText = percent === 0 ? '0%' : percent < 1 ? `${percent.toPrecision(2)}%` : `${percent.toFixed(1)}%`
   const draw = drawerOf(ARCHIVE_ROWS, data)
   return (
-    <Group
-      name="archive"
-      title="Transcript archive"
-      hint="Copies of conversations, kept after a program deletes its own."
-    >
-      <div className="pb-1">
-        <Verdict
-          data-settings-archive-state={
-            unknown ? 'unknown' : stats === null ? 'reading' : stats.sessions === 0 ? 'empty' : 'holding'
-          }
-          tone={stats === null ? 'todo' : 'ok'}
-          text={
-            unknown
-              ? 'Unknown'
-              : stats === null
-                ? 'Reading…'
-                : stats.sessions === 0
-                  ? 'Nothing archived yet'
-                  : `${count(stats.sessions, 'conversation')} kept`
-          }
-        />
-        <dl className="mt-2.5 space-y-1.5">
-          <Fact label="Kept">
-            <span data-settings-archive-sessions={String(stats?.sessions ?? 0)}>
-              {unknown
-                ? NOTHING
-                : `${count(stats?.sessions ?? 0, 'session')} · ${count(stats?.messages ?? 0, 'message')}`}
-            </span>
-          </Fact>
-          <Fact label="Stored">
-            <span data-settings-archive-stored={String(used)}>
-              {unknown ? NOTHING : `${formatBytes(used)} of ${formatBytes(maxBytes)} (${percentText})`}
-            </span>
-          </Fact>
-          <Fact label="Removed">
-            <span data-settings-archive-evicted={String(stats?.evictedSessions ?? 0)}>
-              {unknown ? NOTHING : count(stats?.evictedSessions ?? 0, 'session')}
-            </span>
-          </Fact>
-        </dl>
-      </div>
-
-      <Divider />
-
-      {draw('transcriptArchiveMaxBytes')}
-    </Group>
+    <HostedPage data={data} section="archive">
+      <Group name="archive" title="Session archive" untitled hint="Floti keeps a copy even if the program deletes its conversation.">
+        <div className="py-1.5">
+          <Verdict
+            data-settings-archive-state={unknown ? 'unknown' : stats === null ? 'reading' : stats.sessions === 0 ? 'empty' : 'holding'}
+            tone={stats === null ? 'todo' : 'ok'}
+            text={
+              unknown
+                ? 'Unknown'
+                : stats === null
+                  ? 'Loading…'
+                  : stats.sessions === 0
+                    ? 'No saved conversations'
+                    : count(stats.sessions, 'conversation')
+            }
+          />
+          {stats !== null && (
+            <dl className="mt-1.5">
+              <Fact label="Sessions">
+                <span data-settings-archive-sessions={String(stats.sessions)}>{stats.sessions.toLocaleString()}</span>
+              </Fact>
+              <Fact label="Messages">{stats.messages.toLocaleString()}</Fact>
+              <Fact label="Space used">
+                <span data-settings-archive-stored={String(used)}>
+                  {archiveSize(used)} of {archiveSize(maxBytes)} ({percentText})
+                </span>
+              </Fact>
+              <Fact label="Sessions removed">
+                <span data-settings-archive-evicted={String(stats.evictedSessions)}>{stats.evictedSessions.toLocaleString()}</span>
+              </Fact>
+            </dl>
+          )}
+        </div>
+        {draw('transcriptArchiveMaxBytes')}
+      </Group>
+    </HostedPage>
   )
 }
 
-/**
- * The ceilings this pane offers.
- *
- * Not the validator's range, which runs from a kilobyte so that a check can
- * drive eviction. These are the sizes a person would choose, and the smallest
- * of them is still four hundred times the whole archive on the machine this was
- * written against (1.47 MB for 21,952 messages out of 311 MB of transcripts).
- */
-const ARCHIVE_CEILINGS = [
-  { bytes: 256 * 1024 * 1024, label: '256 MB' },
-  { bytes: 512 * 1024 * 1024, label: '512 MB' },
-  { bytes: 1024 ** 3, label: '1 GB' },
-  { bytes: 2 * 1024 ** 3, label: '2 GB' },
-  { bytes: 4 * 1024 ** 3, label: '4 GB' },
-  { bytes: 8 * 1024 ** 3, label: '8 GB' }
-] as const
+const MB = 1024 ** 2
+const GB = 1024 ** 3
+/** The limits offered. Another, down to a kilobyte, is taken from a check or an agent. */
+const ARCHIVE_LIMITS: readonly number[] = [256 * MB, 512 * MB, GB, 2 * GB, 4 * GB, 8 * GB]

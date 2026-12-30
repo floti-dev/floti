@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type JSX } from 'react'
 import { cn } from '../lib/cn'
 import { useOwnWindow } from '../lib/ownWindow'
 import { SEGMENT_OFF, SEGMENT_ON } from '../lib/segmented'
-import { CaretIcon } from './icons'
+import { CaretIcon, MonitorIcon } from './icons'
 import { Menu, type MenuEntry } from './Menu'
 import type { LauncherHost } from './NewSessionDialog'
 
@@ -14,8 +14,8 @@ export interface HostChoiceHost extends LauncherHost {
 
 /**
  * Which host a surface shows, and the hosts it can show: This PC first, then
- * each host on another computer in the order Settings > Hosts lists them.
- * History, Files, Agents and Settings' Floti host group each take one, and
+ * each host on another computer in the order Settings lists them.
+ * History, Files, Agents and Settings each take one, and
  * keep the host they show in the window only.
  */
 export interface HostChoice {
@@ -28,8 +28,8 @@ export interface HostChoice {
 export interface HostSwitchProps extends Partial<HostChoice> {
   /** What the surface is, for the control's accessible name: "History" reads as "History host". */
   surface: string
-  /** `small` for a caps label's row, such as Settings' Floti host. */
-  size?: 'regular' | 'small' | undefined
+  /** `flat` beside a Settings page's title: a computer's icon before segments of a button's height. */
+  form?: 'compact' | 'flat' | undefined
   className?: string | undefined
 }
 
@@ -54,7 +54,7 @@ export function HostSwitch({
   host,
   onHostChange,
   surface,
-  size = 'regular',
+  form = 'compact',
   className
 }: HostSwitchProps): JSX.Element | null {
   const boxRef = useRef<HTMLSpanElement>(null)
@@ -82,11 +82,11 @@ export function HostSwitch({
     observer.observe(box)
     observer.observe(measure)
     return () => observer.disconnect()
-  }, [counted, namesKey, size, view])
+  }, [counted, namesKey, form, view])
 
   if (hosts === undefined || hosts.length < 2 || host === undefined) return null
   const shown = hosts.find((each) => each.id === host)
-  const small = size === 'small'
+  const flat = form === 'flat'
   const name = `${surface} host`
   const segmented = !counted && room.fits
   const pick = (next: string): void => {
@@ -98,7 +98,7 @@ export function HostSwitch({
       role={live ? 'radiogroup' : undefined}
       aria-label={live ? name : undefined}
       title={live && shown !== undefined ? `Showing ${shown.name}’s ${surface.toLowerCase()}` : undefined}
-      className="flex shrink-0 gap-0.5 rounded-raised bg-fill-faint p-0.5"
+      className={cn('flex shrink-0 gap-0.5', !flat && 'rounded-raised bg-fill-faint p-0.5')}
     >
       {hosts.map((each) => (
         <button
@@ -110,9 +110,9 @@ export function HostSwitch({
           data-host-choice={live ? each.id : undefined}
           onClick={live ? () => pick(each.id) : undefined}
           className={cn(
-            'rounded-small whitespace-nowrap transition-colors',
-            small ? 'px-1.5 text-[11px] leading-[18px]' : 'px-2 text-meta leading-5',
-            each.remote && (small ? 'font-mono' : 'font-mono text-[11.5px]'),
+            'whitespace-nowrap transition-colors',
+            flat ? 'h-7 rounded-raised px-2.5 text-control' : 'rounded-small px-2 text-meta leading-5',
+            each.remote && (flat ? 'font-mono text-code' : 'font-mono text-[11.5px]'),
             each.id === host ? SEGMENT_ON : SEGMENT_OFF
           )}
         >
@@ -139,7 +139,7 @@ export function HostSwitch({
     )
   ]
 
-  return (
+  const control = (
     <span
       ref={boxRef}
       data-host-switch={surface.toLowerCase()}
@@ -148,7 +148,7 @@ export function HostSwitch({
       // At most the width the segmented control needs, and less where the row
       // has less: what the switch then has is what decides its form.
       style={counted || room.needs === 0 ? undefined : { width: room.needs }}
-      className={cn('relative flex min-w-0 shrink items-center', className)}
+      className={cn('relative flex min-w-0 shrink items-center', !flat && className)}
     >
       {!counted && (
         <span
@@ -181,13 +181,15 @@ export function HostSwitch({
             if (rect !== undefined) setOpen(rect)
           }}
           className={cn(
-            'flex max-w-[150px] min-w-0 items-center gap-1.5 rounded-small bg-fill-faint pr-1.5 pl-2 text-fg transition-colors hover:bg-fill active:bg-fill-strong aria-expanded:bg-fill',
-            small ? 'h-[22px] text-[11px]' : 'h-6 text-meta'
+            'flex max-w-[150px] min-w-0 items-center gap-1.5 text-fg transition-colors',
+            flat
+              ? 'h-7 rounded-raised bg-chosen px-2.5 text-control hover:bg-chosen-hover'
+              : 'h-6 rounded-small bg-fill-faint pr-1.5 pl-2 text-meta hover:bg-fill active:bg-fill-strong aria-expanded:bg-fill'
           )}
         >
           <StateDot away={shown?.away === true} />
           <span className={cn('min-w-0 truncate', shown?.remote === true && 'font-mono')}>{shown?.name ?? host}</span>
-          <CaretIcon width={9} height={9} className="shrink-0 rotate-90 text-fg-subtle" />
+          {!flat && <CaretIcon width={9} height={9} className="shrink-0 rotate-90 text-fg-subtle" />}
         </button>
       )}
       {open !== null && (
@@ -202,6 +204,13 @@ export function HostSwitch({
           onDismiss={() => setOpen(null)}
         />
       )}
+    </span>
+  )
+  if (!flat) return control
+  return (
+    <span className={cn('flex min-w-0 shrink items-center gap-1.5', className)}>
+      <MonitorIcon width={14} height={14} className="shrink-0 text-fg-muted" />
+      {control}
     </span>
   )
 }

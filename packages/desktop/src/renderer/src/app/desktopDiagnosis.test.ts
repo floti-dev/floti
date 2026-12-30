@@ -113,7 +113,7 @@ describe('desktop_retry in the window', () => {
     expect(reconnect.mock.calls).toEqual([['box']])
     expect((await retry({ plugin: 'Trackr' })).isError).toBeUndefined()
     expect(tell.mock.calls).toEqual([
-      ['lead is connecting to a host again', 'build box', 'hosts'],
+      ['lead is connecting to a host again', 'build box', 'computers'],
       ['lead reloaded a plugin', 'Trackr', 'plugins']
     ])
     for (const [host, why] of [['local', 'connected already'], ['gone', 'no host gone']]) {

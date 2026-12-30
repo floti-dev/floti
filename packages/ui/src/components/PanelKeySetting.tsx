@@ -110,7 +110,11 @@ export function PanelKeySetting({ setting, value, taken, onChange, record, onGiv
   return (
     <Row label={settingEntry(setting).label} hint={settingHint(setting)}>
       <div className="flex items-center gap-2" aria-live="polite">
-        {refused !== null && <span className="text-secondary text-fg-muted">{speechKeyLabel(refused, isMac())} can’t be used</span>}
+        {refused !== null && (
+          <span role="status" title={`${speechKeyLabel(refused, isMac())} can’t be used`} className="text-secondary text-fg-muted">
+            {setting === 'speechKey' ? `${speechKeyLabel(refused, isMac())} can’t be used` : 'Choose another key'}
+          </span>
+        )}
         {value !== null && !isRecording && (
           <Action data-settings-panel-key-reset onClick={reset}>
             Reset

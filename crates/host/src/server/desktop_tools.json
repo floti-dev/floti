@@ -42,26 +42,30 @@
           "section": {
             "type": "string",
             "enum": [
-              "general",
               "appearance",
-              "terminal",
-              "sessions",
+              "keyboard",
               "speech",
+              "terminal",
               "browser",
-              "files",
-              "hosts",
-              "devices",
+              "sessions",
+              "archive",
+              "agents",
+              "permissions",
               "programs",
               "pi",
-              "tools",
-              "agents",
               "workspace",
               "plugins",
               "secrets",
-              "archive",
-              "updates"
+              "computers",
+              "sharing",
+              "updates",
+              "general",
+              "files",
+              "hosts",
+              "devices",
+              "tools"
             ],
-            "description": "For settings: the section to open on. Without one, Settings opens where the user last left it."
+            "description": "For settings: the page to open on. general, files, hosts, devices and tools are earlier names of keyboard, browser, computers, computers and permissions. Without one, Settings opens where the user last left it."
           }
         },
         "required": ["view"],

@@ -1,11 +1,15 @@
-import type { JSX } from 'react'
+import { useState, type JSX } from 'react'
 import { agentHasTestedRange, type AgentSetup, type DetectedShell } from '@floti/core/types'
 import { cn } from '../../lib/cn'
-import { Action, Actions, Divider, Fact, Group, Row, Select, UnknownValue, Verdict } from '../SettingsKit'
-import { RefreshIcon } from '../icons'
+import { useCopyFeedback, copyPathLabel } from '../../lib/copyFeedback'
+import { Button } from '../Button'
+import { BackendIcon, CopyIcon, RefreshIcon, WarnIcon } from '../icons'
+import { Segmented } from '../Segmented'
+import { Fact, Group, Row, RowPlace, Select, UnknownValue } from '../SettingsKit'
+import { hostOf, isUnknown, type SettingsPaneProps } from './data'
+import { HostedPage } from './HostedPage'
+import { labelOf, hintOf, drawerOf, type SettingRow } from './rows'
 import { TypedPathField } from './TypedPathField'
-import { isUnknown, THIS_PC, type SettingsHostView, type SettingsPaneProps } from './data'
-import { labelOf, hintOf, NOTHING, drawerOf, type SettingRow } from './rows'
 
 export const PROGRAMS_ROWS: readonly SettingRow[] = [
   { id: 'backendPaths', keys: ['backendPaths'], page: 'programs', group: 'Program locations', label: labelOf('backendPaths') },
@@ -13,7 +17,7 @@ export const PROGRAMS_ROWS: readonly SettingRow[] = [
     id: 'terminalShell',
     keys: ['terminalShell'],
     page: 'programs',
-    group: 'Shell',
+    group: 'Terminal shell',
     label: labelOf('terminalShell'),
     draw: (data) => (
       <ShellRow
@@ -28,180 +32,216 @@ export const PROGRAMS_ROWS: readonly SettingRow[] = [
   }
 ]
 
-/** Settings > Programs: where the picked host finds each program, and the shell its terminals run. */
+/** Settings > Programs: where the picked computer finds each program, and the shell its terminals run. */
 export function ProgramsPage({ data }: { data: SettingsPaneProps }): JSX.Element {
+  const { checking, onRecheck, statusError = null, onClearAgentOverride, onLocateAgent, onShowSection } = data
+  const host = hostOf(data)
+  const unknown = isUnknown(data)
+  const [picked, setPicked] = useState<string | null>(null)
+  // A computer that cannot be read shows nothing it said before.
+  const agents = unknown ? null : data.agents
+  const shown = agents?.find((agent) => agent.id === picked) ?? agents?.find(isFound) ?? agents?.[0] ?? null
+  const firstMissing = onLocateAgent === undefined ? undefined : agents?.find((agent) => agent.path === null)?.id
   const draw = drawerOf(PROGRAMS_ROWS, data)
   return (
-    <>
-      <AgentProgramsGroup
-        host={data.host ?? THIS_PC}
-        unknown={isUnknown(data)}
-        agents={data.agents}
-        statusError={data.statusError ?? null}
-        checking={data.checking}
-        onRecheck={data.onRecheck}
-        onLocate={data.onLocateAgent}
-        onClearOverride={data.onClearAgentOverride}
-      />
-      <Group name="shell" title={labelOf('terminalShell')} hint={hintOf('terminalShell')}>
+    <HostedPage data={data} section="programs">
+      <Group
+        name="agent-programs"
+        title={labelOf('backendPaths')}
+        aside={
+          <Button
+            kind="quiet"
+            className="-mr-2"
+            data-settings-recheck
+            disabled={checking || unknown}
+            icon={<RefreshIcon width={14} height={14} className={cn(checking && 'animate-spin')} />}
+            onClick={onRecheck}
+          >
+            Check again
+          </Button>
+        }
+      >
+        <RowPlace id="backendPaths">
+          {agents === null || agents.length === 0 ? (
+            <p data-settings-programs-none className="flex min-h-[38px] items-center text-body text-fg-muted">
+              {unknown
+                ? 'Unknown'
+                : agents !== null
+                  ? `No programs on ${host.name}.`
+                  : statusError === null
+                    ? 'Checking…'
+                    : `Unknown. Couldn’t check programs on ${host.name}. ${statusError}`}
+            </p>
+          ) : (
+            <ul className="m-0 list-none p-0">
+              {agents.map((agent) => (
+                <ProgramRow
+                  key={agent.id}
+                  agent={agent}
+                  selected={agent === shown}
+                  main={agent.id === firstMissing}
+                  checking={checking}
+                  onPick={() => setPicked(agent.id)}
+                  onLocate={onLocateAgent && (() => onLocateAgent(agent.id))}
+                  onFind={() => onClearAgentOverride(agent.id)}
+                  onSettings={agent.id === 'pi' && agent.installed && onShowSection !== undefined ? () => onShowSection('pi') : undefined}
+                />
+              ))}
+            </ul>
+          )}
+        </RowPlace>
+        {agents !== null && statusError !== null && (
+          <p data-settings-status-error role="alert" className="text-secondary text-warn">
+            Couldn’t check programs. {statusError}
+          </p>
+        )}
+      </Group>
+      {shown !== null && <ProgramDetails agent={shown} remote={host.remote} name={host.name} onCopy={data.onCopy} />}
+      <Group name="shell" title={labelOf('terminalShell')} untitled>
         {draw('terminalShell')}
       </Group>
-    </>
+    </HostedPage>
   )
 }
 
-/**
- * Every agent the picked host has, in its order, each with where it found the
- * agent's program, what version it is and the config it reads. One whose
- * program is missing is listed as not installed. "Could not look" is Unknown,
- * never "not found".
- */
-function AgentProgramsGroup({
-  host,
-  unknown,
-  agents,
-  statusError,
+const isFound = (agent: AgentSetup): boolean => agent.path !== null && agent.version !== null
+const isUntested = (agent: AgentSetup): boolean => isFound(agent) && agentHasTestedRange(agent) && !agent.tested
+
+/** A program of the computer's: its name, how it was found, and what can be done about that. */
+function ProgramRow({
+  agent,
+  selected,
+  main,
   checking,
-  onRecheck,
+  onPick,
   onLocate,
-  onClearOverride
+  onFind,
+  onSettings
 }: {
-  host: SettingsHostView
-  unknown: boolean
-  agents: readonly AgentSetup[] | null
-  statusError: string | null
+  agent: AgentSetup
+  selected: boolean
+  /** Whether finding it is the one thing to do here. */
+  main: boolean
   checking: boolean
-  onRecheck: () => void
-  onLocate: ((backend: string) => void) | undefined
-  onClearOverride: (backend: string) => void
+  onPick: () => void
+  /** Absent on another computer, whose files this PC's picker cannot browse. */
+  onLocate: (() => void) | undefined
+  onFind: () => void
+  onSettings: (() => void) | undefined
 }): JSX.Element {
-  // A host that cannot be read shows nothing it said before: Unknown.
-  const shown = unknown ? null : agents
+  const missing = agent.path === null
+  const warns = missing || agent.version === null || isUntested(agent)
+  const state = missing
+    ? 'Not found'
+    : agent.version === null
+      ? 'Version unavailable'
+      : agent.source === 'setting'
+        ? 'Custom location'
+        : 'Found automatically'
   return (
-    <Group name="agent-programs" title={labelOf('backendPaths')} hint={hintOf('backendPaths')}>
-      {shown === null ? (
-        <Verdict
-          tone="todo"
-          text={unknown ? 'Unknown' : statusError === null ? 'Looking…' : `Unknown: ${statusError}`}
-        />
-      ) : shown.length === 0 ? (
-        <Verdict tone="todo" text={`${host.remote ? host.name : 'This PC'}’s host has no programs.`} />
-      ) : (
-        shown.map((agent, index) => (
-          <div key={agent.id}>
-            {index > 0 && <Divider />}
-            <AgentBlock
-              host={host}
-              agent={agent}
-              checking={checking}
-              onLocate={onLocate}
-              onClearOverride={onClearOverride}
-            />
-          </div>
-        ))
+    <li
+      data-settings-agent={agent.id}
+      className={cn(
+        '-mx-2.5 flex min-h-[38px] flex-wrap items-center gap-x-2.5 rounded-raised px-2.5 transition-colors',
+        selected ? 'bg-chosen' : 'hover:bg-fill-faint'
       )}
-      {shown !== null && statusError !== null && (
-        <p data-settings-status-error className="mt-2 text-meta text-warn">
-          Could not check again: {statusError}
+    >
+      <button type="button" aria-pressed={selected} onClick={onPick} className="flex h-[38px] min-w-0 flex-1 items-center gap-2.5 text-left">
+        <BackendIcon backend={agent.id} width={17} height={17} className="shrink-0" />
+        <span data-settings-agent-name className="w-[137px] shrink-0 truncate text-body text-fg">
+          {agent.name}
+        </span>
+        <span data-settings-agent-state className={cn('flex min-w-0 items-center gap-1.5 truncate text-body', warns ? 'text-warn' : 'text-fg-muted')}>
+          {warns && <WarnIcon width={14} height={14} className="shrink-0" />}
+          <span className="truncate">{state}</span>
+        </span>
+      </button>
+      <span className="-mr-2 flex shrink-0 items-center">
+        {onSettings !== undefined && (
+          <Button kind="quiet" data-settings-open="pi" onClick={onSettings}>
+            Pi settings
+          </Button>
+        )}
+        {agent.source === 'setting' && (
+          <Button kind="quiet" data-settings-clear-agent aria-label={`Find ${agent.name} automatically`} onClick={onFind}>
+            Find automatically
+          </Button>
+        )}
+        {onLocate !== undefined && (
+          <Button
+            kind={main ? 'main' : 'quiet'}
+            size={main ? 'sm' : 'md'}
+            className={main ? 'mr-2' : selected ? 'text-fg' : undefined}
+            data-settings-locate
+            aria-label={missing ? undefined : `Change ${agent.name}`}
+            disabled={checking}
+            onClick={onLocate}
+          >
+            {missing ? `Locate ${agent.name}` : 'Change'}
+          </Button>
+        )}
+      </span>
+    </li>
+  )
+}
+
+/** The program picked: what it is, where, and what is wrong with it. */
+function ProgramDetails({
+  agent,
+  remote,
+  name,
+  onCopy
+}: {
+  agent: AgentSetup
+  remote: boolean
+  name: string
+  onCopy: (text: string) => Promise<boolean>
+}): JSX.Element {
+  const { path } = agent
+  const [copied, copy] = useCopyFeedback(() => onCopy(path ?? ''))
+  const facts: readonly [label: string, mark: `data-${string}`, value: string | null][] = [
+    ['Version', 'data-settings-agent-version', agent.version],
+    ['Program', 'data-settings-agent-path', path],
+    ['Config folder', 'data-settings-agent-config', agent.configDir]
+  ]
+  return (
+    <Group
+      name="program-details"
+      title={`${agent.name} details`}
+      aside={
+        path !== null && (
+          <Button kind="quiet" className="-mr-2" data-settings-copy-path icon={<CopyIcon width={14} height={14} />} onClick={copy}>
+            <span role="status">{copyPathLabel(copied)}</span>
+          </Button>
+        )
+      }
+    >
+      <dl>
+        {facts.map(([label, mark, value]) => (
+          <Fact key={label} label={label}>
+            <span {...{ [mark]: '' }} title={value ?? undefined}>
+              {value ?? 'Unavailable'}
+            </span>
+          </Fact>
+        ))}
+      </dl>
+      {agent.error !== null && !isFound(agent) && <p className="text-secondary text-fg-muted">{agent.error}</p>}
+      {remote && path === null && <p className="text-secondary text-fg-muted">Choose a file on {name} itself.</p>}
+      {isUntested(agent) && (
+        <p data-settings-version-warning className="mt-1.5 rounded-field bg-notice-warn px-3 py-2 text-secondary text-warn">
+          Some options may not work with this version. Tested versions {agent.testedRange.min}–{agent.testedRange.max}
         </p>
       )}
-      <Actions>
-        <Action data-settings-recheck onClick={onRecheck} disabled={checking || unknown}>
-          <RefreshIcon className={cn(checking && 'animate-spin')} />
-          Check again
-        </Action>
-      </Actions>
     </Group>
   )
 }
 
-/** One agent of the host's: its verdict, its program, version and config, and what can be done about them. */
-function AgentBlock({
-  host,
-  agent,
-  checking,
-  onLocate,
-  onClearOverride
-}: {
-  host: SettingsHostView
-  agent: AgentSetup
-  checking: boolean
-  onLocate: ((backend: string) => void) | undefined
-  onClearOverride: (backend: string) => void
-}): JSX.Element {
-  const found = agent.path !== null && agent.version !== null
-  const overridden = agent.source === 'setting'
-  const untested = found && agentHasTestedRange(agent) && !agent.tested
-  return (
-    <div data-settings-agent={agent.id} className="pb-1 not-first:mt-6">
-      <h4 data-settings-agent-name className="mb-1.5 text-strong text-fg">
-        {agent.name}
-      </h4>
-      <Verdict
-        tone={found ? (untested ? 'warn' : 'ok') : 'warn'}
-        text={
-          found
-            ? overridden
-              ? 'Set by you'
-              : `Found on ${host.remote ? host.name : 'this PC'}`
-            : agent.path !== null
-              ? (agent.error ?? 'Found, but it did not report its version.')
-              : `Not installed. ${agent.error ?? ''}`.trim()
-        }
-      />
-      <dl className="mt-2.5 space-y-1.5">
-        <Fact label="Path">
-          <span data-settings-agent-path title={agent.path ?? ''}>
-            {agent.path ?? NOTHING}
-          </span>
-        </Fact>
-        <Fact label="Version">
-          <span data-settings-agent-version>{agent.version ?? NOTHING}</span>
-        </Fact>
-        <Fact label="Config">
-          <span data-settings-agent-config title={agent.configDir ?? ''}>
-            {agent.configDir ?? NOTHING}
-          </span>
-        </Fact>
-      </dl>
+/** More shells than this are a list rather than side by side. */
+const SHELL_SEGMENTS_MOST = 3
+const AUTOMATIC = ''
+const OTHER = 'other'
 
-      {untested && (
-        <p
-          data-settings-version-warning
-          className="mt-3 rounded-field bg-notice-warn px-3 py-2 text-secondary text-warn"
-        >
-          Floti is tested with {agent.name} {agent.testedRange.min} up to {agent.testedRange.max}. Some options may not
-          work with this version.
-        </p>
-      )}
-
-      <Actions>
-        <Action
-          data-settings-locate
-          onClick={() => onLocate?.(agent.id)}
-          disabled={onLocate === undefined || checking}
-          title={onLocate === undefined ? `The file picker cannot browse ${host.name}` : undefined}
-        >
-          Locate…
-        </Action>
-        <Action
-          data-settings-clear-agent
-          onClick={() => onClearOverride(agent.id)}
-          disabled={!overridden}
-          title={
-            overridden
-              ? 'Use the program Floti found'
-              : 'Already using the detected program'
-          }
-        >
-          Clear override
-        </Action>
-      </Actions>
-    </div>
-  )
-}
-
-/** The shell a project pane opens on the picked host: one it found, one chosen by hand, or detect. */
+/** The shell a terminal opens on the picked computer: found, one of those there, or another by its path. */
 function ShellRow({
   unknown,
   shell,
@@ -217,48 +257,90 @@ function ShellRow({
   onLocate: (() => void) | undefined
   onShellPath: (path: string) => Promise<string | null>
 }): JSX.Element {
-  // A shell picked by hand may not be one of the detected ones, and dropping it
-  // out of the list would make the picker show "Detect automatically" for a
-  // setting that is doing no such thing.
-  const shellOptions =
-    shell !== null && !shells.some((each) => sameFile(each.path, shell))
-      ? [...shells, { path: shell, name: fileName(shell), label: 'Set by you', args: [] }]
-      : shells
-  return unknown ? (
-  <Row label={labelOf('terminalShell')}>
-    <UnknownValue />
-  </Row>
-) : (
-  <div className="flex flex-col items-stretch gap-1.5">
-    <div className="flex items-center gap-2">
-      <Select
-        value={shell ?? ''}
-        label={labelOf('terminalShell')}
-        data-settings-terminal-shell={shell ?? ''}
-        onChange={(value) => onChange(value === '' ? null : value)}
-      >
-        <option value="">Detect automatically</option>
-        {shellOptions.map((each) => (
-          <option key={each.path} value={each.path}>
-            {each.name} - {each.label}
-          </option>
-        ))}
-      </Select>
-      {onLocate !== undefined && (
-        <Action data-settings-terminal-shell-locate onClick={onLocate}>
-          Choose…
-        </Action>
+  const [typing, setTyping] = useState(false)
+  const label = labelOf('terminalShell')
+  if (unknown) {
+    return (
+      <Row label={label}>
+        <UnknownValue />
+      </Row>
+    )
+  }
+  // One picked by hand may not be among those found, and is offered all the
+  // same, or the row would show Automatic for a setting that is not.
+  const found = shells.find((each) => shell !== null && sameFile(each.path, shell))
+  const choices = [
+    { id: AUTOMATIC, name: 'Automatic' },
+    ...shells.map((each) => ({ id: each.path, name: each.label })),
+    ...(shell !== null && found === undefined ? [{ id: shell, name: fileName(shell) }] : [])
+  ]
+  const chosen = shell === null ? AUTOMATIC : (found?.path ?? shell)
+  const pick = (id: string): void => {
+    if (id === OTHER) {
+      setTyping(true)
+      return
+    }
+    setTyping(false)
+    if (id !== chosen) onChange(id === AUTOMATIC ? null : id)
+  }
+  return (
+    <>
+      <Row label={label} hint={hintOf('terminalShell')}>
+        {choices.length <= SHELL_SEGMENTS_MOST ? (
+          <Segmented
+            label={label}
+            mark="data-settings-terminal-shell"
+            className="flex-wrap justify-end"
+            options={[...choices, { id: OTHER, name: 'Other…' }]}
+            chosen={typing ? OTHER : chosen}
+            onChoose={pick}
+          />
+        ) : (
+          <>
+            <Select value={chosen} label={label} data-settings-terminal-shell={chosen} onChange={pick}>
+              {choices.map((each) => (
+                <option key={each.id} value={each.id}>
+                  {each.name}
+                </option>
+              ))}
+            </Select>
+            <Button kind="quiet" className="-mr-2" aria-expanded={typing} data-settings-terminal-shell-other onClick={() => setTyping((now) => !now)}>
+              Other…
+            </Button>
+          </>
+        )}
+      </Row>
+      {typing && (
+        <div className="flex items-start gap-2 pb-2">
+          <div className="min-w-0 flex-1">
+            <TypedPathField
+              label="Shell path"
+              placeholder="Full path to the shell"
+              action="Use"
+              mark="data-settings-terminal-shell"
+              onPath={(path) =>
+                onShellPath(path).then((refused) => {
+                  if (refused === null) setTyping(false)
+                  return refused
+                })
+              }
+            />
+          </div>
+          {onLocate !== undefined && (
+            <Button
+              data-settings-terminal-shell-locate
+              onClick={() => {
+                setTyping(false)
+                onLocate()
+              }}
+            >
+              Browse
+            </Button>
+          )}
+        </div>
       )}
-    </div>
-    <TypedPathField
-      label="Shell path"
-      placeholder="Or type the full path to a shell"
-      action="Use"
-      mark="data-settings-terminal-shell"
-      onPath={onShellPath}
-    />
-  </div>
-)
+    </>
+  )
 }
 
 const sameFile = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()

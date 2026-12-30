@@ -532,7 +532,7 @@ export function HostStep({
             data-walkthrough-add-host
             onClick={onAddHost}
           >
-            Add a host…
+            Add computer
           </Button>
         </div>
       </div>

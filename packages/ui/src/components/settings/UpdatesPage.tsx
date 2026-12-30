@@ -1,11 +1,12 @@
 import type { JSX } from 'react'
 import { cn } from '../../lib/cn'
 import { formatAge } from '../../lib/time'
-import { Action, Actions, Divider, Fact, Group, Row, UnknownValue, Verdict } from '../SettingsKit'
-import { Switch } from '../Switch'
+import { Button } from '../Button'
 import { RefreshIcon } from '../icons'
-import { isUnknown, THIS_PC, type UpdateView, type SettingsPaneProps } from './data'
-import { labelOf, hintOf, NOTHING, drawerOf, type SettingRow } from './rows'
+import { Actions, Fact, Group, Verdict } from '../SettingsKit'
+import { hostOf, isUnknown, type SettingsPaneProps, type UpdateView } from './data'
+import { HostedPage } from './HostedPage'
+import { drawerOf, hintOf, labelOf, SwitchRow, type SettingRow } from './rows'
 
 export const UPDATES_ROWS: readonly SettingRow[] = [
   {
@@ -15,127 +16,98 @@ export const UPDATES_ROWS: readonly SettingRow[] = [
     group: 'Updates',
     label: labelOf('updateCheck'),
     draw: (data) => (
-      <Row label={labelOf('updateCheck')} hint={hintOf('updateCheck')}>
-        {isUnknown(data) ? (
-          <UnknownValue />
-        ) : (
-          <span data-settings-update-check={String(data.updateCheck)}>
-            <Switch
-              on={data.updateCheck}
-              onChange={data.onUpdateCheckChange}
-              label="Look for a newer floti once a day and install it"
-            />
-          </span>
-        )}
-      </Row>
+      <SwitchRow
+        label={labelOf('updateCheck')}
+        hint={hintOf('updateCheck')}
+        mark="data-settings-update-check"
+        on={data.updateCheck}
+        unknown={isUnknown(data)}
+        onChange={data.onUpdateCheckChange}
+      />
     )
   }
 ]
 
 /**
- * Releases: what this build is, what the newest one is, and the two things a
- * person may ask this PC's host: check now, and update.
+ * Settings > Updates: what this build is, what the newest one is, and the two
+ * things a person may ask this PC's host: check now, and update.
  *
- * Check now is live whatever the tick says - the setting governs whether the
- * host asks by itself, not whether the user may - and Release notes is live
- * whatever the last check found, because "up to date", "could not check" and
- * "never checked" are the states in which somebody wants to look for
- * themselves. Update is offered only while a newer release exists and the
- * host updates; the desktop closes when the update is ready for it and the update
- * opens it again, its sessions running throughout. On a host that does not
- * update, the sentence says why and both buttons that would ask it rest.
+ * Check now is live whatever the switch says, which governs only whether the
+ * host asks by itself, and Release notes whatever the last check found.
+ * Update is offered only while a newer release exists and the host updates;
+ * the desktop closes when the update is ready for it and is opened again by
+ * it, its sessions running throughout.
  *
- * A host on another computer shows only its own tick: its floti is checked
- * and updated from Settings › Hosts, which says where its version stands.
+ * Another computer shows only its own switch: its floti is updated from
+ * Computers & phones, which says where its version stands.
  */
 export function UpdatesPage({ data }: { data: SettingsPaneProps }): JSX.Element {
-  const {
-    host = THIS_PC,
-    appVersion,
-    releasesUrl,
-    update,
-    updateError: error,
-    updateChecking: checking,
-    onCheckForUpdate: onCheckNow,
-    onInstallUpdate: onInstall,
-    onOpenReleases,
-    onShowSection
-  } = data
-  const onShowHosts = onShowSection === undefined ? undefined : () => onShowSection('hosts')
-  const outcome = updateOutcome(update, checking, error)
+  const { appVersion, releasesUrl, update, updateError, updateChecking: checking, onCheckForUpdate, onInstallUpdate, onOpenReleases, onShowSection } = data
+  const host = hostOf(data)
+  const outcome = updateOutcome(update, checking, updateError)
   const updates = update !== null && update.unavailable === null
   const installing = update !== null && update.installing !== null
-  const tick = drawerOf(UPDATES_ROWS, data)('updateCheck')
+  const automatic = drawerOf(UPDATES_ROWS, data)('updateCheck')
 
   if (host.remote) {
     return (
-      <Group name="updates" title="Updates">
-        {tick}
-        <p data-settings-update-elsewhere className="mt-2 text-secondary text-fg-muted">
-          Update {host.name} in{' '}
-          {onShowHosts === undefined ? (
-            'Settings › Hosts'
-          ) : (
-            <button type="button" onClick={onShowHosts} className="text-accent-text hover:underline">
-              Settings › Hosts
+      <HostedPage data={data} section="updates">
+        <Group name="updates" title="Updates" untitled>
+          {automatic}
+          <p data-settings-update-elsewhere className="mt-1.5 text-body text-fg-muted">
+            Update {host.name} in{' '}
+            <button type="button" onClick={() => onShowSection?.('computers')} className="text-accent-text hover:underline">
+              Computers & phones
             </button>
-          )}
-          .
-        </p>
-      </Group>
+            .
+          </p>
+        </Group>
+      </HostedPage>
     )
   }
 
   return (
-    <Group name="updates" title="Updates">
-      <div className="pb-1">
+    <HostedPage data={data} section="updates">
+      <Group name="updates" title="Updates" untitled>
         <Verdict data-settings-update-outcome={outcome.state} tone={outcome.tone} text={outcome.text} />
-        <dl className="mt-2.5 space-y-1.5">
-          <Fact label="Version">
-            <span data-settings-app-version>{appVersion ?? NOTHING}</span>
+        <dl className="mt-1.5">
+          <Fact label="Installed version">
+            <span data-settings-app-version>{appVersion ?? 'Unknown'}</span>
           </Fact>
-          {/* What the host's last check that read the release list found,
-              kept across a check that could not: the release did not stop
-              existing because the network went away. */}
-          <Fact label="Latest">
-            <span data-settings-latest-version>{update?.newest ?? NOTHING}</span>
+          {/* What the last check that read the release list found, kept across one that could not. */}
+          <Fact label="Latest version">
+            <span data-settings-latest-version>{update?.newest ?? 'Unknown'}</span>
           </Fact>
+          {outcome.state === 'current' && update !== null && (
+            <Fact label="Last checked">
+              <span data-settings-update-checked className="font-sans">
+                {checkedWhen(update.checkedAt)}
+              </span>
+            </Fact>
+          )}
         </dl>
-      </div>
-
-      <Divider />
-
-      {tick}
-
-      <Actions>
-        {update?.newer === true && updates && (
-          <Action
-            data-settings-update-install
-            primary
-            onClick={onInstall}
-            disabled={installing}
-            title="Floti closes to update."
+        {automatic}
+        <Actions>
+          {update?.newer === true && updates && (
+            <Button kind="main" data-settings-update-install disabled={installing} title="Floti closes during the update." onClick={onInstallUpdate}>
+              Update to {update.newest}
+            </Button>
+          )}
+          <Button
+            data-settings-update-now
+            disabled={checking || installing || !updates}
+            icon={<RefreshIcon width={14} height={14} className={cn(checking && 'animate-spin')} />}
+            onClick={onCheckForUpdate}
           >
-            Update to {update.newest}
-          </Action>
-        )}
-        {/* Disabled while a check is in flight, while an update runs and on
-            a host that does not update - never because the tick above is
-            off. */}
-        <Action data-settings-update-now onClick={onCheckNow} disabled={checking || installing || !updates}>
-          <RefreshIcon className={cn(checking && 'animate-spin')} />
-          Check now
-        </Action>
-        <Action
-          data-settings-releases
-          onClick={onOpenReleases}
-          disabled={releasesUrl === null}
-          title={releasesUrl ?? 'Release notes link unavailable'}
-        >
-          Release notes
-        </Action>
-      </Actions>
-    </Group>
+            Check now
+          </Button>
+          <Button kind="quiet" data-settings-releases disabled={releasesUrl === null} title={releasesUrl ?? 'Release notes unavailable'} onClick={onOpenReleases}>
+            Release notes
+          </Button>
+        </Actions>
+        {update?.newer === true && updates && <p className="mt-1.5 text-secondary text-fg-muted">Floti closes during the update.</p>}
+      </Group>
+    </HostedPage>
   )
 }
 
@@ -180,46 +152,46 @@ export function updateOutcome(
 ): UpdateOutcome {
   if (update === null) {
     return error === null
-      ? { state: 'unheard', tone: 'todo', text: 'Waiting for this PC’s host.' }
-      : { state: 'unheard', tone: 'todo', text: `Could not reach this PC’s host: ${error}.` }
+      ? { state: 'unheard', tone: 'todo', text: 'Connecting to this PC…' }
+      : { state: 'unheard', tone: 'todo', text: `Couldn’t connect to this PC. ${error}` }
   }
   if (update.unavailable === 'readOnly') {
     return {
       state: 'unavailable',
       tone: 'todo',
-      text: 'Update checks are turned off in development builds.'
+      text: 'Development builds skip update checks.'
     }
   }
   if (update.unavailable === 'notStandalone') {
     return {
       state: 'unavailable',
       tone: 'todo',
-      text: "Automatic updates are unavailable for this installation."
+      text: 'This installation can’t update automatically.'
     }
   }
   if (update.installing !== null) return { state: 'installing', tone: 'todo', text: update.installing.line }
   if (checking) return { state: 'checking', tone: 'todo', text: 'Checking for updates…' }
   if (update.installFailed !== null) {
-    return { state: 'installFailed', tone: 'warn', text: `The update did not finish: ${update.installFailed}` }
+    return { state: 'installFailed', tone: 'warn', text: `Update failed. ${update.installFailed}` }
   }
-  if (error !== null) return { state: 'unreachable', tone: 'todo', text: `Could not reach this PC’s host: ${error}.` }
+  if (error !== null) return { state: 'unreachable', tone: 'todo', text: `Couldn’t connect to this PC. ${error}` }
   if (update.failed !== null) {
-    return { state: 'unreachable', tone: 'todo', text: `Could not check for updates: ${update.failed}` }
+    return { state: 'unreachable', tone: 'todo', text: `Couldn’t check for updates. ${update.failed}` }
   }
   if (update.newest === null) {
-    return { state: 'unasked', tone: 'todo', text: 'Not checked yet.' }
+    return { state: 'unasked', tone: 'todo', text: 'No checks yet' }
   }
   if (update.newer) {
     return {
       state: 'newer',
       tone: 'todo',
-      text: `${update.newest} is available.`
+      text: `${update.newest} available`
     }
   }
   return {
     state: 'current',
     tone: 'ok',
-    text: `Up to date. Checked ${checkedWhen(update.checkedAt)}.`
+    text: 'Up to date'
   }
 }
 

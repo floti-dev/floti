@@ -1,5 +1,5 @@
 import { LOCAL_HOST_KEY } from '@floti/core/types'
-import { SETTINGS_SECTIONS } from '@floti/ui'
+import { SETTINGS_SECTIONS, settingsSectionNamed } from '@floti/ui'
 import { describe, expect, it } from 'vitest'
 import desktopTable from '../../../../../../crates/host/src/server/desktop_tools.json'
 import { openForAgent, type DesktopOpenWindow } from './desktopOpen'
@@ -125,9 +125,17 @@ describe('desktop_open in the window', () => {
     }
   })
 
-  it('knows every Settings section the tool’s schema offers', () => {
+  it('offers every Settings page by its name now and before, and each opens one', () => {
     const tool = desktopTable.tools.find((each) => each.name === 'desktop_open')
     const offered = (tool?.inputSchema.properties.section as { enum: string[] }).enum
-    expect(offered).toEqual(SETTINGS_SECTIONS.map((section) => section.id))
+    expect(offered.slice(0, SETTINGS_SECTIONS.length)).toEqual(SETTINGS_SECTIONS.map((section) => section.id))
+    const opens = offered.slice(SETTINGS_SECTIONS.length).map((id) => [id, settingsSectionNamed(id)])
+    expect(opens).toEqual([
+      ['general', 'keyboard'],
+      ['files', 'browser'],
+      ['hosts', 'computers'],
+      ['devices', 'computers'],
+      ['tools', 'permissions']
+    ])
   })
 })

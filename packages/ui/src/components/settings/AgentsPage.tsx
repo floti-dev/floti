@@ -1,4 +1,4 @@
-import type { JSX } from 'react'
+import type { JSX, ReactNode } from 'react'
 import {
   AGENT_CHILDREN_PER_PARENT,
   AGENT_COMMANDS_PER_PARENT,
@@ -6,92 +6,129 @@ import {
   AGENT_SESSIONS_PER_HOST,
   AGENT_STARTS_PER_PARENT
 } from '@floti/core/types'
-import { Action, Divider, Group, NumberField, Row, UnknownValue } from '../SettingsKit'
-import { isUnknown, type AgentsOverview, type AgentLimitSettings, type SettingsPaneProps } from './data'
-import { labelOf, hintOf, dataHook, type SettingRow } from './rows'
-
-/** The limits on a family of agents, in their order, with the hook a driver reaches each by. */
-const LIMITS: readonly {
-  key: keyof AgentLimitSettings
-  bounds: { min: number; max: number }
-  mark: string
-}[] = [
-  { key: 'agentChildrenPerParent', bounds: AGENT_CHILDREN_PER_PARENT, mark: 'data-settings-agent-children-per-parent' },
-  { key: 'agentCommandsPerParent', bounds: AGENT_COMMANDS_PER_PARENT, mark: 'data-settings-agent-commands-per-parent' },
-  { key: 'agentSessionsPerHost', bounds: AGENT_SESSIONS_PER_HOST, mark: 'data-settings-agent-sessions-per-host' },
-  { key: 'agentDepth', bounds: AGENT_DEPTH, mark: 'data-settings-agent-depth' },
-  { key: 'agentStartsPerParent', bounds: AGENT_STARTS_PER_PARENT, mark: 'data-settings-agent-starts-per-parent' }
-]
+import { Button } from '../Button'
+import { AgentCardIcon, AgentIcon, LayersIcon, SlidersIcon } from '../icons'
+import { Group, Row, Stepper, UnknownValue } from '../SettingsKit'
+import { isUnknown, type AgentLimitSettings, type SettingsPaneProps } from './data'
+import { HostedPage } from './HostedPage'
+import { dataHook, drawerOf, hintOf, labelOf, SwitchRow, type SettingRow } from './rows'
 
 export const AGENTS_ROWS: readonly SettingRow[] = [
-  ...LIMITS.map(limitRow)
+  {
+    id: 'sessionAgents',
+    keys: ['sessionAgents'],
+    page: 'agents',
+    group: 'Agents',
+    label: labelOf('sessionAgents'),
+    draw: (data) => (
+      <SwitchRow
+        label={labelOf('sessionAgents')}
+        hint={hintOf('sessionAgents')}
+        mark="data-settings-session-agents"
+        on={data.sessionAgents}
+        unknown={isUnknown(data)}
+        onChange={data.onSessionAgentsChange}
+      />
+    )
+  },
+  limit('agentSessionsPerHost', 'Limits at one time', AGENT_SESSIONS_PER_HOST, 'data-settings-agent-sessions-per-host'),
+  limit('agentChildrenPerParent', 'Limits at one time', AGENT_CHILDREN_PER_PARENT, 'data-settings-agent-children-per-parent'),
+  limit('agentCommandsPerParent', 'Limits at one time', AGENT_COMMANDS_PER_PARENT, 'data-settings-agent-commands-per-parent'),
+  limit('agentStartsPerParent', 'Per session', AGENT_STARTS_PER_PARENT, 'data-settings-agent-starts-per-parent'),
+  limit('agentDepth', 'Per session', AGENT_DEPTH, 'data-settings-agent-depth')
 ]
 
-/** Settings > Agents: the picked host's roles, and the limits on the agents its sessions start. */
+/** Settings > Agents: whether the picked computer's sessions start agents, and the limits on them. */
 export function AgentsPage({ data }: { data: SettingsPaneProps }): JSX.Element {
+  const { agentsOverview: roles, onShowSection } = data
+  const draw = drawerOf(AGENTS_ROWS, data)
   return (
-    <>
-      <AgentsGroup overview={data.agentsOverview} />
-      <Group name="agent-limits" title="Limits" hint="Sessions you start yourself do not count.">
-        {AGENTS_ROWS.map((row, at) => (
-          <div key={row.id}>
-            {at > 0 && <Divider />}
-            {row.draw?.(data)}
-          </div>
-        ))}
+    <HostedPage data={data} section="agents">
+      <Group name="agents" title="Agents" untitled>
+        {draw('sessionAgents')}
       </Group>
-    </>
+      <Group name="agent-limits" title="Limits at one time" aside="Sessions you start don’t count.">
+        {draw('agentSessionsPerHost')}
+        {draw('agentChildrenPerParent')}
+        {draw('agentCommandsPerParent')}
+      </Group>
+      <Group name="agent-session-limits" title="Per session">
+        {draw('agentStartsPerParent')}
+        {draw('agentDepth')}
+        {!isUnknown(data) && <Levels levels={data.agentLimits.agentDepth} />}
+      </Group>
+      <Group name="agent-pages" title="Roles and permissions" untitled>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {roles === undefined ? (
+            <span />
+          ) : (
+            <Button kind="quiet" className="-ml-2 text-fg" data-settings-agents-open icon={<AgentCardIcon width={14} height={14} />} onClick={roles.onOpen}>
+              Roles
+              {roles.count !== null && <span className="text-fg-muted">{roles.count}</span>}
+            </Button>
+          )}
+          <Button
+            kind="quiet"
+            className="-mr-2 text-fg"
+            data-settings-open="permissions"
+            icon={<SlidersIcon width={14} height={14} />}
+            onClick={() => onShowSection?.('permissions')}
+          >
+            Session permissions
+          </Button>
+        </div>
+      </Group>
+    </HostedPage>
   )
 }
 
-/** The picked host's agents in a sentence, with Open Agents: the section's first row. */
-function AgentsGroup({ overview }: { overview: AgentsOverview | undefined }): JSX.Element | null {
-  if (overview === undefined) return null
+/** What the number of levels comes to: at two, drawn as the sessions it makes. */
+function Levels({ levels }: { levels: number }): JSX.Element {
+  const part = (icon: ReactNode, text: string): JSX.Element => (
+    <span className="flex items-center gap-1.5">
+      {icon}
+      {text}
+    </span>
+  )
   return (
-    <Group name="agents" title="Roles" untitled>
-      <Row
-        label={
-          overview.count === null
-            ? `Roles on ${overview.hostName}`
-            : `${overview.count} ${overview.count === 1 ? 'role' : 'roles'} on ${overview.hostName}`
-        }
-        hint={`Instructions and permissions for a session.${overview.folder === null ? '' : ` Files in ${overview.folder}.`}`}
-      >
-        <span data-settings-agents-open>
-          <Action onClick={overview.onOpen}>Open Roles</Action>
-        </span>
-      </Row>
-    </Group>
+    <p data-settings-agent-levels className="flex min-h-[27px] flex-wrap items-center gap-x-2.5 text-body text-fg-muted">
+      {levels === 2 ? (
+        <>
+          {part(<LayersIcon width={14} height={14} />, 'Your session')} <span className="text-fg-subtle">starts</span>{' '}
+          {part(<AgentIcon width={14} height={14} />, 'a reviewer,')} <span className="text-fg-subtle">who starts</span>{' '}
+          {part(<AgentIcon width={14} height={14} />, 'a tester.')}
+        </>
+      ) : (
+        hintOf('agentDepth', levels)
+      )}
+    </p>
   )
 }
 
 /**
- * A limit on a family of agents, as the picked host keeps it.
- *
- * The host enforces every number, whether or not a window is open, and
- * sessions the user starts count toward none of them. A limit is a whole
- * number inside the range the host accepts, so a value outside it is brought
- * to the nearest end rather than refused by the host after the fact.
+ * A limit on the agents of the picked computer. Its host enforces it, whether
+ * or not a window is open, and takes a whole number inside its bounds.
  */
-function limitRow({ key, bounds, mark }: (typeof LIMITS)[number]): SettingRow {
+function limit(key: keyof AgentLimitSettings, group: string, bounds: { min: number; max: number }, mark: string): SettingRow {
   return {
     id: key,
     keys: [key],
     page: 'agents',
-    group: 'Limits',
+    group,
     label: labelOf(key),
     draw: (data) => (
-      <Row label={labelOf(key)} hint={hintOf(key)}>
+      <Row label={labelOf(key)} hint={key === 'agentDepth' ? undefined : hintOf(key)}>
         {isUnknown(data) ? (
           <UnknownValue />
         ) : (
-          <NumberField
+          <Stepper
             value={data.agentLimits[key]}
             min={bounds.min}
             max={bounds.max}
             label={labelOf(key)}
+            disabled={!data.sessionAgents}
             {...dataHook(mark, String(data.agentLimits[key]))}
-            onCommit={(value) => data.onAgentLimitsChange({ [key]: value })}
+            onChange={(value) => data.onAgentLimitsChange({ [key]: value })}
           />
         )}
       </Row>

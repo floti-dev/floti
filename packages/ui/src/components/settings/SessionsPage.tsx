@@ -1,10 +1,29 @@
 import type { JSX } from 'react'
-import { backendName, type AgentSetup, NOTIFY_LEVEL_LABELS, NOTIFY_LEVELS, SESSION_VIEW_LABELS, SESSION_VIEWS } from '@floti/core/types'
+import {
+  backendName,
+  NOTIFY_LEVEL_LABELS,
+  NOTIFY_LEVELS,
+  SESSION_VIEW_LABELS,
+  SESSION_VIEWS,
+  type AgentSetup,
+  type QuitSessions
+} from '@floti/core/types'
+import { Button } from '../Button'
+import { BackendIcon, ChatIcon, HistoryIcon, PhoneIcon, TerminalIcon } from '../icons'
 import { Segmented } from '../Segmented'
-import { Action, Group, Row, Select } from '../SettingsKit'
-import { Switch } from '../Switch'
-import type { SettingsPaneProps } from './data'
-import { labelOf, hintOf, drawerOf, type SettingRow } from './rows'
+import { Group, Row, RowPlace, Select, UnknownValue } from '../SettingsKit'
+import { archiveSize } from './ArchivePage'
+import { isUnknown, type SettingsPaneProps } from './data'
+import { HostedPage } from './HostedPage'
+import { labelOf, hintOf, drawerOf, SwitchRow, type SettingRow } from './rows'
+
+const QUITS: readonly { id: QuitSessions; name: string }[] = [
+  { id: 'keep', name: 'Keep running' },
+  { id: 'end', name: 'End sessions' }
+]
+
+/** More programs than this are a list rather than side by side. */
+const SEGMENTS_MOST = 4
 
 export const SESSIONS_ROWS: readonly SettingRow[] = [
   {
@@ -13,28 +32,97 @@ export const SESSIONS_ROWS: readonly SettingRow[] = [
     page: 'sessions',
     group: 'Sessions',
     label: labelOf('defaultBackend'),
-    draw: ({ agents, defaultBackend, onDefaultBackendChange }) => (
-      <Row label={labelOf('defaultBackend')} hint={hintOf('defaultBackend')}>
-        <Select
-          value={defaultBackend}
-          label={labelOf('defaultBackend')}
-          data-settings-default-backend={defaultBackend}
-          onChange={onDefaultBackendChange}
-        >
-          {defaultBackendChoices(agents, defaultBackend).map((choice) => (
-            <option key={choice.id} value={choice.id}>
-              {choice.label}
-            </option>
-          ))}
-        </Select>
+    draw: (data) => {
+      const { agents, defaultBackend, onDefaultBackendChange } = data
+      const choices = defaultBackendChoices(agents, defaultBackend)
+      return (
+        <Row label={labelOf('defaultBackend')} hint={hintOf('defaultBackend')}>
+          {isUnknown(data) ? (
+            <UnknownValue />
+          ) : choices.length <= SEGMENTS_MOST ? (
+            <Segmented
+              label={labelOf('defaultBackend')}
+              mark="data-settings-default-backend"
+              className="flex-wrap justify-end"
+              options={choices.map(({ id, label }) => ({ id, name: label, mark: <BackendIcon backend={id} width={16} height={16} /> }))}
+              chosen={defaultBackend}
+              onChoose={onDefaultBackendChange}
+            />
+          ) : (
+            <Select
+              value={defaultBackend}
+              label={labelOf('defaultBackend')}
+              data-settings-default-backend={defaultBackend}
+              onChange={onDefaultBackendChange}
+            >
+              {choices.map((choice) => (
+                <option key={choice.id} value={choice.id}>
+                  {choice.label}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Row>
+      )
+    }
+  },
+  {
+    id: 'quitSessions',
+    keys: ['quitSessions'],
+    page: 'sessions',
+    group: 'Sessions',
+    label: labelOf('quitSessions'),
+    // Kept on this device for each computer, so it is known while that one is away.
+    draw: ({ quitSessions, onQuitSessionsChange }) => (
+      <Row label={labelOf('quitSessions')} hint={hintOf('quitSessions', quitSessions)}>
+        <Segmented label={labelOf('quitSessions')} mark="data-settings-quit-sessions" options={QUITS} chosen={quitSessions} onChoose={onQuitSessionsChange} />
       </Row>
+    )
+  },
+  {
+    id: 'notifyDefault',
+    keys: ['notifyDefault'],
+    page: 'sessions',
+    group: 'Phone notifications',
+    label: labelOf('notifyDefault'),
+    draw: (data) => (
+      <Row label={labelOf('notifyDefault')} hint={hintOf('notifyDefault')}>
+        {isUnknown(data) ? (
+          <UnknownValue />
+        ) : (
+          <Segmented
+            label={labelOf('notifyDefault')}
+            mark="data-settings-notify-default"
+            options={NOTIFY_LEVELS.map((id) => ({ id, name: NOTIFY_LEVEL_LABELS[id] }))}
+            chosen={data.notifyDefault}
+            onChoose={data.onNotifyDefaultChange}
+          />
+        )}
+      </Row>
+    )
+  },
+  {
+    id: 'notifyFromComputer',
+    keys: ['notifyFromComputer'],
+    page: 'sessions',
+    group: 'Phone notifications',
+    label: labelOf('notifyFromComputer'),
+    draw: (data) => (
+      <SwitchRow
+        label={labelOf('notifyFromComputer')}
+        hint={hintOf('notifyFromComputer')}
+        mark="data-settings-notify-from-computer"
+        on={data.notifyFromComputer}
+        unknown={isUnknown(data)}
+        onChange={data.onNotifyFromComputerChange}
+      />
     )
   },
   {
     id: 'newSessionView',
     keys: ['newSessionView'],
     page: 'sessions',
-    group: 'Sessions',
+    group: 'On this device',
     label: labelOf('newSessionView'),
     draw: ({ newSessionView, onNewSessionViewChange }) => {
       if (newSessionView === undefined || onNewSessionViewChange === undefined) return null
@@ -43,7 +131,11 @@ export const SESSIONS_ROWS: readonly SettingRow[] = [
           <Segmented
             label={labelOf('newSessionView')}
             mark="data-settings-new-session-view"
-            options={SESSION_VIEWS.map((view) => ({ id: view, name: SESSION_VIEW_LABELS[view] }))}
+            options={SESSION_VIEWS.map((id) => ({
+              id,
+              name: SESSION_VIEW_LABELS[id],
+              mark: id === 'chat' ? <ChatIcon width={14} height={14} /> : <TerminalIcon width={14} height={14} />
+            }))}
             chosen={newSessionView}
             onChoose={onNewSessionViewChange}
           />
@@ -52,139 +144,87 @@ export const SESSIONS_ROWS: readonly SettingRow[] = [
     }
   },
   {
-    id: 'notifyDefault',
-    keys: ['notifyDefault'],
-    page: 'sessions',
-    group: 'Sessions',
-    label: labelOf('notifyDefault'),
-    draw: ({ notifyDefault, onNotifyDefaultChange }) => (
-      <Row label={labelOf('notifyDefault')} hint={hintOf('notifyDefault')}>
-        <Select
-          value={notifyDefault}
-          label={labelOf('notifyDefault')}
-          data-settings-notify-default={notifyDefault}
-          onChange={(value) => onNotifyDefaultChange(NOTIFY_LEVELS.find((level) => level === value) ?? notifyDefault)}
-        >
-          {NOTIFY_LEVELS.map((level) => (
-            <option key={level} value={level}>
-              {NOTIFY_LEVEL_LABELS[level]}
-            </option>
-          ))}
-        </Select>
-      </Row>
-    )
-  },
-  {
-    id: 'notifyFromComputer',
-    keys: ['notifyFromComputer'],
-    page: 'sessions',
-    group: 'Sessions',
-    label: labelOf('notifyFromComputer'),
-    draw: ({ notifyFromComputer, onNotifyFromComputerChange }) => (
-      <Row label={labelOf('notifyFromComputer')} hint={hintOf('notifyFromComputer')}>
-        <span data-settings-notify-from-computer={String(notifyFromComputer)}>
-          <Switch
-            on={notifyFromComputer}
-            onChange={onNotifyFromComputerChange}
-            label={labelOf('notifyFromComputer')}
-          />
-        </span>
-      </Row>
-    )
-  },
-  {
     id: 'restoreWithoutAsking',
     keys: ['restoreWithoutAsking'],
     page: 'sessions',
-    group: 'Sessions',
+    group: 'On this device',
     label: labelOf('restoreWithoutAsking'),
-    draw: ({ restoreWithoutAsking: restore, onRestoreWithoutAskingChange: onRestoreChange }) => (
-      <Row label={labelOf('restoreWithoutAsking')} hint={hintOf('restoreWithoutAsking', restore)}>
-        <span data-settings-restore-without-asking={String(restore)}>
-          <Switch
-            on={restore}
-            onChange={onRestoreChange}
-            label={labelOf('restoreWithoutAsking')}
-          />
-        </span>
-      </Row>
-    )
-  },
-  {
-    id: 'quitSessions',
-    keys: ['quitSessions'],
-    page: 'sessions',
-    group: 'Sessions',
-    label: labelOf('quitSessions'),
-    draw: ({ quitSessions: quit, onQuitSessionsChange: onQuitChange }) => (
-      <Row label={labelOf('quitSessions')} hint={hintOf('quitSessions', quit)}>
-        <Select
-          value={quit}
-          label={labelOf('quitSessions')}
-          data-settings-quit-sessions={quit}
-          onChange={(value) => onQuitChange(value === 'keep' ? 'keep' : 'end')}
-        >
-          <option value="end">End sessions started from this PC</option>
-          <option value="keep">Keep sessions running</option>
-        </Select>
+    draw: ({ restoreWithoutAsking, onRestoreWithoutAskingChange }) => (
+      <Row label={labelOf('restoreWithoutAsking')} hint={hintOf('restoreWithoutAsking')}>
+        <Segmented
+          label={labelOf('restoreWithoutAsking')}
+          mark="data-settings-restore"
+          options={[
+            { id: 'ask', name: 'Ask which to reopen' },
+            { id: 'all', name: 'Resume all' }
+          ]}
+          chosen={restoreWithoutAsking ? 'all' : 'ask'}
+          onChoose={(id) => onRestoreWithoutAskingChange(id === 'all')}
+        />
       </Row>
     )
   }
 ]
 
-/**
- * What this desktop does with the sessions it starts: after a crash
- * and when it quits; and this PC's host, which they run in.
- * Its first three rows, the default agent CLI and the phone's notifications,
- * are the shown host's own.
- */
+/** Settings > Sessions: what the picked computer's start on and tell a phone, and what this device does with its own. */
 export function SessionsPage({ data }: { data: SettingsPaneProps }): JSX.Element {
-  const { onStopHost, hostLogFile } = data
+  const { onShowSection, archiveStats, transcriptArchiveMaxBytes } = data
   const draw = drawerOf(SESSIONS_ROWS, data)
   return (
-    <Group name="sessions" title="Sessions">
-      {draw('defaultBackend')}
-      {draw('newSessionView')}
-      {draw('notifyDefault')}
-      {draw('notifyFromComputer')}
-      {draw('restoreWithoutAsking')}
-      {/* Only this PC's host: the one a desktop runs its sessions in. */}
-      {draw('quitSessions')}
-      <Row label="This PC’s host">
-        <Action data-settings-stop-host onClick={onStopHost}>
-          Stop host
-        </Action>
-      </Row>
-      {hostLogFile !== null && (
-        <Row
-          label="Log file"
-          hint="Holds no keys, code, prompts or session output."
-        >
-          <span
-            data-settings-host-log
-            className="block max-w-[22rem] truncate font-mono text-meta text-fg-muted select-text"
-            title={hostLogFile}
-          >
-            {hostLogFile}
-          </span>
-        </Row>
-      )}
-    </Group>
+    <HostedPage data={data} section="sessions">
+      <Group name="sessions" title="Sessions" untitled>
+        {draw('defaultBackend')}
+        {draw('quitSessions')}
+        <RowPlace id="archive">
+          <Row label="Session archive">
+            {isUnknown(data) ? (
+              <UnknownValue />
+            ) : (
+              <span data-settings-archive-used className="font-mono text-code text-fg">
+                {archiveStats === null ? 'Loading…' : `${archiveSize(archiveStats.storedBytes)} of ${archiveSize(transcriptArchiveMaxBytes)}`}
+              </span>
+            )}
+            <Button
+              kind="quiet"
+              className="-mr-2"
+              data-settings-open="archive"
+              aria-label="Manage session archive"
+              icon={<HistoryIcon width={14} height={14} />}
+              onClick={() => onShowSection?.('archive')}
+            >
+              Manage
+            </Button>
+          </Row>
+        </RowPlace>
+      </Group>
+      <Group
+        name="notifications"
+        title="Phone notifications"
+        aside={
+          <Button kind="quiet" className="-mr-2" data-settings-open="computers" icon={<PhoneIcon width={14} height={14} />} onClick={() => onShowSection?.('computers')}>
+            Manage phones
+          </Button>
+        }
+      >
+        {draw('notifyDefault')}
+        {draw('notifyFromComputer')}
+      </Group>
+      <Group name="device" title="On this device">
+        {draw('newSessionView')}
+        {draw('restoreWithoutAsking')}
+      </Group>
+    </HostedPage>
   )
 }
 
 /**
- * The Default agent CLI picker's rows: the agent CLIs installed on the host,
- * in its order, and the one chosen where the host does not have it, said so,
- * since the launchers then start on the first installed. Before the host's
- * agents are read, the one chosen alone.
+ * What Default program offers: the programs installed on the computer, in its
+ * order, and the one chosen where it is not found, said so, since new sessions
+ * then start on the first installed. Before they are read, the one chosen alone.
  */
-export function defaultBackendChoices(
-  agents: readonly AgentSetup[] | null,
-  chosen: string
-): { id: string; label: string }[] {
+export function defaultBackendChoices(agents: readonly AgentSetup[] | null, chosen: string): { id: string; label: string }[] {
   const installed = (agents ?? []).filter((agent) => agent.installed).map((agent) => ({ id: agent.id, label: agent.name }))
   if (installed.some((choice) => choice.id === chosen)) return installed
   const name = agents?.find((agent) => agent.id === chosen)?.name ?? backendName(chosen)
-  return [...installed, { id: chosen, label: agents === null ? name : `${name} (not installed)` }]
+  return [...installed, { id: chosen, label: agents === null ? name : `${name} (not found)` }]
 }

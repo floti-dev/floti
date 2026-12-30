@@ -19,7 +19,7 @@ import { TextInput } from './Field'
 import { PlusIcon } from './icons'
 import { ModelsPicker } from './ModelPicker'
 import { PiServerDialog } from './PiServerDialog'
-import { Action, Group, HostLine, ReachNotice, Row, SettingsPage, Verdict } from './SettingsKit'
+import { Action, Group, ReachNotice, Row, SettingsPage, Verdict } from './SettingsKit'
 import { Switch } from './Switch'
 
 /**
@@ -32,7 +32,6 @@ export interface PiPageProps {
   hostName: string
   /** The host cannot be reached. */
   away?: boolean | undefined
-  onShowHosts?: (() => void) | undefined
   /** Null until it is read. */
   setup: PiSetup | null
   /** Null until Pi has said. */
@@ -53,19 +52,19 @@ export interface PiPageProps {
 }
 
 export function PiPage(props: PiPageProps): JSX.Element {
-  const { hostName, away = false, onShowHosts, setup, problem } = props
+  const { hostName, away = false, setup, problem } = props
   return (
-    <SettingsPage data-settings-section="pi" title="Pi" onHost={<HostLine name={hostName} />} sole={false}>
+    <SettingsPage section="pi">
       {away ? (
-        <ReachNotice name={hostName} onShowHosts={onShowHosts} />
+        <ReachNotice name={hostName} />
       ) : (
         <>
           {problem !== null && (
-            <div className="mt-4" role="alert">
+            <div className="mb-3" role="alert">
               <Verdict tone="warn" text={problem} data-pi-problem />
             </div>
           )}
-          {setup === null ? problem === null && <p className="mt-6 text-secondary text-fg-muted">Loading…</p> : <PiGroups {...props} setup={setup} />}
+          {setup === null ? problem === null && <p className="text-secondary text-fg-muted">Loading…</p> : <PiGroups {...props} setup={setup} />}
         </>
       )}
     </SettingsPage>
@@ -78,7 +77,7 @@ const LLAMA_CPP = 'llama.cpp'
 /** What is said of a provider, and what its button does. */
 const signInWords = (provider: PiProvider): { state: string; button: string; label: string } => {
   const own = provider.id === LLAMA_CPP
-  const [on, off] = own ? ['Set up', 'Not set up'] : ['Signed in', 'Not signed in']
+  const [on, off] = own ? ['Ready', 'Not set up'] : ['Signed in', 'Signed out']
   return {
     state: provider.signedIn === null ? 'Unknown' : provider.signedIn ? on : off,
     button: own ? 'Set up' : 'Sign in',
@@ -119,7 +118,7 @@ function PiGroups({
     <>
       <Group name="pi-providers" title="Providers">
         {providers === null ? (
-          <p className="text-secondary text-fg-muted">Asking Pi…</p>
+          <p className="text-secondary text-fg-muted">Checking providers…</p>
         ) : (
           shown.map((provider) => (
             <Line key={provider.id} mark={{ 'data-pi-provider': provider.id }} name={provider.name}>
@@ -136,7 +135,7 @@ function PiGroups({
         )}
         {(hidden > 0 || allProviders) && (
           <Button kind="quiet" className="-ml-2.5" data-pi-all-providers onClick={() => setAllProviders((all) => !all)}>
-            {allProviders ? 'Fewer providers' : 'All providers'}
+            {allProviders ? 'Show fewer' : 'Show all providers'}
           </Button>
         )}
       </Group>
@@ -150,8 +149,8 @@ function PiGroups({
                 <span className="text-meta text-fg-subtle">
                   {server.models.length === 1 ? '1 model' : `${String(server.models.length)} models`}
                 </span>
-                <Button data-pi-edit-server aria-label={`Change ${server.name}`} onClick={() => setEditing(server)}>
-                  Change
+                <Button data-pi-edit-server aria-label={`Edit ${server.name}`} onClick={() => setEditing(server)}>
+                  Edit
                 </Button>
                 <Button kind="quiet" data-pi-remove-server aria-label={`Remove ${server.name}`} onClick={() => onRemoveServer(server)}>
                   Remove
@@ -161,7 +160,7 @@ function PiGroups({
             <Action data-pi-add-server onClick={() => setEditing(null)}>
               <span className="flex items-center gap-1.5">
                 <PlusIcon width={11} height={11} />
-                Add a server
+                Add server
               </span>
             </Action>
           </>
@@ -226,7 +225,7 @@ function PiGroups({
 
           <Group name="pi-extensions" title="Built-in extensions">
             {setup.extensions.map(({ id, on }) => (
-              <Row key={id} label={piExtensionName(id)} hint={id === 'mcp' ? 'Floti’s tools reach Pi through it.' : undefined}>
+              <Row key={id} label={piExtensionName(id)} hint={id === 'mcp' ? 'Pi needs this to use Floti’s tools.' : undefined}>
                 <Switch label={piExtensionName(id)} on={on} mark={`data-pi-extension-${id.replace('.', '-')}`} onChange={(next) => onChange({ extensions: [{ id, on: next }] })} />
               </Row>
             ))}
@@ -303,10 +302,10 @@ function Ignored({
   return (
     <div data-pi-ignored={name} role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-2 pb-2">
       <div className="min-w-[220px] flex-1">
-        <Verdict tone="warn" text={`Pi ignores ${name}.`} />
-        <p className="pl-6 text-meta text-fg-muted">
-          {line === null ? '' : `Line ${String(line)}: `}
-          {message}
+        <Verdict tone="warn" text={`Pi skipped ${name}.`} />
+        <p className="flex gap-x-3 pl-6 text-meta text-fg-muted">
+          {line !== null && <span className="shrink-0">Line {line}</span>}
+          <span>{message}</span>
         </p>
       </div>
       <Button data-pi-open-file onClick={() => onOpen(file.path, line)}>

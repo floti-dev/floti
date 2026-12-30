@@ -1337,7 +1337,7 @@ describe('a local host that welcomes this Floti with an older floti', { timeout:
       expect(asked).toEqual(['restartAsk'])
       expect(world.programs()).toEqual([`bridge ${folder}`, `bridge ${folder}`])
       expect(heard.said).toEqual([JSON.stringify({ step: 'connecting' })])
-      expect(world.log.join('\n')).toContain('so its sessions and terminals would end. You can restart the host from Settings › Hosts.')
+      expect(world.log.join('\n')).toContain('so its sessions and terminals would end. You can restart the host in Computers & phones.')
     }
   })
 

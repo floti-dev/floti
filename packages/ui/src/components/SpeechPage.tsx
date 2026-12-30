@@ -7,7 +7,7 @@ import { TextInput } from './Field'
 import { IconButton } from './IconButton'
 import { CloseIcon } from './icons'
 import { PanelKeySetting, type PanelKeySettingProps } from './PanelKeySetting'
-import { Divider, Group, Row, Select, SettingsPage } from './SettingsKit'
+import { Group, Row, Select, SettingsPage } from './SettingsKit'
 import { TurnOffDialog, TurnOnDialog } from './speech/PartDialogs'
 import { Switch } from './Switch'
 
@@ -50,8 +50,8 @@ const isOn = (part: SpeechStands | null): boolean => part !== null && part.stand
 export function SpeechPage({ speech, improved, problem, onTurnOn, onTurnOff, speechKey, microphone, microphones, onMicrophone, words, onWords }: SpeechPageProps): JSX.Element {
   if (speech === null || speech.standing.kind === 'unavailable') {
     return (
-      <SettingsPage data-settings-section="speech" title="Speech dictation" sole={false}>
-        <p className="mt-6 text-secondary text-fg-muted">{speech?.note ?? 'Speech dictation does not run on this PC.'}</p>
+      <SettingsPage section="speech">
+        <p className="text-secondary text-fg-muted">{speech?.note ?? 'Speech dictation does not run on this PC.'}</p>
       </SettingsPage>
     )
   }
@@ -68,14 +68,12 @@ export function SpeechPage({ speech, improved, problem, onTurnOn, onTurnOff, spe
     />
   )
   return (
-    <SettingsPage data-settings-section="speech" title="Speech dictation" sole={false}>
+    <SettingsPage section="speech">
       <Group name="speech" title="Speech dictation" untitled>
         {row('speech', speech, improved?.here)}
         {isReady && (
           <>
-            <Divider />
             <PanelKeySetting setting="speechKey" {...speechKey} />
-            <Divider />
             <Row label="Microphone">
               <Select value={microphone ?? ''} label="Microphone" onChange={(name) => onMicrophone(name === '' ? null : name)}>
                 <option value="">System default</option>
@@ -89,7 +87,6 @@ export function SpeechPage({ speech, improved, problem, onTurnOn, onTurnOff, spe
             </Row>
             {improved !== null && (
               <>
-                <Divider />
                 {row('cleanup', improved)}
               </>
             )}

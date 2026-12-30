@@ -64,7 +64,7 @@ export function SessionsSidebar(props: SessionsSidebarProps): JSX.Element {
           if (hosts.length > 0) return
           openMenu(event, {
             label: 'Sessions',
-            entries: [{ kind: 'item', id: 'add-host', label: 'Add a host…', icon: <ServerIcon width={13} height={13} /> }],
+            entries: [{ kind: 'item', id: 'add-host', label: 'Add computer', icon: <ServerIcon width={13} height={13} /> }],
             onSelect: onAddHost
           })
         }}
@@ -107,7 +107,7 @@ export function SessionsSidebar(props: SessionsSidebarProps): JSX.Element {
         {hosts.length > 0 && (
           <button type="button" data-add-host onClick={onAddHost} className={cn(rowClass('line'), 'mt-1.5 text-fg-muted hover:text-fg')}>
             <PlusIcon width={14} height={14} />
-            Add a host
+            Add computer
           </button>
         )}
       </nav>

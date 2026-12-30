@@ -1,55 +1,64 @@
-import type {
-  AgentSetup,
-  AppSettings,
-  ArchiveStats,
-  NotifyLevel,
-  BrowserReach,
-  BrowserSearch,
-  DetectedShell,
-  QuitSessions,
-  HostSystem,
-  SessionView,
-  ThemeListing,
-  ThemeState
+import {
+  LOCAL_HOST_KEY,
+  LOCAL_HOST_LABEL,
+  type AgentSetup,
+  type AppSettings,
+  type ArchiveStats,
+  type NotifyLevel,
+  type BrowserReach,
+  type BrowserSearch,
+  type DetectedShell,
+  type QuitSessions,
+  type HostSystem,
+  type LocalHostVersions,
+  type SessionView,
+  type ThemeListing,
+  type ThemeState
 } from '@floti/core/types'
-import type { DevicesSettingsProps } from '../DevicesSettings'
-import type { HostInstallActions, HostsSettingsProps, SettingsHost } from '../HostsSettings'
+import type { DevicesSettingsProps } from './devices'
+import type { HostReach } from './reach'
+import type { HostSharing } from './SharingPage'
+import type { HostInstallActions, SettingsHost } from './HostInstall'
 import type { KeySetting, KeyValues, PanelKeySettingProps } from '../PanelKeySetting'
+import type { SpeechPageProps } from '../SpeechPage'
 import type { SettingsSectionId } from '../SettingsSections'
 
-/** What Settings › Agents says of the host's agents, and where Open Agents goes. */
+/** What Settings > Agents says of the computer's roles, and where they are. */
 export interface AgentsOverview {
-  /** How many agents the host lists; null until it answers. */
+  /** How many it has; null until it answers. */
   count: number | null
-  hostName: string
-  folder: string | null
   onOpen: () => void
 }
 
-/**
- * The host the Floti host group's sections show: its name, and whether its
- * settings are known. Every value a host section draws is that host's.
- */
+/** The computer the pages show: every value of a page a computer keeps is its. */
 export interface SettingsHostView {
+  id: string
   name: string
-  /** A host on another computer: the file pickers browse this PC, so they are not offered for it. */
+  /** Another computer: the file pickers browse this PC, so they are not offered for it. */
   remote: boolean
   /**
-   * Why its settings are not known, and the host sections show Unknown in
-   * their place, never defaults: it cannot be reached, or it has not answered yet. Null once they are known.
+   * Why its settings are not known, and its pages show Unknown in their
+   * place, never defaults: it cannot be reached, or it has not answered yet.
+   * Null once they are known.
    */
   unknown: { kind: 'away' } | { kind: 'reading' } | null
 }
 
-export const THIS_PC: SettingsHostView = { name: 'This PC', remote: false, unknown: null }
+export const THIS_PC: SettingsHostView = { id: LOCAL_HOST_KEY, name: LOCAL_HOST_LABEL, remote: false, unknown: null }
 
 export interface SettingsPaneProps {
-  /** The one section on screen; the sidebar lists the rest (`SettingsSections`). */
+  /** The page on screen; the sidebar lists the others (`SettingsSections`). */
   section: SettingsSectionId
-  /** The host the Floti host group's sections show; This PC, known, when not given. */
+  /** The computer picked; This PC, known, when not given. */
   host?: SettingsHostView | undefined
-  /** Opens another section: Settings › Hosts from a host out of reach, Floti host › Tools from Browser. */
+  /** Picks another. */
+  onPickHost: (id: string) => void
+  /** Opens another page, or a plugin's own. */
   onShowSection?: ((id: SettingsSectionId) => void) | undefined
+  /** Copies text; resolves false when the clipboard refused it. */
+  onCopy: (text: string) => Promise<boolean>
+  /** Speech dictation on this PC; absent where it does not run. */
+  speech?: SpeechPageProps | undefined
   /** What the host found of each of its agents, in its order. Null until the first read lands. */
   agents: readonly AgentSetup[] | null
   /** Why the agents could not be read, when they could not: shown as Unknown, never as not found. */
@@ -245,21 +254,19 @@ export interface SettingsPaneProps {
   /** Reopen what a crash took without asking. Also ticked from the offer itself. */
   restoreWithoutAsking: boolean
   onRestoreWithoutAskingChange: (next: boolean) => void
-  /** What quitting the desktop does to the sessions it started on this PC's host, kept on this device. */
+  /** What quitting the desktop does to the sessions it started on the picked computer, kept on this device. */
   quitSessions: QuitSessions
   onQuitSessionsChange: (next: QuitSessions) => void
   /** Asks how many sessions stopping ends, and stops this PC's host on a yes. */
   onStopHost: () => void
   /** The log file this PC's host writes its standard error and panics to, as the host names it; null when there is none to name. */
   hostLogFile: string | null
-  /** Settings > Hosts: each host on another computer, its quit choice and where its link stands. */
+  /** Each other computer, and where its link stands. */
   hosts: readonly SettingsHost[]
   /** Opens the add-a-host dialog. */
   onAddHost: () => void
   /** Forgets a host on this device. Ends nothing on it. */
   onRemoveHost: (id: string) => void
-  /** One host's own quit choice; every other host's is left as it is. */
-  onHostQuitChange: (id: string, choice: QuitSessions) => void
   /** Checks a host's computer, and installs or updates floti there after a yes. */
   hostInstall: HostInstallActions
   /** Floti was installed or updated on host `id`, at `floti` there. */
@@ -268,13 +275,15 @@ export interface SettingsPaneProps {
   hostUpdateRequest?: { id: string; nonce: number } | null | undefined
   /** A host's Reconnect now: its link tries at once rather than after the wait. */
   onReconnectHost?: ((id: string) => void) | undefined
-  /** This PC's host, while it and this desktop are on different versions (`HostsSettings`' notice). */
-  localHost?: HostsSettingsProps['localHost']
-  /** How this PC is reached from anywhere (`HostsSettings`). */
-  localReach?: HostsSettingsProps['localReach']
-  /** Whether This PC shares its sessions' web pages (`HostsSettings`). */
-  localSharing?: HostsSettingsProps['localSharing']
-  /** Settings > Devices: the devices attached to each connected host, and Disconnect. */
+  /** Whether this PC's host cannot be reached. */
+  localAway?: boolean | undefined
+  /** This PC's host, while it and this desktop are on different versions. */
+  localHost?: { versions: LocalHostVersions; onRestart: () => void } | null | undefined
+  /** How the picked computer is reached from anywhere; null or absent while its host does not say. */
+  reach?: HostReach | null | undefined
+  /** Whether the picked computer shares its sessions' web pages; null or absent while its host does not say. */
+  sharing?: HostSharing | null | undefined
+  /** The devices attached to each connected computer, and Disconnect. */
   devices: DevicesSettingsProps
 }
 
@@ -335,3 +344,6 @@ export type AppearanceSettings = Pick<
 
 /** The settings a picked host keeps are not known: it is out of reach, or has not answered. */
 export const isUnknown = (data: Pick<SettingsPaneProps, 'host'>): boolean => (data.host ?? THIS_PC).unknown !== null
+
+/** The computer picked. */
+export const hostOf = (data: Pick<SettingsPaneProps, 'host'>): SettingsHostView => data.host ?? THIS_PC
