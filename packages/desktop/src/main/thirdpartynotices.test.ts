@@ -7,6 +7,7 @@ import {
   DESKTOP_TITLE,
   FLOTI_TITLE,
   SHERPA_LIBRARIES,
+  CLEANUP_ENGINE_TITLE,
   SPEECH_ENGINE_TITLE,
   V8_LIBRARIES,
   copyrightHolders,
@@ -26,8 +27,10 @@ import {
   renderNotices,
   repositoryHost,
   resolveNotices,
+  cleanupEngineNotices,
   speechEngineNotices,
   v8VendoredName,
+  vendorLlama,
   vendorSherpa,
   vendorV8,
   type CargoMetadata,
@@ -308,8 +311,37 @@ describe('the notices', () => {
     expect(text).toContain('NVIDIA')
     expect(text).toMatch(/ {2}sherpa-onnx \d+\.\d+\.\d+ \(Apache-2\.0, in the speech engine/)
     expect(text).toContain('ONNX Runtime: LICENSE')
+    expect(text).toContain('Gemma 4 E2B, a language model')
+    expect(text).toMatch(/ {2}llama\.cpp \d+\.\d+\.\d+ \(MIT, in the cleanup engine/)
     expect(text).toContain('Copyright 2000-2018 by Kevin Atkinson')
     expect(text).not.toContain('\r')
+  })
+})
+
+describe('the cleanup engine’s notices', () => {
+  it('holds llama.cpp’s licenses and those of the code by others in it, read from the crate', () => {
+    const root = tempDir('cleanup engine')
+    const crate = join(root, 'llama-cpp-sys-2')
+    const llama = join(crate, 'llama.cpp')
+    write(join(llama, 'LICENSE'), 'llama license')
+    write(join(llama, 'cmake', 'license.cmake'), 'a script')
+    write(join(llama, 'vendor', 'xxhash', 'LICENSE'), 'xxhash license')
+    write(join(llama, 'vendor', 'nlohmann', 'json.hpp'), '// SPDX-FileCopyrightText: 2013 Niels\n// SPDX-License-Identifier: MIT\n\ncode')
+    write(join(llama, 'ggml', 'src', 'ggml-cpu', 'llamafile', 'sgemm.cpp'), '// Copyright 2024 Mozilla\n// its terms\n\ncode')
+    write(join(llama, 'ggml', 'src', 'ggml-cpu', 'ops.cpp'), 'code\n// MIT licensed. Copyright (c) 2023 Two People.\ncode')
+    const options = {
+      metadata: metadata(root, [{ name: 'floti-cleanup-engine', source: null, deps: [['llama-cpp-sys-2', [null]]] }, { name: 'llama-cpp-sys-2' }]),
+      vendoredDir: join(root, 'third-party'),
+      apacheText: APACHE
+    }
+    expect(() => cleanupEngineNotices(options)).toThrow(/llama\.cpp-1\.0\.0\.txt is missing: run node .* vendor-llama$/)
+    write(join(root, 'third-party', 'llama.cpp-1.0.0.txt'), vendorLlama('1.0.0', crate))
+    const text = cleanupEngineNotices(options)
+    expect(text.startsWith(`${CLEANUP_ENGINE_TITLE}\n`)).toBe(true)
+    for (const held of ['llama license', 'xxhash license', '2013 Niels', 'Copyright 2024 Mozilla\nits terms', '2023 Two People', 'GCC RUNTIME LIBRARY EXCEPTION']) {
+      expect(text).toContain(held)
+    }
+    expect(text).not.toContain('a script')
   })
 })
 

@@ -35,6 +35,15 @@
 //     program links, and the libraries of sherpa-onnx. Its release carries the
 //     file (.github/workflows/speech-engine.yml).
 //
+//   node third-party-notices.mjs cleanup-engine <out-file>
+//     writes the cleanup engine's (crates/cleanup-engine): every Rust crate its
+//     program links, and llama.cpp with what it holds.
+//
+//   node third-party-notices.mjs vendor-llama
+//     writes `third-party/llama.cpp-<version>.txt` for the llama-cpp-sys-2
+//     crate Cargo.lock names, from the crate itself, which must be downloaded:
+//     the licenses of llama.cpp and of the code in it by others.
+//
 //   node third-party-notices.mjs vendor-sherpa
 //     writes `third-party/sherpa-onnx-<version>.txt` for the sherpa-onnx-sys
 //     crate Cargo.lock names, whose static libraries the speech engine links:
@@ -96,6 +105,7 @@ const NESTED_DEPTH = 6
 
 export const FLOTI_TITLE = 'Third-party notices: floti'
 export const SPEECH_ENGINE_TITLE = 'Third-party notices: floti-speech-engine'
+export const CLEANUP_ENGINE_TITLE = 'Third-party notices: floti-cleanup-engine'
 export const DESKTOP_TITLE = 'Third-party notices: Floti'
 
 const RULE = '='.repeat(80)
@@ -245,13 +255,19 @@ export function sherpaVendoredName(version) {
   return `sherpa-onnx-${version}.txt`
 }
 
+/** `llama.cpp-<version>.txt`: the vendored notices for llama.cpp in the crate at `version`. */
+export function llamaVendoredName(version) {
+  return `llama.cpp-${version}.txt`
+}
+
 /**
  * The crates whose package leaves out license files they need, each with the
  * vendored file that holds them and how that file is written again.
  */
 export const VENDORED = Object.freeze({
   v8: { file: (version) => v8VendoredName(version), how: 'node packages/desktop/scripts/third-party-notices.mjs vendor-v8' },
-  'sherpa-onnx-sys': { file: (version) => sherpaVendoredName(version), how: 'node packages/desktop/scripts/third-party-notices.mjs vendor-sherpa' }
+  'sherpa-onnx-sys': { file: (version) => sherpaVendoredName(version), how: 'node packages/desktop/scripts/third-party-notices.mjs vendor-sherpa' },
+  'llama-cpp-sys-2': { file: (version) => llamaVendoredName(version), how: 'node packages/desktop/scripts/third-party-notices.mjs vendor-llama' }
 })
 
 /**
@@ -479,17 +495,20 @@ const vendoredText = (file) => [{ text: normalizeText(readFileSync(join(VENDORED
 
 /**
  * What floti holds or brings that is no crate: the ordinary English words of
- * `crates/speech-text`, with SCOWL's copyright file, and the speech model it
- * downloads when voice typing is turned on, with the credit its licence asks
- * for, and the libraries in the speech engine it downloads then too. The few
- * crates in that program are listed in its own release.
+ * `crates/speech-text`, with SCOWL's copyright file, and the models it
+ * downloads when Dictation and Improved dictation are turned on, with the credit
+ * their licences ask for, and the libraries in the engines it downloads then
+ * too. The few crates in those programs are listed in their own releases.
  */
 function bundledForSpeech() {
   const sherpa = lockedVersion('sherpa-onnx-sys')
+  const llama = lockedVersion('llama-cpp-sys-2')
   return [
     { pkg: { name: 'SCOWL', version: '2020.12.07', license: 'word list, under the notices of its copyright file' }, texts: vendoredText('scowl.txt') },
     { pkg: { name: 'Parakeet TDT', version: '0.6B v3', license: 'CC-BY-4.0, a speech model' }, texts: vendoredText('parakeet.txt') },
-    { pkg: { name: 'sherpa-onnx', version: sherpa, license: 'Apache-2.0, in the speech engine, with the libraries it links' }, texts: vendoredText(sherpaVendoredName(sherpa)) }
+    { pkg: { name: 'sherpa-onnx', version: sherpa, license: 'Apache-2.0, in the speech engine, with the libraries it links' }, texts: vendoredText(sherpaVendoredName(sherpa)) },
+    { pkg: { name: 'Gemma 4', version: 'E2B', license: 'Apache-2.0, a language model' }, texts: vendoredText('gemma.txt') },
+    { pkg: { name: 'llama.cpp', version: llama, license: 'MIT, in the cleanup engine, with the code by others in it' }, texts: vendoredText(llamaVendoredName(llama)) }
   ]
 }
 
@@ -501,8 +520,8 @@ export function flotiNotices({ metadata = cargoMetadata(), vendoredDir = VENDORE
     title: FLOTI_TITLE,
     intro: [
       "floti, Floti's host program, is built from the Rust crates and the word list below,",
-      'and downloads the speech model and the speech engine below when voice typing is',
-      'turned on.',
+      'and downloads the models and the engines below when Dictation and Improved',
+      'dictation are turned on.',
       'Each license text appears once, after the list of what it covers.'
     ].join('\n'),
     resolved: [...resolved, ...bundledForSpeech()]
@@ -523,6 +542,29 @@ export function speechEngineNotices({
       'floti-speech-engine, the program that writes down what is said to Floti, is built',
       'from the Rust crates below and the libraries sherpa-onnx links, ONNX Runtime among',
       "them. The programs for Linux also hold GCC's C++ library and libgcc.",
+      'Each license text appears once, after the list of what it covers.'
+    ].join('\n'),
+    resolved: [
+      ...resolved,
+      { pkg: { name: 'libstdc++ and libgcc', version: '11', license: 'GPL-3.0-or-later WITH GCC-exception-3.1, in the programs for Linux' }, texts: vendoredText('gcc-runtime.txt') }
+    ]
+  })
+}
+
+/** The cleanup engine's notices, from `cargo metadata` output. Throws naming every crate with no notice. */
+export function cleanupEngineNotices({
+  metadata = cargoMetadata(REPO_ROOT, ['floti-cleanup-engine/model']),
+  vendoredDir = VENDORED_DIR,
+  apacheText = repositoryApacheText()
+} = {}) {
+  const { resolved, missing } = resolveNotices(crateClosure(metadata, 'floti-cleanup-engine'), { vendoredDir, apacheText })
+  if (missing.length > 0) throw missingError(missing)
+  return renderNotices({
+    title: CLEANUP_ENGINE_TITLE,
+    intro: [
+      'floti-cleanup-engine, the program that runs a language model for Floti, is built',
+      "from the Rust crates below, one of which holds llama.cpp. The programs for Linux",
+      "also hold GCC's C++ library and libgcc.",
       'Each license text appears once, after the list of what it covers.'
     ].join('\n'),
     resolved: [
@@ -798,6 +840,41 @@ export async function vendorSherpa(version, { get = fetchText } = {}) {
   return `${intro}\n${sections.join('\n')}`.replace(/\n+$/, '\n')
 }
 
+// --- vendor-llama ------------------------------------------------------------
+
+/** Code by others in llama.cpp with its license in its first comment, or named there. */
+const LLAMA_HEADERS = [
+  { name: 'tinyBLAS of llamafile', file: 'ggml/src/ggml-cpu/llamafile/sgemm.cpp' },
+  { name: 'JSON for Modern C++', file: 'vendor/nlohmann/json.hpp', mit: true }
+]
+
+/** The vendored notices for the llama.cpp in the llama-cpp-sys-2 crate at `version`, whose folder is `dir`. */
+export function vendorLlama(version, dir) {
+  const llama = join(dir, 'llama.cpp')
+  const files = licenseFilesIn(llama, [], { nested: true }).filter(({ name }) => !name.endsWith('.cmake'))
+  const sections = files.map(({ name, text }) => ({ name: `llama.cpp: ${name}`, text }))
+  for (const { name, file, mit } of LLAMA_HEADERS) {
+    const source = normalizeText(readFileSync(join(llama, file), 'utf8'))
+    const comment = /^(?:\/\/.*\n)+/.exec(source)?.[0].replace(/^\/\/ ?/gm, '')
+    const holders = /^SPDX-FileCopyrightText: (.+)$/m.exec(comment ?? '')?.[1]
+    if (comment === undefined || (mit === true && holders === undefined)) throw new Error(`${file} does not begin with its license`)
+    sections.push({ name: `${name}: ${file}`, text: mit === true ? mitText(holders) : comment })
+  }
+  const yarn = /MIT licensed\. Copyright \(c\) (.+?)\.?\n/.exec(normalizeText(readFileSync(join(llama, 'ggml/src/ggml-cpu/ops.cpp'), 'utf8')))
+  if (yarn === null) throw new Error('ggml/src/ggml-cpu/ops.cpp no longer names whose YaRN it has')
+  sections.push({ name: 'YaRN: https://github.com/jquesnelle/yarn', text: mitText(yarn[1]) })
+  const intro = [
+    `The llama.cpp in llama-cpp-sys-2 ${version}`,
+    '',
+    'floti-cleanup-engine, which Floti downloads when Improved dictation is turned on,',
+    'is built with llama.cpp, unchanged, and the code by others below that is in it.',
+    'https://github.com/ggml-org/llama.cpp',
+    ''
+  ].join('\n')
+  const text = sections.map(({ name, text }) => [THIN_RULE, name, THIN_RULE, '', normalizeText(text), ''].join('\n')).join('\n')
+  return `${intro}\n${text}`.replace(/\n+$/, '\n')
+}
+
 // --- command line ------------------------------------------------------------
 
 function writeText(file, text) {
@@ -836,6 +913,14 @@ async function main(args) {
   } else if (command === 'speech-engine' && rest.length === 1) {
     writeText(rest[0], speechEngineNotices())
     console.log(`Wrote the speech engine's third-party notices to ${rest[0]}`)
+  } else if (command === 'cleanup-engine' && rest.length === 1) {
+    writeText(rest[0], cleanupEngineNotices())
+    console.log(`Wrote the cleanup engine's third-party notices to ${rest[0]}`)
+  } else if (command === 'vendor-llama' && rest.length === 0) {
+    const crate = cargoMetadata(REPO_ROOT, ['floti-cleanup-engine/model']).packages.find((pkg) => pkg.name === 'llama-cpp-sys-2')
+    const file = join(VENDORED_DIR, llamaVendoredName(crate.version))
+    writeText(file, vendorLlama(crate.version, dirname(crate.manifest_path)))
+    console.log(`Wrote ${relative(REPO_ROOT, file)}`)
   } else if (command === 'vendor-sherpa' && rest.length === 0) {
     const version = lockedVersion('sherpa-onnx-sys')
     const file = join(VENDORED_DIR, sherpaVendoredName(version))
@@ -843,7 +928,7 @@ async function main(args) {
     console.log(`Wrote ${relative(REPO_ROOT, file)}`)
   } else {
     console.error(
-      'usage: node third-party-notices.mjs floti <out-file> | desktop <out-file> [--floti <floti-notices>] | check <app-notices> <floti-notices> | speech-engine <out-file> | vendor-v8 | vendor-sherpa'
+      'usage: node third-party-notices.mjs floti <out-file> | desktop <out-file> [--floti <floti-notices>] | check <app-notices> <floti-notices> | speech-engine <out-file> | cleanup-engine <out-file> | vendor-v8 | vendor-sherpa | vendor-llama'
     )
     return 2
   }
