@@ -207,6 +207,7 @@ fn a_launch_gives_its_folder_settings_tools_mode_prompt_and_report_variables() {
         }),
         agent_tools: vec![AgentToolServer {
             name: "floti-sessions".into(),
+            description: String::new(),
             url: "http://127.0.0.1:9/mcp/sessions".into(),
             token: "the-token".into(),
             allowed_tools: vec!["sessions_list".into()],
@@ -502,6 +503,7 @@ fn launched_mcp(dirs: &TestDirs, cwd: &Path, overlays: &[PathBuf]) -> Option<Val
         overlays: overlays.to_vec(),
         agent_tools: vec![AgentToolServer {
             name: "floti-sessions".into(),
+            description: String::new(),
             url: "http://127.0.0.1:9/mcp/sessions".into(),
             token: "the-token".into(),
             allowed_tools: Vec::new(),

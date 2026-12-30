@@ -787,7 +787,12 @@ async function loadExtensions() {
           if (value === undefined) throw new Error(`${variable} is not set`)
           return value
         })
-        servers[name] = { url: config.url, bearer: header.replace(/^Bearer /, ''), exposure: config.exposure }
+        servers[name] = {
+          url: config.url,
+          bearer: header.replace(/^Bearer /, ''),
+          exposure: config.exposure,
+          toolExposure: config.toolExposure ?? {}
+        }
       },
       getCommands: commands
     })
@@ -1184,7 +1189,8 @@ async function listTools() {
         problems.push(`${name}: failed: ${String(error?.message ?? error)}`)
         return
       }
-      const demoted = tools.filter((tool) => server.exposure === 'direct' && !isDeclarable(tool.inputSchema))
+      const direct = (tool) => (server.toolExposure[tool.name] ?? server.exposure) === 'direct'
+      const demoted = tools.filter((tool) => direct(tool) && !isDeclarable(tool.inputSchema))
       log.mcpTools[name] = tools.filter((tool) => !demoted.includes(tool)).map((tool) => toolNameOf(name, tool.name))
       if (demoted.length === 0) return
       log.codemodeOnly.push(...demoted.map((tool) => toolNameOf(name, tool.name)))

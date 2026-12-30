@@ -172,7 +172,7 @@ const PROMPT_KEYS: PromptKeys = PromptKeys {
 };
 
 /// What a Claude Code parent is told of its own way to message a child.
-const CLAUDE_CODE_MESSAGING: &str = "A child on this computer can also be reached with your own SendMessage, by the name ListAgents shows for it, and reads it between its tool calls even mid-turn; Floti does not see such a message, so it is not queued and no delivered news comes for it.";
+const CLAUDE_CODE_MESSAGING: &str = "A child on this computer can also be reached with your own SendMessage, by the name ListAgents shows for it, and reads it between its tool calls; Floti does not see such a message, so no delivered news comes for it.";
 
 /// The settings every launch passes with `--settings`, so a workspace and a
 /// repository written in different shapes both reach the session: Claude Code

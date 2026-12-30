@@ -314,6 +314,9 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   session's row keeps the token's SHA-256, never the token.
 - A tool family switched off has no route (404), no entry in `--mcp-config` and
   no tool.
+- A rule for agents goes in `agent/guidance.rs` or the description of the one
+  tool it is about, once, never only in a family's `instructions`: most agents
+  do not show those to the model.
 - Agent tools are registered per launch (for Claude Code a `--mcp-config` file
   in the session's launch folder, `agent/launch_folder.rs`), never through an
   agent's own add command or global config.

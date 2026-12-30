@@ -1328,6 +1328,7 @@ pub(crate) mod allowances {
         let family = FlotiAgents::new();
         AgentToolServer {
             name: family.name().to_owned(),
+            description: String::new(),
             url: format!("http://127.0.0.1:41000{}", family.route()),
             token: "secret-token".to_owned(),
             allowed_tools: family.allowed_tools_in(GrantScope::default()),
@@ -1472,23 +1473,17 @@ mod tests {
     }
 
     #[test]
-    fn the_instructions_say_what_the_tools_do_and_that_they_reach_only_the_callers_own_agents() {
-        let family = FlotiAgents::new();
-        let instructions = family.instructions();
-        for word in [
-            "agents_start",
-            "agents_send",
-            "agents_read",
-            "agents_list",
-            "agents_stop",
-            "agents_available",
-            "agents_wait",
-            "call agents_run",
-            "call it again",
-            "These tools reach only the sessions you started",
-            "To message a session you did not start, call sessions_send with its session number from sessions_list",
+    fn each_rule_about_one_tool_is_in_that_tools_description() {
+        for (name, rule) in [
+            (AGENTS_LIST, "call agents_wait; never poll this in a loop"),
+            (AGENTS_WAIT, "loses nothing: call it again"),
+            (AGENTS_WAIT, "`floti agent wait --background`"),
+            (AGENTS_STOP, "pass keep only then"),
+            (AGENTS_REPORT, "reaches only the agent that started you"),
         ] {
-            assert!(instructions.contains(word), "{word} in {instructions}");
+            let tool = TABLE.tools.iter().find(|tool| tool.name == name);
+            let said = &tool.expect("the tool").description;
+            assert!(said.contains(rule), "{name}: {rule} in {said}");
         }
     }
 

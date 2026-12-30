@@ -327,21 +327,46 @@ describe('what Pi says of its context and its commands', () => {
 })
 
 describe('the tool families', () => {
-  const FAMILIES = JSON.stringify({ 'floti-agents': 'http://127.0.0.1:9/agents', 'floti-browser': 'http://127.0.0.1:9/browser' })
+  const FAMILIES = JSON.stringify({
+    'floti-agents': { url: 'http://127.0.0.1:9/agents', description: 'Start agents.', direct: ['agents_report'] },
+    'floti-browser': { url: 'http://127.0.0.1:9/browser', description: 'Drive the browser.', direct: [] }
+  })
+  const headers = { Authorization: 'Bearer ${FLOTI_AGENT_TOKEN}' }
 
-  it('are registered with Pi, which reads the token itself', () => {
+  it('are registered with Pi for its search, which reads the token itself', () => {
     const register = vi.fn<PiApi['registerMcpServer']>()
     load({ FLOTI_PI_FAMILIES: FAMILIES, FLOTI_AGENT_TOKEN: 'a-token' }, register)
-    expect(register.mock.calls).toEqual(
+    const deferred = { headers, exposure: 'deferred', timeout: 600 }
+    expect(register.mock.calls).toEqual([
       [
-        ['floti-agents', 'http://127.0.0.1:9/agents'],
-        ['floti-browser', 'http://127.0.0.1:9/browser']
-      ].map(([name, url]) => [
-        name,
-        { url, headers: { Authorization: 'Bearer ${FLOTI_AGENT_TOKEN}' }, exposure: 'direct', timeout: 600 }
-      ])
-    )
+        'floti-agents',
+        {
+          ...deferred,
+          url: 'http://127.0.0.1:9/agents',
+          description: 'Start agents.',
+          toolExposure: { agents_report: 'direct' }
+        }
+      ],
+      [
+        'floti-browser',
+        { ...deferred, url: 'http://127.0.0.1:9/browser', description: 'Drive the browser.', toolExposure: {} }
+      ]
+    ])
     expect(JSON.stringify(register.mock.calls)).not.toContain('a-token')
+  })
+
+  it('are given all at once to a Pi that cannot defer them', () => {
+    const taken: unknown[] = []
+    const pi = load({ FLOTI_PI_FAMILIES: FAMILIES }, (name, server) => {
+      if (server.exposure !== 'direct') throw new Error('unknown exposure')
+      taken.push([name, server])
+    })
+    expect(taken).toEqual([
+      ['floti-agents', { url: 'http://127.0.0.1:9/agents', headers, exposure: 'direct', timeout: 600 }],
+      ['floti-browser', { url: 'http://127.0.0.1:9/browser', headers, exposure: 'direct', timeout: 600 }]
+    ])
+    void pi.fire('session_start')
+    expect(pi.notify).not.toHaveBeenCalled()
   })
 
   it('that Pi does not take are named to the user, and the rest still work', async () => {
@@ -349,7 +374,7 @@ describe('the tool families', () => {
       if (name === 'floti-agents') throw new Error('taken')
     })
     const pi = load({ FLOTI_PI_FAMILIES: FAMILIES }, register)
-    expect(register).toHaveBeenCalledTimes(2)
+    expect(register).toHaveBeenLastCalledWith('floti-browser', expect.objectContaining({ exposure: 'deferred' }))
     void pi.fire('session_start')
     expect(pi.notify).toHaveBeenCalledWith('Pi did not take these Floti tools: floti-agents', 'warning')
   })

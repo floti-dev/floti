@@ -1,12 +1,12 @@
 {
   "name": "floti-artifacts",
   "path": "/mcp/artifacts",
-  "instructions": "These tools keep artifacts, the pages you make for the user, in Floti, where the user opens them on any device and any session can find, read and change them. The floti-artifacts skill says how to make one.",
+  "instructions": "Make, find, read, change and delete artifacts: pages such as a report, plan or chart that the user opens on any device.",
   "tools": [
     {
       "name": "artifact_find",
       "readOnly": true,
-      "description": "Finds artifacts by words in their title, summary or text: at most 20, each with its id. Without text, the ones changed last.",
+      "description": "Finds artifacts by words in their title, summary or text: at most 20, each with its id. Without text, the ones changed last. Any session's are found, read and changed alike.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -37,7 +37,7 @@
     },
     {
       "name": "artifact_publish",
-      "description": "Keeps a page and its files as an artifact and opens it beside the session. Answers its id, its version and what is wrong with the page.",
+      "description": "Keeps a page and its files as an artifact and opens it beside the session. Answers its id, its version and what is wrong with the page. The floti-artifacts skill says how to make the page.",
       "inputSchema": {
         "type": "object",
         "properties": {

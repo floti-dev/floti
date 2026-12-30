@@ -3659,30 +3659,23 @@ async fn s21_each_session_with_the_family_is_given_the_guide_with_its_backends_l
     for (backend, line) in [
         (
             CLAUDE,
-            "agents_wait runs as a task, so call it and keep working, and from your shell run `floti agent wait --background` as a background command",
+            "call agents_wait, which runs as a task, and keep working, or run `floti agent wait --background` as a background command",
         ),
         (
             OTHER,
-            "Call agents_wait to hear from your children: it answers at once with their news, or says nothing is new yet; call it again after your next piece of work",
+            "agents_wait answers at once with your children's news, or that nothing is new yet: call it again after your next piece of work",
         ),
     ] {
         let parent = world.session(backend, &folder, "parent").await;
         let told = parent.run.told();
         assert!(told.contains("# Starting and waiting on agents"), "{told}");
         assert!(told.contains(line), "{backend}: {told}");
-        assert!(told.contains("Use the floti-agents tools first"), "{told}");
         assert!(
-            told.contains("call agents_run rather than running a background command"),
+            told.contains("call agents_run instead of a background command"),
             "{told}"
         );
         assert!(
-            told.contains(
-                "start, send, wait, read, rename, stop, and `run --name <name> -- <command>`"
-            ),
-            "{told}"
-        );
-        assert!(
-            told.contains("fails") || told.contains("whenever it fails"),
+            told.contains("The same from your shell: `floti session`"),
             "{told}"
         );
         // A session that is no child is told nothing of a parent.

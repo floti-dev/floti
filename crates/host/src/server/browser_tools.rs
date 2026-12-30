@@ -164,10 +164,22 @@ mod tests {
     fn the_table_is_todays_floti_browser_at_mcp_with_its_sixteen_tools() {
         assert_eq!(TABLE.name, "floti-browser");
         assert_eq!(TABLE.path, "/mcp");
-        assert!(TABLE.instructions.contains("browser pane inside Floti"));
         let names: Vec<&str> = TABLE.tools.iter().map(|tool| tool.name.as_str()).collect();
         assert_eq!(names.len(), 16, "{names:?}");
         assert!(names.contains(&"browser_open") && names.contains(&"browser_wait_for"));
+        for (name, rule) in [
+            (
+                "browser_click",
+                "Read the page with browser_snapshot or browser_text before clicking anything.",
+            ),
+            (
+                "browser_tabs",
+                "the ones the user shares with you, but not close a shared one",
+            ),
+        ] {
+            let tool = TABLE.tools.iter().find(|tool| tool.name == name);
+            assert!(tool.unwrap().description.contains(rule), "{rule}");
+        }
     }
 
     #[test]

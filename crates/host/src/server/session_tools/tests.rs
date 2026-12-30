@@ -566,16 +566,9 @@ async fn sessions_sharing_a_process_are_named_by_handle_never_by_their_key_and_n
 }
 
 #[test]
-fn the_instructions_and_sessions_send_say_when_to_message_another_session_and_keep_the_limits() {
+fn sessions_send_says_when_to_message_another_session_and_keeps_the_limits() {
     let table: Value =
         serde_json::from_str(include_str!("../session_tools.json")).expect("the table is JSON");
-    let when = "When the user asks you to message, brief or ask another session, or your work needs another session’s help, call sessions_send.";
-    let instructions = table["instructions"].as_str().expect("instructions");
-    assert!(instructions.contains(when), "{instructions}");
-    assert!(
-        instructions.contains("never over a person’s typing and never into a dialog"),
-        "{instructions}"
-    );
     let send = table["tools"]
         .as_array()
         .expect("tools")

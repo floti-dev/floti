@@ -1184,6 +1184,7 @@ async fn s4_an_agents_body_reaches_the_child_as_instructions_on_either_backend_a
         [
             "# Started by another session",
             "# This session's title",
+            "# Floti's tools",
             "# Starting and waiting on agents"
         ],
         "{told}"

@@ -9,7 +9,8 @@ use floti_protocol::WorkspacePart;
 use floti_protocol::channels::common::PermissionMode;
 
 use super::*;
-use crate::agent::{AgentInstructions, AgentToolServer, Composition, LaunchRequest};
+use crate::agent::workspace::{PortableLayer, launch_instructions};
+use crate::agent::{AgentInstructions, AgentToolServer, Composition, LaunchRequest, first_message};
 use crate::platform::command_shell::{CommandShell, linux, windows};
 use crate::testkit::TestDirs;
 
@@ -104,6 +105,7 @@ fn each_tool_family_is_its_url_and_the_token_variable_never_the_token() {
     let cwd = dirs.folder("my project");
     let server = |name: &str, tools: &[&str]| AgentToolServer {
         name: name.into(),
+        description: String::new(),
         url: format!("http://127.0.0.1:4100/{name}/mcp"),
         token: "secret-token".into(),
         allowed_tools: tools.iter().map(|tool| (*tool).to_owned()).collect(),
@@ -415,6 +417,7 @@ fn a_workspaces_own_codex_servers_are_left_to_codex_from_a_repository_and_from_t
             overlays: vec![workspace.clone()],
             agent_tools: vec![AgentToolServer {
                 name: "floti-sessions".into(),
+                description: String::new(),
                 url: "http://127.0.0.1:9/mcp/sessions".into(),
                 token: "the-token".into(),
                 allowed_tools: Vec::new(),
@@ -500,6 +503,7 @@ fn composed(
         }),
         agent_tools: vec![AgentToolServer {
             name: "floti-browser".into(),
+            description: String::new(),
             url: "http://127.0.0.1:4100/floti-browser/mcp".into(),
             token: "secret-token".into(),
             allowed_tools: vec!["browser_snapshot".into()],
@@ -1273,13 +1277,25 @@ fn its_instructions_name_no_floti_command_that_its_sandbox_would_refuse() {
     let dirs = TestDirs::new();
     let backend = backend(&dirs);
     let text = backend
-        .floti_instructions(&Composition {
-            title_guide: true,
-            agent_guide: true,
-            ..Composition::default()
-        })
-        .expect("the title ask and the guide");
+        .floti_instructions(&first_message::plain_session())
+        .expect("Floti's sections");
     assert!(!text.contains("`floti "), "{text}");
+}
+
+#[test]
+fn what_floti_adds_to_a_plain_session_is_within_its_budget() {
+    let dirs = TestDirs::new();
+    let backend = backend(&dirs);
+    let layer = PortableLayer {
+        shipped: vec![first_message::skill_entry()],
+        ..PortableLayer::read(&[], &dirs.folder("my project"))
+    };
+    let text = launch_instructions(&backend, &layer, &first_message::plain_session())
+        .expect("instructions");
+    assert!(text.starts_with("# Skills\n"), "{text}");
+    // 700 tokens of 4.1 characters. Beside the sections Codex shows a line of its own for each server.
+    let servers = first_message::servers(|name, line| format!("- mcp__{name}: {line}"));
+    first_message::within(2_870, &[&text, &servers]);
 }
 
 #[test]

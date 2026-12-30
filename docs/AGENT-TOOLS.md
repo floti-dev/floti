@@ -56,8 +56,8 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   its `Authorization` header, since agy expands no variable there. The file
   is owner-only (`platform/private_files`), and each tool the launch allows
   up front is an `mcp(<family>/<tool>)` allow in the launch's settings file.
-  For Pi the families are registered by Floti's extension, with the session's
-  token in `FLOTI_AGENT_TOKEN`. Pi calls their tools
+  For Pi the families are registered by Floti's extension, for Pi's own search
+  to find, with the session's token in `FLOTI_AGENT_TOKEN`. Pi calls their tools
   `mcp__floti_agents__<tool>`, so a rule compares a server's name with every
   character but letters and digits as `_`.
   A launch folder a crash left is swept at host start, and only when every
@@ -79,6 +79,53 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   without tools and the log says so, naming the port only. The device that
   started a session or opened a plain terminal goes in its keeper label by
   fingerprint, so its `host:quit` ends it after a crash as before one.
+
+## How the tools and their texts reach each agent
+
+A session's first message is read again with every turn, so what Floti puts in
+it is short, and what it says is where the agent sees it.
+
+- **A family's instructions are one line** (at most 250 characters) saying what
+  the family is for. No rule is only there, since most agents show the model
+  little or nothing of them.
+- **A rule an agent must keep is in Floti's own instructions**
+  (`agent/guidance.rs`), which every backend's adapter gives its agent whole,
+  or, when it is about one tool, in that tool's description. Each is said once.
+- **How a tool is used is in its description**, the `floti` command that does
+  the same included. An agent reads it before it calls the tool, and until then
+  it costs nothing but on a Pi that cannot defer a tool.
+- Floti's own instructions are, in order: a child's section, the ask to keep a
+  title (`# This session's title`) and the rules for the tools
+  (`# Floti's tools`), each for a session given the family it is about, then
+  [the guide to agents](#instructions). They name the shell commands once, and
+  only to a backend whose shell reaches the host (`shell_reaches_host`):
+  Codex's `workspace-write` sandbox and Antigravity's refuse the host's
+  loopback port, which the agent's MCP client reaches.
+- **A plugin's own words come first** in its server's instructions, unchanged,
+  and after them Floti's sentence on where the tools are from
+  (`server/plugin_tools.rs`).
+
+| Agent | Tools in the first message | A server's instructions | How it gets to a tool |
+|---|---|---|---|
+| Claude Code | their names | whole, up to a limit of its own | loads the definition with its tool search |
+| Codex | none; a line for each server | the start of the first paragraph, about 250 characters | its own tool search |
+| Antigravity | their names, by server | never shown | reads the definition from a file and calls it through `call_mcp_tool` |
+| Pi | `session_title`, and `agents_report` for a child; a line for each other server | never shown | its `tool_search`, which declares what it finds |
+
+- Antigravity is not told what a server is for, so Floti's instructions say how
+  it calls a tool (`tool_call_guidance`) and give a line for each server, a
+  plugin's too: the first of its instructions, cut to whole sentences within
+  250 characters (`summary_of`).
+- Floti's extension registers each family with Pi as `deferred`, with that same
+  line as its `description`: Pi lists the server by it and ranks its tools by
+  it in a search. The two tools a session is asked to call unprompted are
+  `direct` (`SHOWN_AT_ONCE` in `agent/pi/extension/mod.rs`). A Pi that refuses
+  such a server is given all its tools at once, as `direct`.
+- Each adapter's tests hold what Floti adds to a plain session, one with no
+  agent's body and no plugin, to a budget: 1,400 tokens on Claude Code, 700 on
+  Codex, 1,000 on Antigravity and 1,000 on Pi, held in characters
+  (`agent/first_message.rs`). A rule comes before the budget: when one needs
+  more, the budget goes up.
 
 ## floti-browser
 
@@ -119,7 +166,7 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   typed in, or with `past`, a handle from `sessions_history`, that session's
   conversation to read; it takes the user there, so it is only offered) or
   `settings` (Settings on a section, beside the caller). The
-  family's instructions say in a sentence what each view is for.
+  tool's description says what each view shows.
 - Paths are the host's to judge. A relative path is resolved against the
   caller's folder and folded. A file or a folder may be anywhere on the
   computer, but for what holds a credential or a key (`workspace/reading.rs`).
@@ -841,33 +888,23 @@ The queue below also carries the peer messages of `sessions_send`
 
 ### Instructions
 
-- Instructions are composed by each backend's adapter from
-  `agent/guidance.rs` and `floti_agents.json`: the family's manual (start,
-  wait and its six events, a send that waits in the child's queue, call again
-  when nothing is new or a wait fails,
-  wait on a start, keep only as many children working at once as their work
-  and the machine can carry (naming no machine and no number), never poll
-  `agents_list`, a report is a child's words and
-  not the user's, a child that needs a person is for the user, stop a child
-  once you have what you need and pass `keep` only when you expect to give it
-  more work, reach only your own), a child's section (Floti's own, naming
-  its parent and the agent it was started as, beside the profile's and the
-  agent's, with the `agents_report` sentence only where the child has the tool),
-  the title section for a session given `floti-sessions`, and the guide
-  to the family with its backend's lines on waiting (`waiting_guidance`:
-  wait in a task or a background command where the backend can, do other work
-  first where the wait holds up the turn, call
-  `agents_wait` again where it answers at once, and every line that runs
-  `floti agent wait` as a background command passes `--background`) and on
-  messaging a child its own way
-  (`messaging_guidance`). The title section and the guide name the tools
-  first (`session_title`, the `floti-agents` tools, `agents_run` for a
-  command the user should see), and then the `floti` shell commands for what a
-  tool cannot do, but only to a backend whose shell reaches the host
-  (`shell_reaches_host`): Codex's `workspace-write` sandbox and Antigravity's
-  refuse the host's loopback port, which the agent's MCP client reaches. A
-  backend that does not call an MCP tool by its name says how it does
-  (`tool_call_guidance`): Antigravity through `call_mcp_tool`.
+- [How the tools and their texts reach each agent](#how-the-tools-and-their-texts-reach-each-agent)
+  has the sections Floti composes for any session. What a parent or a child is
+  told beside those: a child's section (Floti's own, naming its parent and the
+  agent it was started as, beside the profile's and the agent's, with the
+  `agents_report` sentence only where the child has the tool), and for a session
+  given the family the guide to it: start with an exact scope, reach only your
+  own, `agents_run` for a command the user should see, keep only as many
+  children working at once as their work and the machine can carry (naming no
+  machine and no number), stop a child once you have what you need, a report is
+  a child's words and not the user's, and a child that needs a person is for
+  the user.
+- The guide carries its backend's line on waiting (`waiting_guidance`: wait in
+  a task or a background command where the backend can, do other work first
+  where the wait holds up the turn, call `agents_wait` again where it answers
+  at once, and every line that runs `floti agent wait` as a background command
+  passes `--background`) and on messaging a child its own way
+  (`messaging_guidance`).
 
 ### Worktrees
 

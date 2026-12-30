@@ -12,7 +12,7 @@ use floti_protocol::channels::common::PermissionMode;
 use serde_json::Value;
 
 use super::*;
-use crate::agent::AgentInstructions;
+use crate::agent::{AgentInstructions, first_message};
 use crate::session::StatusReport;
 use crate::testkit::{FakePi, TestDirs, eventually};
 
@@ -523,6 +523,22 @@ fn pi_keeps_a_long_call_open_and_its_parents_are_told_a_wait_holds_up_the_turn()
         pi.waiting_guidance(),
         crate::agent::guidance::HOLDS_THE_TURN
     );
+}
+
+#[test]
+fn what_floti_adds_to_a_plain_session_is_within_its_budget() {
+    let dirs = TestDirs::new();
+    let text = FakePi::install(&dirs)
+        .backend()
+        .floti_instructions(&first_message::plain_session())
+        .expect("Floti's sections");
+    // 1,000 tokens, of which 210 are Pi's own words for these: its search tool,
+    // and what it writes round the servers and the skill. The rest have 4.3
+    // characters. Beside the sections Pi shows a line for each server, the skill, and the one tool
+    // it is given whole from the start.
+    let servers = first_message::servers(|name, line| format!("- {name}: {line}"));
+    let title = first_message::definition("floti-sessions", "session_title");
+    first_message::within(3_440, &[&text, &servers, &title, &first_message::skill()]);
 }
 
 #[test]

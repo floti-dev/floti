@@ -41,6 +41,7 @@ use floti_protocol::{BackendId, Knowable, WorkspacePart};
 use tokio::sync::watch;
 
 use super::agent_tools::HostAgentTools;
+use super::desktop_tools::DESKTOP_FAMILY;
 use super::features::{ActivityHandle, DesktopRelay};
 use super::floti_agents::FAMILY;
 use super::records::{self, HostLedger, LostRow, StoppedBy};
@@ -1429,6 +1430,11 @@ impl Hosted {
             .agent_tools
             .iter()
             .any(|server| server.name == SESSIONS_FAMILY);
+        // A session given floti-desktop is told the rules for Floti itself.
+        composition.desktop_guide = composition
+            .agent_tools
+            .iter()
+            .any(|server| server.name == DESKTOP_FAMILY);
         // A session given the artifacts family is given the skill for it.
         composition.artifacts_skill = shipped_skills::artifacts_on(&composition.agent_tools);
         // What it was launched with, for the session's Details: every
@@ -2466,6 +2472,7 @@ fn composition_of(profile: Option<&Profile>, backend: &BackendId) -> Composition
         child: None,
         agent_guide: false,
         title_guide: false,
+        desktop_guide: false,
         artifacts_skill: false,
         // Named in `run`, where the session's name is made unique.
         remote_control: None,

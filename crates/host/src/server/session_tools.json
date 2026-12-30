@@ -1,7 +1,7 @@
 {
   "name": "floti-sessions",
   "path": "/mcp/sessions",
-  "instructions": "These tools tell you what other agent sessions are running on this machine, so you can stay out of their way - two sessions in one working tree is the thing they exist to prevent - let you title your own session, let you read what was said in any session, and let you message another session Floti hosts. Looking is read-only. session_read reads the conversation of any session, running, ended or past, whoever started it: use it to see what another session did, decided or found. When the user asks you to message, brief or ask another session, or your work needs another session’s help, call sessions_send. It types your text into another live session as its next turn, under a line naming you as its sender, once that session can take a turn: never over a person’s typing and never into a dialog. session_stop ends a session or stops its turn, for when the user asks. To bring back earlier work, sessions_history finds past sessions, by what was said in them too, and sessions_resume reopens one as the user's own. Reach your own agents with agents_send and the session that started you with agents_report. Check sessions_list before starting long work in a directory. Once you know what this session is for, give it a title with session_title, and give it a new one when the work changes. To give the user a link to a page or server you run, or to an artifact, which opens on their other devices, call share_link.",
+  "instructions": "Title this session; list, read, message, resume, stop and rename the user's sessions, past ones too; notify the user; share a page or server.",
   "tools": [
     {
       "name": "sessions_list",

@@ -1,11 +1,11 @@
 {
   "name": "floti-desktop",
   "path": "/mcp/desktop",
-  "instructions": "These tools open Floti's views, in the window of Floti, the app hosting this session, so you can show the user what you are talking about instead of describing where to find it. What you open appears beside this session and the keyboard stays where it is, so the user can keep typing to you. While the user looks at another session it waits here, and they see it when they come to this one. The next thing you open takes its place, unless the user has kept it, so show things one at a time. Floti's views: a file shows its text with its changed lines marked, scrolled to a line when you give one - use it to show code you wrote, read or are asking about; Files is a panel with the tree of a project's folders, every changed file marked - use it to show what changed in a folder or where files are; a project's page shows a project at a glance - its git state, its configuration, the skills, agents and commands it gives a session, and its agent worktrees - with a button to start a session in it; History is the palette that searches every past session's conversation, and as it takes the keyboard, the user gets a notice that opens it; Settings is where the user changes how Floti behaves, one section at a time. Paths may be relative to your own folder. A file or folder may be anywhere on this computer. desktop_settings lists every one of Floti's settings with what it does, its value, the values it takes and its default, and desktop_set changes one or several by name: use them when the user asks you to change how Floti behaves, such as \"turn off agents\". desktop_plugin adds or removes a plugin. desktop_restart, or `floti restart` in your shell, restarts Floti when the user asks. When the user asks why something in Floti is not working, look before you guess: desktop_status says how everything stands, desktop_log what was logged, and desktop_retry has a plugin or a host tried again. The same tools run from your shell as `floti desktop open`, `floti desktop settings`, `floti desktop set`, `floti desktop status`, `floti desktop log`, `floti desktop panels`, `floti desktop arrange '<steps>'` and `floti desktop retry`, with `--json` for an answer as JSON. desktop_panels and desktop_arrange see and change the user's groups and panels.",
+  "instructions": "Show the user a file, folder, History or Settings; read and change Floti's settings, panels, plugins and Pi models; find why something in Floti does not work.",
   "tools": [
     {
       "name": "desktop_open",
-      "description": "Opens one of Floti's views for the user, beside your session, without taking the keyboard from where it is. The next one you open replaces it, unless the user has kept it. view \"file\" opens a file (path, and line to scroll to, or changes for each edit you and the agents you started made in it); \"folder\" opens Files on the project holding a folder, with that folder opened and its changed files marked (path); \"project\" opens the page of the project holding path, or its files where Floti has not found that project; \"history\" gives the user a notice that opens the History palette with search typed into it, or that shows one past session; \"plugin\" opens a plugin's page that you or the agents you started have a link to (link); \"settings\" opens Settings on a section. A relative path is resolved against your own folder, and it may be anywhere, but for what holds an agent's or GitHub's sign-in. Use it when the user asks to see something, such as \"show me the code you just wrote\" or \"show me what you changed\".",
+      "description": "Opens one of Floti's views for the user, beside your session, without taking the keyboard from where it is. The next one you open replaces it, unless the user has kept it, so show things one at a time. While the user looks at another session it waits here, and they see it when they come to this one. view \"file\" opens a file with its changed lines marked (path, and line to scroll to, or changes for each edit you and the agents you started made in it); \"folder\" opens Files on the project holding a folder, with that folder opened and its changed files marked (path); \"project\" opens the page of the project holding path (its git state, its configuration, the skills, agents and commands it gives a session, its agent worktrees, and a button to start a session in it), or its files where Floti has not found that project; \"history\" gives the user a notice that opens the History palette, which searches every past session's conversation, with search typed into it, or that shows one past session; \"plugin\" opens a plugin's page that you or the agents you started have a link to (link); \"settings\" opens Settings on a section. A relative path is resolved against your own folder, and it may be anywhere, but for what holds an agent's or GitHub's sign-in. Use it when the user asks to see something, such as \"show me the code you just wrote\" or \"show me what you changed\". Use it for code you wrote, read or are asking about too, instead of describing where to find it. From your shell: `floti desktop open`, with `--json` for an answer as JSON; `floti desktop panels` and `floti desktop arrange '<steps>'` do the same for desktop_panels and desktop_arrange.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -75,7 +75,7 @@
     {
       "name": "desktop_settings",
       "readOnly": true,
-      "description": "Lists every one of Floti's settings, as Settings shows them, and plugins' switches and own settings: each one's name, label, section, what it does, its value, the values it takes, its default and whether it is kept per host (with each host's own value). Changes nothing.",
+      "description": "Lists every one of Floti's settings, as Settings shows them, and plugins' switches and own settings: each one's name, label, section, what it does, its value, the values it takes, its default and whether it is kept per host (with each host's own value). Changes nothing. From your shell: `floti desktop settings`, with `--json` for JSON.",
       "inputSchema": {
         "type": "object",
         "properties": {},
@@ -84,7 +84,7 @@
     },
     {
       "name": "desktop_set",
-      "description": "Changes one or several of Floti's settings by name, through the same save Settings makes, and shows the user a toast naming your session with Undo. changes maps each name desktop_settings lists to its new value, such as {\"sessionAgents\": false}. A setting kept per host, and a plugin's switch, changes on host: your own session's host unless you name another, and that host's sessions follow it. A value a setting does not take is refused naming the ones it does, and then nothing in the call changes. Use it when the user asks you to change how Floti behaves, such as \"turn off agents\".",
+      "description": "Changes one or several of Floti's settings by name, through the same save Settings makes, and shows the user a toast naming your session with Undo. changes maps each name desktop_settings lists to its new value, such as {\"sessionAgents\": false}. A setting kept per host, and a plugin's switch, changes on host: your own session's host unless you name another, and that host's sessions follow it. A value a setting does not take is refused naming the ones it does, and then nothing in the call changes. Use it when the user asks you to change how Floti behaves, such as \"turn off agents\". From your shell: `floti desktop set`.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -105,7 +105,7 @@
     {
       "name": "desktop_status",
       "readOnly": true,
-      "description": "Says how Floti stands, to find out why something is not working: the host's, the desktop's and the protocol's versions; each agent CLI's version against the range Floti was tested with, and whether it is signed in (as Floti judges it, from a sign-in file existing, or unknown); the hosts the window knows, each with how it is connected and its last error; this host's data, config and log folders; each plugin, on or off, loaded or with why it did not load; the agent tool families on and where their listener is; and the agent limits. With no Floti window attached it answers this host's part and names what only a window can tell. Changes nothing.",
+      "description": "Says how Floti stands, to find out why something is not working: the host's, the desktop's and the protocol's versions; each agent CLI's version against the range Floti was tested with, and whether it is signed in (as Floti judges it, from a sign-in file existing, or unknown); the hosts the window knows, each with how it is connected and its last error; this host's data, config and log folders; each plugin, on or off, loaded or with why it did not load; the agent tool families on and where their listener is; and the agent limits. With no Floti window attached it answers this host's part and names what only a window can tell. Changes nothing. Look here before you guess, then in desktop_log. From your shell: `floti desktop status`, with `--json` for JSON.",
       "inputSchema": {
         "type": "object",
         "properties": {},
@@ -115,7 +115,7 @@
     {
       "name": "desktop_log",
       "readOnly": true,
-      "description": "Answers the latest lines of this host's log (host.log) and of the desktop's own log (main.log, read through the Floti window; with none attached it says so), oldest first, to see what Floti said about a problem. With plugin, that plugin's own log: what it printed and threw, and what Floti noted about it. Changes nothing.",
+      "description": "Answers the latest lines of this host's log (host.log) and of the desktop's own log (main.log, read through the Floti window; with none attached it says so), oldest first, to see what Floti said about a problem. With plugin, that plugin's own log: what it printed and threw, and what Floti noted about it. Changes nothing. From your shell: `floti desktop log`, with `--json` for JSON.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -193,7 +193,7 @@
     },
     {
       "name": "desktop_retry",
-      "description": "Tries again what does not work: plugin reads that plugin's folder again, host connects again to a host that is not connected. The user is told.",
+      "description": "Tries again what does not work: plugin reads that plugin's folder again, host connects again to a host that is not connected. The user is told. From your shell: `floti desktop retry`.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -279,7 +279,7 @@
     },
     {
       "name": "desktop_restart",
-      "description": "Restarts Floti on this computer when the user asks: its host, and its desktop app if open. Sessions go on. If some would end, it names them and restarts nothing until called with endSessions. The user is told.",
+      "description": "Restarts Floti on this computer when the user asks: its host, and its desktop app if open. Sessions go on. If some would end, it names them and restarts nothing until called with endSessions. The user is told. From your shell: `floti restart`.",
       "inputSchema": {
         "type": "object",
         "properties": {

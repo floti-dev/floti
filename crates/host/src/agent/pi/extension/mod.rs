@@ -66,12 +66,35 @@ pub fn hook_env(hook: &HookCommand) -> (OsString, OsString) {
     (HOOK_ENV.into(), hook.program.clone().into_os_string())
 }
 
-/// Names the tool families `servers` to the extension. The session's token has
-/// a variable of its own, which Pi itself puts in a request's header.
+/// The tools a session's model is shown from its start, each by its family,
+/// where the launch allows it; it finds every other with Pi's own search. A
+/// session is asked for these before it has a reason to look for a tool.
+const SHOWN_AT_ONCE: [(&str, &str); 2] = [
+    ("floti-sessions", "session_title"),
+    ("floti-agents", "agents_report"),
+];
+
+/// Names the tool families `servers` to the extension: where each is, what it
+/// is for and its tools shown from the start. The session's token has a
+/// variable of its own, which Pi itself puts in a request's header.
 pub fn families_env(servers: &[AgentToolServer]) -> Vec<(OsString, OsString)> {
     let families: serde_json::Map<String, serde_json::Value> = servers
         .iter()
-        .map(|server| (server.name.clone(), server.url.clone().into()))
+        .map(|server| {
+            let direct: Vec<&str> = SHOWN_AT_ONCE
+                .into_iter()
+                .filter(|(family, tool)| {
+                    *family == server.name && server.allowed_tools.iter().any(|name| name == tool)
+                })
+                .map(|(_, tool)| tool)
+                .collect();
+            let told = serde_json::json!({
+                "url": server.url,
+                "description": server.description,
+                "direct": direct,
+            });
+            (server.name.clone(), told)
+        })
         .collect();
     let mut env = vec![(
         FAMILIES_ENV.into(),
@@ -114,6 +137,7 @@ mod tests {
     fn server(name: &str) -> AgentToolServer {
         AgentToolServer {
             name: name.to_owned(),
+            description: format!("What {name} is for."),
             url: format!("http://127.0.0.1:9/{name}"),
             token: "a-token".to_owned(),
             ..AgentToolServer::default()
@@ -140,7 +164,8 @@ mod tests {
     #[test]
     fn it_is_told_the_launch_and_the_token_only_in_its_own_variable() {
         let hook = HookCommand::new("/a b/floti", &PiFormat);
-        let servers = [server("floti-agents"), server("floti-sessions")];
+        let mut servers = [server("floti-agents"), server("floti-sessions")];
+        servers[1].allowed_tools = vec!["session_title".into(), "sessions_send".into()];
         let env = super::env(Some(PermissionMode::DontAsk), true, &servers);
         assert_eq!(hook_env(&hook), (HOOK_ENV.into(), "/a b/floti".into()));
         assert_eq!(told(&env, DONT_ASK_ENV).as_deref(), Some("1"));
@@ -150,8 +175,16 @@ mod tests {
         assert_eq!(
             families,
             serde_json::json!({
-                "floti-agents": "http://127.0.0.1:9/floti-agents",
-                "floti-sessions": "http://127.0.0.1:9/floti-sessions",
+                "floti-agents": {
+                    "url": "http://127.0.0.1:9/floti-agents",
+                    "description": "What floti-agents is for.",
+                    "direct": [],
+                },
+                "floti-sessions": {
+                    "url": "http://127.0.0.1:9/floti-sessions",
+                    "description": "What floti-sessions is for.",
+                    "direct": ["session_title"],
+                },
             })
         );
         let holding: Vec<_> = env
@@ -166,6 +199,25 @@ mod tests {
         assert_eq!(told(&none, UNATTENDED_ENV).as_deref(), Some("0"));
         assert_eq!(told(&none, FAMILIES_ENV).as_deref(), Some("{}"));
         assert_eq!(told(&none, TOKEN_VAR), None);
+    }
+
+    #[test]
+    fn a_child_is_shown_the_tool_it_reports_with_and_a_plugins_of_that_name_is_not() {
+        let mut servers = [server("floti-agents"), server("floti-plugin-notes")];
+        for server in &mut servers {
+            server.allowed_tools = vec!["agents_start".into(), "agents_report".into()];
+        }
+        let env = families_env(&servers);
+        let families: serde_json::Value =
+            serde_json::from_str(&told(&env, FAMILIES_ENV).unwrap()).unwrap();
+        assert_eq!(
+            families["floti-agents"]["direct"],
+            serde_json::json!(["agents_report"])
+        );
+        assert_eq!(
+            families["floti-plugin-notes"]["direct"],
+            serde_json::json!([])
+        );
     }
 
     #[test]

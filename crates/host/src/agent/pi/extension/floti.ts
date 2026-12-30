@@ -75,7 +75,12 @@ interface PiContext {
 interface McpServer {
   url: string
   headers: Record<string, string>
-  exposure: 'direct'
+  /** `deferred`: the model finds the tools with Pi's own search. */
+  exposure: 'direct' | 'deferred'
+  /** The tools whose exposure is not the server's. */
+  toolExposure?: Record<string, 'direct'>
+  /** What the server is for: a line of the model's, and what the search ranks its tools by. */
+  description?: string
   timeout: number
 }
 
@@ -182,24 +187,42 @@ export default function floti(pi: PiApi): void {
   })
 }
 
-/** Registers each family in `families`, and answers the names Pi did not take. */
+/**
+ * Registers each family in `families`, and answers the names Pi did not take.
+ * The model finds a family's tools by searching, but for the ones the family
+ * names as `direct`. A Pi too old to defer them is given them all at once.
+ */
 function registerFamilies(pi: PiApi, families: string | undefined): string[] {
   const missing: string[] = []
-  for (const [name, url] of Object.entries(record(parsed(families ?? '')) ?? {})) {
-    if (typeof url !== 'string') continue
-    try {
-      pi.registerMcpServer(name, {
-        url,
-        // Pi reads the variable; the token is in no config of its own.
-        headers: { Authorization: 'Bearer ${FLOTI_AGENT_TOKEN}' },
-        exposure: 'direct',
-        timeout: TOOL_TIMEOUT_SECS
-      })
-    } catch {
-      missing.push(name)
+  for (const [name, given] of Object.entries(record(parsed(families ?? '')) ?? {})) {
+    const family = record(given)
+    if (typeof family?.url !== 'string') continue
+    const server = {
+      url: family.url,
+      // Pi reads the variable; the token is in no config of its own.
+      headers: { Authorization: 'Bearer ${FLOTI_AGENT_TOKEN}' },
+      timeout: TOOL_TIMEOUT_SECS
     }
+    const direct = Array.isArray(family.direct) ? family.direct.map(String) : []
+    const deferred: McpServer = {
+      ...server,
+      exposure: 'deferred',
+      toolExposure: Object.fromEntries(direct.map((tool) => [tool, 'direct' as const])),
+      description: String(family.description ?? '')
+    }
+    if (!takes(pi, name, deferred) && !takes(pi, name, { ...server, exposure: 'direct' })) missing.push(name)
   }
   return missing
+}
+
+/** Whether Pi took `server` as `name`. */
+function takes(pi: PiApi, name: string, server: McpServer): boolean {
+  try {
+    pi.registerMcpServer(name, server)
+    return true
+  } catch {
+    return false
+  }
 }
 
 /**

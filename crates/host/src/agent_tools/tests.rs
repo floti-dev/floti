@@ -1059,6 +1059,10 @@ async fn initialize_names_the_family_and_negotiates_the_protocol_version() {
     let grant = world.grant();
     let address = world.address();
     let token = token(&grant);
+    assert_eq!(
+        grant.servers[0].description,
+        "Test tools. whoami is read-only awareness."
+    );
 
     for (asked, agreed) in [
         ("2025-06-18", "2025-06-18"),

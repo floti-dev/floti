@@ -603,10 +603,10 @@ impl AgentBackend for AntigravityBackend {
 
     /// agy lays no MCP tool out as one of its own: it calls each through
     /// `call_mcp_tool`.
-    fn tool_call_guidance(&self, server: &str, tool: &str, arguments: &str) -> Option<String> {
-        Some(format!(
-            "Here a tool is called through call_mcp_tool: ServerName {server}, ToolName {tool}, Arguments {arguments}."
-        ))
+    fn tool_call_guidance(&self) -> Option<&'static str> {
+        Some(
+            "Here a tool is called through call_mcp_tool: ServerName its server, ToolName its name, Arguments its own.",
+        )
     }
 
     fn agent_tools(&self) -> Option<&dyn AgentTools> {

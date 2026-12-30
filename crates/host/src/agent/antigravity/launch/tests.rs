@@ -7,6 +7,7 @@ use crate::testkit::TestDirs;
 fn server(name: &str) -> AgentToolServer {
     AgentToolServer {
         name: name.into(),
+        description: String::new(),
         url: format!("http://127.0.0.1:9/mcp/{name}"),
         token: "a-session-token".into(),
         allowed_tools: Vec::new(),
