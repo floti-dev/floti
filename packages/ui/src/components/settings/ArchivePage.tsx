@@ -1,9 +1,10 @@
 import type { JSX } from 'react'
+import { cn } from '../../lib/cn'
 import { formatBytes } from '../../lib/time'
 import { Fact, Group, Row, Select, UnknownValue, Verdict } from '../SettingsKit'
 import { isUnknown, type SettingsPaneProps } from './data'
 import { HostedPage } from './HostedPage'
-import { labelOf, hintOf, drawerOf, count, type SettingRow } from './rows'
+import { labelOf, hintOf, drawerOf, type SettingRow } from './rows'
 
 /** A size as the archive is spoken of: `86 MB`, with no `.0`. */
 export const archiveSize = (bytes: number): string => formatBytes(bytes).replace('.0 ', ' ')
@@ -62,22 +63,12 @@ export function ArchivePage({ data }: { data: SettingsPaneProps }): JSX.Element 
   return (
     <HostedPage data={data} section="archive">
       <Group name="archive" title="Session archive" untitled hint="Floti keeps a copy even if the program deletes its conversation.">
-        <div className="py-1.5">
-          <Verdict
-            data-settings-archive-state={unknown ? 'unknown' : stats === null ? 'reading' : stats.sessions === 0 ? 'empty' : 'holding'}
-            tone={stats === null ? 'todo' : 'ok'}
-            text={
-              unknown
-                ? 'Unknown'
-                : stats === null
-                  ? 'Loading…'
-                  : stats.sessions === 0
-                    ? 'No saved conversations'
-                    : count(stats.sessions, 'conversation')
-            }
-          />
+        <div data-settings-archive-state={unknown ? 'unknown' : stats === null ? 'reading' : stats.sessions === 0 ? 'empty' : 'holding'} className="py-1.5">
+          {(stats === null || stats.sessions === 0) && (
+            <Verdict tone="todo" text={unknown ? 'Unknown' : stats === null ? 'Loading…' : 'No saved conversations'} />
+          )}
           {stats !== null && (
-            <dl className="mt-1.5">
+            <dl className={cn(stats.sessions === 0 && 'mt-1.5')}>
               <Fact label="Sessions">
                 <span data-settings-archive-sessions={String(stats.sessions)}>{stats.sessions.toLocaleString()}</span>
               </Fact>

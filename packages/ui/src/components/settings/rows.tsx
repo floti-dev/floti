@@ -25,6 +25,10 @@ export interface SettingRow {
   shown?: (data: SettingsPaneProps) => boolean
   /** What a row that is not drawn says at its right; null is Unknown. */
   value?: (data: SettingsPaneProps) => string | null | undefined
+  /** False for what is there whichever computer is picked, and keeps what it is doing when another is: a computer's own row. */
+  isOfPicked?: false
+  /** Kept on this PC whichever computer is picked, which its result then says. */
+  isThisPcs?: true
   /** The page it leads to, where that is not its own. */
   opens?: SettingsSectionId
   /** The place on the page it leads to, where that is not its own id. */

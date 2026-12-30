@@ -54,9 +54,12 @@ export const UPDATES_ROWS: readonly SettingRow[] = [
  * Computers & phones, which says where its version stands.
  */
 export function UpdatesPage({ data }: { data: SettingsPaneProps }): JSX.Element {
-  const { appVersion, releasesUrl, update, updateError, updateChecking: checking, onCheckForUpdate, onInstallUpdate, onOpenReleases, onShowSection } = data
+  const { appVersion, releasesUrl, updateError, updateChecking: checking, onCheckForUpdate, onInstallUpdate, onOpenReleases, onShowSection } = data
   const host = hostOf(data)
-  const outcome = updateOutcome(update, checking, updateError)
+  // An update it is running says how it goes while it restarts. Anything else it said is not known to hold.
+  const isLost = isUnknown(data) && (data.update === null || data.update.installing === null)
+  const update = isLost ? null : data.update
+  const outcome: UpdateOutcome = isLost ? { state: 'unheard', tone: 'todo', text: 'Unknown' } : updateOutcome(update, checking, updateError)
   const updates = update !== null && update.unavailable === null
   const installing = update !== null && update.installing !== null
   const automatic = drawerOf(UPDATES_ROWS, data)('updateCheck')

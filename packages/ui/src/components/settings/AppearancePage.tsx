@@ -43,7 +43,7 @@ export const APPEARANCE_ROWS: readonly SettingRow[] = [
     page: 'appearance',
     group: 'Appearance',
     label: MATCH_SYSTEM,
-    names: ['theme', 'dark mode', 'light mode'],
+    names: ['Use system appearance', 'Follow the system', 'theme', 'dark mode', 'light mode'],
     draw: ({ appearance: { theme }, onAppearanceChange, themeState }) => (
       <SwitchRow
         label={MATCH_SYSTEM}

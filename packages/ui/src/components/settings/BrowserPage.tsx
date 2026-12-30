@@ -19,7 +19,7 @@ export const BROWSER_ROWS: readonly SettingRow[] = [
     page: 'browser',
     group: 'Browser',
     label: labelOf('browserReach'),
-    names: ['web access', 'localhost'],
+    names: ['Allowed sites', 'web access', 'localhost'],
     draw: ({ browserReach, onBrowserReachChange }) => (
       <Row label={labelOf('browserReach')} hint={hintOf('browserReach', browserReach)}>
         <Segmented
@@ -76,7 +76,7 @@ export const BROWSER_ROWS: readonly SettingRow[] = [
     page: 'browser',
     group: 'Files',
     label: labelOf('filesWrap'),
-    names: ['word wrap', 'line wrap'],
+    names: ['Wrap long lines in files', 'word wrap', 'line wrap'],
     draw: ({ filesWrap, onFilesWrapChange }) => (
       <SwitchRow label={labelOf('filesWrap')} hint={hintOf('filesWrap')} mark="data-settings-files-wrap" on={filesWrap} onChange={onFilesWrapChange} />
     )

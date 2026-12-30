@@ -79,6 +79,8 @@ export function PluginsPage({
     setTypingOn(remoteHost)
     setTyping(null)
   }
+  // So does losing the computer: nothing can be added there.
+  if (away && typing !== null) setTyping(null)
   const addTyped = (): void => {
     const path = (typing ?? '').trim()
     if (path === '') return
@@ -195,7 +197,7 @@ export function PluginsPage({
         <Group name="plugin-secrets-link" title="Secrets" untitled>
           <Button kind="quiet" className="-ml-2 text-fg" data-settings-open="secrets" icon={<KeyIcon width={14} height={14} />} onClick={onSecrets}>
             Secrets
-            {secretCount !== null && <span className="text-fg-muted">{secretCount}</span>}
+            {!away && secretCount !== null && <span className="text-fg-muted">{secretCount}</span>}
           </Button>
         </Group>
       )}
@@ -244,9 +246,23 @@ export interface PluginPageProps {
   onRemoveSecret: (key: string) => Promise<string | null>
   /** The computer the plugin is on. */
   hostName?: string | undefined
+  /** That computer cannot be reached: what was read of the plugin is no longer known, and nothing can be asked of it. */
+  away?: boolean | undefined
 }
 
-export function PluginPage({
+/** A plugin's own page. While its computer is away it is Unknown, and a dialog that was open is gone. */
+export function PluginPage({ away = false, ...props }: PluginPageProps): JSX.Element {
+  if (!away) return <PluginDetails {...props} />
+  const { plugin, hostName } = props
+  return (
+    <SettingsPage section={pluginSection(plugin.path)} data-plugin-page={plugin.id ?? plugin.path} title={plugin.name}>
+      <ReachNotice name={hostName ?? 'This PC'} />
+      <UnknownValue />
+    </SettingsPage>
+  )
+}
+
+function PluginDetails({
   plugin,
   plugins,
   metrics,
@@ -261,7 +277,7 @@ export function PluginPage({
   onSaveSecret,
   onRemoveSecret,
   hostName
-}: PluginPageProps): JSX.Element {
+}: Omit<PluginPageProps, 'away'>): JSX.Element {
   const [secretFor, setSecretFor] = useState<string | null>(null)
   const [removing, setRemoving] = useState<string[] | null>(null)
   const [settingProblem, setSettingProblem] = useState<string | null>(null)

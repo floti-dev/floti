@@ -3,11 +3,13 @@ import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 import { BUILTIN_THEMES, DEFAULT_SETTINGS, type AgentSetup, type HostCheck, type ThemeDefinition, type ThemeState } from '@floti/core/types'
 import { SettingsPane } from '../SettingsPane'
-import type { SettingsHostView, SettingsPaneProps } from './data'
+import { THIS_PC, type SettingsHostView, type SettingsPaneProps } from './data'
 
 /** Another computer, picked. */
 export const BUILDBOX: SettingsHostView = { id: 'h1', name: 'buildbox', remote: true, unknown: null }
 export const BUILDBOX_AWAY: SettingsHostView = { ...BUILDBOX, unknown: { kind: 'away' } }
+
+export const THIS_PC_AWAY: SettingsHostView = { ...THIS_PC, unknown: { kind: 'away' } }
 
 /** A program found on its own, at a version Floti was tested with. */
 export const agent = (id: string, name: string, patch: Partial<AgentSetup> = {}): AgentSetup => ({

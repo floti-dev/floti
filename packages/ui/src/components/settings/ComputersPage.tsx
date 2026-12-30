@@ -158,14 +158,17 @@ export function computerRows(data: SettingsPaneProps): SettingRow[] {
   const row = (id: string, label: string, more: Partial<SettingRow>): SettingRow => ({ id, label, keys: [], page: 'computers', group: 'Computers', ...more })
   const list = (drawn: JSX.Element): JSX.Element => <ul className="m-0 list-none p-0">{drawn}</ul>
   const known = host !== undefined && host.error === null && host.attached !== null
+  const arePhonesKnown = known && host.phones !== null
   return [
     row(`computer:${LOCAL_HOST_KEY}`, LOCAL_HOST_LABEL, {
       names: ['computer', 'host log'],
+      isOfPicked: false,
       draw: () => list(<ThisPcRow data={data} picked={!picked.remote} />)
     }),
     ...data.hosts.map((entry) =>
       row(`computer:${entry.host.id}`, entry.host.name, {
         names: ['computer', 'reconnect', 'remove computer', 'update host'],
+        isOfPicked: false,
         draw: () => list(<ComputerRow data={data} entry={entry} picked={picked.id === entry.host.id} />)
       })
     ),
@@ -194,7 +197,7 @@ export function computerRows(data: SettingsPaneProps): SettingRow[] {
       names: ['devices'],
       icon: PhoneIcon,
       value: () =>
-        !known ? null : phones.length === 0 ? 'No phones' : `${String(phones.filter(({ id }) => attached.some((device) => device.fingerprint === id)).length)} connected`
+        !arePhonesKnown ? null : phones.length === 0 ? 'No phones' : `${String(phones.filter(({ id }) => attached.some((device) => device.fingerprint === id)).length)} connected`
     }),
     ...(host !== undefined && host.phones !== null
       ? [

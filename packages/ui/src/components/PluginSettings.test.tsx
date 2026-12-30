@@ -66,6 +66,16 @@ describe('PluginsPage', () => {
     expect(within(empty()).queryByRole('button', { name: 'Add plugin' })).toBeNull()
   })
 
+  it('puts the path field away when that computer is lost', () => {
+    const props = { plugins: [plugin()], addError: null, onAdd: vi.fn(), onOpen: vi.fn(), remoteHost: 'build-box' }
+    const { rerender } = render(<PluginsPage {...props} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add plugin' }))
+    expect(document.querySelector('[data-plugin-add-path]')).not.toBeNull()
+    rerender(<PluginsPage {...props} away />)
+    expect(document.querySelector('[data-plugin-add-path]')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Add plugin' })).toHaveProperty('disabled', true)
+  })
+
   it('says nothing about plugins before main has answered', () => {
     render(<PluginsPage plugins={null} addError={null} onAdd={vi.fn()} onOpen={vi.fn()} />)
     expect(document.querySelector('[data-empty-state="plugins"]')).toBeNull()
@@ -133,6 +143,14 @@ describe('PluginPage: what it is', () => {
   it('says Unknown when it could not look', () => {
     renderPage({ metrics: { path: 'p', plugin: 'sample', memoryKb: null, cpuPercent: null, processes: 0 } })
     expect(group('plugin-status').textContent).toContain('Unknown')
+  })
+
+  it('is Unknown, with nothing to press, while its computer is away', () => {
+    renderPage({ away: true, hostName: 'build-box' })
+    expect(screen.getByRole('status').textContent).toContain('Can’t connect to build-box.')
+    expect(screen.getByText('Unknown')).toBeTruthy()
+    expect(screen.queryAllByRole('button')).toHaveLength(0)
+    expect(document.body.textContent).not.toContain('C:\\plugins\\sample')
   })
 
   it('is off: says so, and says nothing of what it uses', () => {

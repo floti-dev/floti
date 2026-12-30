@@ -33,6 +33,19 @@ it('shows the sections in place of the one picked where there is no room for bot
   expect([isAway(list), isAway(rows)]).toEqual([true, false])
 })
 
+it('puts the list away for a page opened from outside, also the one that is there', async () => {
+  const draw = (opened: number) => (
+    <SettingsFrame data={settingsData()} current="keyboard" opened={opened} onSelect={vi.fn()}>
+      <p>Keyboard’s rows</p>
+    </SettingsFrame>
+  )
+  const { rerender } = render(draw(0))
+  await userEvent.click(screen.getByRole('button', { name: 'Sections' }))
+  rerender(draw(1))
+  expect(screen.getByRole('navigation', { name: 'Settings sections' }).closest('.hidden')).not.toBeNull()
+  expect(screen.getByText('Keyboard’s rows').closest('.hidden')).toBeNull()
+})
+
 it('has a header with a way to close only as a page of its own', async () => {
   const onClose = vi.fn()
   const { rerender } = render(<SettingsFrame data={settingsData()} current="keyboard" onSelect={vi.fn()} onClose={onClose}>rows</SettingsFrame>)

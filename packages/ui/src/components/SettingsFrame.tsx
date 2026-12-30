@@ -21,7 +21,7 @@ export interface SettingsFrameProps extends Omit<SettingsSectionsProps, 'found'>
   onClose?: (() => void) | undefined
   /** Settings is searched, or no longer: every page's values are then on screen. */
   onSearching?: ((searching: boolean) => void) | undefined
-  /** Changes each time something outside Settings opens a page, which ends a search. */
+  /** Changes each time something outside Settings opens a page, which ends a search and puts away the list of pages. */
   opened?: number | undefined
   /** The page picked. */
   children: ReactNode
@@ -40,12 +40,13 @@ export function SettingsFrame({ data, children, onSelect, choice, onClose, onSea
   const [isListing, setIsListing] = useState(false)
   const [query, setQuery] = useState('')
   const [picked, setPicked] = useState<string | null>(null)
-  // A page opened from anywhere is shown, whatever was typed.
+  // A page opened from anywhere is shown, whatever was typed or listed.
   const at = `${String(opened)} ${current}`
   const [seen, setSeen] = useState(at)
   if (seen !== at) {
     setSeen(at)
     setQuery('')
+    setIsListing(false)
   }
   const isSearching = query.trim() !== ''
   const matches = useMemo(() => (isSearching ? matchSettings(settingRows(data), query) : []), [isSearching, data, query])

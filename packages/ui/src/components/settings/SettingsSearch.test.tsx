@@ -7,8 +7,9 @@ import { focusSettingsSearch, SettingsFrame } from '../SettingsFrame'
 import { SettingsPane } from '../SettingsPane'
 import type { SettingsSectionId } from '../SettingsSections'
 import type { SpeechPageProps } from '../SpeechPage'
-import type { SettingsPaneProps } from './data'
+import { THIS_PC, type SettingsPaneProps } from './data'
 import type { SettingsDevicesHost } from './devices'
+import { matchSettings } from './matching'
 import { settingRows } from './SettingsSearch'
 import { agent, BUILDBOX, BUILDBOX_AWAY, settingsData } from './settings.testkit'
 
@@ -125,6 +126,52 @@ it.each([
   expect(results()[page]).toContain(name)
 })
 
+/** What each was called, where nothing in its name now finds it. */
+const EARLIER: readonly [name: string, key: SettingKey][] = [
+  ['Folders Floti scans', 'scanRoots'],
+  ['Follow the system', 'theme'],
+  ['Use system appearance', 'theme'],
+  ['Space between panels', 'paneGap'],
+  ['Density', 'density'],
+  ['Accent', 'accentColor'],
+  ['Your messages', 'messageColor'],
+  ['Next session', 'nextSessionKey'],
+  ['Previous session', 'previousSessionKey'],
+  ['Size', 'terminalFontSize'],
+  ['Cursor style', 'terminalCursorStyle'],
+  ['Blink the terminal cursor', 'terminalCursorBlink'],
+  ['Scrollback', 'terminalScrollback'],
+  ['Shell', 'terminalShell'],
+  ['Let sessions see each other', 'sessionMcp'],
+  ['New sessions open in', 'newSessionView'],
+  ['Phone notifications', 'notifyDefault'],
+  ['Resume sessions after a crash without asking', 'restoreWithoutAsking'],
+  ['When you quit Floti', 'quitSessions'],
+  ['End sessions started from this PC', 'quitSessions'],
+  ['Keep sessions running', 'quitSessions'],
+  ['Let sessions start other agents', 'sessionAgents'],
+  ['Let sessions open views and change settings', 'desktopMcp'],
+  ['Let sessions make artifacts', 'artifacts'],
+  ['Concurrent agents per session', 'agentChildrenPerParent'],
+  ['Concurrent commands per session', 'agentCommandsPerParent'],
+  ['Concurrent agents on this host', 'agentSessionsPerHost'],
+  ['Levels of agents', 'agentDepth'],
+  ['Total agent starts per session', 'agentStartsPerParent'],
+  ['Allowed sites', 'browserReach'],
+  ['Search from the address bar', 'browserSearch'],
+  ['Let sessions drive the browser', 'browserMcp'],
+  ['Wrap long lines in files', 'filesWrap'],
+  ['Reach this computer from anywhere', 'reachAnywhere'],
+  ['Share web pages', 'sharePages'],
+  ['Update automatically', 'updateCheck']
+]
+
+it('finds every setting by the name it had', () => {
+  const rows = settingRows(settingsData({ speech: speech() }))
+  const lost = EARLIER.filter(([name, key]) => !matchSettings(rows, name).some((page) => page.rows.some((row) => row.keys.includes(key))))
+  expect(lost).toEqual([])
+})
+
 it('never finds the relay for phone notifications', async () => {
   show()
   await search('relay')
@@ -144,6 +191,93 @@ it('changes a setting in its result, on the computer picked', async () => {
   // The computer stays the one picked, and can be picked here too.
   await userEvent.click(screen.getByRole('radio', { name: 'This PC' }))
   expect(onHostChange).toHaveBeenCalledWith('local')
+})
+
+it('writes to the computer picked alone, from the page and from a result', async () => {
+  const kept: Record<string, boolean> = { local: true, h1: true }
+  const written: [host: string, on: boolean][] = []
+  const hosts = [
+    { id: 'local', name: 'This PC', remote: false },
+    { id: 'h1', name: 'buildbox', remote: true }
+  ]
+  function Settings(): JSX.Element {
+    const [host, setHost] = useState('local')
+    const [values, setValues] = useState(kept)
+    const data = settingsData({
+      section: 'agents',
+      host: host === 'h1' ? BUILDBOX : THIS_PC,
+      sessionAgents: values[host]!,
+      onSessionAgentsChange: (on) => {
+        written.push([host, on])
+        setValues((now) => ({ ...now, [host]: on }))
+      }
+    })
+    return (
+      <SettingsFrame data={data} current="agents" onSelect={vi.fn()} choice={{ hosts, host, onHostChange: setHost }}>
+        <SettingsPane {...data} />
+      </SettingsFrame>
+    )
+  }
+  render(<Settings />)
+  const agents = (): HTMLElement => screen.getByRole('switch', { name: 'Let sessions start agents' })
+  const pick = (name: string): Promise<void> => userEvent.click(screen.getByRole('radio', { name }))
+
+  await pick('buildbox')
+  await userEvent.click(agents())
+  expect(written).toEqual([['h1', false]])
+  await pick('This PC')
+  expect(agents().getAttribute('aria-checked')).toBe('true')
+
+  await search('start agents')
+  await pick('buildbox')
+  expect(agents().getAttribute('aria-checked')).toBe('false')
+  await userEvent.click(agents())
+  await pick('This PC')
+  await userEvent.click(agents())
+  expect(written.slice(1)).toEqual([
+    ['h1', true],
+    ['local', false]
+  ])
+})
+
+it('says of dictation that it is this PC’s while another computer is picked, and changes it there', async () => {
+  const words = speech()
+  show({ host: BUILDBOX, speech: words })
+  await search('dictation')
+  const basic = result('Basic dictation')
+  expect(basic.querySelector('[data-settings-result-computer]')?.textContent).toBe('This PC')
+  expect(result('Custom words').querySelector('[data-settings-result-computer]')?.textContent).toBe('This PC')
+  await userEvent.click(within(basic).getByRole('switch'))
+  await userEvent.click(within(screen.getByRole('dialog')).getAllByRole('button').at(-1)!)
+  expect(words.onTurnOff).toHaveBeenCalledWith('speech', expect.any(Boolean))
+  await search('font size')
+  expect(document.querySelector('[data-settings-result-computer]')).toBeNull()
+})
+
+it('names no computer beside dictation while this PC is picked', async () => {
+  show({ speech: speech() })
+  await search('dictation')
+  expect(document.querySelector('[data-settings-result-computer]')).toBeNull()
+})
+
+it('says why Improved dictation does not run here, in its result too', async () => {
+  const why = 'This computer has too little memory for it.'
+  show({ speech: { ...speech(), improved: { standing: { kind: 'unavailable' }, bytes: 0, here: 0, note: why } } })
+  await search('improved dictation')
+  expect(result('Improved dictation').textContent).toContain(why)
+})
+
+it('tells a phone list that is not known from none, and a plugin that failed from one that is on', async () => {
+  const plugins = [
+    { path: 'C:\\plugins\\notes', name: 'Notes', enabled: true, error: 'No manifest.' },
+    { path: 'C:\\plugins\\tasks', name: 'Tasks', enabled: true, error: null }
+  ] as unknown as NonNullable<SettingsPaneProps['plugins']>
+  show({ plugins, devices: { ...settingsData().devices, hosts: [{ ...PHONES, phones: null }] } })
+  await search('phones on')
+  expect(result('Phones on This PC').textContent).toContain('Unknown')
+  await search('plugins')
+  expect(result('Notes').textContent).toContain('Not loaded')
+  expect(result('Tasks').textContent).toContain('On')
 })
 
 it('says Unknown in the results of a computer that cannot be reached, and why', async () => {
@@ -182,7 +316,7 @@ it('keeps the arrow keys of a control in a result for that control', async () =>
 it('opens a page by its name, a setting by its own, and what has a page of its own', async () => {
   const data = show({
     agents: [agent('pi', 'Pi')],
-    plugins: [{ path: 'C:\\plugins\\notes', name: 'Notes', enabled: true } as NonNullable<SettingsPaneProps['plugins']>[number]]
+    plugins: [{ path: 'C:\\plugins\\notes', name: 'Notes', enabled: true, error: null } as NonNullable<SettingsPaneProps['plugins']>[number]]
   })
   await search('font size')
   await userEvent.click(screen.getByRole('button', { name: 'Font size' }))

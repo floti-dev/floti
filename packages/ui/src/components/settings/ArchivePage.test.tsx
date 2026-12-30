@@ -26,16 +26,15 @@ const limit = (): HTMLSelectElement => screen.getByRole('combobox', { name: 'Arc
 describe('Settings > Sessions > Session archive', () => {
   it('states the sessions, messages, stored bytes, removed count and limit it was given', () => {
     show()
-    expect(screen.getByText('3 conversations')).toBeTruthy()
+    // The count is said once.
+    expect(screen.queryByText(/conversation/, { selector: '[data-settings-verdict]' })).toBeNull()
     expect(['Sessions', 'Messages', 'Space used', 'Sessions removed'].map((label) => fact(label))).toEqual(['3', '41', '3 MB of 256 MB (1.2%)', '2'])
     expect(limit().selectedOptions[0]?.textContent).toBe('256 MB')
   })
 
-  it('counts one in the singular, and thousands with separators', () => {
-    const { rerender } = show({ archiveStats: stats({ sessions: 1 }) })
-    expect(screen.getByText('1 conversation')).toBeTruthy()
-    rerender({ archiveStats: stats({ sessions: 1200, messages: 45_000 }) })
-    expect(fact('Messages')).toBe((45_000).toLocaleString())
+  it('writes thousands with separators', () => {
+    show({ archiveStats: stats({ sessions: 1200, messages: 45_000 }) })
+    expect([fact('Sessions'), fact('Messages')]).toEqual([(1200).toLocaleString(), (45_000).toLocaleString()])
   })
 
   it('gives a small archive two significant figures rather than calling it nothing', () => {

@@ -622,7 +622,7 @@ const HISTORY_COMMAND = "history";
 /** The command palette's entry for redrawing every terminal, Floti's own as History's is. */
 const REDRAW_COMMAND = "redraw-terminal";
 
-/** `settings` is Settings' Floti host group: Programs through Updates, Plugins and Secrets among them. */
+/** `settings` is every page of Settings whose values a computer keeps, Plugins and Secrets among them. */
 type HostSurface = "history" | "settings" | "agents";
 const LOCAL_SURFACES: Readonly<Record<HostSurface, string>> = {
   history: LOCAL_HOST_KEY,
@@ -972,7 +972,7 @@ export function App(): JSX.Element {
     hostWaiting: localHostWaiting,
   });
   /**
-   * The host History, Agents and Settings' Floti host group each show:
+   * The host History, Agents and the pages of Settings a computer keeps each show:
    * kept in this window only and sent to no host, This PC until switched. A
    * host removed from this device's list falls back to This PC; one that is
    * listed but not connected stays chosen, and its surface says why it cannot
@@ -4072,6 +4072,7 @@ export function App(): JSX.Element {
           return;
         case "section":
           setSettingsSection(view.section);
+          setSettingsOpened((count) => count + 1);
       }
     },
   });
@@ -5685,6 +5686,8 @@ export function App(): JSX.Element {
     if (settingsSection === "secrets") {
       return (
         <SecretsPage
+          // A secret open for one computer is not another's.
+          key={settingsHost}
           state={pluginSettings.secrets}
           plugins={secretChoicesOn(settingsHost, pluginsOn)}
           onSave={pluginSettings.saveSecret}
@@ -5718,7 +5721,8 @@ export function App(): JSX.Element {
       const { path, id } = settingsPlugin;
       return (
         <PluginPage
-          key={path}
+          // The same folder on another computer is another plugin.
+          key={JSON.stringify([settingsHost, path])}
           plugin={settingsPlugin}
           plugins={shownPluginState.list ?? []}
           metrics={pluginSettings.metrics}
@@ -5740,6 +5744,7 @@ export function App(): JSX.Element {
           onSaveSecret={pluginSettings.saveSecret}
           onRemoveSecret={pluginSettings.removeSecret}
           hostName={hostName(settingsHost)}
+          away={settingsHostView.unknown?.kind === "away"}
         />
       );
     }

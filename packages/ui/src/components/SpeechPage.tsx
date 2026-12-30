@@ -97,6 +97,7 @@ const ROWS: readonly SpeechRow[] = [
 /** The page's settings, as the search finds them: those this PC's Speech dictation has now. */
 export const SPEECH_ROWS: readonly SettingRow[] = ROWS.map(({ draw, ...row }) => ({
   ...row,
+  isThisPcs: true,
   shown: ({ speech }) => speech !== undefined && (draw !== undefined || isReady(speech)),
   ...(draw !== undefined && { draw: ({ speech }) => (speech === undefined ? null : draw(speech)) })
 }))

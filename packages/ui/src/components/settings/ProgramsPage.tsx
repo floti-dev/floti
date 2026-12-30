@@ -29,7 +29,7 @@ export const PROGRAMS_ROWS: readonly SettingRow[] = [
     label: 'Pi settings',
     names: ['providers', 'local servers', 'favorite models', 'packages', 'extensions'],
     opens: 'pi',
-    shown: (data) => !isUnknown(data) && data.agents?.some(({ id, installed }) => id === 'pi' && installed) === true
+    shown: (data) => !isUnknown(data) && data.agents?.some(isPiThere) === true
   },
   {
     id: 'terminalShell',
@@ -103,7 +103,7 @@ export function ProgramsPage({ data }: { data: SettingsPaneProps }): JSX.Element
                   onPick={() => setPicked(agent.id)}
                   onLocate={onLocateAgent && (() => onLocateAgent(agent.id))}
                   onFind={() => onClearAgentOverride(agent.id)}
-                  onSettings={agent.id === 'pi' && agent.installed && onShowSection !== undefined ? () => onShowSection('pi') : undefined}
+                  onSettings={isPiThere(agent) && onShowSection !== undefined ? () => onShowSection('pi') : undefined}
                 />
               ))}
             </ul>
@@ -124,6 +124,8 @@ export function ProgramsPage({ data }: { data: SettingsPaneProps }): JSX.Element
 }
 
 const isFound = (agent: AgentSetup): boolean => agent.path !== null && agent.version !== null
+/** Pi with a page of its own to open, whatever its version says. */
+const isPiThere = (agent: AgentSetup): boolean => agent.id === 'pi' && agent.path !== null
 const isUntested = (agent: AgentSetup): boolean => isFound(agent) && agentHasTestedRange(agent) && !agent.tested
 
 /** A program of the computer's: its name, how it was found, and what can be done about that. */
@@ -155,7 +157,7 @@ function ProgramRow({
     : agent.version === null
       ? 'Version unavailable'
       : agent.source === 'setting'
-        ? 'Custom location'
+        ? 'Custom'
         : 'Found automatically'
   return (
     <li
@@ -243,6 +245,11 @@ function ProgramDetails({
             </span>
           </Fact>
         ))}
+        {agent.source === 'setting' && (
+          <Fact label="Location">
+            <span className="font-sans">Custom location</span>
+          </Fact>
+        )}
       </dl>
       {agent.error !== null && !isFound(agent) && <p className="text-secondary text-fg-muted">{agent.error}</p>}
       {remote && path === null && <p className="text-secondary text-fg-muted">Choose a file on {name} itself.</p>}

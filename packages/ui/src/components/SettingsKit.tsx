@@ -196,9 +196,16 @@ export function Row({
           {result === null ? (
             <p className="text-body text-fg">{named}</p>
           ) : (
-            <button type="button" data-settings-result-name onClick={result.onOpen} className="block max-w-full text-left text-body text-fg">
-              {named}
-            </button>
+            <div className="flex flex-wrap items-baseline gap-x-2.5">
+              <button type="button" data-settings-result-name onClick={result.onOpen} className="max-w-full text-left text-body text-fg">
+                {named}
+              </button>
+              {result.computer !== undefined && (
+                <span data-settings-result-computer className="text-secondary text-fg-muted">
+                  {result.computer}
+                </span>
+              )}
+            </div>
           )}
           {hint !== undefined && <p className="text-secondary text-fg-muted">{typeof hint === 'string' ? <Marked text={hint} /> : hint}</p>}
         </div>

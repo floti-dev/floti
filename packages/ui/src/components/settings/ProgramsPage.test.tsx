@@ -40,7 +40,8 @@ describe('Settings > Programs: Program locations', () => {
 
   it('names a location the user chose, and finds the program on its own again', async () => {
     const { props } = renderSettings({ section: 'programs', agents: [{ ...CLAUDE, source: 'setting', path: 'D:\\picked\\claude.cmd' }] })
-    expect(row('claude-code').textContent).toContain('Custom location')
+    expect(row('claude-code').querySelector('[data-settings-agent-state]')?.textContent).toBe('Custom')
+    expect(fact('Location', group('Claude Code details'))).toBe('Custom location')
     await userEvent.click(screen.getByRole('button', { name: 'Find Claude Code automatically' }))
     expect(props.onClearAgentOverride).toHaveBeenCalledWith('claude-code')
   })
@@ -53,12 +54,14 @@ describe('Settings > Programs: Program locations', () => {
     expect(document.querySelector('[data-settings-version-warning]')).toBeNull()
   })
 
-  it('opens Pi’s settings from its row, where it is installed', async () => {
+  it('opens Pi’s settings from its row where it was found, also when it gave no version', async () => {
     const pi = agent('pi', 'Pi')
     const { props, rerender } = renderSettings({ section: 'programs', agents: [CLAUDE, pi] })
     await userEvent.click(screen.getByRole('button', { name: 'Pi settings' }))
     expect(props.onShowSection).toHaveBeenCalledWith('pi')
-    rerender({ agents: [CLAUDE, { ...pi, installed: false }] })
+    rerender({ agents: [CLAUDE, { ...pi, installed: false, version: null }] })
+    expect(screen.getByRole('button', { name: 'Pi settings' })).toBeTruthy()
+    rerender({ agents: [CLAUDE, { ...pi, installed: false, path: null, version: null }] })
     expect(screen.queryByRole('button', { name: 'Pi settings' })).toBeNull()
   })
 
@@ -131,6 +134,18 @@ describe('Settings > Programs: Terminal shell', () => {
     expect(onShellPath).toHaveBeenLastCalledWith('D:\\tools\\nu.exe')
     // Kept, the field is put away.
     await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Shell path' })).toBeNull())
+  })
+
+  it('drops a path typed for one computer when another is picked', async () => {
+    const onShellPath = vi.fn(async () => null)
+    const { rerender } = renderSettings({ section: 'programs', host: BUILDBOX, onShellPath })
+    await choice('Terminal shell').pick('Other…')
+    await userEvent.type(field(), '/opt/nu')
+    rerender({ host: { ...BUILDBOX, id: 'h2', name: 'mac-air' } })
+    expect(screen.queryByRole('textbox', { name: 'Shell path' })).toBeNull()
+    await choice('Terminal shell').pick('Other…')
+    expect(field()).toHaveProperty('value', '')
+    expect(onShellPath).not.toHaveBeenCalled()
   })
 
   it('browses for one on this PC only', async () => {

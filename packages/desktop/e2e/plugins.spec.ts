@@ -394,7 +394,7 @@ test.describe('a plugin folder the user adds', () => {
     await expect(ui.locator('[data-plugin-row="sample"]')).toHaveCount(0)
 
     await chooseFolders(desktop, [sample.dir])
-    await ui.locator('[data-plugin-add]').click()
+    await ui.locator('[data-empty-state="plugins"] [data-empty-action]').click()
     await expect(ui.locator('[data-plugin-row="sample"]')).toBeVisible()
     await expect(ui.locator('[data-plugin-add-error]')).toHaveCount(0)
     await expect(rail(ui).getByRole('button', { name: /^Sample/ })).toBeVisible()
@@ -503,7 +503,7 @@ test("a session calls the plugin's tools, its background module answers, and tur
   await openSampleSettings(ui)
   const group = ui.locator('[data-settings-group="plugin-tools"]')
   await expect(group.locator('[data-plugin-tools] li')).toHaveCount(2)
-  await expect(group.locator('[data-plugin-tool="list_items"] [data-plugin-tool-read-only]')).toHaveText('read-only')
+  await expect(group.locator('[data-plugin-tool="list_items"] [data-plugin-tool-read-only]')).toHaveText('Read-only')
   await expect(group.locator('[data-plugin-tool="create_item"] [data-plugin-tool-read-only]')).toHaveCount(0)
   await group.getByRole('switch', { name: 'Allow sessions to use these tools' }).click()
   await expect(group.getByRole('switch', { name: 'Allow sessions to use these tools' })).not.toBeChecked()

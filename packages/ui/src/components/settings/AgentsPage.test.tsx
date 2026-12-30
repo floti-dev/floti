@@ -22,6 +22,11 @@ describe('Settings > Agents', () => {
     expect(limit('Agents per session').value).toBe('4')
   })
 
+  it('says beside the switch that a profile can turn it off', () => {
+    renderSettings({ section: 'agents' })
+    expect(within(document.querySelector<HTMLElement>('[data-settings-row=sessionAgents]')!).getByText('A profile can turn this off for its sessions.')).toBeTruthy()
+  })
+
   it('S16, S20: shows each limit with its value, those at one time first', () => {
     const { rerender } = renderSettings({ section: 'agents' })
     const shown = (): (string | null)[][] => screen.getAllByRole('textbox').map((field) => [field.getAttribute('aria-label'), (field as HTMLInputElement).value])
@@ -93,6 +98,8 @@ describe('Settings > Agents > Session permissions', () => {
     ] as const
     const switches = screen.getAllByRole('switch')
     expect(switches.map((each) => [each.getAttribute('aria-label'), each.getAttribute('aria-checked')])).toEqual(all.map(([key]) => [settingEntry(key).label, 'true']))
+    expect(screen.getByText('Includes past conversations and permission to send messages or stop sessions.')).toBeTruthy()
+    expect(screen.queryByText(/profile/)).toBeNull()
     for (const [key, onChange] of all) {
       await userEvent.click(screen.getByRole('switch', { name: settingEntry(key).label }))
       expect(onChange).toHaveBeenCalledWith(false)

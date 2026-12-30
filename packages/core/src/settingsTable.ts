@@ -409,7 +409,7 @@ function build(): readonly SettingEntry[] {
       description:
         'Sessions Floti hosts can list every session running here - its name, its directory, whether it is busy or waiting on you - and, for the ones Floti started, what they are holding: child processes and listening ports. They can read the conversation of any session, past ones too, and stop, rename and resume one, with a toast on your screen.',
       hint: {
-        true: 'Includes past conversations and permission to send messages or stop sessions. Sessions also see names, folders, status, processes and ports, title themselves, send phone alerts, and rename and resume sessions.',
+        true: 'Includes past conversations and permission to send messages or stop sessions.',
         false: 'Sessions can’t name themselves or send alerts.'
       },
       section: 'permissions',
@@ -492,7 +492,7 @@ function build(): readonly SettingEntry[] {
       label: 'Let sessions start agents',
       description:
         'Every session you start gets the floti-agents tools and floti agent. A profile can turn it off for its own sessions.',
-      hint: null,
+      hint: 'A profile can turn this off for its sessions.',
       section: 'agents',
       values: { kind: 'boolean' },
       scope: 'host'

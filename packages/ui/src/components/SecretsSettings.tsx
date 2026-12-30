@@ -345,6 +345,8 @@ export function SecretsPage({
 }: SecretsPageProps): JSX.Element {
   const [editing, setEditing] = useState<SecretInfo | 'new' | null>(null)
   const unknown = away
+  // Nothing can be kept or removed on a computer that is lost.
+  if (away && editing !== null) setEditing(null)
   const available = state?.available ?? true
   const notice = state?.notice ?? null
   const names = new Map(plugins.map((plugin) => [plugin.id, plugin.name]))

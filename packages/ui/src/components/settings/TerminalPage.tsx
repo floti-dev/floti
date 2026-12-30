@@ -73,7 +73,7 @@ export const TERMINAL_ROWS: readonly SettingRow[] = [
     page: 'terminal',
     group: 'Terminal',
     label: labelOf('terminalCursorStyle'),
-    names: ['Cursor', 'caret', 'block', 'bar', 'underline'],
+    names: ['Cursor', 'Cursor style', 'caret', 'block', 'bar', 'underline'],
     draw: ({ terminal, onTerminalChange: onChange }) => (
       <Row label={labelOf('terminalCursorStyle')} hint={hintOf('terminalCursorStyle')}>
         <Segmented

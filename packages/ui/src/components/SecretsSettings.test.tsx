@@ -216,6 +216,17 @@ describe('SecretsPage', () => {
     expect(screen.queryAllByRole('button', { name: /sample-token/ })).toHaveLength(0)
   })
 
+  it('closes an open form when its computer is lost, and does not bring it back', () => {
+    const props = { state: { available: true, secrets: [stored()] }, plugins: [SAMPLE], onSave: vi.fn(), onRemove: vi.fn(), hostName: 'buildbox' }
+    const { rerender } = render(<SecretsPage {...props} />)
+    fireEvent.click(screen.getByRole('button', { name: /^sample-token/ }))
+    expect(screen.getByRole('dialog', { name: 'Edit sample-token' })).toBeTruthy()
+    rerender(<SecretsPage {...props} away />)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    rerender(<SecretsPage {...props} />)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
   it('S5: shows the secrets of a host out of reach as Unknown under the notice, never an empty list, with Add off', () => {
     render(
       <SecretsPage

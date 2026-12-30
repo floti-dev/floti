@@ -2,7 +2,7 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import type { UpdateView } from './data'
-import { BUILDBOX, fact, renderSettings } from './settings.testkit'
+import { BUILDBOX, fact, renderSettings, THIS_PC_AWAY } from './settings.testkit'
 import { updateOutcome } from './UpdatesPage'
 
 const view = (over: Partial<UpdateView> = {}): UpdateView => ({
@@ -63,6 +63,16 @@ describe('Settings > Updates', () => {
     rerender({ updateChecking: true })
     expect(button('Check now')).toHaveProperty('disabled', true)
     expect(said()).toBe('Checking for updates…')
+  })
+
+  it('asks nothing of this PC’s host while it is lost, and still says how an update it runs goes', () => {
+    const { rerender } = renderSettings({ section: 'updates', host: THIS_PC_AWAY, update: view(NEWER) })
+    expect(said()).toBe('Unknown')
+    expect(fact('Latest version')).toBe('Unknown')
+    expect(button('Update to 1.3.0')).toBeNull()
+    expect(button('Check now')).toHaveProperty('disabled', true)
+    rerender({ update: view({ ...NEWER, installing: { line: 'Restarting the host.', waitingForApp: false } }) })
+    expect(said()).toBe('Restarting the host.')
   })
 
   it('keeps Release notes open, to the same page, whatever the host said', async () => {

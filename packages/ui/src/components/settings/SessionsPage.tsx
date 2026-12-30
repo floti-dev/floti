@@ -73,7 +73,7 @@ export const SESSIONS_ROWS: readonly SettingRow[] = [
     page: 'sessions',
     group: 'Sessions',
     label: labelOf('quitSessions'),
-    names: ['When you quit Floti', 'close', 'keep running'],
+    names: ['When you quit Floti', 'End sessions started from this PC', 'Keep sessions running', 'close'],
     // Kept on this device for each computer, so it is known while that one is away.
     draw: ({ quitSessions, onQuitSessionsChange }) => (
       <Row label={labelOf('quitSessions')} hint={hintOf('quitSessions', quitSessions)}>

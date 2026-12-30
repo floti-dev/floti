@@ -27,7 +27,6 @@ export function PermissionsPage({ data }: { data: SettingsPaneProps }): JSX.Elem
           ))}
         </div>
       </Group>
-      <p className="mt-3 text-secondary text-fg-muted">A profile can stop its sessions from starting agents.</p>
     </HostedPage>
   )
 }

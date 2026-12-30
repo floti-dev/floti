@@ -1,4 +1,5 @@
 import { useContext, useId, useMemo, type JSX, type RefObject } from 'react'
+import { LOCAL_HOST_LABEL } from '@floti/core/types'
 import { cn } from '../../lib/cn'
 import { Button } from '../Button'
 import { HostSwitch } from '../HostSwitch'
@@ -50,7 +51,7 @@ export function settingRows(data: SettingsPaneProps): SettingRow[] {
     ...PROGRAMS_ROWS,
     ...WORKSPACE_ROWS,
     ...plugins.map(
-      ({ path, name, enabled }): SettingRow => ({
+      ({ path, name, enabled, error }): SettingRow => ({
         id: pluginSection(path),
         keys: [],
         page: 'plugins',
@@ -59,7 +60,7 @@ export function settingRows(data: SettingsPaneProps): SettingRow[] {
         names: ['plugin'],
         icon: PlugIcon,
         opens: pluginSection(path),
-        value: () => (enabled ? 'On' : 'Off')
+        value: () => (!enabled ? 'Off' : error === null ? 'On' : 'Not loaded')
       })
     ),
     SECRETS,
@@ -128,7 +129,8 @@ export function SettingsSearch({ data, query, matches, selected, onSelect, listR
                 </h3>
                 {rows.map((row) => (
                   <Result
-                    key={row.id}
+                    // What is typed for one computer is not for another.
+                    key={row.isOfPicked === false ? row.id : `${host.id} ${row.id}`}
                     id={idOf(row.id)}
                     data={shown}
                     row={row}
@@ -178,7 +180,8 @@ function Result({
   onOpen: () => void
 }): JSX.Element {
   const icon = row.icon ?? settingsSection(row.page).icon
-  const result: SettingResult = { icon, terms, onOpen }
+  const computer = row.isThisPcs === true && hostOf(data).remote ? LOCAL_HOST_LABEL : undefined
+  const result: SettingResult = { icon, terms, computer, onOpen }
   const value = row.value?.(data)
   return (
     <SettingResultContext.Provider value={result}>

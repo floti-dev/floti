@@ -83,8 +83,8 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   (`HOST_WORKSPACE_KEYS`, `core/src/types.ts`) and two functions in
   `shared/host/records`: `settingsWithHost` lays a host's values over the device's and
   `splitSettingsPatch` sends each half where it is kept; main's store refuses
-  a host key. Settings shows the host's in its Floti host group, under the
-  host its switch picks, and a host out of reach as Unknown. On the first
+  a host key. Settings shows the host's on the pages with the computer
+  picker, for the computer picked, and one out of reach as Unknown. On the first
   connect after the host came to keep them, the values this device had for
   them in `desktop.db` were carried to its local host once
   (`main/host/workspace.ts`, marked by `hostSettingsCarriedAt`); a host on

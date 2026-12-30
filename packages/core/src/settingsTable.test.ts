@@ -179,7 +179,7 @@ describe('the settings table', () => {
     expect(settingHint('browserMcp', false)).toBe('Sessions can use their own pages and any you share with them.')
     expect(settingHint('browserSearch', 'duckduckgo')).toBeUndefined()
     expect(settingHint('terminalCursorStyle')).toBeUndefined()
-    expect(settingHint('sessionAgents')).toBeUndefined()
+    expect(settingHint('defaultBackend')).toBeUndefined()
     expect(() => settingEntry('paneLayout')).toThrow()
     expect(findSettingEntry('paneLayout')).toBeNull()
     expect(findSettingEntry('agentDepth')?.label).toBe('Agent levels')

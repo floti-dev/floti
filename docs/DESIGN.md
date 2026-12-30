@@ -1197,7 +1197,8 @@ screen. What agents read is written for them and is not held to this.
   its shortcut or the count at its end; a panel has it over its pages. While something is
   typed the page is **Search results**: each setting that matches, under the name of its page, which opens
   it. A result is the row its page has, with its real control and its icon before it, what was typed underlined at
-  500 weight, and `chosen` under the one the arrow keys are on. What is too large for a row
+  500 weight, and `chosen` under the one the arrow keys are on. Speech dictation is always this PC's, so its results say
+  This PC beside their names while another computer is picked. What is too large for a row
   is its name and what it stands at, and opens its place. In the list, pages with results say how many and the rest
   are `text-off`. Going to a result opens its page with that row focused, on `chosen`.
 

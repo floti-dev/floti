@@ -140,4 +140,11 @@ describe('Settings > Workspace', () => {
     await userEvent.type(field, '/srv/more{Enter}')
     expect(onAddRootPath).toHaveBeenLastCalledWith('/srv/more')
   })
+
+  it('drops a folder typed for one computer when another is picked', async () => {
+    const { rerender } = renderSettings({ section: 'workspace', host: BUILDBOX, onAddRootPath: vi.fn(async () => null) })
+    await userEvent.type(screen.getByRole('textbox', { name: 'Folder on buildbox' }), '/srv/half')
+    rerender({ host: { ...BUILDBOX, id: 'h2', name: 'mac-air' } })
+    expect(screen.getByRole('textbox', { name: 'Folder on mac-air' })).toHaveProperty('value', '')
+  })
 })

@@ -19,6 +19,8 @@ export interface SettingResult {
   icon: ComponentType<SVGProps<SVGSVGElement>>
   /** What was typed, word by word. */
   terms: readonly string[]
+  /** The computer it is kept on, said beside its name where another is picked. */
+  computer?: string | undefined
   /** Opens the row on its page. */
   onOpen: () => void
 }
