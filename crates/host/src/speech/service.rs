@@ -440,6 +440,7 @@ impl<U: Uses> Inner<U> {
             log_line!("floti host: {} was not downloaded: {why}", U::PART);
         }
         if ended.is_ok() {
+            lock(&self.now).here = self.files.here(pieces);
             self.uses.prepare(stop);
         }
 
