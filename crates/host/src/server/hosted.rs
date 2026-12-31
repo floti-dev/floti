@@ -51,12 +51,13 @@ use crate::agent::availability::{Availability, Looking};
 use crate::agent::claude_code::{sanitize_session_name, unique_session_name};
 use crate::agent::hook::{HookCommand, launch_rules};
 use crate::agent::launch_folder::{HookStatus, read_status};
+use crate::agent::local::{self, LocalModelGiven, RECORDED_PREFIX, RecordedModel, Reopened};
 use crate::agent::rules::LaunchRules;
 use crate::agent::shipped_skills;
 use crate::agent::transcript::parse_instant;
 use crate::agent::{
     AgentBackend, AgentInstructions, Composition, Launch, LaunchFolder, LaunchRequest, LiveRecord,
-    Registration, ResumeRequest, StatusOrigin,
+    Registration, ResumeRequest, StatusOrigin, is_local_model_of,
 };
 use crate::agent_definitions::{AgentDefinition, is_plain_command};
 use crate::agent_tools::{Grant, GrantScope, KeptGrant};
@@ -82,16 +83,22 @@ mod launch_backend;
 
 use as_agent::Starting;
 
-use children::Children;
 pub(crate) use children::{
     AgentDid, AgentEntry, AgentsAvailable, ChildEntry, ChildRead, ChildSent, ChildStopped,
-    ChildrenListed, Closing, ConversationSource, Holding, NAME_SHOWN, OwnResumed, PeerSent,
-    PeerState, ProfileWish, ReadChild, RunCommand, SendChild, SendPeer, StartChild, Starter,
-    TakeBack, WaitCut, WaitEnd, WaitFor, WaitRequest, Waited, after_each_launch,
+    ChildrenListed, Closing, ConversationSource, Holding, LocalModelsUndo, NAME_SHOWN, OwnResumed,
+    PeerSent, PeerState, ProfileWish, ReadChild, RunCommand, SendChild, SendPeer, StartChild,
+    Starter, TakeBack, WaitCut, WaitEnd, WaitFor, WaitRequest, Waited, after_each_launch,
     deliver_at_each_moment, end_children_at_exit, judged, off_runtime,
 };
 #[cfg(test)]
-pub(crate) use children::{BackendState, EventKind, Facts, Hold, News};
+pub(crate) use children::{BackendState, EventKind, Facts, Hold, LocalModelsAvailable, News};
+use children::{Children, ModelWish};
+
+/// How long a launch waits to know whether its model is one of the agent's own.
+const LIST_WAIT: Duration = Duration::from_secs(10);
+
+/// What a launch on a local model is refused with where there is no way to any.
+const NO_WAY_TO_LOCAL_MODELS: &str = "The way to local models could not be opened. Try again.";
 
 /// How long a stop waits for each session to be reported ended after its
 /// tree was ended.
@@ -111,6 +118,9 @@ struct Plan {
     /// reopened.
     prompt: Option<String>,
     composition: Composition,
+    /// Whether the model in it was asked for, and is not only what the profile
+    /// or the agent gives.
+    model_asked: bool,
     /// The conversation to reopen, or `None` for a new one.
     resume: Option<String>,
     /// The agent tool families the launch is given none of, beyond those its
@@ -648,6 +658,17 @@ impl Hosted {
         self.agent_tools.get()?.local_model_doing(session)
     }
 
+    /// `model`, from an agent's records, as people call it: a local model's
+    /// name for its id, and any other as it is.
+    pub(crate) fn model_shown(&self, model: String) -> String {
+        let Some(id) = model.strip_prefix(RECORDED_PREFIX) else {
+            return model;
+        };
+        let tools = self.agent_tools.get();
+        let name = tools.and_then(|tools| tools.local_model_name(id));
+        name.unwrap_or_else(|| id.to_owned())
+    }
+
     pub fn sessions(&self) -> &SessionHost {
         &self.sessions
     }
@@ -893,6 +914,7 @@ impl Hosted {
                 folder,
                 prompt,
                 composition,
+                model_asked: false,
                 resume: None,
                 families_off: Vec::new(),
             },
@@ -989,6 +1011,13 @@ impl Hosted {
                 request.backend.as_ref().map(BackendId::as_str),
                 mode,
                 Starter::Person,
+                ModelWish {
+                    asked: request
+                        .chosen
+                        .as_ref()
+                        .and_then(|chosen| chosen.model.as_deref()),
+                    profile: profile.as_ref(),
+                },
             )?,
             (None, None) => self.backend(request.backend.as_ref(), profile.as_ref())?,
         };
@@ -1010,7 +1039,9 @@ impl Hosted {
                 (composition, Vec::new(), None)
             }
         };
+        let mut model_asked = false;
         if let Some(chosen) = request.chosen {
+            model_asked = non_empty(chosen.model.clone()).is_some();
             narrow_chosen(&mut composition, chosen, backend.as_ref(), &self.backends);
         }
         let (folder, name, prompt) = match &history {
@@ -1055,6 +1086,7 @@ impl Hosted {
                 name,
                 prompt,
                 composition,
+                model_asked,
                 families_off,
             },
             TermSize::new(request.cols, request.rows),
@@ -1096,6 +1128,7 @@ impl Hosted {
                     ..SessionOrigin::default()
                 },
                 composition,
+                model_asked: false,
                 resume: None,
                 families_off: Vec::new(),
             },
@@ -1208,7 +1241,7 @@ impl Hosted {
             session: launched.session,
             history,
             already_running: false,
-            warnings: Vec::new(),
+            warnings: launched.warnings,
         })
     }
 
@@ -1262,6 +1295,7 @@ impl Hosted {
                 name,
                 prompt: None,
                 composition,
+                model_asked: false,
                 resume: Some(history.session_id.clone()),
                 families_off,
                 origin: SessionOrigin {
@@ -1395,10 +1429,20 @@ impl Hosted {
             name,
             prompt,
             mut composition,
+            model_asked,
             resume,
             families_off,
             mut origin,
         } = plan;
+        let mut warnings = Vec::new();
+        self.choose_model_to_run(
+            backend.as_ref(),
+            &mut composition,
+            resume.as_deref(),
+            model_asked,
+            &mut warnings,
+        )?;
+        let on_local_model = composition.local_model.is_some();
         if let Some(refusal) =
             crate::agent::local_model_refused(backend.as_ref(), composition.model.as_deref())
         {
@@ -1435,7 +1479,8 @@ impl Hosted {
         excluded.extend(families_off);
         let scope = GrantScope {
             reports_to_parent: origin.parent.is_some(),
-            direct: backend.local_models(),
+            // One that can change to them is given the way whatever it runs on.
+            direct: on_local_model || (backend.local_models() && backend.crosses_to_local_models()),
         };
         let (grant, tools_warning) = self.grant_agent_tools(&backend, &excluded, scope);
         composition.agent_tools = grant
@@ -1444,17 +1489,11 @@ impl Hosted {
             .unwrap_or_default();
         composition.local_models = grant.as_ref().and_then(|(_, grant)| grant.direct.clone());
         // A session on a local model can say nothing without the way to it.
-        if composition.local_models.is_none()
-            && composition
-                .model
-                .as_deref()
-                .and_then(local_model_id)
-                .is_some()
-        {
+        if composition.local_models.is_none() && on_local_model {
             if let Some((tools, grant)) = &grant {
                 tools.failed(grant.id);
             }
-            return Err("The way to local models could not be opened. Try again.".to_owned());
+            return Err(NO_WAY_TO_LOCAL_MODELS.to_owned());
         }
         // A session given the agents family is told how to use `floti agent`,
         // whatever started it.
@@ -1579,9 +1618,9 @@ impl Hosted {
                     }
                     tools.started(grant, id);
                 }
-                if let Some(warning) = tools_warning {
-                    launched.warnings.push(warning);
-                }
+                warnings.append(&mut launched.warnings);
+                warnings.extend(tools_warning);
+                launched.warnings = warnings;
                 Ok(launched)
             }
             (Err(err), grant) => {
@@ -1591,6 +1630,82 @@ impl Hosted {
                 Err(err.to_string())
             }
         }
+    }
+
+    /// Settles which model a launch runs on, for an agent that can run on local
+    /// ones: a conversation reopened goes on with the one it had. A model is a
+    /// local one where Floti finds it or the conversation's record says so, and
+    /// any other of such a name is the agent's own.
+    ///
+    /// One that is on this computer no more never becomes another: a new session
+    /// is refused, and a conversation opens on it all the same, to be told so
+    /// when it asks. An agent that could not go from it to another is refused.
+    ///
+    /// It waits for the first look for models only where the launch needs one.
+    fn choose_model_to_run(
+        &self,
+        backend: &dyn AgentBackend,
+        composition: &mut Composition,
+        resume: Option<&str>,
+        asked: bool,
+        warnings: &mut Vec<String>,
+    ) -> std::result::Result<(), String> {
+        if !backend.local_models() {
+            return Ok(());
+        }
+        let mut was_on_one = false;
+        if let Some(conversation) = resume {
+            let recorded = backend.recorded_model(conversation);
+            let given = composition.model.take();
+            composition.model = Reopened {
+                agent: backend.name(),
+                recorded: recorded.as_ref(),
+                given: given.as_deref(),
+                asked,
+                crosses: backend.crosses_to_local_models(),
+            }
+            .model()?;
+            was_on_one = !asked && matches!(recorded, Some(RecordedModel::Local(_)));
+            // The effort was meant for the model given.
+            if composition.model != given
+                && !was_on_one
+                && let Some(model) = &composition.model
+            {
+                let takes = backend.efforts_of(model);
+                composition.effort.take_if(|effort| !takes.contains(effort));
+            }
+        }
+        let Some(id) = composition.model.as_deref().and_then(local_model_id) else {
+            return Ok(());
+        };
+        let model = composition.model.as_deref().unwrap_or_default();
+        let is_listed = !was_on_one && !is_local_model_of(backend, model);
+        let list = self
+            .agent_tools
+            .get()
+            .and_then(|tools| tools.local_models_given(!is_listed));
+        let found = list.iter().flatten().find(|model| model.id == id);
+        // Its own list may not have been read yet.
+        let is_its_own = || {
+            is_listed || {
+                backend.choices_read_within(LIST_WAIT);
+                !was_on_one && !is_local_model_of(backend, model)
+            }
+        };
+        composition.local_model = match found {
+            Some(model) => Some(model.clone()),
+            None if is_its_own() => return Ok(()),
+            None if list.is_none() => return Err(NO_WAY_TO_LOCAL_MODELS.to_owned()),
+            None if asked || resume.is_none() || !backend.crosses_to_local_models() => {
+                return Err(format!("{} Choose another model.", local::gone(id)));
+            }
+            None => {
+                warnings.push(local::gone_from_session(id));
+                Some(LocalModelGiven::gone(id))
+            }
+        };
+        composition.local_model_list = list.unwrap_or_default();
+        Ok(())
     }
 
     /// Composes a launch in a launch folder of its own and starts it. The
@@ -2236,6 +2351,12 @@ impl Hosted {
             }
             agent_warning = warning;
         }
+        // On the model it had, whatever its profile or its agent gives a new
+        // one now. Until it has said something its record names none.
+        if let Some(launched) = &row.launched {
+            composition.model.clone_from(&launched.model);
+            composition.effort.clone_from(&launched.effort);
+        }
         // An agent's child is launched as one again: with only the servers
         // its launch gives it.
         composition.unattended = link.is_some();
@@ -2254,6 +2375,7 @@ impl Hosted {
                 name: row.name.clone(),
                 prompt: None,
                 composition,
+                model_asked: false,
                 resume: row.conversation_id.clone(),
                 families_off,
                 origin: SessionOrigin {
@@ -2498,6 +2620,8 @@ fn composition_of(profile: Option<&Profile>, backend: &BackendId) -> Composition
         effort: choices::entry(&profile.efforts, backend).cloned(),
         pi: profile.pi.clone().unwrap_or_default(),
         local_models: None,
+        local_model: None,
+        local_model_list: Vec::new(),
         permission_mode: profile.permission_mode,
         agent: profile.agent.clone(),
         // Granted per launch, in `run`: a profile names no token.

@@ -6,6 +6,9 @@
  * fails closed: a hook that is missing, fails, or answers something else is a
  * question to the person, or a refusal in Don't ask.
  *
+ * It gives Pi the models of this computer, as a provider of this launch alone,
+ * and asks Floti for them at the address the launch names.
+ *
  * What Pi says only here, how full its context is and its commands, it keeps
  * in `pi.json` in the launch folder for the host to read.
  *
@@ -75,6 +78,7 @@ interface PiContext {
   getContextUsage?(): { tokens: number | null; contextWindow: number } | undefined
   hasUI?: boolean
   signal?: AbortSignal | undefined
+  model?: { provider: string } | undefined
   sessionManager?: { getSessionId(): string; getSessionFile(): string | undefined }
   ui: {
     confirm(title: string, message: string, options?: { signal?: AbortSignal }): Promise<boolean>
@@ -91,8 +95,11 @@ interface PiTool {
 interface McpServer {
   url: string
   headers: Record<string, string>
-  /** `deferred`: the model finds the tools with Pi's own search. */
-  exposure: 'direct' | 'deferred'
+  /**
+   * `deferred`: the model finds the tools with Pi's own search. `codemode`: it
+   * calls them from the scripts it gives Pi's tool of that name, which lists them.
+   */
+  exposure: 'direct' | 'deferred' | 'codemode'
   /** The tools whose exposure is not the server's. */
   toolExposure?: Record<string, 'direct'>
   /** What the server is for: a line of the model's, and what the search ranks its tools by. */
@@ -103,6 +110,8 @@ interface McpServer {
 export interface PiApi {
   on(event: string, handler: (event: PiEvent, ctx: PiContext) => unknown): void
   registerMcpServer(name: string, config: McpServer): void
+  registerProvider(name: string, provider: Record<string, unknown>): void
+  unregisterProvider(name: string): void
   getCommands(): PiCommand[]
   /** Pi refuses it while its extensions load. */
   getAllTools(): PiTool[]
@@ -111,6 +120,29 @@ export interface PiApi {
 /** How one run of the hook ended: what it printed and its code, or why there is neither. */
 type Ran = { code: number | null; out: string } | { problem: string }
 
+/** The provider of the local models, which nothing of the user's is called. */
+const LOCAL = 'floti-local'
+
+/** Marks the local models last heard of. */
+const LISTED = Symbol.for('floti.local-models')
+
+/** How long until the local models are asked for again where that failed. */
+const ASK_AGAIN_MS = 30_000
+
+/** The most tokens of one answer of a local model. */
+const MOST_ANSWERED = 16 * 1024
+
+/** Every thinking level Pi has. */
+const LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+
+interface LocalModels {
+  /** Asks for them, and hears of every change from then on. */
+  follow(): void
+  stop(): void
+  /** Whether a turn runs, which keeps the models it began with. */
+  busy(running: boolean): void
+}
+
 type Verdict = { answer: 'run' } | { answer: 'ask'; problem?: string } | { answer: 'refuse'; reason: string }
 
 export default function floti(pi: PiApi): Promise<void> {
@@ -118,7 +150,17 @@ export default function floti(pi: PiApi): Promise<void> {
   const dontAsk = process.env.FLOTI_PI_DONT_ASK === '1'
   const unattended = process.env.FLOTI_PI_UNATTENDED === '1'
   const families = process.env.FLOTI_PI_FAMILIES
-  let missing = registerFamilies(pi, families, 'deferred')
+  let exposure: McpServer['exposure'] = 'deferred'
+  let missing = registerFamilies(pi, families, exposure)
+  const local = localModels(pi, process.env.FLOTI_PI_LOCAL)
+
+  /** Has Pi's model given the families the way it can use. */
+  const suit = (ctx: PiContext): void => {
+    const wanted = exposureFor(pi, ctx.model?.provider === LOCAL)
+    if (wanted === exposure) return
+    exposure = wanted
+    missing = registerFamilies(pi, families, exposure)
+  }
 
   const note = noteKeeper(pi, process.env.FLOTI_LAUNCH_DIR)
 
@@ -166,32 +208,41 @@ export default function floti(pi: PiApi): Promise<void> {
   pi.on('session_start', (event, ctx) => {
     void hook(event, ctx)
     note(ctx)
-    // Pi takes a deferred server with its search off, and the model could then
-    // reach none of its tools. Pi connects the servers after this.
-    if (!searches(pi)) missing = registerFamilies(pi, families, 'direct')
+    local.follow()
+    // Pi connects the servers after this.
+    suit(ctx)
     if (missing.length > 0 && ctx.hasUI) {
       ctx.ui.notify(`Pi did not take these Floti tools: ${missing.join(', ')}`, 'warning')
     }
   })
   pi.on('agent_start', (event, ctx) => {
     running = true
+    local.busy(running)
     void hook(event, ctx)
   })
   pi.on('agent_settled', (event, ctx) => {
     running = false
+    local.busy(running)
     void hook(event, ctx)
     note(ctx)
+    suit(ctx)
+  })
+  // A turn keeps the tools it began with.
+  pi.on('model_select', (_event, ctx) => {
+    note(ctx)
+    if (!running) suit(ctx)
   })
   pi.on('ui_prompt_start', (event, ctx) => void hook(event, ctx, { kind: event.kind }))
   pi.on('ui_prompt_end', (event, ctx) => void hook(event, ctx, { running }))
   // Pi exits once this is done, so every report before it is out by then.
   pi.on('session_shutdown', async (event, ctx) => {
+    local.stop()
     await hook(event, ctx)
   })
 
   // Where a message has joined the conversation, or what counts of it has
   // changed. Pi has not added one yet at its own `message_end`.
-  for (const event of ['turn_end', 'session_compact', 'session_tree', 'model_select']) {
+  for (const event of ['turn_end', 'session_compact', 'session_tree']) {
     pi.on(event, (_event, ctx) => note(ctx))
   }
 
@@ -254,10 +305,141 @@ export async function keepMouse(
 }
 
 /**
+ * Gives Pi the local models. The launch names the one it runs on, if any, as Pi
+ * looks for that at once; the host is asked for the others once Pi runs, and
+ * tells of every change. The one of the launch stays with them where it is on
+ * this computer no more, so that Pi never takes another for it: the host
+ * answers what it is asked.
+ */
+function localModels(pi: PiApi, given: string | undefined): LocalModels {
+  const told = record(parsed(given ?? ''))
+  const url = typeof told?.url === 'string' ? told.url : undefined
+  const key = process.env.FLOTI_LOCAL_KEY
+  if (url === undefined || !key) return { follow: () => undefined, stop: () => undefined, busy: () => undefined }
+
+  const chosen = record(told?.model)
+  // Pi loads its extensions again on /reload and /new, and looks for its model before they can ask.
+  const kept = globalThis as { [LISTED]?: unknown[] }
+  let running = false
+  let registered = '[]'
+  let following: AbortController | undefined
+
+  const register = (): void => {
+    if (running) return
+    const all = [...(kept[LISTED] ?? [])]
+    if (chosen !== undefined && !all.some((model) => record(model)?.id === chosen.id)) all.push(chosen)
+    const models = all.flatMap((model) => localModel(record(model)))
+    const text = JSON.stringify(models)
+    if (text === registered) return
+    try {
+      if (models.length === 0) pi.unregisterProvider(LOCAL)
+      else pi.registerProvider(LOCAL, { name: 'Local', baseUrl: url, api: 'openai-completions', apiKey: key, models })
+      registered = text
+    } catch {
+      // Pi then says itself that it has no such model.
+    }
+  }
+
+  const follow = async (signal: AbortSignal): Promise<void> => {
+    let version = ''
+    while (!signal.aborted) {
+      try {
+        const response = await fetch(`${url}/models${version === '' ? '' : `/after/${version}`}`, {
+          headers: { Authorization: `Bearer ${key}` },
+          signal
+        })
+        const list = record(parsed(await response.text()))
+        if (response.ok && Array.isArray(list?.data) && typeof list.version === 'string') {
+          version = list.version
+          kept[LISTED] = list.data
+          register()
+          continue
+        }
+      } catch {
+        // Asked again below.
+      }
+      await pause(ASK_AGAIN_MS, signal)
+    }
+  }
+
+  register()
+  return {
+    follow: () => {
+      following?.abort()
+      following = new AbortController()
+      void follow(following.signal)
+    },
+    stop: () => following?.abort(),
+    busy: (now) => {
+      running = now
+      register()
+    }
+  }
+}
+
+/** Waits `ms`, or until `signal` says to stop, and keeps nothing running for it. */
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const end = (): void => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', end)
+      resolve()
+    }
+    const timer = setTimeout(end, ms)
+    timer.unref?.()
+    signal.addEventListener('abort', end)
+    if (signal.aborted) end()
+  })
+}
+
+/** One of the host's models as Pi is told of it, or nothing for what is none. */
+function localModel(model: Record<string, unknown> | undefined): Record<string, unknown>[] {
+  if (typeof model?.id !== 'string' || typeof model.context !== 'number') return []
+  // Pi speaks one of the two to a model.
+  const thinking = record(model.thinking)
+  const isSwitch = thinking?.switch === true
+  const hasLevels = thinking?.levels === true && !isSwitch
+  const takes = isSwitch ? ['off', 'medium'] : hasLevels ? ['low', 'medium', 'high'] : []
+  return [
+    {
+      id: model.id,
+      name: String(model.name ?? model.id),
+      reasoning: takes.length > 0,
+      // A level that is not named here is shown; `null` hides it.
+      thinkingLevelMap: Object.fromEntries(LEVELS.map((level) => [level, takes.includes(level) ? level : null])),
+      input: model.pictures === true ? ['text', 'image'] : ['text'],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: model.context,
+      maxTokens: Math.min(MOST_ANSWERED, Math.floor(model.context / 2)),
+      compat: {
+        supportsStore: false,
+        supportsUsageInStreaming: true,
+        supportsStrictMode: false,
+        maxTokensField: 'max_tokens',
+        supportsReasoningEffort: hasLevels,
+        ...(isSwitch ? { thinkingFormat: 'qwen-chat-template' } : {})
+      }
+    }
+  ]
+}
+
+/**
+ * How the model can be given the families. Pi takes a deferred server with its
+ * search off, and the model could then reach none of its tools. What the search
+ * finds changes the tools of a conversation under way, which has a local model
+ * read all of it again: one is given them from the start, by `codemode`, whose
+ * description is short where theirs are long.
+ */
+function exposureFor(pi: PiApi, isLocal: boolean): McpServer['exposure'] {
+  if (isLocal) return reaches(pi, 'codemode') ? 'codemode' : 'direct'
+  return reaches(pi, 'tool_search') ? 'deferred' : 'direct'
+}
+
+/**
  * Registers each family in `families`, and answers the names Pi did not take.
- * The model finds a family's tools by searching, but for the ones the family
- * names as `direct`. With an `exposure` of `direct`, or a Pi that refuses to
- * defer them, it is given them all at once. Registering a family again replaces
+ * The model reaches a family's tools as `exposure` says, but for the ones the
+ * family names as `direct`. With an `exposure` of `direct`, or a Pi that refuses
+ * another, it is given them all at once. Registering a family again replaces
  * it.
  */
 function registerFamilies(pi: PiApi, families: string | undefined, exposure: McpServer['exposure']): string[] {
@@ -272,21 +454,21 @@ function registerFamilies(pi: PiApi, families: string | undefined, exposure: Mcp
       timeout: TOOL_TIMEOUT_SECS
     }
     const direct = Array.isArray(family.direct) ? family.direct.map(String) : []
-    const deferred: McpServer = {
+    const indirect: McpServer = {
       ...server,
-      exposure: 'deferred',
+      exposure,
       toolExposure: Object.fromEntries(direct.map((tool) => [tool, 'direct' as const])),
       description: String(family.description ?? '')
     }
-    if (exposure === 'deferred' && takes(pi, name, deferred)) continue
+    if (exposure !== 'direct' && takes(pi, name, indirect)) continue
     if (!takes(pi, name, { ...server, exposure: 'direct' })) missing.push(name)
   }
   return missing
 }
 
-/** Whether Pi has a search that can load the deferred tools: the user can turn it off, or leave it out. */
-function searches(pi: PiApi): boolean {
-  return pi.getAllTools().some((tool) => tool.name === 'tool_search' && tool.reachesTools !== undefined)
+/** Whether Pi has its own `tool` that reaches others: the user can turn it off, or leave it out. */
+function reaches(pi: PiApi, tool: string): boolean {
+  return pi.getAllTools().some(({ name, reachesTools }) => name === tool && reachesTools !== undefined)
 }
 
 /** Whether Pi took `server` as `name`. */

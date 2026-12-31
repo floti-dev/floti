@@ -22,7 +22,7 @@ use floti_protocol::channels::common::PermissionMode;
 use floti_protocol::channels::sessions::Profile;
 
 use super::Hosted;
-use super::children::{Starter, agent_composition};
+use super::children::{ModelWish, Starter, agent_composition};
 use crate::agent::{AgentBackend, Composition};
 use crate::agent_definitions::{
     AgentDefinition, DefinitionLookup, RETIRED_DEFAULT_NAME, is_default_name,
@@ -143,9 +143,15 @@ impl Hosted {
         mode: Option<PermissionMode>,
         starting: Starting,
     ) -> Result<(), String> {
-        self.backend_for(agent, Some(backend.as_str()), mode, Starter::Person)
-            .map(|_| ())
-            .map_err(|refusal| format!("{refusal} {}", starting.instead()))
+        self.backend_for(
+            agent,
+            Some(backend.as_str()),
+            mode,
+            Starter::Person,
+            ModelWish::default(),
+        )
+        .map(|_| ())
+        .map_err(|refusal| format!("{refusal} {}", starting.instead()))
     }
 
     /// What a person's launch of `backend` in `mode` takes from `agent`: its

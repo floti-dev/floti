@@ -57,6 +57,7 @@ pub mod input;
 pub mod kept_version;
 pub mod launch_folder;
 pub mod live;
+pub mod local;
 pub mod lock_registry;
 pub mod pi;
 pub mod pictures;
@@ -447,6 +448,20 @@ pub trait AgentBackend: Send + Sync {
         false
     }
 
+    /// Whether a conversation can go from a local model to one of the agent's
+    /// own and back. The default is yes; it matters only where
+    /// [`Self::local_models`] is.
+    fn crosses_to_local_models(&self) -> bool {
+        true
+    }
+
+    /// The model conversation `conversation_id` was on last, by the agent's
+    /// own record of it; `None`, the default, where that does not say.
+    fn recorded_model(&self, conversation_id: &str) -> Option<local::RecordedModel> {
+        let _ = conversation_id;
+        None
+    }
+
     /// Whether the agent has an effort setting a launch can pass, which is
     /// whether it takes any level. An agent that gives an effort for a
     /// backend without one is refused, naming the effort and the backend,
@@ -539,6 +554,14 @@ pub trait AgentBackend: Send + Sync {
         .with_resume_command(self.resumer().map(Resumer::command))
         .with_local_models(self.local_models())
     }
+}
+
+/// Whether `model` names one of this computer's own models for a session of
+/// `backend`. One it lists itself by such a name is the backend's.
+pub fn is_local_model_of(backend: &dyn AgentBackend, model: &str) -> bool {
+    backend.local_models()
+        && floti_protocol::channels::local_models::local_model_id(model).is_some()
+        && !backend.models().iter().any(|listed| listed == model.trim())
 }
 
 /// Why `backend` cannot start on `model`, a sentence, when that is one of this
@@ -1066,6 +1089,13 @@ pub struct Composition {
     /// host included. The token goes where the agent tools' does, never on a
     /// command line.
     pub local_models: Option<crate::agent_tools::DirectAccess>,
+    /// The local model it runs on, or `None` for one of the agent's own,
+    /// whatever `model` is spelled like. One that is gone is here too
+    /// ([`local::LocalModelGiven::gone`]).
+    pub local_model: Option<local::LocalModelGiven>,
+    /// Every local model there is, for a launch on one of an agent whose list
+    /// is given with it.
+    pub local_model_list: Vec<local::LocalModelGiven>,
     /// An agent's allowed tools, as [`ToolRules`] spells them. A backend whose
     /// agent cannot enforce one fails the launch rather than dropping it.
     pub allowed_tools: Vec<String>,

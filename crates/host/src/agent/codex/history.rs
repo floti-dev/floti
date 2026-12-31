@@ -36,6 +36,7 @@ use floti_protocol::channels::sessions::{ArchiveMessage, ArchiveRole};
 use serde_json::Value;
 
 use super::lines::{self, Encoding};
+use crate::agent::live::parse_line;
 use crate::agent::transcript::{parse_instant, session_title_from};
 use crate::agent::{Conversation, Transcript};
 use crate::conversation::without_path;
@@ -113,6 +114,34 @@ pub(super) fn transcript(sessions_dir: &Path, id: &str) -> Result<Option<Transcr
         conversation,
         messages,
     }))
+}
+
+/// Which provider conversation `id` is of, and the model it was on last; `None`
+/// where no rollout says.
+pub(super) fn provider_and_model(
+    sessions_dir: &Path,
+    id: &str,
+) -> Option<(String, Option<String>)> {
+    let file = find(sessions_dir, &id.to_lowercase()).ok()??;
+    let (_, encoding) = rollout_id(file.file_name()?.to_str()?)?;
+    let mut provider: Option<String> = None;
+    let mut model = None;
+    // A rollout can be long, and few of its lines say either.
+    let holds = |line: &[u8], word: &[u8]| line.windows(word.len()).any(|at| at == word);
+    let says = |line: &[u8]| holds(line, b"\"turn_context\"") || holds(line, b"\"session_meta\"");
+    lines::for_each_line(&file, encoding, |_, line| {
+        let Some(line) = says(line).then(|| parse_line(line)).flatten() else {
+            return;
+        };
+        let said = |key: &str| Some(line.get("payload")?.get(key)?.as_str()?.to_owned());
+        match kind(&line) {
+            Some("session_meta") if provider.is_none() => provider = said("model_provider"),
+            Some("turn_context") => model = said("model").or(model.take()),
+            _ => {}
+        }
+    })
+    .ok()?;
+    Some((provider?, model))
 }
 
 /// Whether a rollout of conversation `id` is on disk, plain or compressed,
@@ -480,6 +509,7 @@ fn is_context(text: &str) -> bool {
 mod tests {
     use serde_json::json;
 
+    use super::super::local::PROVIDER;
     use super::*;
 
     const ID: &str = "0190aaaa-0000-7000-8000-000000000001";
@@ -616,6 +646,37 @@ mod tests {
         );
         assert_eq!(from_plain.folder.as_deref(), Some("/work/alpha"));
         assert_eq!(from_plain.title, "fix it");
+    }
+
+    #[test]
+    fn a_rollout_says_its_provider_and_its_last_model() {
+        let dirs = crate::testkit::TestDirs::new();
+        let (sessions, folder) = day(&dirs);
+        let write = |id: &str, provider: &str, models: &[&str], zst: bool| {
+            let mut lines = vec![line(
+                "session_meta",
+                json!({ "id": id, "model_provider": provider }),
+            )];
+            let turns = models
+                .iter()
+                .map(|model| line("turn_context", json!({ "model": model })));
+            lines.extend(turns);
+            let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+            let name = format!("rollout-2026-12-01T10-00-00-{id}.jsonl");
+            if zst {
+                std::fs::write(folder.join(format!("{name}.zst")), compressed(&text)).unwrap();
+            } else {
+                std::fs::write(folder.join(name), text).unwrap();
+            }
+        };
+        const ACCOUNT: &str = "0190aaaa-0000-7000-8000-0000000000a1";
+        const LOCAL: &str = "0190aaaa-0000-7000-8000-0000000000a2";
+        write(ACCOUNT, "openai", &["gpt"], false);
+        write(LOCAL, PROVIDER, &["one", "two"], true);
+        let said = |id: &str| provider_and_model(&sessions, id);
+        assert_eq!(said(ACCOUNT), Some(("openai".into(), Some("gpt".into()))));
+        assert_eq!(said(LOCAL), Some((PROVIDER.into(), Some("two".into()))));
+        assert_eq!(said("0190aaaa-0000-7000-8000-0000000000a3"), None);
     }
 
     #[test]

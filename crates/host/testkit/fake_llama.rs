@@ -16,7 +16,13 @@
 //! the file named there is.
 //!
 //! It answers with its model's id, how many loads this run made, its process
-//! id and whether it was asked how far it read.
+//! id and whether it was asked how far it read. Two things in a request have it
+//! answer another way, when it was given tools: asked to `call <tool>
+//! <arguments>`, it calls that tool, and given what a call of its came to, it
+//! answers `It said: ` and that. A tool it was not given it says it does not
+//! have.
+//!
+//! A model loaded has a context of [`CONTEXT`] tokens.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -27,6 +33,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
+
+const CONTEXT: u64 = 24576;
 
 type Section = BTreeMap<String, String>;
 
@@ -205,6 +213,17 @@ impl Fake {
                 self.read_preset();
                 whole(&mut stream, 200, &json!({ "data": [] }));
             }
+            ("GET", "/models") => {
+                let state = self.state.lock().unwrap();
+                let listed = state.sections.keys().map(|id| {
+                    let is_loaded = state.loaded.as_ref() == Some(id);
+                    let meta = is_loaded.then(|| json!({ "n_ctx": CONTEXT }));
+                    json!({ "id": id, "object": "model", "meta": meta })
+                });
+                let data: Vec<Value> = listed.collect();
+                drop(state);
+                whole(&mut stream, 200, &json!({ "data": data }));
+            }
             ("POST", path @ ("/v1/chat/completions" | "/v1/responses")) => {
                 let body = serde_json::from_slice(&body).expect("a request is JSON");
                 self.answer(&mut stream, &body, path == "/v1/responses");
@@ -282,8 +301,9 @@ impl Fake {
             "{model} load {loads} pid {} progress {progress}",
             std::process::id()
         );
+        let turn = Turn::of(body, responses).unwrap_or(Turn::Says(said.clone()));
         if body["stream"] == true {
-            self.stream(stream, &section, &said, responses);
+            self.stream(stream, &section, &turn, responses);
         } else {
             let message = json!({ "choices": [{ "message": { "content": said } }] });
             whole(stream, 200, &message);
@@ -291,7 +311,7 @@ impl Fake {
         self.state.lock().unwrap().answering -= 1;
     }
 
-    fn stream(&self, stream: &mut TcpStream, section: &Section, said: &str, responses: bool) {
+    fn stream(&self, stream: &mut TcpStream, section: &Section, turn: &Turn, responses: bool) {
         begin(stream);
         let event = |json: &Value| match json["type"].as_str() {
             Some(name) => format!("event: {name}\ndata: {json}\n\n"),
@@ -305,20 +325,13 @@ impl Fake {
                 json!({ "choices": [], "prompt_progress": far })
             }
         };
-        let word = |text: &str| {
-            if responses {
-                json!({ "type": "response.output_text.delta", "delta": text })
-            } else {
-                json!({ "choices": [{ "delta": { "content": text } }] })
-            }
-        };
         piece(stream, &event(&read(1000)));
         if let Some(file) = section.get("fake-reads-at") {
             wait_for(file);
         }
         piece(stream, &event(&read(4000)));
         // Cut where no event ends, as a network cuts.
-        let first = event(&word(said));
+        let first: String = turn.events(responses).iter().map(event).collect();
         let (before, after) = first.split_at(first.len() / 2);
         piece(stream, before);
         piece(stream, after);
@@ -337,12 +350,115 @@ impl Fake {
         if responses {
             piece(
                 stream,
-                &event(&json!({ "type": "response.completed", "response": {} })),
+                &event(&json!({
+                    "type": "response.completed",
+                    "response": { "id": "resp_1", "output": turn.output() },
+                })),
             );
         } else {
             piece(stream, "data: [DONE]\n\n");
         }
         let _ = write!(stream, "0\r\n\r\n");
+    }
+}
+
+/// What it answers with.
+enum Turn {
+    Says(String),
+    Calls { tool: String, arguments: String },
+}
+
+impl Turn {
+    /// What `body` asks for, or `None` for the answer it gives any other.
+    fn of(body: &Value, responses: bool) -> Option<Self> {
+        let tools = body["tools"].as_array()?;
+        let turns = body[if responses { "input" } else { "messages" }].as_array()?;
+        let last = turns.last()?;
+        // Read no more loosely than llama.cpp reads it.
+        if responses {
+            for turn in turns {
+                let kind = turn["type"].as_str().unwrap_or("message");
+                let known = [
+                    "message",
+                    "function_call",
+                    "function_call_output",
+                    "reasoning",
+                ];
+                assert!(known.contains(&kind), "Cannot determine type of 'item'");
+                assert!(turn.get("namespace").is_none() && turn.get("encrypted_content").is_none());
+            }
+        }
+        let result = if responses {
+            (last["type"] == "function_call_output").then(|| &last["output"])
+        } else {
+            (last["role"] == "tool").then(|| &last["content"])
+        };
+        if let Some(result) = result {
+            let said = result.as_str().expect("a result is text");
+            return Some(Self::Says(format!("It said: {said}")));
+        }
+        let content = &last["content"];
+        let parts = content.as_array().into_iter().flatten();
+        let text: String = match content.as_str() {
+            Some(text) => text.to_owned(),
+            None => parts.filter_map(|part| part["text"].as_str()).collect(),
+        };
+        let (tool, arguments) = text.trim().strip_prefix("call ")?.split_once(' ')?;
+        let name = |given: &Value| {
+            assert_eq!(given["type"], "function");
+            let holds = if responses { given } else { &given["function"] };
+            holds["name"] == tool
+        };
+        Some(if tools.iter().any(name) {
+            Self::Calls {
+                tool: tool.to_owned(),
+                arguments: arguments.to_owned(),
+            }
+        } else {
+            Self::Says(format!("There is no {tool}"))
+        })
+    }
+
+    fn item(&self) -> Value {
+        match self {
+            Self::Says(text) => json!({
+                "type": "message", "id": "msg_1", "role": "assistant", "status": "completed",
+                "content": [{ "type": "output_text", "text": text }],
+            }),
+            Self::Calls { tool, arguments } => json!({
+                "type": "function_call", "id": "fc_1", "call_id": "call_1", "status": "completed",
+                "name": tool, "arguments": arguments,
+            }),
+        }
+    }
+
+    fn output(&self) -> Value {
+        json!([self.item()])
+    }
+
+    /// The events of it that come before the end.
+    fn events(&self, responses: bool) -> Vec<Value> {
+        match self {
+            Self::Says(text) if responses => vec![
+                json!({ "type": "response.output_text.delta", "delta": text }),
+                json!({ "type": "response.output_item.done", "output_index": 0, "item": self.item() }),
+            ],
+            Self::Says(text) => vec![json!({ "choices": [{ "delta": { "content": text } }] })],
+            Self::Calls { arguments, .. } if responses => vec![
+                json!({ "type": "response.function_call_arguments.delta", "delta": arguments }),
+                json!({ "type": "response.output_item.done", "output_index": 0, "item": self.item() }),
+            ],
+            Self::Calls { tool, arguments } => {
+                let (first, rest) = arguments.split_at(1);
+                let call =
+                    |call: Value| json!({ "choices": [{ "delta": { "tool_calls": [call] } }] });
+                vec![
+                    call(json!({ "index": 0, "id": "call_1", "type": "function",
+                        "function": { "name": tool, "arguments": first } })),
+                    call(json!({ "index": 0, "function": { "arguments": rest } })),
+                ]
+            }
+        }
     }
 }
 

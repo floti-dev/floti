@@ -76,6 +76,7 @@ use super::availability;
 use super::catalogs::{self, Catalogs};
 use super::commands::{AgentCommands, BuiltIn, FromFile};
 use super::live::{LaunchedWith, LiveConversations, RecordReader};
+use super::local::{RECORDED_PREFIX, RecordedModel};
 use super::rules::Rule;
 use super::shipped_skills;
 use super::workspace::{PortableLayer, launch_instructions};
@@ -440,16 +441,23 @@ impl PiBackend {
         folder: &LaunchFolder,
     ) -> Result<Launch> {
         let mut warnings = Vec::new();
-        let model = composition
-            .model
+        let on_local = composition.local_model.as_ref();
+        let by_provider = on_local.map(|local| format!("{RECORDED_PREFIX}{}", local.id));
+        let model = by_provider
             .as_deref()
+            .or(composition.model.as_deref())
             .map(str::trim)
             .filter(|model| !model.is_empty());
-        if let Some(effort) = &composition.effort
-            && let Some(refused) = self.effort_refused(model, effort)
-        {
-            return Err(Error::Refused(refused));
-        }
+        let effort = match (&composition.effort, on_local) {
+            (Some(asked), Some(given)) => extension::thinking_of(given).nearest(asked, "off"),
+            (Some(asked), None) => {
+                if let Some(refused) = self.effort_refused(model, asked) {
+                    return Err(Error::Refused(refused));
+                }
+                Some(asked.clone())
+            }
+            (None, _) => None,
+        };
         self.check_rules(&composition.tool_lists())?;
         let overlays = existing(&composition.overlays, |path| {
             warnings.push(format!(
@@ -501,7 +509,7 @@ impl PiBackend {
             appended: &self.appended(cwd, written),
             skills: &skills,
             model,
-            effort: composition.effort.as_ref(),
+            effort: effort.as_ref(),
             prompt,
         });
         let program = self.program(&args)?;
@@ -512,6 +520,9 @@ impl PiBackend {
             composition.unattended,
             &composition.agent_tools,
         ));
+        if let Some(access) = &composition.local_models {
+            env.extend(extension::local_env(access, on_local));
+        }
         env.extend(program.env);
         Ok(Launch {
             spec: LaunchSpec {
@@ -766,6 +777,20 @@ impl AgentBackend for PiBackend {
         self.choices_known()
             .map(|choices| choices.model_efforts())
             .unwrap_or_default()
+    }
+
+    fn local_models(&self) -> bool {
+        true
+    }
+
+    fn recorded_model(&self, conversation_id: &str) -> Option<RecordedModel> {
+        let (provider, model) = self.sessions.last_model(conversation_id)?;
+        let is_local = RECORDED_PREFIX.trim_end_matches('/') == provider;
+        Some(if is_local {
+            RecordedModel::Local(model)
+        } else {
+            RecordedModel::Own
+        })
     }
 
     /// The model's own levels, waiting for the list to be read; every level

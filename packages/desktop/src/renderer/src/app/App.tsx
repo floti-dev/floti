@@ -345,7 +345,7 @@ import {
   statusForAgent,
   type DesktopDiagnosisWindow,
 } from "./desktopDiagnosis";
-import { restorePlugin, showAgentDid } from "./agentDid";
+import { restorePlugin, showAgentDid, undoLocalModels } from "./agentDid";
 import { HOST_WORKSPACE_KEYS } from "../../../shared/host/records";
 import { focusByHost, stillTold } from "./focusByHost";
 import { useHistoryPalette } from "./useHistoryPalette";
@@ -3970,6 +3970,7 @@ export function App(): JSX.Element {
               .invoke("artifacts:restore", { artifact })
               .then(() => null, readable),
           undoPi: (host, undo) => undoPi(connectionTo(host), undo),
+          undoLocalModels: (host, undo) => undoLocalModels(connectionTo(host), undo),
           openProject: (host, path) =>
             openPane({ kind: "project", path, ...(host === LOCAL_HOST_KEY ? {} : { host }) }),
           raise: raiseAgentToast,

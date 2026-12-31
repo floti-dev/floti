@@ -290,6 +290,28 @@ impl Router {
         asked.is_ok_and(|answer| answer.status().is_success())
     }
 
+    /// How many tokens the context of `model`, which is loaded, holds.
+    pub async fn context_of(&self, model: &str) -> Option<u64> {
+        #[derive(Deserialize)]
+        struct List {
+            data: Vec<Listed>,
+        }
+        #[derive(Deserialize)]
+        struct Listed {
+            id: String,
+            #[serde(default)]
+            meta: Option<Meta>,
+        }
+        #[derive(Deserialize)]
+        struct Meta {
+            n_ctx: Option<u64>,
+        }
+        let answer = self.get("/models").send().await.ok()?;
+        let list: List = serde_json::from_slice(&answer.bytes().await.ok()?).ok()?;
+        let listed = list.data.into_iter().find(|listed| listed.id == model)?;
+        listed.meta?.n_ctx.filter(|tokens| *tokens > 0)
+    }
+
     pub fn news(&self) -> watch::Receiver<News> {
         self.news.subscribe()
     }

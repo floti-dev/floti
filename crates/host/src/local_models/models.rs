@@ -234,6 +234,7 @@ fn model(
         layers: header.block_count,
         experts: header.expert_count.is_some_and(|experts| experts > 0),
         chat_template: header.chat_template,
+        thinking: header.thinking,
         projector,
     }
 }

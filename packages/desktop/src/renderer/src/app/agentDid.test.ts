@@ -1,8 +1,9 @@
 import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import type { HostConnection } from '../../../shared/host/client'
 import type * as P from '../../../shared/host/protocol'
 import { profileFromHost } from '../../../shared/host/records'
-import { type AgentDidWindow, restorePlugin, showAgentDid } from './agentDid'
+import { type AgentDidWindow, restorePlugin, showAgentDid, undoLocalModels } from './agentDid'
 import { useAgentToast } from './agents/useAgentToast'
 import { bridge } from './bridge.testkit'
 
@@ -47,6 +48,7 @@ function shown(): AgentDidWindow & { raise: ReturnType<typeof vi.fn<AgentDidWind
     deleteProfile: vi.fn(() => Promise.resolve(null)),
     restoreArtifact: vi.fn(() => Promise.resolve(null)),
     undoPi: vi.fn(() => Promise.resolve(null)),
+    undoLocalModels: vi.fn(() => Promise.resolve(null)),
     openProject: vi.fn(),
     raise: vi.fn<AgentDidWindow['raise']>()
   }
@@ -222,6 +224,36 @@ describe('what an agent did for the user', () => {
     expect([title, detail, none]).toEqual(['buildbox 7 changed Pi', 'Set mcp off', null])
     expect(await undo!()).toBeNull()
     expect(window.undoPi).toHaveBeenCalledExactlyOnceWith(HOST, 3)
+  })
+
+  it('says what of the local models was changed, with an Undo where there is one', async () => {
+    const window = shown()
+    const undo = { do: 'removeFolder', path: '/models' }
+    await showAgentDid(told({ did: 'localModelsChanged', what: 'Added the model folder /models', undo }), window)
+    await showAgentDid(told({ did: 'localModelsChanged', what: 'Unloaded One', undo: null }), window)
+    const [[title, detail, act], [, , none]] = window.raise.mock.calls as [Parameters<AgentDidWindow['raise']>, Parameters<AgentDidWindow['raise']>]
+    expect([title, detail, none]).toEqual(['buildbox 7 changed local models', 'Added the model folder /models', null])
+    expect(await act!()).toBeNull()
+    expect(window.undoLocalModels).toHaveBeenCalledExactlyOnceWith(HOST, undo)
+  })
+
+  it('undoes a change of the local models as they are now, and says why it could not', async () => {
+    const asked: unknown[] = []
+    const request = (channel: string, payload: unknown): Promise<unknown> => {
+      asked.push([channel, payload])
+      if (channel === 'localModels:stopDownload') return Promise.reject(new Error('The host is stopping.'))
+      return Promise.resolve(channel === 'settings:read' ? { localModelFolders: ['/models', '/later'] } : null)
+    }
+    const host = Promise.resolve({ request } as unknown as HostConnection)
+    expect(await undoLocalModels(host, { do: 'removeFolder', path: '/models' })).toBeNull()
+    expect(await undoLocalModels(host, { do: 'options', id: 'one', options: null })).toBeNull()
+    expect(await undoLocalModels(host, { do: 'stopDownload' })).toContain('The host is stopping.')
+    expect(asked).toEqual([
+      ['settings:read', null],
+      ['settings:write', { localModelFolders: ['/later'] }],
+      ['localModels:setOptions', { id: 'one', options: null }],
+      ['localModels:stopDownload', null]
+    ])
   })
 
   it('keeps the Undo of a deletion when another follows it', async () => {

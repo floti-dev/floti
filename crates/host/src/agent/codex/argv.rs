@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 use floti_protocol::channels::common::PermissionMode;
 use toml::Value;
 
+use super::local;
+
 /// Codex's subcommands, which its first positional argument would be read
 /// as: a prompt that is one of them is passed with a leading space.
 const SUBCOMMANDS: [&str; 30] = [
@@ -98,10 +100,24 @@ pub struct Resume<'a> {
     pub folder: &'a Path,
 }
 
+/// What a launch on a local model is given of them. Every field of the provider
+/// a `-c` can set is ([`local::GIVEN`]), as Codex takes what is left out from
+/// the user's config. The key is in the variable
+/// `key_env`, never here.
+#[derive(Debug, Clone, Copy)]
+pub struct Local<'a> {
+    pub base_url: &'a str,
+    pub key_env: &'a str,
+    /// The file that lists them.
+    pub catalog: &'a Path,
+}
+
 /// What one launch passes, before the overrides the host adds for the hook.
 pub struct Argv<'a> {
     /// The conversation it reopens, or `None` for a new one.
     pub resume: Option<Resume<'a>>,
+    /// The way to this computer's models, for a launch on one.
+    pub local: Option<Local<'a>>,
     pub extra_folders: &'a [PathBuf],
     /// The marker files Codex finds its project's root by, for a session
     /// inside a workspace.
@@ -115,7 +131,8 @@ pub struct Argv<'a> {
     pub prompt: Option<&'a str>,
 }
 
-/// The arguments, in order: for a resume `resume <id> -C <folder>`, then
+/// The arguments, in order: the profile of a launch on a local model, which
+/// Codex takes only ahead of a subcommand; for a resume `resume <id> -C <folder>`, then
 /// Codex's update check off, since the menu it opens on when there is a newer
 /// Codex installs that one and ends at the first Enter, then the folders,
 /// the project root's markers, the developer instructions, the tools, the
@@ -124,6 +141,10 @@ pub struct Argv<'a> {
 /// after, where Codex reads them as well as before it.
 pub fn build(argv: &Argv<'_>) -> Vec<OsString> {
     let mut args: Vec<OsString> = Vec::new();
+    if argv.local.is_some() {
+        args.push("--profile".into());
+        args.push(local::PROFILE.into());
+    }
     if let Some(resume) = argv.resume {
         args.push("resume".into());
         args.push(resume.conversation_id.into());
@@ -131,6 +152,17 @@ pub fn build(argv: &Argv<'_>) -> Vec<OsString> {
         args.push(resume.folder.as_os_str().to_owned());
     }
     args.extend(config("check_for_update_on_startup", false));
+    if let Some(given) = argv.local {
+        let of_provider = |key: &str| format!("model_providers.{}.{key}", local::PROVIDER);
+        args.extend(config("model_provider", local::PROVIDER));
+        args.extend(config(&of_provider("name"), "Local"));
+        args.extend(config(&of_provider("base_url"), given.base_url));
+        args.extend(config(&of_provider("env_key"), given.key_env));
+        args.extend(config(&of_provider("wire_api"), "responses"));
+        args.extend(config(&of_provider("requires_openai_auth"), false));
+        args.extend(config(&of_provider("supports_websockets"), false));
+        args.extend(config("model_catalog_json", path_value(given.catalog)));
+    }
     for folder in argv.extra_folders {
         args.push("--add-dir".into());
         args.push(folder.clone().into_os_string());
@@ -248,6 +280,7 @@ mod tests {
         let mode = permission_args(PermissionMode::Manual);
         let args = build(&Argv {
             resume: None,
+            local: None,
             extra_folders: &extra,
             root_markers: Some("workspace.yaml"),
             developer_instructions: Some("be brief"),
@@ -296,6 +329,7 @@ mod tests {
                 conversation_id: "0190aaaa-0000-7000-8000-000000000001",
                 folder: &folder,
             }),
+            local: None,
             extra_folders: &[],
             root_markers: None,
             developer_instructions: None,
@@ -323,6 +357,70 @@ mod tests {
                 "-a",
                 "never",
                 "carry on",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_launch_on_a_local_model_names_its_profile_ahead_of_the_subcommand() {
+        let folder = PathBuf::from("/work");
+        let catalog = PathBuf::from("/launch folder/local-models.json");
+        let args = build(&Argv {
+            resume: Some(Resume {
+                conversation_id: "0190aaaa-0000-7000-8000-000000000001",
+                folder: &folder,
+            }),
+            local: Some(Local {
+                base_url: "http://127.0.0.1:9/local/v1",
+                key_env: "A_KEY",
+                catalog: &catalog,
+            }),
+            extra_folders: &[],
+            root_markers: None,
+            developer_instructions: None,
+            tool_args: &[],
+            permission_args: &[],
+            model: Some("one"),
+            effort: None,
+            prompt: None,
+        });
+        let words: Vec<String> = args
+            .iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        for field in local::GIVEN {
+            let key = format!("model_providers.floti_local.{field}=");
+            assert!(words.iter().any(|word| word.starts_with(&key)), "{field}");
+        }
+        assert_eq!(
+            words,
+            [
+                "--profile",
+                "floti-local",
+                "resume",
+                "0190aaaa-0000-7000-8000-000000000001",
+                "-C",
+                "/work",
+                "-c",
+                "check_for_update_on_startup=false",
+                "-c",
+                "model_provider=\"floti_local\"",
+                "-c",
+                "model_providers.floti_local.name=\"Local\"",
+                "-c",
+                "model_providers.floti_local.base_url=\"http://127.0.0.1:9/local/v1\"",
+                "-c",
+                "model_providers.floti_local.env_key=\"A_KEY\"",
+                "-c",
+                "model_providers.floti_local.wire_api=\"responses\"",
+                "-c",
+                "model_providers.floti_local.requires_openai_auth=false",
+                "-c",
+                "model_providers.floti_local.supports_websockets=false",
+                "-c",
+                "model_catalog_json=\"/launch folder/local-models.json\"",
+                "-m",
+                "one",
             ]
         );
     }

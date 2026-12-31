@@ -16,6 +16,7 @@
 //! told anything while one is held. No model's name or path, no key and nothing
 //! a session says is logged.
 
+mod codex;
 mod events;
 mod media;
 pub mod preset;
@@ -32,7 +33,7 @@ use floti_protocol::channels::local_models::{KEEP_LOADED_MINUTES, LocalModelFit}
 use floti_protocol::channels::sessions::SessionDoing;
 use floti_protocol::channels::workspace::HostSettings;
 use tokio::runtime::Handle;
-use tokio::sync::{Notify, oneshot};
+use tokio::sync::{Notify, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
@@ -41,6 +42,7 @@ use self::turns::{May, PAUSE, Place, Turns};
 use super::computer::Hardware;
 use crate::agent::ask;
 use crate::agent::launch_folder::write_whole;
+use crate::agent::local::LocalModelGiven;
 use crate::agent_tools::{GrantId, Holds};
 use crate::plugins::services::Inherited;
 use crate::plugins::services::launcher::ServiceLauncher;
@@ -70,6 +72,8 @@ pub struct Planned {
     pub fit: LocalModelFit,
     /// Why llama.cpp is not told of it, a sentence.
     pub problem: Option<&'static str>,
+    /// As a session is told of it.
+    pub given: LocalModelGiven,
 }
 
 impl Plan {
@@ -114,6 +118,9 @@ impl Default for Patience {
     }
 }
 
+/// Told of a model that was loaded, and of the context it holds.
+pub type Loaded = Box<dyn Fn(&str, u64) + Send + Sync>;
+
 /// What runs the server.
 pub struct Means {
     /// The folder of the preset file.
@@ -126,6 +133,9 @@ pub struct Means {
     /// Called when anything [`Server::standing`] or [`Server::doing`] say has
     /// changed.
     pub tell: Box<dyn Fn() + Send + Sync>,
+    /// Called with a model that was loaded and how many tokens its context
+    /// holds.
+    pub loaded: Loaded,
 }
 
 /// The one server of this host. Dropped, it ends.
@@ -137,6 +147,8 @@ struct Inner {
     state: Mutex<State>,
     /// Wakes those that wait for their turn.
     changed: Notify,
+    /// Says that there is another plan, or none to come.
+    planned: watch::Sender<()>,
     /// Held while it is started or told of other models.
     starting: tokio::sync::Mutex<()>,
 }
@@ -204,6 +216,7 @@ impl Server {
                 closed: false,
             }),
             changed: Notify::new(),
+            planned: watch::Sender::new(()),
             starting: tokio::sync::Mutex::new(()),
         }))
     }
@@ -212,6 +225,7 @@ impl Server {
     /// nothing else to do.
     pub fn follow(&self, plan: Plan) {
         lock(&self.0.state).plan = Arc::new(plan);
+        self.0.planned.send_replace(());
         self.0.settle();
     }
 
@@ -368,6 +382,7 @@ impl Inner {
             )
         };
         drop(asking);
+        self.planned.send_replace(());
         if let Some(keeping) = keeping {
             keeping.abort();
         }
@@ -493,6 +508,7 @@ impl Inner {
     fn watch(self: &Arc<Self>, router: &Arc<Router>) {
         let inner = Arc::downgrade(self);
         let (mut news, mut end) = (router.news(), router.end_of_it());
+        let router = Arc::downgrade(router);
         let tell = move |inner: &Weak<Self>| {
             inner.upgrade().is_some_and(|inner| {
                 (inner.means.tell)();
@@ -500,6 +516,7 @@ impl Inner {
             })
         };
         self.means.runtime.spawn(async move {
+            let mut known = None;
             loop {
                 let ended = tokio::select! {
                     _ = end.wait_for(|ended| *ended) => true,
@@ -507,6 +524,19 @@ impl Inner {
                 };
                 if !tell(&inner) || ended {
                     return;
+                }
+                let loaded = news.borrow().loaded.clone();
+                if loaded == known {
+                    continue;
+                }
+                known.clone_from(&loaded);
+                let (Some(model), Some(router)) = (loaded, router.upgrade()) else {
+                    continue;
+                };
+                if let Some(context) = router.context_of(&model).await
+                    && let Some(inner) = inner.upgrade()
+                {
+                    (inner.means.loaded)(&model, context);
                 }
             }
         });

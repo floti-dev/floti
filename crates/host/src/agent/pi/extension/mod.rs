@@ -8,6 +8,11 @@
 //! for the session and, on Windows, keeps Pi's mouse modes reaching the
 //! terminal.
 //!
+//! It gives Pi the local models too, as a provider of this launch alone, so
+//! that `/model` changes among them and Pi's own. A launch tells it only where
+//! they are and the one it runs on ([`local_env`]); it asks for the others once
+//! Pi runs, and hears of every change.
+//!
 //! It also keeps [`NOTE_FILE`] in the launch folder, written whole and
 //! renamed: `version` (1), `sessionId`, `contextTokens` and `contextWindow`
 //! (each `null` where Pi does not know), and `commands`, each with its
@@ -24,7 +29,9 @@ use floti_protocol::channels::common::PermissionMode;
 
 use crate::agent::AgentToolServer;
 use crate::agent::hook::HookCommand;
+use crate::agent::local::{LOCAL_KEY_ENV, LocalModelGiven, Thinking};
 use crate::agent_cli::TOKEN_VAR;
+use crate::agent_tools::DirectAccess;
 use crate::{Error, Result};
 
 pub mod llama;
@@ -50,6 +57,37 @@ pub const UNATTENDED_ENV: &str = "FLOTI_PI_UNATTENDED";
 
 /// The tool families as a JSON object, each one's name with its address.
 pub const FAMILIES_ENV: &str = "FLOTI_PI_FAMILIES";
+
+/// Where the local models are and which one the launch runs on, as a JSON
+/// object. The token is in [`LOCAL_KEY_ENV`].
+pub const LOCAL_ENV: &str = "FLOTI_PI_LOCAL";
+
+/// What of `model`'s thinking Pi can set: on and off where its template takes
+/// that, and otherwise its levels. Pi speaks one of the two to a model, and the
+/// extension tells it the same.
+pub fn thinking_of(model: &LocalModelGiven) -> Thinking {
+    Thinking {
+        levels: model.thinking.levels && !model.thinking.switch,
+        ..model.thinking
+    }
+}
+
+/// Tells the extension where the local models are and of the one the launch runs
+/// on, if any: Pi looks for that before the extension can have asked for the
+/// others.
+pub fn local_env(
+    access: &DirectAccess,
+    chosen: Option<&LocalModelGiven>,
+) -> [(OsString, OsString); 2] {
+    let told = serde_json::json!({
+        "url": format!("{}/v1", access.url),
+        "model": chosen.map(LocalModelGiven::told),
+    });
+    [
+        (LOCAL_ENV.into(), told.to_string().into()),
+        (LOCAL_KEY_ENV.into(), access.token.clone().into()),
+    ]
+}
 
 /// Writes the extension into the launch folder `folder`, and answers its path.
 ///
@@ -231,6 +269,8 @@ mod tests {
             UNATTENDED_ENV,
             FAMILIES_ENV,
             TOKEN_VAR,
+            LOCAL_ENV,
+            LOCAL_KEY_ENV,
         ] {
             assert!(EXTENSION.contains(name), "{name}");
         }

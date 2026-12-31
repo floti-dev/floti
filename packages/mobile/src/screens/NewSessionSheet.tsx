@@ -15,7 +15,7 @@ import { Folders, Models, type Option, Options } from '../launch/Options'
 import { Pick, PickHere } from '../launch/Picks'
 import { whyAway, whyNotStarted } from '../launch/reasons'
 import { listedLocalModels } from '../../../core/src/models/localModels'
-import { type ListedLocal, LOCAL_MODEL_PREFIX, modelList, modelName } from '../../../core/src/models/modelList'
+import { type ListedLocal, isHostModel, modelList, modelName } from '../../../core/src/models/modelList'
 import { type NewSession, useNewSession } from '../launch/useNewSession'
 import type { PageProps } from '../navigation/types'
 import type { PermissionMode } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
@@ -63,7 +63,7 @@ export function NewSessionSheet({ navigation, route }: PageProps<'NewSession'>) 
   const told = useLocalModels(plan.program?.localModels === true ? (on?.runtime ?? null) : null)
   const local = told === null ? null : listedLocalModels(told)
   // Its page is the desktop's, so a local model chosen before llama.cpp is there says so.
-  const isLocal = plan.model?.startsWith(LOCAL_MODEL_PREFIX) === true
+  const isLocal = isHostModel(plan.model, plan.program, local?.models)
   const needsProgram = isLocal && told !== null && told.program.standing.kind !== 'ready'
   const modelShown = isLocal ? modelName(modelList(plan.program, local), plan.model) : plan.model
 

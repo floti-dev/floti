@@ -72,6 +72,7 @@ pub mod history;
 pub mod hook;
 pub(crate) mod lines;
 mod live;
+pub mod local;
 pub mod models;
 mod patch;
 pub mod registry;
@@ -103,7 +104,9 @@ use super::{
 use crate::agent::ask;
 use crate::agent::commands::AgentCommands;
 use crate::agent::live::{LiveConversations, RecordReader};
+use crate::agent::local::{LOCAL_KEY_ENV, LocalModelGiven, RecordedModel};
 use crate::agent_cli::TOKEN_VAR;
+use crate::agent_tools::DirectAccess;
 use crate::platform::command_shell::{Native as NativeShell, ShellFamily};
 use crate::platform::folders::UserEnv;
 use crate::platform::launcher::command_line::Overrun;
@@ -354,6 +357,22 @@ impl CodexBackend {
         self.settings.config_dir.join("sessions")
     }
 
+    /// The way to the local models and the one a launch of `composition` runs
+    /// on, or `None` for a launch on the account.
+    fn on_local<'a>(
+        &self,
+        composition: &'a Composition,
+    ) -> Result<Option<(&'a DirectAccess, &'a LocalModelGiven)>> {
+        let on = composition
+            .local_models
+            .as_ref()
+            .zip(composition.local_model.as_ref());
+        match on.and_then(|_| local::taken_by_user(&self.settings.config_dir)) {
+            Some(why) => Err(Error::Refused(why)),
+            None => Ok(on),
+        }
+    }
+
     /// Composes one launch: a new conversation, or `resume`, the one Codex
     /// knows by that id, reopened in `cwd`.
     fn compose(
@@ -365,11 +384,17 @@ impl CodexBackend {
         folder: &LaunchFolder,
     ) -> Result<Launch> {
         let mut warnings = Vec::new();
-        if let Some(effort) = &composition.effort
-            && let Some(refused) = self.effort_refused(composition.model.as_deref(), effort)
-        {
-            return Err(Error::Refused(refused));
-        }
+        let on_local = self.on_local(composition)?;
+        let effort = match (&composition.effort, on_local) {
+            (Some(asked), Some((_, model))) => model.thinking.nearest(asked, local::OFF),
+            (Some(asked), None) => {
+                if let Some(refused) = self.effort_refused(composition.model.as_deref(), asked) {
+                    return Err(Error::Refused(refused));
+                }
+                Some(asked.clone())
+            }
+            (None, _) => None,
+        };
         let overlays = existing(&composition.overlays, |path| {
             warnings.push(format!(
                 "Project skipped: {} is not there any more.",
@@ -395,23 +420,40 @@ impl CodexBackend {
             .permission_mode
             .map(argv::permission_args)
             .unwrap_or_default();
+        let given = on_local
+            .map(|(access, _)| {
+                let catalog = local::write_catalog(folder, &composition.local_model_list)?;
+                Ok::<_, Error>((format!("{}/v1", access.url), catalog))
+            })
+            .transpose()?;
         let args = argv::build(&argv::Argv {
             resume: resume.map(|conversation_id| argv::Resume {
                 conversation_id,
                 folder: cwd,
+            }),
+            local: given.as_ref().map(|(base_url, catalog)| argv::Local {
+                base_url,
+                key_env: LOCAL_KEY_ENV,
+                catalog,
             }),
             extra_folders: &extra_folders,
             root_markers: walk.marker.as_deref(),
             developer_instructions: instructions.as_deref(),
             tool_args: &registration.args,
             permission_args: &permission_args,
-            model: composition.model.as_deref(),
-            effort: composition.effort.as_ref().map(EffortLevel::as_str),
+            model: match on_local {
+                Some((_, model)) => Some(&model.id),
+                None => composition.model.as_deref(),
+            },
+            effort: effort.as_ref().map(EffortLevel::as_str),
             prompt,
         });
         let program = self.program(&args);
         let mut env = self.session_env();
         env.extend(registration.env);
+        if let Some((access, _)) = on_local {
+            env.push((LOCAL_KEY_ENV.into(), access.token.clone().into()));
+        }
         env.extend(program.env);
         Ok(Launch {
             spec: LaunchSpec {
@@ -650,6 +692,19 @@ impl AgentBackend for CodexBackend {
         self.catalog_known()
             .map(|catalog| catalog.model_efforts())
             .unwrap_or_default()
+    }
+
+    fn local_models(&self) -> bool {
+        true
+    }
+
+    /// Codex reopens a conversation only with the provider it began on.
+    fn crosses_to_local_models(&self) -> bool {
+        false
+    }
+
+    fn recorded_model(&self, conversation_id: &str) -> Option<RecordedModel> {
+        local::recorded_model(&self.sessions_dir(), conversation_id)
     }
 
     /// The model's own levels, listed or hidden, waiting for the catalog to

@@ -229,6 +229,40 @@ fn a_models_options_are_kept_and_change_whether_it_fits() {
 }
 
 #[test]
+fn a_launch_is_told_the_models_and_what_each_holds() {
+    let world = World::new();
+    world.put("one.gguf", "One", 15);
+    world.put("two.gguf", "Two", 15);
+    let given = world.models.given(true).expect("it waits for the look");
+    let names: Vec<&str> = given.iter().map(|model| model.name.as_str()).collect();
+    assert_eq!(names, ["One", "Two"]);
+    let (one, two) = (given[0].id.clone(), given[1].id.clone());
+    assert_eq!(world.models.name_of(&two).as_deref(), Some("Two"));
+    assert_eq!(world.models.name_of("three"), None);
+    let holds = |models: &LocalModels| -> Vec<u64> {
+        let given = models.given(true).unwrap();
+        given.iter().map(|model| model.context).collect()
+    };
+    assert_eq!(holds(&world.models), [32768, 32768]);
+
+    world.models.0.holds(&one, 12345);
+    let again = World::models(&world.runtime, &world.dirs, &world.settings, &world.told);
+    assert_eq!(holds(&again), [12345, 32768]);
+    let options = |size| {
+        Some(LocalModelOptions {
+            context_size: Some(size),
+            ..LocalModelOptions::default()
+        })
+    };
+    // No more than the model was trained with.
+    again.set_options(&two, options(100_000)).unwrap();
+    again.set_options(&one, options(8192)).unwrap();
+    assert_eq!(holds(&again), [8192, 40960]);
+    again.set_options(&one, None).unwrap();
+    assert_eq!(holds(&again), [32768, 40960]);
+}
+
+#[test]
 fn the_card_in_use_is_the_users_or_the_largest_of_its_own_memory() {
     let cards = [
         sharing("Graphics", false),

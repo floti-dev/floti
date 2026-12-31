@@ -82,9 +82,10 @@ const DEFAULT: ModelChoice = { model: null, name: 'Default', provider: null, typ
  */
 export function modelList(program: ListedModels | null, local: ListedLocal | null = null): ModelList {
   if (program?.localModels !== true || local === null) return accountList(program?.models ?? [], program)
-  // What the program lists of them itself is left out: the host says what there is.
+  // One of such a name that the host does not have is the program's own.
+  const hosts = new Set(local.models.map(({ id }) => `${LOCAL_MODEL_PREFIX}${id}`))
   const own = accountList(
-    program.models.filter((id) => !id.startsWith(LOCAL_MODEL_PREFIX)),
+    program.models.filter((id) => !hosts.has(id)),
     program
   )
   if (local.models.length === 0) return local.looking ? { ...own, looking: true } : own
@@ -171,6 +172,19 @@ export function localModelName(model: string, models: readonly { readonly id: st
   if (!model.startsWith(LOCAL_MODEL_PREFIX)) return model
   const id = model.slice(LOCAL_MODEL_PREFIX.length)
   return models.find((each) => each.id === id)?.name ?? id
+}
+
+/**
+ * Whether `model` is one of the host's computer for a session of `program`. One
+ * of such a name that the program lists and the host does not is the program's.
+ */
+export function isHostModel(
+  model: string | null | undefined,
+  program: ListedModels | null,
+  models: readonly { readonly id: string }[] = []
+): boolean {
+  if (model?.startsWith(LOCAL_MODEL_PREFIX) !== true) return false
+  return program?.models.includes(model) !== true || models.some(({ id }) => `${LOCAL_MODEL_PREFIX}${id}` === model)
 }
 
 /** What a picker shows for `model` once it is closed. */

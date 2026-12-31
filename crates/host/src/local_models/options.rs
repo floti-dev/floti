@@ -3,9 +3,11 @@
 
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
-use std::path::PathBuf;
+use std::path::Path;
 
 use floti_protocol::channels::local_models::LocalModelOptions;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 use crate::agent::launch_folder::write_whole;
 use crate::workspace::settings::LOCAL_MODEL_MEMORY_RANGE;
@@ -55,32 +57,35 @@ pub fn problem(options: &LocalModelOptions) -> Option<String> {
     super::server::preset::extra(extra).err()
 }
 
-/// The file they are in.
-pub struct OptionsFile(PathBuf);
+/// How many tokens each model's context held when it was last loaded, by its
+/// id, for the models whose options do not say it.
+pub type Contexts = BTreeMap<String, u64>;
 
-impl OptionsFile {
-    pub fn new(path: PathBuf) -> Self {
-        Self(path)
-    }
+/// The options kept in `file`: an entry that does not fit takes no other with
+/// it.
+pub fn read(file: &Path) -> ById {
+    let mut options: ById = read_entries(file);
+    options.retain(|_, options| problem(options).is_none());
+    options
+}
 
-    /// Those kept. A file that cannot be read says nothing, and one entry that
-    /// does not fit takes no other with it.
-    pub fn read(&self) -> ById {
-        let entries: BTreeMap<String, serde_json::Value> = std::fs::read(&self.0)
-            .ok()
-            .and_then(|text| serde_json::from_slice(&text).ok())
-            .unwrap_or_default();
-        entries
-            .into_iter()
-            .filter_map(|(id, value)| Some((id, serde_json::from_value(value).ok()?)))
-            .filter(|(_, options)| problem(options).is_none())
-            .collect()
-    }
+/// The entries of `file` by each model's id. A file that cannot be read says
+/// nothing.
+pub fn read_entries<T: DeserializeOwned>(file: &Path) -> BTreeMap<String, T> {
+    let entries: BTreeMap<String, serde_json::Value> = std::fs::read(file)
+        .ok()
+        .and_then(|text| serde_json::from_slice(&text).ok())
+        .unwrap_or_default();
+    entries
+        .into_iter()
+        .filter_map(|(id, value)| Some((id, serde_json::from_value(value).ok()?)))
+        .collect()
+}
 
-    pub fn write(&self, options: &ById) -> std::io::Result<()> {
-        if let Some(folder) = self.0.parent() {
-            std::fs::create_dir_all(folder)?;
-        }
-        write_whole(&self.0, &serde_json::to_vec_pretty(options)?)
+/// Keeps `entries` in `file`, whole or not at all.
+pub fn write<T: Serialize>(file: &Path, entries: &BTreeMap<String, T>) -> std::io::Result<()> {
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder)?;
     }
+    write_whole(file, &serde_json::to_vec_pretty(entries)?)
 }

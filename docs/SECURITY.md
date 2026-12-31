@@ -488,8 +488,9 @@ A session on a model of the host's own computer reaches it through the host
   the route, the method and the size, and only then the body, of 64 MB at most.
   The token is looked at again once the body is in and once more before it is
   passed on, so nothing a session sent runs after it has ended.
-  A session of a backend that runs on no local model is not granted it. Three
-  paths are answered and no other; none of them changes a model, an option or a
+  A session of a backend that runs on no local model is not granted it. The list
+  of models, also held back until it changes, and two addresses for a model's
+  answer are answered and no other; none of them changes a model, an option or a
   file.
 - **llama.cpp's own server is reached by the host alone.** It listens on
   `127.0.0.1` and answers only to a key made for that run, which no session is

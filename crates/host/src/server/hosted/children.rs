@@ -79,7 +79,7 @@ use inbox::StoppedBy;
 #[cfg(test)]
 pub(crate) use inbox::{EventKind, Facts, News};
 use notices::StartLimit;
-pub(crate) use own::{AgentDid, OwnResumed};
+pub(crate) use own::{AgentDid, LocalModelsUndo, OwnResumed};
 pub(crate) use own_profiles::{ProfileWish, judged};
 pub(crate) use peer::{PeerSent, PeerState, SendPeer, WaitCut};
 #[cfg(test)]
@@ -99,13 +99,16 @@ use std::time::Duration;
 
 use floti_protocol::BackendId;
 use floti_protocol::channels::common::{LaunchedAs, PermissionMode};
+use floti_protocol::channels::local_models::LOCAL_MODEL_PREFIX;
 use floti_protocol::channels::sessions::{EffortLevel, Profile};
 use tokio::sync::broadcast::{self, error::RecvError};
 
 use super::{Hosted, Plan, lock, signals_of};
-use crate::agent::availability::{Availability, Looking};
+use crate::agent::availability::{Availability, BackendAvailability, Looking, presence};
 use crate::agent::guidance::ChildInstructions;
-use crate::agent::{AgentBackend, AgentToolServer, Composition};
+use crate::agent::{
+    AgentBackend, AgentToolServer, Composition, is_local_model_of, local_model_refused,
+};
 use crate::agent_cli::{SESSIONS_URL_VAR, TOKEN_VAR, URL_VAR};
 use crate::agent_definitions::{
     AgentDefinition, BadDefinition, DEFAULT_AGENT_NAME, DefinitionLookup, DefinitionSource,
@@ -353,7 +356,19 @@ pub(crate) struct BackendState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AgentsAvailable {
     pub agents: Vec<AgentEntry>,
+    /// The models of this computer, where one of the programs that run them is
+    /// here.
+    pub local_models: Option<LocalModelsAvailable>,
     pub bad: Vec<BadDefinition>,
+}
+
+/// The local models a child can be started on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LocalModelsAvailable {
+    /// The programs that run them.
+    pub backends: Vec<String>,
+    /// Each as a start names it, and what it is called.
+    pub models: Vec<(String, String)>,
 }
 
 /// What is left of the limits a session starts children under.
@@ -574,6 +589,11 @@ impl Hosted {
         }
 
         let agent = self.definition_for(asked_agent(&request)?)?;
+        let base = PathBuf::from(&facts.cwd);
+        let wants_worktree = request.worktree.is_some() || agent.worktree;
+        let (folder, repository) =
+            self.start_folder(parent, &base, request.folder.as_deref(), wants_worktree)?;
+        let profile = self.start_profile(request.profile.as_deref(), Some(&agent), &folder)?;
         // A backend is chosen for the mode the agent names. The auto a child
         // gets when it names none is each backend's own, so it rules none out.
         let agent_mode = child_mode(agent.permission, facts.permission_mode, None);
@@ -582,12 +602,11 @@ impl Hosted {
             request.backend.as_deref(),
             agent_mode,
             Starter::Child,
+            ModelWish {
+                asked: request.model.as_deref(),
+                profile: profile.as_ref(),
+            },
         )?;
-        let base = PathBuf::from(&facts.cwd);
-        let wants_worktree = request.worktree.is_some() || agent.worktree;
-        let (folder, repository) =
-            self.start_folder(parent, &base, request.folder.as_deref(), wants_worktree)?;
-        let profile = self.start_profile(request.profile.as_deref(), Some(&agent), &folder)?;
 
         let mode = child_mode(
             agent
@@ -666,6 +685,7 @@ impl Hosted {
                 name: name.clone(),
                 prompt: Some(request.task),
                 composition,
+                model_asked: request.model.is_some(),
                 resume: None,
                 families_off: Vec::new(),
                 origin: SessionOrigin {
@@ -810,7 +830,7 @@ impl Hosted {
                     listed(&backend.models())
                 ));
             }
-            if let Some(refusal) = crate::agent::local_model_refused(backend, Some(model)) {
+            if let Some(refusal) = local_model_refused(backend, Some(model)) {
                 return Err(format!("{refusal} No agent was started."));
             }
             composition.model = Some(model.to_owned());
@@ -1070,6 +1090,7 @@ impl Hosted {
                 name: name.clone(),
                 prompt: Some(request.task),
                 composition,
+                model_asked: request.model.is_some(),
                 resume: Some(conversation_id),
                 families_off: Vec::new(),
                 origin: SessionOrigin {
@@ -1797,6 +1818,7 @@ impl Hosted {
                 // start without an agent is refused naming it.
                 return Ok(AgentsAvailable {
                     agents: agents.iter().map(entry).collect(),
+                    local_models: self.local_models_available(),
                     bad: found.bad,
                 });
             }
@@ -1806,7 +1828,35 @@ impl Hosted {
         entries.extend(agents.iter().map(entry));
         Ok(AgentsAvailable {
             agents: entries,
+            local_models: self.local_models_available(),
             bad: found.bad,
+        })
+    }
+
+    /// `None` too while they were not looked for yet, which this begins.
+    fn local_models_available(&self) -> Option<LocalModelsAvailable> {
+        let settings = self.settings_now();
+        let is_here = |backend: &&Arc<dyn AgentBackend>| {
+            let chosen = settings.backend_paths.get(backend.id());
+            let presence = || presence(&***backend, chosen.map(String::as_str));
+            backend.local_models() && presence() != Availability::Missing
+        };
+        let backends: Vec<String> = self
+            .backends
+            .iter()
+            .filter(is_here)
+            .map(|backend| backend.id().to_string())
+            .collect();
+        if backends.is_empty() {
+            return None;
+        }
+        let models = self.agent_tools.get()?.local_models_given(false)?;
+        (!models.is_empty()).then(|| LocalModelsAvailable {
+            backends,
+            models: models
+                .into_iter()
+                .map(|model| (format!("{LOCAL_MODEL_PREFIX}{}", model.id), model.name))
+                .collect(),
         })
     }
 
@@ -1820,7 +1870,8 @@ impl Hosted {
         let mode = child_mode(agent.permission, caller_mode, None);
         // A command line takes no task, so no session can start it as a
         // child: it is a person's, from a launcher.
-        let read = |backend: &dyn AgentBackend| looking.of(backend);
+        let wish = ModelWish::default();
+        let read = |backend: &dyn AgentBackend| wish.availability(agent, backend, looking);
         let candidates = if agent.command_line().is_some() {
             Vec::new()
         } else {
@@ -1884,6 +1935,7 @@ impl Hosted {
         asked: Option<&str>,
         mode: Option<PermissionMode>,
         starter: Starter,
+        wish: ModelWish<'_>,
     ) -> Result<Arc<dyn AgentBackend>, String> {
         if agent.command_line().is_some() {
             return Err(format!(
@@ -1916,13 +1968,21 @@ impl Hosted {
                 // A person's choice runs whatever its state, so nothing is
                 // read for it.
                 if starter == Starter::Child {
-                    choice::named(backend.as_ref(), &looking.of(backend.as_ref()))?;
+                    let state = wish.availability(agent, backend.as_ref(), &looking);
+                    choice::named(backend.as_ref(), &state)?;
                 }
                 Ok(Arc::clone(backend))
             }
             None => {
-                let read = |backend: &dyn AgentBackend| looking.of(backend);
-                let candidates = self.candidates(agent, mode, &read);
+                let read = |backend: &dyn AgentBackend| wish.availability(agent, backend, &looking);
+                let mut candidates = self.candidates(agent, mode, &read);
+                for each in &mut candidates {
+                    let refused = || local_model_refused(each.backend.as_ref(), wish.asked);
+                    each.refusal = each
+                        .refusal
+                        .take()
+                        .or_else(|| refused().map(|why| why.trim_end_matches('.').to_owned()));
+                }
                 choice::automatic(&candidates, starter).unwrap_or_else(|| {
                     let listed: Vec<String> =
                         agent.backends.iter().map(backend_id_text).collect();
@@ -1935,6 +1995,47 @@ impl Hosted {
             }
         }
     }
+}
+
+/// The model a start is for, as far as that is known before its backend is.
+#[derive(Clone, Copy, Default)]
+pub(super) struct ModelWish<'a> {
+    /// The one asked for, over the agent's and the profile's.
+    pub asked: Option<&'a str>,
+    pub profile: Option<&'a Profile>,
+}
+
+impl ModelWish<'_> {
+    /// Whether `backend` can run here now for a start of `agent`: on a local
+    /// model it needs nobody signed in.
+    fn availability(
+        self,
+        agent: &AgentDefinition,
+        backend: &dyn AgentBackend,
+        looking: &Looking<'_>,
+    ) -> BackendAvailability {
+        let id = backend.id();
+        let asked = self.asked.map(str::trim).filter(|model| !model.is_empty());
+        let model = asked.or_else(|| agent.model_for(id)).or_else(|| {
+            let models = &self.profile?.models;
+            super::choices::entry(models, id).map(String::as_str)
+        });
+        available_on(looking.of(backend), backend, model)
+    }
+}
+
+/// `found` of `backend`, for a start on `model`: one of this computer's needs
+/// nobody signed in.
+pub(super) fn available_on(
+    mut found: BackendAvailability,
+    backend: &dyn AgentBackend,
+    model: Option<&str>,
+) -> BackendAvailability {
+    let is_local = || model.is_some_and(|model| is_local_model_of(backend, model));
+    if found.state == Availability::SignedOut && is_local() {
+        found.state = Availability::Ready;
+    }
+    found
 }
 
 /// Sets `name` to `value` in `env`, replacing a variable of that name however

@@ -58,7 +58,16 @@ function load(env: Record<string, string> = {}, registerMcpServer: PiApi['regist
   const handlers = new Map<string, Handler>()
   const getCommands = vi.fn<PiApi['getCommands']>(() => [])
   const getAllTools = vi.fn<PiApi['getAllTools']>(() => [{ name: 'read' }, { name: 'tool_search', reachesTools: () => 'all' }])
-  floti({ on: (event, handler) => void handlers.set(event, handler), registerMcpServer, getCommands, getAllTools })
+  const registerProvider = vi.fn<PiApi['registerProvider']>()
+  const unregisterProvider = vi.fn<PiApi['unregisterProvider']>()
+  floti({
+    on: (event, handler) => void handlers.set(event, handler),
+    registerMcpServer,
+    registerProvider,
+    unregisterProvider,
+    getCommands,
+    getAllTools
+  })
   const confirm = vi.fn<Context['ui']['confirm']>(async () => true)
   const notify = vi.fn()
   const ctx: Context = {
@@ -69,7 +78,7 @@ function load(env: Record<string, string> = {}, registerMcpServer: PiApi['regist
   }
   const fire = (type: string, more: object = {}, context: Partial<Context> = {}): Promise<unknown> =>
     Promise.resolve(handlers.get(type)!({ type, ...more }, { ...ctx, ...context }))
-  return { fire, confirm, notify, getCommands, getAllTools }
+  return { fire, confirm, notify, getCommands, getAllTools, registerProvider, unregisterProvider }
 }
 
 /** The hook's `n`th run, once it has started. */
@@ -98,6 +107,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+  Reflect.deleteProperty(globalThis, Symbol.for('floti.local-models'))
 })
 
 describe('the mouse on Windows', () => {
@@ -460,6 +471,59 @@ describe('the tool families', () => {
     expect(pi.notify).toHaveBeenCalledWith('Pi did not take these Floti tools: floti-agents', 'warning')
   })
 
+  describe('on a local model', () => {
+    const SCRIPTS = { name: 'codemode', reachesTools: () => [] }
+    const SEARCH = { name: 'tool_search', reachesTools: () => 'all' }
+    const told = { url: 'http://127.0.0.1:9/local/v1', model: null }
+    const env = { FLOTI_PI_FAMILIES: FAMILIES, FLOTI_PI_LOCAL: JSON.stringify(told), FLOTI_LOCAL_KEY: 'a-key' }
+    beforeEach(() => vi.stubGlobal('fetch', () => new Promise(() => undefined)))
+    const on = (name: string): Partial<Context> => ({ model: { provider: name } })
+
+    function given(tools = [SEARCH, SCRIPTS]) {
+      const register = vi.fn<PiApi['registerMcpServer']>()
+      const pi = load(env, register)
+      pi.getAllTools.mockReturnValue(tools)
+      register.mockClear()
+      const taken = (): (string | undefined)[] => register.mock.calls.splice(0).map(([, server]) => server.exposure)
+      return { ...pi, register, taken }
+    }
+
+    it('are reached from scripts, but for those shown from the start', () => {
+      const pi = given()
+      void pi.fire('session_start', {}, on('floti-local'))
+      expect(pi.register.mock.calls[0]).toEqual([
+        'floti-agents',
+        expect.objectContaining({ exposure: 'codemode', toolExposure: { agents_report: 'direct' } })
+      ])
+      expect(pi.taken()).toEqual(['codemode', 'codemode'])
+    })
+
+    it('are given all at once where Pi has no scripts', () => {
+      const pi = given([SEARCH])
+      void pi.fire('session_start', {}, on('floti-local'))
+      expect(pi.taken()).toEqual(['direct', 'direct'])
+    })
+
+    it('change with the model, once the turn it is changed in is over', () => {
+      const pi = given()
+      void pi.fire('session_start', {}, on('openai'))
+      expect(pi.taken()).toEqual([])
+      void pi.fire('model_select', {}, on('floti-local'))
+      expect(pi.taken()).toEqual(['codemode', 'codemode'])
+      void pi.fire('agent_start', {}, on('floti-local'))
+      void pi.fire('model_select', {}, on('openai'))
+      expect(pi.taken()).toEqual([])
+      void pi.fire('agent_settled', {}, on('openai'))
+      expect(pi.taken()).toEqual(['deferred', 'deferred'])
+    })
+
+    it("stay with Pi's search for a provider of the user's called local", () => {
+      const pi = given()
+      void pi.fire('session_start', {}, on('local'))
+      expect(pi.taken()).toEqual([])
+    })
+  })
+
   it('are none where the launch has none', () => {
     const register = vi.fn<PiApi['registerMcpServer']>()
     load({ FLOTI_PI_FAMILIES: '{}' }, register)
@@ -502,4 +566,120 @@ it('runs as it is written: its types erase, and it imports only from Node', () =
   const from = [...run.matchAll(/^import .* from '(.+)'/gm)].map((match) => match[1])
   expect(from.length).toBeGreaterThan(0)
   expect(from.filter((name) => !name!.startsWith('node:'))).toEqual([])
+})
+
+describe('the local models', () => {
+  const URL = 'http://127.0.0.1:9/local/v1'
+  const ONE = { id: 'one', name: 'One', context: 20_000, pictures: true, thinking: { switch: true, levels: true } }
+  const TWO = { id: 'two', name: 'Two', context: 65_536, pictures: false, thinking: { switch: false, levels: true } }
+
+  /** What the host is asked, each answered when the test says. */
+  let asked: { path: string; key: unknown; answers(data: unknown[], version: string): void; fails(): void }[] = []
+
+  beforeEach(() => {
+    asked = []
+    vi.stubGlobal('fetch', (url: string, { headers, signal }: { headers: Record<string, string>; signal: AbortSignal }) =>
+      new Promise<Response>((resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('aborted')))
+        asked.push({
+          path: url.slice(URL.length),
+          key: headers.Authorization,
+          answers: (data, version) => resolve(new Response(JSON.stringify({ data, version }))),
+          fails: () => resolve(new Response('no', { status: 503 }))
+        })
+      })
+    )
+  })
+
+  const start = (model: unknown): ReturnType<typeof load> =>
+    load({ FLOTI_PI_LOCAL: JSON.stringify({ url: URL, model }), FLOTI_LOCAL_KEY: 'a-key' })
+  const ask = (n: number): Promise<(typeof asked)[number]> =>
+    vi.waitFor(() => {
+      const found = asked[n]
+      if (!found) throw new Error(`the host was not asked ${n + 1} times`)
+      return found
+    })
+  /** The ids Pi was given at each registration since the last look. */
+  const given = (pi: ReturnType<typeof load>): string[][] =>
+    pi.registerProvider.mock.calls.splice(0).map(([, { models }]) => (models as { id: string }[]).map(({ id }) => id))
+
+  it('are the one of the launch at first, and what Pi can set of its thinking', () => {
+    const pi = start(ONE)
+    expect(asked).toEqual([])
+    const [[name, provider]] = pi.registerProvider.mock.calls as [[string, { models: Record<string, unknown>[] }]]
+    expect(name).toBe('floti-local')
+    expect(provider).toMatchObject({ baseUrl: URL, api: 'openai-completions', apiKey: 'a-key' })
+    expect(provider.models).toEqual([
+      expect.objectContaining({ id: 'one', name: 'One', contextWindow: 20_000, maxTokens: 10_000, input: ['text', 'image'], reasoning: true })
+    ])
+    expect(provider.models[0]).toMatchObject({
+      thinkingLevelMap: { off: 'off', minimal: null, low: null, medium: 'medium', high: null, max: null },
+      compat: { thinkingFormat: 'qwen-chat-template', supportsReasoningEffort: false }
+    })
+  })
+
+  it('are asked for once Pi runs, and follow every change once the turn is over', async () => {
+    const pi = start(null)
+    expect(pi.registerProvider).not.toHaveBeenCalled()
+    void pi.fire('session_start')
+    const first = await ask(0)
+    expect(first).toMatchObject({ path: '/models', key: 'Bearer a-key' })
+    first.answers([ONE, TWO], 'v1')
+    const second = await ask(1)
+    expect(second.path).toBe('/models/after/v1')
+    const [, provider] = pi.registerProvider.mock.calls[0]!
+    expect((provider.models as unknown[])[1]).toMatchObject({
+      maxTokens: 16_384,
+      input: ['text'],
+      thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: 'medium', high: 'high', xhigh: null },
+      compat: { supportsReasoningEffort: true }
+    })
+    expect(given(pi)).toEqual([['one', 'two']])
+
+    void pi.fire('agent_start')
+    second.answers([TWO], 'v2')
+    const third = await ask(2)
+    expect(given(pi)).toEqual([])
+    void pi.fire('agent_settled')
+    expect(given(pi)).toEqual([['two']])
+    // The same again is nothing new to Pi, and none is no provider.
+    third.answers([TWO], 'v2')
+    const fourth = await ask(3)
+    expect(given(pi)).toEqual([])
+    fourth.answers([], 'v3')
+    await ask(4)
+    expect(pi.unregisterProvider).toHaveBeenCalledExactlyOnceWith('floti-local')
+  })
+
+  it('keep the one of the launch where it is gone, so that Pi takes no other', async () => {
+    const pi = start(ONE)
+    void pi.fire('session_start')
+    ;(await ask(0)).answers([TWO], 'v1')
+    ;(await ask(1)).answers([], 'v2')
+    await ask(2)
+    expect(given(pi)).toEqual([['one'], ['two', 'one'], ['one']])
+    expect(pi.unregisterProvider).not.toHaveBeenCalled()
+  })
+
+  it('are there at once where Pi loads its extensions again', async () => {
+    const pi = start(null)
+    void pi.fire('session_start')
+    ;(await ask(0)).answers([ONE], 'v1')
+    await ask(1)
+    void pi.fire('session_shutdown')
+    expect(given(start(null))).toEqual([['one']])
+    // The one that was shut down asks no more.
+    expect(asked).toHaveLength(2)
+  })
+
+  it('are asked for again a while after the host did not answer', async () => {
+    vi.useFakeTimers()
+    const pi = start(null)
+    void pi.fire('session_start')
+    asked[0]!.fails()
+    await vi.advanceTimersByTimeAsync(29_000)
+    expect(asked).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(asked[1]).toMatchObject({ path: '/models' })
+  })
 })
