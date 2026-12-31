@@ -43,7 +43,6 @@ export interface ChatActions {
   /** Shows at once what is being shown as typed. */
   onShowAll: () => void
   onWrite: (draft: string) => void
-  /** Puts the other of the two texts of what was just said in the box. */
   onSend: () => void
   onStop: () => void
   onAddPictures: (files: readonly File[]) => void
