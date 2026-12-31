@@ -684,6 +684,9 @@ impl Subject for OpenCode {
 
     const DECLINES: &'static str = "\u{1b}";
 
+    /// Its config's instructions beside the files it walks to.
+    const ORDERS_ITS_OWN_INSTRUCTIONS: bool = true;
+
     const BEGINS_ANOTHER: Option<&'static str> = Some("/new");
 
     /// Its to-do tool is off unless the user turns it on.

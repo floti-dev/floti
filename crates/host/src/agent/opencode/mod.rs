@@ -38,8 +38,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{PoisonError, RwLock};
 use std::time::Duration;
 
-use floti_protocol::BackendId;
 use floti_protocol::channels::common::PermissionMode;
+use floti_protocol::{BackendId, WorkspacePart, WorkspaceSupport};
 use serde_json::json;
 
 use super::ask;
@@ -48,12 +48,15 @@ use super::commands::AgentCommands;
 use super::hook::{EventFormat, HookCommand};
 use super::kept_version::KeptVersion;
 use super::rules::Rule;
-use super::workspace::{self, PortableLayer};
+use super::shipped_skills;
+use super::workspace::{self, PortableLayer, launch_instructions};
 use super::{
-    AgentBackend, AgentInput, Composition, ExecutableFixes, ExecutableSetup, HookBinding, Launch,
-    LaunchFolder, LaunchRequest, LaunchSpec, Permissions, Registration, ResumeRequest, Resumer,
-    StatusOrigin, TestedVersions, TooOld, ToolRule, Version,
+    AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Delivery, ExecutableFixes,
+    ExecutableSetup, HookBinding, Launch, LaunchFolder, LaunchRequest, LaunchSpec, Permissions,
+    PortableDelivery, Registration, ResumeRequest, Resumer, StatusOrigin, TestedVersions, TooOld,
+    ToolRule, ToolSupport, Version,
 };
+use crate::agent_cli::TOKEN_VAR;
 use crate::platform::command_shell::{self, CommandShell, ShellFamily};
 use crate::platform::folders::UserEnv;
 use crate::platform::launcher::{self, FileIdentity, Program, ProgramLauncher, batch};
@@ -61,6 +64,9 @@ use crate::{Error, Result};
 
 /// The backend's id.
 pub const ID: &str = "opencode";
+
+/// The composed instructions, in the launch folder.
+pub const INSTRUCTIONS_FILE: &str = "instructions.md";
 
 /// The versions this backend was tested against. Nothing older is run.
 pub const TESTED_VERSIONS: TestedVersions = TestedVersions {
@@ -365,7 +371,16 @@ impl OpenCodeBackend {
             })
             .cloned()
             .collect();
-        let layer = PortableLayer::read(&overlays, cwd);
+        let shipped = shipped_skills::write(folder, composition)?;
+        let mut layer = PortableLayer::read(&overlays, cwd)
+            .reading_first_only()
+            .with_shipped(shipped.as_ref());
+        // OpenCode walks from its folder up to the user's own, and to the top
+        // from one that is elsewhere.
+        if workspace::is_same_or_ancestor(&self.settings.home, cwd) {
+            layer = layer.walked_from(self.settings.home.clone());
+        }
+        let instructions = launch_instructions(self, &layer, composition);
         let conversation = reopened.map_or_else(new_session_id, str::to_owned);
         let prompt = prompt.filter(|prompt| !prompt.trim().is_empty());
 
@@ -397,13 +412,35 @@ impl OpenCodeBackend {
             "automations": false,
             "permissions": [{ "action": "*", "resource": "*", "effect": "ask" }],
             "plugins": [{
-                "package": plugin::write(folder.path())?.to_string_lossy().replace('\\', "/"),
+                "package": named(&plugin::write(folder.path())?),
                 "options": options,
             }],
         });
         // The screen may still begin with another, which the plugin sets right.
         if let Some(model) = &model {
             config["model"] = format!("{}/{}", model.provider, model.id).into();
+        }
+        // Both are read beside the user's own.
+        if let Some(text) = &instructions {
+            config["instructions"] = json!([named(&folder.write(INSTRUCTIONS_FILE, text)?)]);
+        }
+        // OpenCode keeps one skill of a name, so one it also finds by itself
+        // is there once.
+        let skills: Vec<String> = layer
+            .overlays
+            .iter()
+            .filter_map(|overlay| overlay.project.shared_skills.as_deref().map(named))
+            .chain(
+                shipped
+                    .is_some()
+                    .then(|| named(&folder.path().join(shipped_skills::artifacts_folder()))),
+            )
+            .collect();
+        if !skills.is_empty() {
+            config["skills"] = json!(skills);
+        }
+        if !composition.agent_tools.is_empty() {
+            config["mcp"] = json!({ "servers": servers(&composition.agent_tools) });
         }
         let screen = json!({
             "tabs": { "mode": "off" },
@@ -413,6 +450,7 @@ impl OpenCodeBackend {
         let mut env = self.settings.env.clone();
         env.push((CONFIG_ENV.into(), config.to_string().into()));
         env.push((SCREEN_CONFIG_ENV.into(), screen.to_string().into()));
+        env.extend(token(&composition.agent_tools));
         env.extend(program.env);
         Ok(Launch {
             spec: LaunchSpec {
@@ -424,7 +462,7 @@ impl OpenCodeBackend {
                 launch_folder: Some(folder.path().to_path_buf()),
             },
             overlays: workspace::project_names(&overlays),
-            composed_instructions: false,
+            composed_instructions: instructions.is_some(),
             warnings,
             not_taken: layer.not_taken(&self.workspace()),
         })
@@ -434,6 +472,59 @@ impl OpenCodeBackend {
 /// A choice that was made: `None` for one left blank.
 fn chosen(choice: Option<&str>) -> Option<&str> {
     choice.map(str::trim).filter(|choice| !choice.is_empty())
+}
+
+/// `path` as OpenCode's config names one on every OS.
+fn named(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+/// The tool families `families` as servers of OpenCode's config. Each is
+/// offered to the model tool by tool, as Code Mode would keep them behind a
+/// script, and over a connection of the session's own. The token is named and
+/// not written.
+fn servers(families: &[AgentToolServer]) -> serde_json::Map<String, serde_json::Value> {
+    families
+        .iter()
+        .map(|family| {
+            let server = json!({
+                "type": "remote",
+                "url": family.url,
+                "headers": { "Authorization": format!("Bearer {{env:{TOKEN_VAR}}}") },
+                "oauth": false,
+                "codemode": false,
+                "pool": false,
+            });
+            (family.name.clone(), server)
+        })
+        .collect()
+}
+
+/// The variable with the token of `families`, which all take the same.
+fn token(families: &[AgentToolServer]) -> Option<(OsString, OsString)> {
+    let family = families.first()?;
+    Some((TOKEN_VAR.into(), family.token.clone().into()))
+}
+
+/// How OpenCode takes a workspace: it reads `AGENTS.md`, or `CLAUDE.md` where a
+/// folder has none, and the portable skills. What it keeps in a project is
+/// those, `.opencode/` and its config beside it.
+pub fn workspace_support() -> WorkspaceSupport {
+    WorkspaceSupport::taking(
+        ["AGENTS.md", "CLAUDE.md"],
+        [WorkspacePart::Instructions, WorkspacePart::Skills],
+    )
+    .keeping([
+        "AGENTS.md",
+        ".agents/",
+        ".opencode/",
+        ".opencode/agents/",
+        ".opencode/commands/",
+        ".opencode/plugins/",
+        ".opencode/skills/",
+        "opencode.json",
+        "opencode.jsonc",
+    ])
 }
 
 /// What runs when `executable` is started: the program behind npm's batch
@@ -448,7 +539,7 @@ fn started_by(executable: &Path) -> PathBuf {
 ///
 /// The sentence saying why an argument would not reach it whole.
 fn program(executable: &Path, args: &[OsString]) -> Result<Program> {
-    let program = launcher::Native.resolve(&executable.as_os_str().to_owned(), args);
+    let program = launcher::Native.resolve(executable.as_os_str(), args);
     if program.runs_through_batch() && args.iter().any(|arg| batch::changes(arg)) {
         return Err(Error::Refused(format!(
             "Windows would cut or change this prompt on its way to OpenCode, because {} is a batch file Floti does not know. Start the session without a prompt and send it there, or install OpenCode with npm.",
@@ -482,8 +573,37 @@ impl AgentBackend for OpenCodeBackend {
         )
     }
 
+    /// OpenCode keeps an MCP call open in its turn: one of 30 minutes came back
+    /// whole (2.7.0). A command in its shell that finishes wakes nothing.
+    fn tool_support(&self) -> ToolSupport {
+        ToolSupport {
+            backgrounds_long_calls: false,
+            keeps_long_calls: true,
+            background_command_wakes: false,
+            mcp_tasks: false,
+            mcp_tools: true,
+        }
+    }
+
     fn hook(&self) -> Option<&dyn HookBinding> {
         Some(self)
+    }
+
+    fn agent_tools(&self) -> Option<&dyn AgentTools> {
+        Some(self)
+    }
+
+    /// The composed instructions are a file of the launch folder and the
+    /// skills folders of their own, both named in the launch's config.
+    fn portable(&self) -> Option<PortableDelivery> {
+        Some(PortableDelivery {
+            instructions: Delivery::Folder,
+            skills: Delivery::Folder,
+        })
+    }
+
+    fn workspace(&self) -> WorkspaceSupport {
+        workspace_support()
     }
 
     fn permissions(&self) -> Option<&dyn Permissions> {
@@ -570,6 +690,34 @@ impl HookBinding for OpenCodeBackend {
                 hook.program.clone().into_os_string(),
             )],
         })
+    }
+}
+
+impl AgentTools for OpenCodeBackend {
+    /// The families in a config of their own; a launch has them in its one
+    /// config, beside the rest.
+    fn register(
+        &self,
+        families: &[AgentToolServer],
+        _folder: &LaunchFolder,
+    ) -> Result<Registration> {
+        let config = json!({ "mcp": { "servers": servers(families) } });
+        Ok(Registration {
+            args: Vec::new(),
+            env: token(families)
+                .into_iter()
+                .chain([(CONFIG_ENV.into(), config.to_string().into())])
+                .collect(),
+        })
+    }
+
+    /// Floti's own grammar, which the hook decides by.
+    fn tool_rule(&self, server: &str, tool: &str) -> String {
+        format!("tool({server}/{tool})")
+    }
+
+    fn command_rule(&self, command: &str) -> String {
+        format!("command({command} *)")
     }
 }
 

@@ -1911,6 +1911,11 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     each request a model there is none of, which ends it unsent.
   - A first message is `--prompt` in a new session, and the plugin's to send in
     a reopened one, where OpenCode leaves such a text in its box.
+  - It reads `AGENTS.md`, or `CLAUDE.md` where a folder has none, from its
+    folder up to the user's own, and the skills it finds there. What it does
+    not reach is composed into the launch folder's `instructions.md`, with the
+    agent's body and Floti's guide, and named in the config beside the folders
+    of skills.
   - Tests move all its folders with `FLOTI_OPENCODE_DIR`, without which the
     fake refuses to start.
 - Claude Code is hook-bound (`agent/claude_code`). Its binding writes the

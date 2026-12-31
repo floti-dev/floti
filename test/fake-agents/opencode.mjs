@@ -55,7 +55,7 @@ import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { pathToFileURL } from 'node:url'
 import {
@@ -215,7 +215,9 @@ const config = {
   automations: configs.map((one) => one.automations).findLast((value) => value !== undefined) ?? true,
   permissions: configs.flatMap((one) => one.permissions ?? []),
   plugins: configs.flatMap((one) => one.plugins ?? []),
-  servers: Object.assign({}, ...configs.map((one) => one.mcp?.servers ?? {}))
+  servers: Object.assign({}, ...configs.map((one) => one.mcp?.servers ?? {})),
+  instructions: configs.flatMap((one) => one.instructions ?? []),
+  skills: configs.flatMap((one) => one.skills ?? [])
 }
 const screenConfig = given('OPENCODE_CLI_CONFIG_CONTENT')
 const stopKeys = (screenConfig.keybinds?.['session.interrupt'] ?? 'escape').split(',')
@@ -242,6 +244,7 @@ const runLog = new RunLog(folder, {
   actions: [],
   mcpCalls: [],
   mcpTools: {},
+  instructions: '',
   notices: []
 })
 const log = runLog.data
@@ -862,6 +865,41 @@ async function askServer(server, method, params, signal) {
   throw new Error(`The server answered ${String(response.status)}.`)
 }
 
+/** The folders from the user's own, here the test's, down to the working folder. */
+function foldersAbove() {
+  const top = dirname(folder)
+  const folders = []
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    folders.unshift(dir)
+    if (dir === top || dirname(dir) === dir) return folders
+  }
+}
+
+/**
+ * Reads `AGENTS.md` of each folder down to the working one, or `CLAUDE.md`
+ * where there is none, then the files its config names, then the skills: one of
+ * each name, the last found.
+ */
+function loadInstructions() {
+  const read = (file) => (existsSync(file) ? [readFileSync(file, 'utf8')] : [])
+  const walked = foldersAbove().flatMap((dir) => [...read(join(dir, 'AGENTS.md')), ...read(join(dir, 'CLAUDE.md'))].slice(0, 1))
+  const skills = new Map()
+  const load = (path) => {
+    const file = join(path, 'SKILL.md')
+    if (existsSync(file)) {
+      const field = (name) => new RegExp(`^${name}:\\s*(.*)$`, 'm').exec(readFileSync(file, 'utf8'))?.[1].trim()
+      skills.set(field('name') ?? basename(path), `${field('description') ?? ''} (${resolve(file)})`)
+    } else if (existsSync(path)) {
+      for (const entry of readdirSync(path)) if (existsSync(join(path, entry, 'SKILL.md'))) load(join(path, entry))
+    }
+  }
+  for (const dir of foldersAbove()) for (const of of ['.claude', '.agents', '.opencode']) load(join(dir, of, 'skills'))
+  for (const path of config.skills) load(resolve(path))
+  const listed = [...skills].map(([name, rest]) => `- \`${name}\`: ${rest}`)
+  log.instructions = [...walked, ...config.instructions.flatMap((file) => read(resolve(file))), listed.join('\n')].join('\n\n')
+  saveLog()
+}
+
 /** Reads each server's tools. One kept for Code Mode is not offered by name. */
 async function listTools() {
   await Promise.all(
@@ -1080,6 +1118,7 @@ out(`opencode ${VERSION} (fake)\r\n  ${cwd}\r\n\r\n`)
 out(ENABLE_BRACKETED_PASTE)
 out('\x1b]7501;?\x07')
 report('idle')
+loadInstructions()
 await listTools()
 await loadPlugins()
 if (isReopened) {

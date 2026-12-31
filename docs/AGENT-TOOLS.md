@@ -64,6 +64,10 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   to find, with the session's token in `FLOTI_AGENT_TOKEN`. Pi calls their tools
   `mcp__floti_agents__<tool>`, so a rule compares a server's name with every
   character but letters and digits as `_`.
+  For OpenCode they are `mcp.servers` of the launch's inline config, each with
+  the session's token named as `{env:FLOTI_AGENT_TOKEN}`, `codemode` off, so
+  that each tool is declared by its name, and `pool` off, so that the connection
+  is the session's own.
   A launch folder a crash left is swept at host start, and only when every
   owner is provably gone.
 - What a launch may run without asking reaches it as allow rules in Floti's
@@ -115,6 +119,7 @@ it is short, and what it says is where the agent sees it.
 | Codex | none; a line for each server | the start of the first paragraph, about 250 characters | its own tool search |
 | Antigravity | their names, by server | never shown | reads the definition from a file and calls it through `call_mcp_tool` |
 | Pi | `session_title`, and `agents_report` for a child; a line for each other server | never shown | its `tool_search`, which declares what it finds |
+| OpenCode | every tool whole, about 17,000 tokens with all families on | never counted on | calls it |
 
 - Antigravity is not told what a server is for, so Floti's instructions say how
   it calls a tool (`tool_call_guidance`) and give a line for each server, a
@@ -128,8 +133,8 @@ it is short, and what it says is where the agent sees it.
   `--exclude-tools`), is given all its tools at once, as `direct`.
 - Each adapter's tests hold what Floti adds to a plain session, one with no
   agent's body and no plugin, to a budget: 1,400 tokens on Claude Code, 700 on
-  Codex, 1,000 on Antigravity and 1,000 on Pi, held in characters
-  (`agent/first_message.rs`). A rule comes before the budget: when one needs
+  Codex, 1,000 on Antigravity, 1,000 on Pi and 900 on OpenCode beside the
+  tools it declares, held in characters (`agent/first_message.rs`). A rule comes before the budget: when one needs
   more, the budget goes up.
 
 ## floti-browser
@@ -870,9 +875,9 @@ The queue below also carries the peer messages of `sessions_send`
   news at once, in order, and holds for the next only where the caller's
   backend can: `backgrounds_long_calls` for the tool, and
   `background_command_wakes` with the shell header for `floti agent wait`.
-  Pi keeps a long call open in its turn (`keeps_long_calls`), so its wait
-  holds up the turn, and ends as well once a message waits in the parent's own
-  queue (`messageWaits`), which only the turn's end delivers. Its guide says
+  Pi and OpenCode keep a long call open in the turn (`keeps_long_calls`), so
+  their wait holds up the turn, and ends as well once a message waits in the parent's own
+  queue (`messageWaits`), which only the turn's end delivers. Their guide says
   so. Anywhere else it answers at once, saying nothing is new yet and to call
   again after the next piece of work. Antigravity is one of those: agy 1.6.0
   held a 90-second MCP call in its turn to the end and moved nothing to the

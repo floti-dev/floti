@@ -60,14 +60,14 @@ fn a_command_is_the_whole_line_of_its_call_in_the_shell_that_runs_it() {
             }]
         );
     }
-    let [Action::Command { cwd: folder, .. }] =
-        command(None, json!({ "command": line, "workdir": "sub" }))
-            .try_into()
-            .unwrap()
-    else {
-        panic!("a command");
-    };
-    assert_eq!(folder, Some(text(cwd.join("sub"))));
+    assert_eq!(
+        command(None, json!({ "command": line, "workdir": "sub" })),
+        [Action::Command {
+            line: line.into(),
+            shell: Shell::Posix,
+            cwd: Some(text(cwd.join("sub"))),
+        }]
+    );
 }
 
 #[test]

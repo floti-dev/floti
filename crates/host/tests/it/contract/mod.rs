@@ -195,7 +195,7 @@ contract_suite!(antigravity, super::subjects::Antigravity);
 contract_suite!(pi, super::subjects::Pi);
 
 /// OpenCode, in the scenarios its backend is far enough along for. It has no
-/// tools, stop, prompts, conversations or model list of Floti's yet,
+/// stop, prompts, conversations or model list of Floti's yet,
 /// which every other scenario needs one of.
 mod opencode {
     use super::scenarios;
@@ -203,6 +203,21 @@ mod opencode {
     #[tokio::test(flavor = "multi_thread")]
     async fn rules_decide_each_kind_of_action_in_each_of_the_five_modes() {
         scenarios::rules_in_each_mode::<super::subjects::OpenCode>().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn every_floti_tool_family_answers_the_agent_under_its_own_name() {
+        scenarios::every_tool_family::<super::subjects::OpenCode>().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn each_instruction_file_comes_once_then_the_agents_body_then_flotis_guide() {
+        scenarios::workspace_instructions::<super::subjects::OpenCode>().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_workspaces_and_the_projects_skills_are_usable_by_name() {
+        scenarios::workspace_skills::<super::subjects::OpenCode>().await;
     }
 
     #[tokio::test(flavor = "multi_thread")]

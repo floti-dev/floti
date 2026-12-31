@@ -10,7 +10,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use floti_host::agent::opencode::{CONFIG_ENV, plugin};
 use floti_host::agent::{
-    AgentBackend, Composition, Launch, LaunchFolder, LaunchRequest, ResumeRequest,
+    AgentBackend, Composition, Launch, LaunchFolder, LaunchRequest, ResumeRequest, Resumer,
 };
 use floti_host::testkit::{FakeOpenCode, TestDirs, eventually};
 use floti_protocol::channels::sessions::EffortLevel;

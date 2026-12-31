@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::agent::availability::{Availability, availability, presence};
+use crate::agent::first_message;
+use crate::agent::guidance::HOLDS_THE_TURN;
 use crate::testkit::{FakeOpenCode, TestDirs};
 use crate::workspace::setup::backend_status;
 
@@ -114,6 +116,117 @@ fn a_launch_is_a_config_and_a_plugin_of_its_own_and_writes_nothing_of_the_users(
     assert_eq!(fake.asked(), ["--version"]);
     assert_eq!(files_in(fake.dir()), 1, "its log of what it was asked");
     assert_eq!(files_in(&dirs.folder("my project")), 0);
+}
+
+#[test]
+fn flotis_tools_are_servers_of_the_launchs_config_and_the_token_is_only_in_a_variable() {
+    let dirs = TestDirs::new();
+    let fake = FakeOpenCode::install(&dirs);
+    let families = [("floti-agents", "agents"), ("floti-sessions", "sessions")];
+    let composition = Composition {
+        agent_tools: families
+            .map(|(name, path)| AgentToolServer {
+                name: name.into(),
+                url: format!("http://127.0.0.1:4100/mcp/{path}"),
+                token: "secret-token".into(),
+                ..AgentToolServer::default()
+            })
+            .into(),
+        ..Composition::default()
+    };
+    let launch = launch_with(&fake, &dirs, None, composition).unwrap();
+    let config = json_env(&launch, CONFIG_ENV);
+    let servers = config["mcp"]["servers"].as_object().unwrap();
+    assert_eq!(servers.len(), 2);
+    assert_eq!(
+        servers["floti-agents"],
+        json!({
+            "type": "remote",
+            "url": "http://127.0.0.1:4100/mcp/agents",
+            "headers": { "Authorization": "Bearer {env:FLOTI_AGENT_TOKEN}" },
+            "oauth": false,
+            "codemode": false,
+            "pool": false,
+        })
+    );
+    let named: Vec<_> = launch
+        .spec
+        .env
+        .iter()
+        .filter(|(_, value)| value.to_string_lossy().contains("secret-token"))
+        .map(|(name, _)| name.to_str().unwrap())
+        .collect();
+    assert_eq!(named, ["FLOTI_AGENT_TOKEN"]);
+    assert!(!args(&launch).iter().any(|arg| arg.contains("secret")));
+
+    let without = launch_with(&fake, &dirs, None, Composition::default()).unwrap();
+    assert!(json_env(&without, CONFIG_ENV)["mcp"].is_null());
+    assert_eq!(fake.backend().waiting_guidance(), HOLDS_THE_TURN);
+}
+
+#[test]
+fn what_opencode_reads_itself_is_not_composed_and_the_rest_is_named_in_the_config() {
+    let dirs = TestDirs::new();
+    let fake = FakeOpenCode::install(&dirs);
+    let write = |folder: &Path, name: &str, text: &str| {
+        let file = folder.join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    };
+    let elsewhere = dirs.folder("shared tools");
+    write(&elsewhere, "AGENTS.md", "# tools rules");
+    write(
+        &elsewhere,
+        ".agents/skills/plan/SKILL.md",
+        "---\nname: plan\ndescription: Plan.\n---\n",
+    );
+    let project = dirs.folder("my project");
+    write(&project, "AGENTS.md", "# project rules");
+    write(&project, "CLAUDE.md", "# claude rules");
+    let composition = Composition {
+        overlays: vec![elsewhere.clone(), project],
+        artifacts_skill: true,
+        ..Composition::default()
+    };
+    let launch = launch_with(&fake, &dirs, None, composition).unwrap();
+    assert!(launch.composed_instructions && launch.not_taken.is_empty());
+
+    let config = json_env(&launch, CONFIG_ENV);
+    let [file] = config["instructions"].as_array().unwrap().as_slice() else {
+        panic!("{config}");
+    };
+    let text = std::fs::read_to_string(file.as_str().unwrap()).unwrap();
+    assert_eq!(text.matches("# tools rules").count(), 1, "{text}");
+    assert_eq!(text.matches("# claude rules").count(), 1, "{text}");
+    assert!(!text.contains("# project rules"), "{text}");
+
+    let skills: Vec<&Path> = config["skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|folder| Path::new(folder.as_str().unwrap()))
+        .collect();
+    let folder = launch.spec.launch_folder.as_deref().unwrap();
+    assert_eq!(
+        skills,
+        [
+            elsewhere.join(".agents/skills").as_path(),
+            &folder.join(shipped_skills::artifacts_folder()),
+        ]
+    );
+    assert!(json_env(&launch, CONFIG_ENV)["mcp"].is_null());
+}
+
+/// Beside this, OpenCode declares every tool of each family to the model.
+#[test]
+fn what_floti_adds_to_a_plain_session_is_within_its_budget() {
+    let dirs = TestDirs::new();
+    let text = FakeOpenCode::install(&dirs)
+        .backend()
+        .floti_instructions(&first_message::plain_session())
+        .expect("Floti's sections");
+    // 900 tokens of 4.3 characters.
+    first_message::within(3_870, &[&text, &first_message::skill()]);
 }
 
 #[test]
