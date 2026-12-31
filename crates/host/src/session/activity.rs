@@ -156,9 +156,11 @@ impl Status {
     }
 
     /// The record's status where it has one, then the hook's, or else the
-    /// report's; with `reports_first`, the report's before the hook's. A
-    /// backend has one source, so a session has a record or a hook's record,
-    /// never both.
+    /// report's; with `reports_first`, the report's before the hook's. Such an
+    /// agent may report a turn that failed as a rest like any other, so an
+    /// error the hook wrote stands while the report is of a rest: the turn after
+    /// it writes over it. A backend has one source, so a session has a record
+    /// or a hook's record, never both.
     fn of(
         record: Option<&LiveRecord>,
         hook: Option<&HookStatus>,
@@ -169,7 +171,12 @@ impl Status {
         let report = || report.map(Self::of_report);
         let found = record.and_then(Self::of_record);
         if reports_first {
-            found.or_else(report).or_else(hook)
+            let failed = hook().filter(|status| status.activity == Some(SessionActivity::Error));
+            let report = report();
+            let rests = report
+                .as_ref()
+                .is_some_and(|status| status.activity == Some(SessionActivity::Idle));
+            found.or(failed.filter(|_| rests)).or(report).or_else(hook)
         } else {
             found.or_else(hook).or_else(report)
         }
@@ -837,6 +844,25 @@ mod tests {
         // Before it has reported anything, the hook's record says.
         let pass = tracker.pass(&[session(None)], &[], 10);
         assert_eq!(pass.states[0].activity, Some(SessionActivity::Idle));
+
+        // A turn that failed is a rest in its reports, until the next one.
+        for (state, activity) in [
+            (ReportState::Idle, SessionActivity::Error),
+            (ReportState::Working, SessionActivity::Busy),
+        ] {
+            let failed = HostedView {
+                reports_first: true,
+                ..hooked(
+                    3,
+                    HookState::Error(Some("no credit".into())),
+                    Some(reported(state, None, "")),
+                )
+            };
+            let found = &tracker.pass(&[failed], &[], 11).states[0];
+            assert_eq!(found.activity, Some(activity));
+            let said = found.message.as_deref();
+            assert_eq!(said == Some("no credit"), state == ReportState::Idle);
+        }
     }
 
     /// A record held by a process the agent shares between its sessions.

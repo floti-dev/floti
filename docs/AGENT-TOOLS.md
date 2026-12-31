@@ -122,7 +122,7 @@ it is short, and what it says is where the agent sees it.
 | Codex | none; a line for each server | the start of the first paragraph, about 250 characters | its own tool search |
 | Antigravity | their names, by server | never shown | reads the definition from a file and calls it through `call_mcp_tool` |
 | Pi | `session_title`, and `agents_report` for a child; a line for each other server | never shown | its `tool_search`, which declares what it finds |
-| OpenCode | none; a line for each family, about 300 tokens with all on | whole | searches for it and calls it, in a script (`execute`) |
+| OpenCode | `agents_report` for a child; a line for each family, about 300 tokens with all on | whole | searches for it and calls it, in a script (`execute`) |
 
 - Antigravity is not told what a server is for, so Floti's instructions say how
   it calls a tool (`tool_call_guidance`) and give a line for each server, a

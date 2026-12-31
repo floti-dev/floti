@@ -56,8 +56,8 @@ use super::workspace::{self, PortableLayer, launch_instructions};
 use super::{
     AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Delivery, ExecutableFixes,
     ExecutableSetup, HookBinding, Launch, LaunchFolder, LaunchRequest, LaunchSpec, Permissions,
-    PortableDelivery, Readiness, Registration, ResumeRequest, Resumer, StatusOrigin,
-    TestedVersions, TooOld, ToolRule, ToolSupport, Version,
+    PictureInput, PortableDelivery, PromptKeys, Readiness, Registration, ResumeRequest, Resumer,
+    StatusOrigin, TestedVersions, TooOld, ToolRule, ToolSupport, Version,
 };
 use crate::agent_cli::TOKEN_VAR;
 use crate::platform::command_shell::{self, CommandShell, ShellFamily};
@@ -109,6 +109,22 @@ const STOP_KEYS: &[u8] = b"\x1d\x1d";
 /// How long to wait between the end of a paste and the submit key: a chosen
 /// default, as Claude Code's is.
 pub const INPUT_PAUSE: Duration = Duration::from_millis(250);
+
+/// How long OpenCode is given to read a picture whose path was pasted: a chosen
+/// default, as Claude Code's is.
+const PICTURE_PAUSE: Duration = Duration::from_secs(1);
+
+/// What answers OpenCode's permission dialog, the same for every action: Allow
+/// once is highlighted, so Enter allows the one call, and Escape rejects it. It
+/// takes keys from the moment OpenCode says that it waits. A subagent's request
+/// is answered by the plugin, as Escape there asks for a reason first.
+const PROMPT_KEYS: PromptKeys = PromptKeys {
+    allow_once: b"\r",
+    deny: b"\x1b",
+    tools: &["*"],
+    drawn_within: Duration::ZERO,
+    held_after_input: Duration::ZERO,
+};
 
 /// How long its reports may take to show the turn a submit key began: a
 /// chosen default.
@@ -404,6 +420,7 @@ impl OpenCodeBackend {
                 .iter()
                 .map(|family| family.name.as_str())
                 .collect(),
+            pinned: plugin::pinned(&composition.agent_tools),
         };
         let mut config = json!({
             "automations": false,
@@ -660,17 +677,23 @@ impl AgentBackend for OpenCodeBackend {
         Some(TESTED_VERSIONS)
     }
 
-    /// A bracketed paste, submitted by Enter (CR) after [`INPUT_PAUSE`]. A turn
-    /// is stopped by Ctrl+] twice, the key a launch adds, as two Escapes that
-    /// arrive together do nothing. Ctrl+C ends the program, so it is never
-    /// sent.
+    /// A bracketed paste, submitted by Enter (CR) after [`INPUT_PAUSE`], which
+    /// a turn that runs takes in at its next step. The plugin stops a turn, and
+    /// the subagents' with it. The keys for it stop the one on screen alone:
+    /// Ctrl+] twice, the key a launch adds, as two Escapes that arrive together
+    /// do nothing. Ctrl+C ends the program, so it is never sent. The path of a
+    /// picture, pasted by itself, attaches it.
     fn input(&self) -> Option<AgentInput> {
-        Some(AgentInput::bracketed(
-            b"\r",
-            Some(STOP_KEYS),
-            INPUT_PAUSE,
-            TURN_SHOWS_WITHIN,
-        ))
+        Some(
+            AgentInput::bracketed(b"\r", Some(STOP_KEYS), INPUT_PAUSE, TURN_SHOWS_WITHIN)
+                .during_a_turn(b"\r", None)
+                .with_commands('/')
+                .taking_pictures(PictureInput::Pasted {
+                    pause: PICTURE_PAUSE,
+                })
+                .answering(Some(&PROMPT_KEYS))
+                .taking_orders(),
+        )
     }
 }
 

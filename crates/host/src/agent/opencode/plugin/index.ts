@@ -40,12 +40,17 @@
  * context is and its commands, it keeps in the launch folder for the host,
  * which sends no message before the session is ready.
  *
+ * What a person is asked, by OpenCode's own dialog, it tells the hook as well, so
+ * that a client is shown it. The host has it do what no key does, by orders in
+ * the launch folder: stop every turn, the subagents' too, and answer a
+ * subagent's request.
+ *
  * It is told of the launch by its options and of the hook by its environment,
  * and uses nothing but Node's own modules. OpenCode runs it as it is, so it
  * holds only TypeScript that erases to JavaScript.
  */
 import { spawn, type ChildProcessByStdio } from 'node:child_process'
-import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 
@@ -58,6 +63,13 @@ const SCREEN_FILE = 'screen.json'
 /** How often that is looked at. */
 const SCREEN_EVERY_MS = 250
 
+/** How often the host's orders are looked for. */
+const ORDERS_EVERY_MS = 100
+
+/** How long after a stopped subagent's end what it reports may still begin a turn, and the longest a stop takes. */
+const REPORTS_WITHIN_MS = 1_000
+const STOP_WITHIN_MS = 5_000
+
 /** How long the hook may take over one event before it counts as failed. */
 const HOOK_DEADLINE_MS = 30_000
 
@@ -66,6 +78,9 @@ const ANSWER_LIMIT = 64 * 1024
 
 /** How many tool calls are remembered, of which only the running ones are asked about. */
 const CALLS_KEPT = 500
+
+/** How many questions are remembered until OpenCode puts them to a person. */
+const QUESTIONS_KEPT = 50
 
 /** How often a marked session is looked at, in case the service closed it. */
 const LOOK_EVERY_MS = 1_000
@@ -141,6 +156,16 @@ export interface Calling {
   input: unknown
 }
 
+export interface Tool {
+  id: string
+  options?: Record<string, unknown> | undefined
+}
+
+export interface Editor {
+  list(): readonly Tool[]
+  update(id: string, change: (tool: Tool) => void): void
+}
+
 export interface Happened {
   type: string
   data?: Record<string, unknown>
@@ -171,13 +196,18 @@ export interface OpenCode {
       metadata?: Record<string, unknown>
       source: { type: 'tool'; messageID?: string | undefined; id: string }
     }): Promise<unknown>
+    reply(input: { sessionID: string; requestID: string; decision: 'once' | 'reject' }): Promise<unknown>
   }
-  tool: { hook(name: 'execute.before', run: (event: Calling) => Promise<void>): Promise<unknown> }
+  tool: {
+    hook(name: 'execute.before', run: (event: Calling) => Promise<void>): Promise<unknown>
+    /** Changes its tools, each time it puts them together. */
+    transform(change: (editor: Editor) => void): Promise<unknown>
+  }
   mcp: { list(): Promise<{ data: readonly { name: string; status?: { status?: string } }[] }> }
   /** Its agents, where it tells of them, each with the model its definition names. */
   agent?: { list(): Promise<{ data: readonly { id?: string; name?: string; model?: unknown }[] }> }
   command: { list(): Promise<{ data: readonly { name: string; description?: string }[] }> }
-  model: { list(): Promise<{ data: readonly { providerID: string; id: string; limit?: { context?: number } }[] }> }
+  model: { list(): Promise<{ data: readonly { providerID: string; id: string; limit?: { context?: number }; variants?: readonly { id: string }[] }[] }> }
   event: { subscribe(options: { signal: AbortSignal }): AsyncIterable<Happened> }
   session: {
     hook(name: 'prompt', run: (event: Prompted) => Promise<void> | void): Promise<unknown>
@@ -192,8 +222,8 @@ export interface OpenCode {
     update(input: { sessionID: string; metadata: Record<string, unknown> }): Promise<unknown>
     switchModel(input: { sessionID: string; model: Model }): Promise<unknown>
     interrupt(input: { sessionID: string }): Promise<unknown>
-    /** Puts a text in the session that is not the user's. */
-    synthetic(input: { sessionID: string; text: string }): Promise<unknown>
+    /** Puts a text in the session for the model, of which the user sees `description`. It begins a turn unless `resume` is false. */
+    synthetic(input: { sessionID: string; text: string; description: string; resume: false }): Promise<unknown>
   }
 }
 
@@ -208,6 +238,8 @@ interface Launch {
   effort?: string | undefined
   /** Floti's own tool servers. */
   servers: string[]
+  /** The tools the model is shown from the start, which it would otherwise have to search for in a script. */
+  pinned: string[]
 }
 
 /** The server a tool is of, and its name there. */
@@ -231,6 +263,20 @@ interface Call {
   verdict?: Promise<Verdict>
   /** What a person has allowed of it before it ran, until OpenCode asks for that. */
   approved?: { action: string; resources: readonly string[] } | undefined
+}
+
+/** What a person is about to be asked. */
+interface Question {
+  event: Evaluation
+  call?: Call | undefined
+}
+
+/** A stop under way. */
+interface Stopping {
+  /** When it is given up. */
+  until: number
+  /** Until when what a stopped subagent reports may begin a turn. */
+  reports: number
 }
 
 /** A subagent's session. */
@@ -289,10 +335,7 @@ export default {
         await hook('evaluate', {
           action,
           resources,
-          ...(call && {
-            call: { tool: call.tool, input: call.input, ...call.served },
-            shell: call.shell
-          }),
+          ...toldOf(call),
           ...more
         })
       )
@@ -317,10 +360,20 @@ export default {
       return served
     }
 
+    /** The call an action names. */
+    const namedIn = ({ sessionID, source }: Evaluation): Call | undefined =>
+      source?.id === undefined ? undefined : calls.get(callKey(sessionID, source.id))
+    /** The call an action is of. For a tool that a script runs, the one that is named is the script's. */
+    const callOf = async (event: Evaluation): Promise<Call | undefined> => {
+      const call = namedIn(event)
+      if (OWN_ACTIONS.has(event.action) || call?.tool === event.action) return call
+      const served = await servedAs(event.action)
+      return served === undefined ? call : { tool: event.action, input: event.metadata?.input, served }
+    }
+
     /** What becomes of an action OpenCode asks its permissions for. */
     const judge = async (event: Evaluation): Promise<Verdict> => {
-      const callId = event.source?.id
-      const call = callId === undefined ? undefined : calls.get(callKey(event.sessionID, callId))
+      const call = namedIn(event)
       if (call?.approved !== undefined && covers(call.approved, event)) {
         call.approved = undefined
         return { answer: 'run' }
@@ -333,13 +386,13 @@ export default {
         // What it does in that folder is asked for next, and decided then.
         return decided?.answer === 'refuse' ? decided : { answer: 'run' }
       }
-      const more = { metadata: event.metadata, callId }
-      if (OWN_ACTIONS.has(event.action) || call?.tool === event.action) return decide(event.action, event.resources, call, more)
-      // A tool a script runs: the call that is named is the script's.
-      const served = await servedAs(event.action)
-      const inner = served && { tool: event.action, input: event.metadata?.input, served }
-      return decide(event.action, event.resources, inner ?? call, more)
+      return decide(event.action, event.resources, await callOf(event), { metadata: event.metadata, callId: event.source?.id })
     }
+
+    /** What OpenCode is about to ask a person, the latest first. */
+    const questions: Question[] = []
+    /** The requests the hook was told of, by their ids, and not yet that they are answered. */
+    const open = new Set<string>()
 
     await ctx.permission.hook('evaluate', async (event) => {
       const why = problem ?? held.get(event.sessionID)
@@ -355,8 +408,64 @@ export default {
         event.message = verdict.reason
       } else {
         event.effect = verdict.answer === 'run' ? 'allow' : 'ask'
+        if (verdict.answer === 'run') return
+        questions.unshift({ event, call: await callOf(event).catch(() => undefined) })
+        questions.length = Math.min(questions.length, QUESTIONS_KEPT)
       }
     })
+
+    /** Tells the hook of a request OpenCode puts to a person, or has had an answer to. */
+    const tellRequest = (type: string, data: Record<string, unknown>): void => {
+      if (type === 'permission.replied') {
+        const id = String(data.requestID)
+        if (open.delete(id)) void hook('answered', { id, running: running.size > 0 })
+        return
+      }
+      const { id, sessionID: asker, action, resources, source } = data as unknown as Evaluation & { id: string }
+      const at = questions.findIndex(
+        ({ event }) =>
+          event.sessionID === asker &&
+          event.action === action &&
+          event.source?.id === source?.id &&
+          String(event.resources) === String(resources)
+      )
+      const [asked] = at < 0 ? [] : questions.splice(at, 1)
+      open.add(id)
+      void hook('asked', {
+        id,
+        asker,
+        apart: asker !== shown || kept.children.has(asker),
+        action,
+        resources,
+        metadata: asked?.event.metadata,
+        ...toldOf(asked?.call)
+      })
+    }
+
+    /** The stop the host has ordered, until all is still. */
+    let stopping: Stopping | undefined
+    const stopTurn = (sessionID: string): void => void ctx.session.interrupt({ sessionID }).catch(() => undefined)
+    const endStop = (folder: string): void => {
+      stopping = undefined
+      rmSync(takenFile(folder, 'stop'), { force: true })
+    }
+    /** Does what the host has ordered since the last look. */
+    const obey = (folder: string): void => {
+      if (takeOrder(folder, 'stop') !== undefined) {
+        stopping = { until: Date.now() + STOP_WITHIN_MS, reports: 0 }
+        for (const sessionID of new Set([...running, ...(shown === undefined ? [] : [shown])])) stopTurn(sessionID)
+      } else if (stopping !== undefined) {
+        const now = Date.now()
+        if (now >= stopping.until || (running.size === 0 && now >= stopping.reports)) endStop(folder)
+      }
+      const answer = takeOrder(folder, 'answer')
+      if (answer === undefined) return
+      rmSync(takenFile(folder, 'answer'), { force: true })
+      const { session, request, decision } = answer
+      if (typeof session !== 'string' || typeof request !== 'string') return
+      const reply = { sessionID: session, requestID: request, decision: decision === 'once' ? 'once' : 'reject' } as const
+      ctx.permission.reply(reply).catch(() => undefined)
+    }
 
     await ctx.tool.hook('execute.before', async (event) => {
       const why = problem ?? held.get(event.sessionID)
@@ -402,6 +511,16 @@ export default {
       return now !== undefined && isOn(now, wanted) ? now : wanted
     }
 
+    /** `model` without an effort it does not have, which leaves it its own. */
+    const withOwnEffort = async (model: Model | undefined): Promise<Model | undefined> => {
+      if (model?.variant === undefined) return model
+      const listed = await ctx.model.list().catch(() => undefined)
+      const variants = listed?.data.find(({ providerID, id }) => isSame({ providerID, id }, model))?.variants
+      if (variants === undefined || variants.some(({ id }) => id === model.variant)) return model
+      notices.push(`This model has no ${model.variant} effort, so it works with its own`)
+      return withEffort(model, undefined)
+    }
+
     /** The model a subagent `agent` of the session `parentID` works on. */
     const subagentModel = async (parentID: string, agent: string | undefined): Promise<Model> => {
       const model =
@@ -420,7 +539,7 @@ export default {
       const { id, parentID, model } = session
       if (parentID === undefined) {
         const isFirst = !kept.begun && (id === launch?.sessionID || launch?.model !== undefined)
-        return isFirst ? firstModel(model) : model
+        return isFirst ? withOwnEffort(firstModel(model)) : model
       }
       const child = kept.children.get(id) ?? { parentID, begun: false }
       kept.children.set(id, child)
@@ -429,8 +548,8 @@ export default {
       return model !== undefined && isSame(model, wanted) ? model : wanted
     }
 
-    /** The tool servers of Floti's the session goes on without, until it is told. */
-    let missing: string[] = []
+    /** What the session is told as its next turn begins. */
+    const notices: string[] = []
     /** Waits until none of Floti's tool servers is still starting, for as long as that may take. */
     const waitForTools = async (): Promise<void> => {
       const names = launch?.servers ?? []
@@ -439,7 +558,7 @@ export default {
         const { data } = await ctx.mcp.list()
         const absent = data.filter(({ name, status }) => names.includes(name) && ABSENT.has(status?.status ?? ''))
         if (Date.now() >= until || !absent.some(({ status }) => status?.status === 'pending')) {
-          missing = absent.map(({ name }) => name)
+          if (absent.length > 0) notices.push(`Floti's tools are missing: ${absent.map(({ name }) => name).join(', ')}`)
           return
         }
         // Its turn has not begun, and the session is at work all the same.
@@ -500,6 +619,17 @@ export default {
       if (event.model !== NO_MODEL) kept.models.set(sessionID, event.model)
     })
 
+    const pinned = launch?.pinned ?? []
+    if (pinned.length > 0) {
+      const pin = ctx.tool.transform((editor) => {
+        for (const { id } of editor.list().filter((tool) => pinned.includes(tool.id))) {
+          editor.update(id, (tool) => (tool.options = { ...tool.options, codemode: { pinned: true } }))
+        }
+      })
+      // Without it the tool is found as every other.
+      await pin.catch(() => undefined)
+    }
+
     if (launch === undefined) {
       problem = 'its settings did not reach OpenCode'
       return () => undefined
@@ -544,16 +674,25 @@ export default {
         const agent = typeof data.agent === 'string' ? data.agent : undefined
         kept.children.set(sessionID, { parentID: data.parentID, agent, begun: false })
       }
+      if (type === 'permission.asked' || type === 'permission.replied') tellRequest(type, data ?? {})
+      // The user goes on: what begins from here is theirs.
+      if (stopping !== undefined && type === 'session.inbox.enqueued' && !kept.children.has(sessionID)) {
+        if (record(data?.item)?.type === 'user') endStop(launch.folder)
+      }
       if (type === 'session.execution.started') {
         running.add(sessionID)
-        if (missing.length > 0 && !kept.children.has(sessionID)) {
-          const text = `Floti's tools did not start in time, so this message went out without them: ${missing.join(', ')}.`
-          missing = []
-          void ctx.session.synthetic({ sessionID, text }).catch(() => undefined)
+        if (stopping !== undefined) stopTurn(sessionID)
+        if (!kept.children.has(sessionID)) {
+          for (const text of notices.splice(0)) {
+            void ctx.session.synthetic({ sessionID, text, description: text, resume: false }).catch(() => undefined)
+          }
         }
       }
       const ended = /^session\.execution\.(?:succeeded|failed|interrupted)$/.test(type)
-      if (ended) running.delete(sessionID)
+      if (ended) {
+        running.delete(sessionID)
+        if (stopping !== undefined && kept.children.has(sessionID)) stopping.reports = Date.now() + REPORTS_WITHIN_MS
+      }
       if (sessionID !== shown) return
       if (type === 'session.execution.failed') void hook('failed', { message: messageIn(data?.error) })
       else if (ended || type === 'session.execution.started') tellSession()
@@ -596,6 +735,10 @@ export default {
       void learn().catch(() => undefined)
     }, SCREEN_EVERY_MS)
 
+    // Of a stop that a reload of the plugin cut off.
+    endStop(launch.folder)
+    const orders = setInterval(() => obey(launch.folder), ORDERS_EVERY_MS)
+
     let looking = false
     const watch = setInterval(() => {
       if (looking) return
@@ -611,8 +754,35 @@ export default {
     return () => {
       stop.abort()
       clearInterval(look)
+      clearInterval(orders)
       clearInterval(watch)
     }
+  }
+}
+
+/** What the hook is told of `call`. */
+function toldOf(call: Call | undefined): object {
+  return call === undefined ? {} : { call: { tool: call.tool, input: call.input, ...call.served }, shell: call.shell }
+}
+
+function takenFile(folder: string, order: string): string {
+  return join(folder, `order-${order}.taken`)
+}
+
+/** Takes the host's `order`, if there is one: once it is renamed, the host knows that it is heard. */
+function takeOrder(folder: string, order: string): Record<string, unknown> | undefined {
+  const file = join(folder, `order-${order}.json`)
+  if (!existsSync(file)) return undefined
+  try {
+    renameSync(file, takenFile(folder, order))
+  } catch {
+    // The host has taken it back.
+    return undefined
+  }
+  try {
+    return record(parsed(readFileSync(takenFile(folder, order), 'utf8'))) ?? {}
+  } catch {
+    return {}
   }
 }
 
@@ -838,7 +1008,7 @@ function refusal(problem: string): string {
 
 function launchIn(options: unknown): Launch | undefined {
   const given = record(options)
-  const { folder, sessionID, reopened, model, effort, servers } = given ?? {}
+  const { folder, sessionID, reopened, model, effort, servers, pinned } = given ?? {}
   if (typeof folder !== 'string' || typeof sessionID !== 'string') return undefined
   const { providerID, id } = record(model) ?? {}
   return {
@@ -847,8 +1017,13 @@ function launchIn(options: unknown): Launch | undefined {
     reopened: reopened === true,
     model: typeof providerID === 'string' && typeof id === 'string' ? { providerID, id } : undefined,
     effort: typeof effort === 'string' ? effort : undefined,
-    servers: Array.isArray(servers) ? servers.filter((name) => typeof name === 'string') : []
+    servers: names(servers),
+    pinned: names(pinned)
   }
+}
+
+function names(given: unknown): string[] {
+  return Array.isArray(given) ? given.filter((name) => typeof name === 'string') : []
 }
 
 function keptHere(): Kept {

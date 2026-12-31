@@ -1269,10 +1269,14 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   or without: its row says that its typing began, and the next host never types
   it again. `session:interrupt` stops the session's turn with the agent's own
   stop key, pressed only while the agent's signals have it in a turn with no
-  prompt open.
+  prompt open. An agent whose plugin of Floti's takes orders
+  (`AgentInput::takes_orders`, `agent/orders.rs`) is ordered to stop, by a file
+  in the launch folder that the plugin takes by renaming it. Its stop key is
+  pressed where no one takes the order.
 - A client is shown the permission prompt a session waits on (`prompt` in
   `session:activity`) and answers it on `session:answerPrompt`: allow once or
-  deny, with the agent's own key (`server/hosted/children/prompts.rs`). The
+  deny, with the agent's own key, or by an order for a request no key answers
+  (`server/hosted/children/prompts.rs`). The
   hook keeps each request it leaves to the agent's prompt as a file in the
   launch folder. The host shows one only while it is the one request pending,
   came with this wait and nobody has typed or used the mouse in the session
@@ -1634,8 +1638,9 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   7501 reports fill in only while it says nothing, and a session with none of
   them shows no state. For Claude Code the source is
   `~/.claude/sessions/<pid>.json`. An agent that writes OSC 7501 itself
-  (`StatusOrigin::OwnReports`, Codex, Antigravity and Pi) is what it reports, from
-  the `idle` it writes once it takes input; its hook's record
+  (`StatusOrigin::OwnReports`, Codex, Antigravity, Pi and OpenCode) is what it reports, from
+  the `idle` it writes once it takes input, but that an error its hook's record
+  has stands while it rests, as OpenCode reports a failed turn as a rest; the record
   names its conversation and agent pid, and says its state only until the
   agent has reported anything. Such an agent says nothing more while it rests,
   so its last report outlives the host: the host keeps it in the launch folder
@@ -1818,7 +1823,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   nothing it knows or takes 30 s is a refusal, and so is one that cannot read
   the rules or the event, in every mode. The plugin's other part
   (`plugin/tui.ts`) runs in OpenCode's screen and says which session is on it,
-  whose state and conversation are the session's. The context's tokens and
+  whose state and conversation are the session's. What OpenCode's dialog asks a
+  person the plugin tells the hook too, which keeps it for clients. The context's tokens and
   window and OpenCode's commands are in the launch folder's `opencode.json`.
 - How Pi binds to the rest of the contract (`agent/pi`):
   - A launch is `pi --session-id <id> -e <launch>/floti.ts`, with the id
@@ -1925,9 +1931,26 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     summary is made by the session's own model, so nothing goes to a model
     nobody chose. The launch's config names the model for those two as well, as
     the plugin can only keep a request with its provider: with a model of
-    another provider picked in OpenCode later, a title or a summary is not made. While the session is
-    not made, marked and on its model, the plugin refuses messages and tools,
-    and gives each request a model there is none of, which ends it unsent.
+    another provider picked in OpenCode later, a title or a summary is not made.
+    An effort the model does not have leaves it its own. That, and tools of
+    Floti's that did not start in time, the session is told in one line. While
+    the session is not made, marked and on its model, the plugin refuses
+    messages and tools, and gives each request a model there is none of, which
+    ends it unsent.
+  - A turn is typed as a bracketed paste, a 250 ms pause and Enter, during a
+    turn too, which takes it in at its next step. The path of a picture, pasted
+    by itself, attaches it. Enter allows what its dialog asks, once, and
+    Escape rejects it.
+  - OpenCode's stop keys stop the session on screen alone. Its subagents work
+    on, and the report of each begins a turn of the session. So a Stop is an
+    order: the plugin interrupts every session of the process that has a turn,
+    and for a second what the reports begin, until the user sends something.
+    The keys are the fallback. A subagent's request is answered by an order too,
+    as Escape there asks for a reason.
+  - OpenCode takes up a turn that was cut off, so before the host ends a session
+    in a turn, because a person or a parent stopped it or its parent ended, it
+    orders the stop and waits for it, 4.5 s at most. The mark covers the ends
+    that leave no time for it: a crash, and the host's own stop.
   - It reads `AGENTS.md`, or `CLAUDE.md` where a folder has none, from its
     folder up to the user's own, and the skills it finds there, which are not
     named again. What it does

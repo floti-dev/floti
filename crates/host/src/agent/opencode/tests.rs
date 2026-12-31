@@ -11,6 +11,7 @@ use super::*;
 use crate::agent::availability::{Availability, availability, presence};
 use crate::agent::first_message;
 use crate::agent::guidance::HOLDS_THE_TURN;
+use crate::agent::rules::PathStyle;
 use crate::testkit::{FakeOpenCode, TestDirs};
 use crate::workspace::setup::backend_status;
 
@@ -96,6 +97,7 @@ fn a_launch_is_a_config_and_a_plugin_of_its_own_and_writes_nothing_of_the_users(
             "sessionID": id,
             "reopened": false,
             "servers": [],
+            "pinned": [],
             "model": { "providerID": "openrouter", "id": "anthropic/claude-demo" },
             "effort": "high",
         })
@@ -379,4 +381,24 @@ fn its_folders_are_the_users_and_what_moves_them_reaches_every_run() {
     ] {
         assert!(paths.contains(&path), "{}", path.display());
     }
+}
+
+#[test]
+fn a_picture_is_pasted_by_itself_and_a_stop_is_ordered() {
+    let input = FakeOpenCode::install(&TestDirs::new())
+        .backend()
+        .input()
+        .unwrap();
+    assert!(input.takes_orders);
+    assert!(input.names_a_command("/review"));
+    let parts = input
+        .pastes(&["/a.png".into()], "look", PathStyle::Posix)
+        .unwrap();
+    assert_eq!(
+        parts,
+        [
+            ("/a.png".to_owned(), Duration::from_secs(1)),
+            ("look".to_owned(), INPUT_PAUSE)
+        ]
+    );
 }

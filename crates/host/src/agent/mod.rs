@@ -60,6 +60,7 @@ pub mod live;
 pub mod local;
 pub mod lock_registry;
 pub mod opencode;
+pub mod orders;
 pub mod pi;
 pub mod pictures;
 mod plain;

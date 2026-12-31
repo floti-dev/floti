@@ -1,5 +1,5 @@
 import { type EventEmitter } from 'node:events'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -80,7 +80,7 @@ type Servers = Awaited<ReturnType<OpenCode['mcp']['list']>>['data']
  * OpenCode with one session of the launch at most, which is there already when
  * `there` is given, and those of `others`.
  */
-async function load(options: { there?: Partial<Session>; launch?: object | null; fails?: 'create' | 'update'; others?: Session[]; agents?: object[]; servers?: Servers } = {}) {
+async function load(options: { there?: Partial<Session>; launch?: object | null; fails?: 'create' | 'update'; others?: Session[]; agents?: object[]; servers?: Servers; variants?: string[] } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'floti opencode-'))
   let session: Session | undefined = options.there && { id: OWN, ...options.there }
   const others = new Map((options.others ?? []).map((other) => [other.id, other]))
@@ -113,20 +113,22 @@ async function load(options: { there?: Partial<Session>; launch?: object | null;
   }
   const servers = vi.fn<OpenCode['mcp']['list']>(async () => ({ data: options.servers ?? [{ name: 'my server' }] }))
   const happened: Happened[] = []
+  const transform = vi.fn<OpenCode['tool']['transform']>(async () => undefined)
   let wake: () => void = () => undefined
   const assert = vi.fn<OpenCode['permission']['assert']>(async () => undefined)
+  const reply = vi.fn<OpenCode['permission']['reply']>(async () => undefined)
   const ctx = {
     options:
       options.launch === undefined
         ? { folder, sessionID: OWN, model: { providerID: 'standin', id: 'fast' }, effort: 'high' }
         : options.launch && { folder, sessionID: OWN, ...options.launch },
     location: { directory: '/work' },
-    permission: { hook: register, assert },
-    tool: { hook: register },
+    permission: { hook: register, assert, reply },
+    tool: { hook: register, transform },
     mcp: { list: servers },
     command: { list: async () => ({ data: [{ name: 'review', description: 'Review it', template: 'x' }] }) },
     ...(options.agents && { agent: { list: async () => ({ data: options.agents }) } }),
-    model: { list: async () => ({ data: [{ ...CHOICE, limit: { context: 1000 } }] }) },
+    model: { list: async () => ({ data: [{ ...CHOICE, limit: { context: 1000 }, ...(options.variants && { variants: options.variants.map((id) => ({ id })) }) }] }) },
     event: {
       async *subscribe({ signal }: { signal: AbortSignal }) {
         while (!signal.aborted) {
@@ -145,7 +147,17 @@ async function load(options: { there?: Partial<Session>; launch?: object | null;
     start,
     session: () => session!,
     assert,
+    reply,
+    transform,
     servers,
+    /** Has the host order `name`, and lets the plugin look once. */
+    ordered: async (name: string, order: object = {}) => {
+      writeFileSync(join(folder, `order-${name}.json`), JSON.stringify(order))
+      await vi.advanceTimersByTimeAsync(100)
+      expect(existsSync(join(folder, `order-${name}.json`))).toBe(false)
+    },
+    /** Whether the host still waits for the stop it ordered. */
+    isStopping: () => existsSync(join(folder, 'order-stop.taken')),
     /** Has OpenCode tell of `type`, and waits until the plugin has dealt with it. */
     tells: async (type: string, data: object = {}) => {
       happened.push({ type, data: { sessionID: OWN, ...data } })
@@ -267,6 +279,21 @@ describe('the OpenCode plugin', () => {
     expect(await code.says(ANOTHER)).toEqual(ANOTHER)
   })
 
+  it('leaves a model its own effort where it does not have the one chosen, and says so', async () => {
+    const has = await load({ variants: ['low', 'high'] })
+    await has.start()
+    expect(await has.says(ANOTHER)).toEqual(CHOICE)
+
+    const code = await load({ variants: ['low'], launch: { model: { providerID: 'standin', id: 'fast' }, effort: 'high' } })
+    Reflect.deleteProperty(globalThis, Symbol.for('floti.opencode'))
+    await code.start()
+    expect(await code.says(ANOTHER)).toEqual({ providerID: CHOICE.providerID, id: CHOICE.id })
+    await code.tells('session.execution.started')
+    expect(code.api.synthetic).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ description: 'This model has no high effort, so it works with its own', resume: false })
+    )
+  })
+
   it('leaves the model alone where Floti was told none', async () => {
     const code = await load({ launch: {} })
     await code.start()
@@ -373,10 +400,8 @@ describe('the OpenCode plugin', () => {
       await code.tells('session.execution.started')
       await code.says(CHOICE)
       await code.tells('session.execution.started')
-      expect(code.api.synthetic).toHaveBeenCalledExactlyOnceWith({
-        sessionID: OWN,
-        text: expect.stringContaining('floti-a, floti-b') as string
-      })
+      const notice = 'Floti\'s tools are missing: floti-a, floti-b'
+      expect(code.api.synthetic).toHaveBeenCalledExactlyOnceWith({ sessionID: OWN, text: notice, description: notice, resume: false })
     })
   })
 
@@ -639,5 +664,104 @@ describe('what the host is told', () => {
     expect(code.note()).toMatchObject({ contextTokens: 31, contextWindow: 1000 })
     await code.tells('session.compaction.ended')
     expect(code.note()).toMatchObject({ contextTokens: null, contextWindow: 1000 })
+  })
+
+  it('tells the hook what a person is asked, with what the question was of, and that it is answered', async () => {
+    const code = await load({ others: [structuredClone(CHILD)] })
+    await code.start()
+    await code.tells('session.created', { sessionID: CHILD.id, parentID: OWN })
+    answers({ answer: 'ask' })
+    const files = [{ file: 'a.txt', patch: '@@ -1 +1 @@' }]
+    const asks = { action: 'edit', resources: ['a.txt'], source: { id: 'call_1' } }
+    for (const [sessionID, id, apart] of [
+      [OWN, 'per_1', false],
+      [CHILD.id, 'per_2', true]
+    ] as const) {
+      hook.told.length = 0
+      await code.calls('write', { path: 'a.txt', content: 'x' }, { sessionID })
+      await code.evaluate('ask', sessionID, { ...asks, metadata: { files } })
+      await code.tells('permission.asked', { sessionID, id, ...asks })
+      await code.tells('permission.replied', { sessionID, requestID: id, reply: 'once' })
+      await code.tells('permission.replied', { sessionID, requestID: 'per_unknown', reply: 'once' })
+      await vi.advanceTimersByTimeAsync(0)
+      const [, asked, answered, ...more] = hook.told
+      expect(asked).toMatchObject({
+        event: 'asked',
+        id,
+        asker: sessionID,
+        apart,
+        action: 'edit',
+        resources: ['a.txt'],
+        metadata: { files },
+        call: { tool: 'write', input: { content: 'x' } }
+      })
+      expect(answered).toMatchObject({ event: 'answered', id })
+      expect(more).toEqual([])
+    }
+  })
+
+  it('answers a request as the host orders, by its ids', async () => {
+    const code = await load()
+    await code.start()
+    await code.ordered('answer', { session: CHILD.id, request: 'per_2', decision: 'once' })
+    await code.ordered('answer', { session: CHILD.id, request: 'per_3', decision: 'reject' })
+    await code.ordered('answer', { request: 'per_4' })
+    expect(code.reply.mock.calls.map(([to]) => to)).toEqual([
+      { sessionID: CHILD.id, requestID: 'per_2', decision: 'once' },
+      { sessionID: CHILD.id, requestID: 'per_3', decision: 'reject' }
+    ])
+  })
+
+  it('stops the subagents too, and what their reports begin, until the user goes on', async () => {
+    const code = await load({ others: [structuredClone(CHILD)] })
+    await code.start()
+    const stopped = (): string[] => code.api.interrupt.mock.calls.splice(0).map(([{ sessionID }]) => sessionID)
+    await code.tells('session.created', { sessionID: CHILD.id, parentID: OWN })
+    await code.tells('session.execution.started', { sessionID: CHILD.id })
+    await code.ordered('stop')
+    expect(stopped()).toEqual([CHILD.id, OWN])
+    await code.tells('session.execution.interrupted', { sessionID: CHILD.id })
+    await vi.advanceTimersByTimeAsync(500)
+    await code.tells('session.inbox.enqueued', { item: { type: 'synthetic' } })
+    await code.tells('session.execution.started')
+    expect(stopped()).toEqual([OWN])
+    await code.tells('session.execution.interrupted')
+    expect(code.isStopping()).toBe(true)
+    await vi.advanceTimersByTimeAsync(600)
+    expect(code.isStopping()).toBe(false)
+
+    await code.tells('session.execution.started')
+    await code.ordered('stop')
+    await code.tells('session.inbox.enqueued', { item: { type: 'user' } })
+    expect(code.isStopping()).toBe(false)
+    stopped()
+    await code.tells('session.execution.started')
+    expect(stopped()).toEqual([])
+  })
+
+  it('gives a stop up that does not take', async () => {
+    const code = await load()
+    await code.start()
+    await code.tells('session.execution.started')
+    await code.ordered('stop')
+    await vi.advanceTimersByTimeAsync(4_800)
+    expect(code.isStopping()).toBe(true)
+    await vi.advanceTimersByTimeAsync(300)
+    expect(code.isStopping()).toBe(false)
+  })
+
+  it('has the model shown the tools the launch names, and no other', async () => {
+    const plain = await load()
+    await plain.start()
+    expect(plain.transform).not.toHaveBeenCalled()
+
+    const code = await load({ launch: { pinned: ['a_report', 'a_gone'] } })
+    await code.start()
+    const tools = ['a_report', 'a_start'].map((id) => ({ id, options: { namespace: 'a' } }))
+    code.transform.mock.calls[0]![0]({ list: () => tools, update: (id, change) => change(tools.find((tool) => tool.id === id)!) })
+    expect(tools).toEqual([
+      { id: 'a_report', options: { namespace: 'a', codemode: { pinned: true } } },
+      { id: 'a_start', options: { namespace: 'a' } }
+    ])
   })
 })

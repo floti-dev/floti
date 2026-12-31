@@ -682,6 +682,8 @@ pub struct OpenCode {
 impl Subject for OpenCode {
     const ID: &'static str = "opencode";
 
+    const ALLOWS: &'static str = "\r";
+
     const DECLINES: &'static str = "\u{1b}";
 
     /// Its config's instructions beside the files it walks to.

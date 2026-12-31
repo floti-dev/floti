@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::agent::AgentToolServer;
 use crate::{Error, Result};
 
 /// The plugin's folder in a launch folder.
@@ -75,6 +76,23 @@ pub struct Options<'a> {
     pub effort: Option<&'a str>,
     /// Floti's own tool servers, which the first message waits for.
     pub servers: Vec<&'a str>,
+    /// The tools the model is shown from the start, by OpenCode's names.
+    pub pinned: Vec<String>,
+}
+
+/// The tool a child is asked for before it has a reason to look for one. Every
+/// other is found by a search in a script, as each tool shown costs a first
+/// message its whole definition.
+const SHOWN_AT_ONCE: (&str, &str) = ("floti-agents", "agents_report");
+
+/// Those of [`Options::pinned`] a launch with `families` has.
+pub fn pinned(families: &[AgentToolServer]) -> Vec<String> {
+    let (name, tool) = SHOWN_AT_ONCE;
+    families
+        .iter()
+        .filter(|family| family.name == name && family.allowed_tools.iter().any(|one| one == tool))
+        .map(|family| format!("{}_{tool}", family.name))
+        .collect()
 }
 
 /// Writes the plugin into the launch folder `folder`, and answers its own
@@ -108,6 +126,23 @@ mod tests {
         let line = format!("const SCREEN_FILE = '{SCREEN_FILE}'");
         assert!(PLUGIN.contains(&line) && SCREEN.contains(&line));
         assert!(PLUGIN.contains(&format!("process.env.{HOOK_ENV}")));
+    }
+
+    #[test]
+    fn only_a_session_that_has_someone_to_report_to_is_shown_that_tool() {
+        let given = |name: &str, tools: &[&str]| {
+            pinned(&[AgentToolServer {
+                name: name.into(),
+                allowed_tools: tools.iter().map(|tool| (*tool).to_owned()).collect(),
+                ..AgentToolServer::default()
+            }])
+        };
+        assert_eq!(
+            given("floti-agents", &["agents_start", "agents_report"]),
+            ["floti-agents_agents_report"]
+        );
+        assert!(given("floti-agents", &["agents_start"]).is_empty());
+        assert!(given("a-plugins", &["agents_report"]).is_empty());
     }
 
     #[test]

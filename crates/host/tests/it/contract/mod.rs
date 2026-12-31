@@ -28,7 +28,7 @@
 //! `--test it_agents -E 'test(contract::other_agent::)'`.
 
 mod http;
-mod scenarios;
+pub mod scenarios;
 mod subject;
 pub(crate) mod subjects;
 pub(crate) mod world;
@@ -194,9 +194,9 @@ contract_suite!(codex, super::subjects::Codex);
 contract_suite!(antigravity, super::subjects::Antigravity);
 contract_suite!(pi, super::subjects::Pi);
 
-/// OpenCode, in the scenarios its backend is far enough along for. It has no
-/// stop, prompts, conversations or model list of Floti's yet,
-/// which every other scenario needs one of.
+/// OpenCode, in the scenarios its backend is far enough along for. Its
+/// conversations are not read and its models not listed yet, which every other
+/// scenario needs one of.
 mod opencode {
     use super::scenarios;
 
@@ -233,6 +233,61 @@ mod opencode {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_child_is_given_a_task_and_turns_and_is_stopped() {
         scenarios::child_given_a_task_and_stopped::<super::subjects::OpenCode>().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_session_is_idle_working_and_waits_at_its_own_prompt() {
+        scenarios::status_through_a_blocked_prompt::<super::subjects::OpenCode>().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_client_stops_a_turn_and_nothing_happens_otherwise() {
+        scenarios::interrupted_by_a_client::<super::subjects::OpenCode>().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_client_answers_a_prompt_once_and_only_the_one_that_is_open() {
+        scenarios::prompt_answered_by_a_client::<super::subjects::OpenCode>().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_phone_that_is_not_looking_is_told_what_the_session_asks() {
+        scenarios::told_on_a_phone::<super::subjects::OpenCode>().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_queued_message_is_given_during_the_turn_it_waits_for_when_the_client_asks() {
+        scenarios::message_given_during_a_turn::<super::subjects::OpenCode>().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_wait_that_holds_up_a_turn_gives_way_to_a_message_and_a_stop_leaves_none_behind() {
+        scenarios::wait_that_holds_up_a_turn::<super::subjects::OpenCode>().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_message_is_one_turn_though_the_child_reads_it_late_with_its_submit_key() {
+        scenarios::message_read_late::<super::subjects::OpenCode>().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_interrupting_message_is_one_turn_though_the_child_is_slow_back_to_its_prompt() {
+        scenarios::interrupt_read_late::<super::subjects::OpenCode>().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_artifacts_skill_reaches_a_session_a_child_and_a_resume_with_no_profile() {
+        scenarios::artifacts_skill::<super::subjects::OpenCode>().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_agents_session_title_is_listed_and_a_name_given_by_hand_stays() {
+        scenarios::agent_titles_its_session::<super::subjects::OpenCode>().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sessions_started_on_their_own_message_each_other_with_claude_code_beside_it() {
+        scenarios::peers_message_each_other::<super::subjects::OpenCode>().await;
     }
 }
 

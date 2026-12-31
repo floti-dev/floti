@@ -1956,10 +1956,25 @@ impl Hosted {
     /// Ends session `id` as a person's Stop does: its tree is asked
     /// politely, then ended, for the agent of session `agent` where one asked:
     /// a child's parent is told who stopped it. A session that has ended is
-    /// closed already.
+    /// closed already. Where its turn is stopped first, that and its end go on
+    /// after this returns.
     pub fn end(&self, request: &CloseSessionRequest, agent: Option<SessionId>) {
-        if let Ok(session) = self.running(request.id) {
-            self.note_asked_stop(session.id(), agent);
+        let Ok(session) = self.running(request.id) else {
+            return;
+        };
+        self.note_asked_stop(session.id(), agent);
+        let Some(folder) = self.to_stop_first(&session) else {
+            session.close();
+            return;
+        };
+        let ending = Arc::clone(&session);
+        let begun = std::thread::Builder::new()
+            .name(format!("session {} ending", session.id()))
+            .spawn(move || {
+                children::stop_and_wait(&folder);
+                ending.close();
+            });
+        if begun.is_err() {
             session.close();
         }
     }

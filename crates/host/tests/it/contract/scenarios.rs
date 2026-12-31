@@ -339,11 +339,11 @@ async fn act<S: Subject>(
 // ---------------------------------------------------------------------------
 
 /// The subscription a scenario hears what sessions are doing on.
-const ACTIVITY: u64 = 8;
+pub const ACTIVITY: u64 = 8;
 
 /// The next state of session `id` on `client`'s activity subscription that
 /// `wanted` accepts.
-async fn next_state(
+pub async fn next_state(
     client: &mut TestClient,
     id: u64,
     wanted: impl Fn(&SessionActivityState) -> bool,
@@ -422,7 +422,7 @@ pub async fn status_through_a_blocked_prompt<S: Subject>() {
         blocked.conversation_id.as_deref(),
         Some(conversation.as_str())
     );
-    world.press(&session, "y").await;
+    world.press(&session, S::ALLOWS).await;
     next_state(&mut watcher, id, |state| {
         state.activity == Some(SessionActivity::Idle)
     })
@@ -1027,7 +1027,7 @@ pub async fn interrupted_by_a_client<S: Subject>() {
     })
     .await;
     assert!(!interrupt(&mut phone, id).await, "at a prompt");
-    world.press(&session, "y").await;
+    world.press(&session, S::ALLOWS).await;
     next_state(&mut watcher, id, idle).await;
 
     world.type_line(&session, "/busy hold").await;
@@ -1088,7 +1088,7 @@ pub async fn prompt_answered_by_a_client<S: Subject>() {
         assert_eq!(state.prompt, None);
         let refused = answer(&mut phone, id, "any", PromptAnswer::AllowOnce).await;
         assert!(refused.unwrap_err().contains("in the session's terminal"));
-        world.press(&session, "y").await;
+        world.press(&session, S::ALLOWS).await;
         next_state(&mut watcher, id, idle).await;
         host.stop(HostStopReason::Stop).await;
         return;
@@ -1124,7 +1124,7 @@ pub async fn prompt_answered_by_a_client<S: Subject>() {
                     .expect("the prompt that is open");
             }
             // In its terminal.
-            None => world.press(&session, "y").await,
+            None => world.press(&session, S::ALLOWS).await,
         }
         let refused = answer(&mut phone, id, &prompt.id, PromptAnswer::AllowOnce).await;
         assert!(refused.unwrap_err().contains("no longer open"));
@@ -1146,7 +1146,7 @@ pub async fn prompt_answered_by_a_client<S: Subject>() {
         .start(world.request(&world.project("other"), "other"))
         .await;
     next_state(&mut watcher, other.id(), idle).await;
-    for (line, keys) in [("/wait two", "yy"), ("/wait unhooked", "y")] {
+    for (line, asks) in [("/wait two", 2), ("/wait unhooked", 1)] {
         world.type_line(&session, line).await;
         next_state(&mut watcher, id, waiting).await;
         world
@@ -1164,9 +1164,9 @@ pub async fn prompt_answered_by_a_client<S: Subject>() {
         assert_eq!(state.prompt, None, "{line}");
         let refused = answer(&mut phone, id, &last, PromptAnswer::AllowOnce).await;
         assert!(refused.unwrap_err().contains("no longer open"), "{line}");
-        world.press(&other, "y").await;
+        world.press(&other, S::ALLOWS).await;
         next_state(&mut watcher, other.id(), idle).await;
-        world.press(&session, keys).await;
+        world.press(&session, &S::ALLOWS.repeat(asks)).await;
         next_state(&mut watcher, id, idle).await;
     }
     host.stop(HostStopReason::Stop).await;
@@ -1247,7 +1247,7 @@ async fn settles<S: Subject>(world: &World<S>, session: &Session, watcher: &mut 
     next_state(watcher, session.id(), is(SessionActivity::Idle)).await;
     world.type_line(session, "/wait").await;
     next_state(watcher, session.id(), is(SessionActivity::Waiting)).await;
-    world.press(session, "y").await;
+    world.press(session, S::ALLOWS).await;
     next_state(watcher, session.id(), is(SessionActivity::Idle)).await;
 }
 
@@ -1356,7 +1356,7 @@ pub async fn told_on_a_phone<S: Subject>() {
             .expect("the prompt the message named");
     } else {
         assert_eq!(text, "Waiting on a permission prompt");
-        world.press(&session, "y").await;
+        world.press(&session, S::ALLOWS).await;
     }
     let mut over = [false; 2];
     while over != [true; 2] {
@@ -1456,7 +1456,7 @@ pub async fn agent_notifies_its_user<S: Subject>() {
     session.sessions("notify_user", arguments).await;
     let (_, asked) = next_told(&mut relay, &phones).await;
     assert_eq!(asked.text.as_deref(), Some("As you asked."));
-    world.press(&session, "y").await;
+    world.press(&session, S::ALLOWS).await;
     next_state(&mut watcher, session.id(), is(SessionActivity::Idle)).await;
     phones[0].client.request::<ClientUsed>(&()).await.unwrap();
 
@@ -1466,7 +1466,7 @@ pub async fn agent_notifies_its_user<S: Subject>() {
         next_told(&mut relay, &phones).await.1.kind,
         PushKind::NeedsYou
     );
-    world.press(&session, "y").await;
+    world.press(&session, S::ALLOWS).await;
     // A prompt that was read late has followed in a message of its own.
     let mut told = next_told(&mut relay, &phones).await.1;
     if told.kind == PushKind::NeedsYou {

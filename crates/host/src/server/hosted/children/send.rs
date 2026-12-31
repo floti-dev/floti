@@ -118,6 +118,7 @@
 //! a pass a moment starts meanwhile never types that text behind its back and
 //! the answer says truly whether it was sent or why it waits.
 
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -127,7 +128,7 @@ use tokio::time::{Instant, sleep, sleep_until};
 use super::inbox::{self, EventKind, Facts};
 use super::queue::{self, Hold, Moment, Queued, Sender, TakeBack};
 use super::{not_found, off_runtime, pictures, rows};
-use crate::agent::{AgentBackend, AgentInput, DuringTurn, Readiness, StatusOrigin};
+use crate::agent::{AgentBackend, AgentInput, DuringTurn, Readiness, StatusOrigin, orders};
 use crate::platform::path_style::{Native as NativePaths, PathSpelling as _};
 use crate::server::hosted::{Hosted, signals_of};
 use crate::session::{
@@ -208,6 +209,9 @@ pub(super) trait Child {
 
     /// When its program last wrote, on the same clock as [`Self::now`], or 0.
     fn wrote_at(&self) -> u64;
+
+    /// Its launch folder, where its agent's plugin takes orders.
+    fn folder(&self) -> Option<&Path>;
 }
 
 impl Child for Session {
@@ -245,6 +249,10 @@ impl Child for Session {
     fn wrote_at(&self) -> u64 {
         Session::wrote_at(self)
     }
+
+    fn folder(&self) -> Option<&Path> {
+        self.launch_folder()
+    }
 }
 
 /// A message's submit key, pressed.
@@ -268,7 +276,7 @@ fn took_the_paste(before: u64, pasted: u64, now: u64, pause: Duration) -> bool {
     now > pasted && before.saturating_add(pause) <= pasted
 }
 
-/// Types one turn: when `interrupt`, the stop key, its pause and, unless the
+/// Types one turn: when `interrupt`, the stop, its pause and, unless the
 /// child is plainly idle, the stopped turn's end (or the bound); then `text`
 /// as one paste, the pause, and the submit key.
 ///
@@ -290,8 +298,14 @@ pub(super) async fn type_turn(
     if let Some(stop) = stop {
         let stopped = child.now();
         let waits = stop_waits(child.turn_in_hand(), child.signs(), stopped);
-        child.press(stop)?;
-        stop_taken(child.signs(), input, stopped, waits).await;
+        let ordered = match order_folder(child, input) {
+            Some(folder) => off_runtime(move || Ok(orders::stop(&folder))).await?,
+            None => false,
+        };
+        if !ordered {
+            child.press(stop)?;
+        }
+        stop_taken(child, input, stopped, waits, ordered).await;
     }
     let (before, pasted) = (child.wrote_at(), child.now());
     child.press(&input.paste(text))?;
@@ -451,8 +465,24 @@ where
     Ok((!may_go_on().await).then_some(Typed::InPart))
 }
 
-/// Presses `stop`, `child`'s stop key, and keeps `turn`, the lock on its
-/// typing, until the stop has been taken. Call it from a Tokio runtime.
+/// Where `child`'s agent takes the order to stop, for one that does.
+fn order_folder(child: &impl Child, input: &AgentInput) -> Option<PathBuf> {
+    let folder = child.folder().filter(|_| input.takes_orders);
+    folder.map(Path::to_owned)
+}
+
+/// Has the agent of the launch in `folder` stop every turn, and waits for that
+/// as long as it may take. One that does not answer is ended all the same.
+/// Blocking.
+pub(in crate::server::hosted) fn stop_and_wait(folder: &Path) {
+    if orders::stop(folder) {
+        orders::stopped(folder);
+    }
+}
+
+/// Has `child` stop its turn, by an order where its agent takes one and else
+/// by `stop`, its stop key, and keeps `turn`, the lock on its typing, until the
+/// stop has been taken. Call it from a blocking thread of a Tokio runtime.
 ///
 /// # Errors
 ///
@@ -464,18 +494,40 @@ fn press_stop(
     turn: OwnedMutexGuard<()>,
 ) -> Result<(), String> {
     let stopped = child.now();
-    child.press(stop)?;
+    let ordered = order_folder(&*child, &input).is_some_and(|folder| orders::stop(&folder));
+    if !ordered {
+        child.press(stop)?;
+    }
     tokio::spawn(async move {
         let _one_at_a_time = turn;
-        stop_taken(child.signs(), &input, stopped, true).await;
+        stop_taken(&*child, &input, stopped, true, ordered).await;
     });
     Ok(())
 }
 
-/// After a stop key pressed at `stopped`: waits the pause, so that it is read
-/// apart from what is typed next, and, when `waits`, until `signs` show the
-/// stopped turn's end or the bound passes.
-async fn stop_taken(signs: &TurnSigns, input: &AgentInput, stopped: u64, waits: bool) {
+/// After a stop at `stopped`. One that was `ordered` is waited for until every
+/// turn has ended; should that take too long, the stop key is pressed as well.
+/// Then waits the pause, so that a key is read apart from what is typed next,
+/// and, when `waits`, until the signs show the stopped turn's end or the bound
+/// passes.
+async fn stop_taken(
+    child: &impl Child,
+    input: &AgentInput,
+    stopped: u64,
+    waits: bool,
+    ordered: bool,
+) {
+    let signs = child.signs();
+    if let Some(folder) = order_folder(child, input).filter(|_| ordered) {
+        let ended = off_runtime(move || Ok(orders::stopped(&folder))).await;
+        if ended != Ok(true)
+            && !signs.rested_after(stopped)
+            && let Some(stop) = &input.stop
+        {
+            // A terminal that takes no more is one that ends.
+            let _ = child.press(stop);
+        }
+    }
     let bound = input
         .turn_shows_within
         .filter(|_| waits)
@@ -1222,9 +1274,9 @@ impl Hosted {
         }
     }
 
-    /// Presses session `id`'s stop key, if it is in a turn with no prompt
-    /// open ([`queue::may_stop`]) by its records as of now. Whether it was
-    /// pressed. Call it from a blocking thread of a Tokio runtime.
+    /// Stops session `id`'s turn, if it is in one with no prompt open
+    /// ([`queue::may_stop`]) by its records as of now. Whether there was one
+    /// to stop. Call it from a blocking thread of a Tokio runtime.
     ///
     /// The session's typing stays locked until the stop has been taken: a
     /// queued message is not read together with the key, and a second stop
@@ -1266,6 +1318,35 @@ impl Hosted {
         }
         press_stop(recipient.session, stop, recipient.input.clone(), turn)?;
         Ok(true)
+    }
+
+    /// Stops the turns of `ending`, which are ended next, where their agent
+    /// takes the order for it ([`Self::to_stop_first`]). Blocking.
+    pub(super) fn stop_before_end(&self, ending: &[Arc<Session>]) {
+        let folders: Vec<PathBuf> = ending
+            .iter()
+            .filter_map(|session| self.to_stop_first(session))
+            .collect();
+        std::thread::scope(|scope| {
+            for folder in &folders {
+                scope.spawn(|| stop_and_wait(folder));
+            }
+        });
+    }
+
+    /// The launch folder of `session` where it is to be ordered to stop
+    /// ([`stop_and_wait`]) before it is ended: its agent takes the order, and
+    /// it does not say that it rests. Another program of that agent may take up
+    /// a turn that is cut off.
+    pub(in crate::server::hosted) fn to_stop_first(&self, session: &Session) -> Option<PathBuf> {
+        let rests = session
+            .reported_status()
+            .is_some_and(|status| activity_of_report(&status) == Some(SessionActivity::Idle));
+        if rests {
+            return None;
+        }
+        let recipient = self.recipient_of(session.id())?;
+        order_folder(session, &recipient.input)
     }
 
     /// What child `child`'s queue holds first, and whether it can be typed.
@@ -1615,6 +1696,10 @@ mod tests {
                 .map(|drawn| self.clock.load(Ordering::SeqCst) + ms(drawn - since))
                 .next()
                 .unwrap_or(0)
+        }
+
+        fn folder(&self) -> Option<&Path> {
+            None
         }
     }
 

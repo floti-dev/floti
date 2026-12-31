@@ -235,3 +235,99 @@ fn only_a_tool_is_answered_and_nothing_undecided_is_let_through() {
     assert_eq!(OpenCodeFormat.refusal_code(), Some(2));
     assert!(OpenCodeFormat.refuses_when_undecided());
 }
+
+/// What a client is shown of a request, and what answers it.
+fn asks(event: &Value) -> PromptRequest {
+    let mut event = event.clone();
+    event["event"] = "asked".into();
+    event["id"] = "per_1".into();
+    event["asker"] = "ses_2".into();
+    assert_eq!(
+        read(&event).unwrap().point,
+        Point::Blocked(BlockedKind::Permission)
+    );
+    match OpenCodeFormat.prompt(event.to_string().as_bytes()) {
+        Some(PromptPoint::Asked { request, .. }) => request,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_command_is_asked_about_whole_and_one_not_known_is_left_to_the_terminal() {
+    let mut event = json!({ "action": "shell", "resources": ["make"],
+        "call": { "tool": "shell", "input": { "command": "make > a", "description": "Builds it" } } });
+    let request = asks(&event);
+    assert_eq!(
+        (request.action, request.tool.as_str(), request.text.as_str()),
+        (PromptAction::Run, "shell", "make > a")
+    );
+    assert_eq!(request.description.as_deref(), Some("Builds it"));
+    assert!(!request.terminal_only && request.reply_to.is_none());
+    event["call"] = Value::Null;
+    assert!(asks(&event).terminal_only);
+}
+
+#[test]
+fn an_edit_is_shown_by_its_patches_or_by_what_the_call_says() {
+    let mut event = json!({ "action": "edit", "resources": ["a.txt"],
+        "metadata": { "files": [{ "file": "a.txt", "patch": "--- a\n+++ a\n@@ -1,1 +1,1 @@\n-one\n+two\n" }] },
+        "call": { "tool": "edit", "input": { "path": "a.txt", "oldString": "1", "newString": "2" } } });
+    let lines = |request: &PromptRequest| -> Vec<String> {
+        let edits = request.edits.iter().flatten();
+        edits
+            .flat_map(|edit| edit.hunks.iter().flat_map(|hunk| hunk.lines.clone()))
+            .collect()
+    };
+    let request = asks(&event);
+    assert_eq!(
+        (request.action, request.text.as_str()),
+        (PromptAction::Edit, "a.txt")
+    );
+    assert_eq!(lines(&request), ["-one", "+two"]);
+    assert!(!request.terminal_only);
+
+    event["metadata"] = json!({ "files": [{ "file": "a.txt", "status": "modified" }] });
+    assert_eq!(lines(&asks(&event)), ["-1", "+2"]);
+    event["call"] = json!({ "tool": "write", "input": { "path": "a.txt", "content": "all" } });
+    assert_eq!(lines(&asks(&event)), ["+all"]);
+    event["call"] = json!({ "tool": "patch", "input": {} });
+    assert!(asks(&event).terminal_only, "its change is not known");
+}
+
+#[test]
+fn a_tool_is_shown_with_what_it_is_given_and_anything_else_by_what_it_names() {
+    let tool = json!({ "action": "files_drop", "resources": ["*"], "metadata": { "input": { "id": 7 } },
+        "call": { "tool": "execute", "input": { "code": "" } } });
+    let request = asks(&tool);
+    assert_eq!(
+        (request.tool.as_str(), request.text.as_str()),
+        ("files_drop", r#"{"id":7}"#)
+    );
+    let fetch = json!({ "action": "webfetch", "resources": ["https://example.com"] });
+    assert_eq!(asks(&fetch).text, "https://example.com");
+}
+
+#[test]
+fn a_subagents_request_is_answered_by_its_ids_and_goes_when_it_is_answered() {
+    let request = asks(&json!({ "action": "read", "resources": ["a"], "apart": true }));
+    assert_eq!(
+        request.reply_to,
+        Some(ReplyTo {
+            session: "ses_2".into(),
+            request: "per_1".into()
+        })
+    );
+    let call = |event: &str, id: &str| {
+        let event = json!({ "event": event, "id": id, "action": "read", "resources": ["a"] });
+        match OpenCodeFormat.prompt(event.to_string().as_bytes()) {
+            Some(PromptPoint::Asked { call, .. } | PromptPoint::Finished { call }) => call,
+            None => panic!("{event}"),
+        }
+    };
+    assert_eq!(call("asked", "per_1"), call("answered", "per_1"));
+    assert_ne!(call("asked", "per_1"), call("answered", "per_2"));
+    for (running, point) in [(true, Point::AfterTool), (false, Point::TurnEnd)] {
+        let event = json!({ "event": "answered", "id": "per_1", "running": running });
+        assert_eq!(read(&event).unwrap().point, point);
+    }
+}

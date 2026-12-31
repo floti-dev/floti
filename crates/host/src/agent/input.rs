@@ -80,6 +80,10 @@ pub struct AgentInput {
     /// The keys that answer the agent's own permission prompt for a client,
     /// or none for an agent whose prompts are answered in its terminal only.
     pub prompts: Option<&'static PromptKeys>,
+    /// Whether Floti's plugin in the agent takes orders ([`super::orders`]).
+    /// Its turns are then stopped by one, before its stop key and before it is
+    /// ended.
+    pub takes_orders: bool,
 }
 
 /// The keys that give an agent a pasted message while it is in a turn.
@@ -179,6 +183,7 @@ impl AgentInput {
             commands: None,
             pictures: None,
             prompts: None,
+            takes_orders: false,
         }
     }
 
@@ -231,6 +236,14 @@ impl AgentInput {
         Self { prompts, ..self }
     }
 
+    /// With Floti's plugin in the agent, which takes orders.
+    pub fn taking_orders(self) -> Self {
+        Self {
+            takes_orders: true,
+            ..self
+        }
+    }
+
     /// A plain command line's input from the words its agent gives for submit
     /// and stop, or `None` when the agent gives no submit word: a command line
     /// without one takes no turns. An agent with a submit word and no stop word
@@ -259,6 +272,7 @@ impl AgentInput {
             commands: None,
             pictures: None,
             prompts: None,
+            takes_orders: false,
         }))
     }
 

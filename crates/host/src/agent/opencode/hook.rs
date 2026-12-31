@@ -10,6 +10,13 @@
 //! | `session` (`running`) | working where a turn runs, else idle |
 //! | `failed` (`message`) | failed |
 //! | `evaluate` (`action`, `resources`, `metadata`, `call`, `shell`) | working, and the action is decided |
+//! | `asked` (the same, `id`, `asker`, `apart`) | blocked on a permission |
+//! | `answered` (`id`, `running`) | working where a turn runs, else idle |
+//!
+//! `asked` comes as OpenCode's dialog opens, with its `id` for the request, the
+//! session `asker` that asks and whether that is `apart`: a subagent's, or
+//! another than the one on screen, whose dialog the keys do not answer. It keeps
+//! what is asked for a client to be shown, and `answered` takes it away.
 //!
 //! Only `evaluate` is answered: `{"answer":"allow"}`, `"ask"`, `"deny"` with
 //! its `reason`, or `"none"`, with exit 0. Exit 2 is a refusal, whatever was
@@ -37,11 +44,15 @@
 
 use std::path::Path;
 
+use floti_protocol::channels::sessions::{EditChange, FileEdit, PromptAction};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::agent::edits;
+use crate::agent::hook::request::{PromptPoint, PromptRequest, ReplyTo, call_of};
 use crate::agent::hook::{Answer, Event, EventFormat, NotUnderstood, Point, Reply, ToolCall};
 use crate::agent::rules::{Action, Shell, WebAction};
+use crate::session::BlockedKind;
 
 /// OpenCode's format, named `opencode`.
 #[derive(Debug, Clone, Copy)]
@@ -75,6 +86,15 @@ struct Input {
     /// The program that runs a command.
     #[serde(default)]
     shell: Option<String>,
+    /// A request's own id.
+    #[serde(default)]
+    id: String,
+    /// The session a request is of.
+    #[serde(default)]
+    asker: String,
+    /// Whether the plugin answers it, and no key.
+    #[serde(default)]
+    apart: bool,
 }
 
 #[derive(Deserialize)]
@@ -105,6 +125,9 @@ impl EventFormat for OpenCodeFormat {
             "session" => Point::TurnEnd,
             "failed" => Point::Failed(input.message.clone()),
             "evaluate" => Point::BeforeTool(input.wanted()?),
+            "asked" => Point::Blocked(BlockedKind::Permission),
+            "answered" if input.running => Point::AfterTool,
+            "answered" => Point::TurnEnd,
             _ => Point::Other,
         };
         Ok(Event {
@@ -112,6 +135,19 @@ impl EventFormat for OpenCodeFormat {
             agent_pid: input.pid,
             point,
         })
+    }
+
+    fn prompt(&self, input: &[u8]) -> Option<PromptPoint> {
+        let input: Input = serde_json::from_slice(input).ok()?;
+        let call = call_of("permission", &Value::from(input.id.as_str()), None);
+        match input.event.as_str() {
+            "asked" => Some(PromptPoint::Asked {
+                call,
+                request: input.request(),
+            }),
+            "answered" => Some(PromptPoint::Finished { call }),
+            _ => None,
+        }
     }
 
     fn refusal_code(&self) -> Option<u8> {
@@ -205,6 +241,59 @@ impl Input {
             action if BOOKKEEPING.contains(&action) => Ok(ToolCall::Bookkeeping),
             action => Ok(ToolCall::Action(self.tool(called(action), action))),
         }
+    }
+
+    /// What a person is asked for. A yes there is to all of `resources`.
+    fn request(&self) -> PromptRequest {
+        let action = self.action.as_str();
+        let tool = self.call.as_ref().map_or(action, |call| call.tool.as_str());
+        let field = |name: &str| self.call.as_ref()?.input.get(name)?.as_str();
+        let named = self.resources.join("\n");
+        let request = match action {
+            "shell" => PromptRequest::new(PromptAction::Run, tool, field("command"))
+                .described(field("description")),
+            "edit" => {
+                PromptRequest::new(PromptAction::Edit, tool, Some(&named)).editing(self.edits())
+            }
+            // A tool names nothing, and what it is given says what it does.
+            _ if self.resources.iter().all(|text| text == "*") => {
+                let given = self.metadata.get("input");
+                let given = given.or(self.call.as_ref().map(|call| &call.input));
+                let given = given.map(Value::to_string);
+                PromptRequest::new(PromptAction::Other, action, given.as_deref())
+            }
+            _ => PromptRequest::new(PromptAction::Other, action, Some(&named)),
+        };
+        request.replied_to(self.apart.then(|| ReplyTo {
+            session: self.asker.clone(),
+            request: self.id.clone(),
+        }))
+    }
+
+    /// The changes a tool that writes would make: OpenCode's patch of each
+    /// file, or what the call itself says. `None` where neither tells them all.
+    fn edits(&self) -> Option<Vec<FileEdit>> {
+        let patched = |file: &Value| {
+            let text = |name: &str| file.get(name).and_then(Value::as_str);
+            edits::of_unified(text("file")?, None, text("patch")?)
+        };
+        let files = self.metadata.get("files").and_then(Value::as_array);
+        if let Some(changed) = files
+            .filter(|files| !files.is_empty())
+            .and_then(|files| files.iter().map(patched).collect())
+        {
+            return Some(changed);
+        }
+        let call = self.call.as_ref()?;
+        let text = |name: &str| call.input.get(name).and_then(Value::as_str);
+        let path = text("path")?;
+        let edit = match call.tool.as_str() {
+            // Whether the file is there already is not told here.
+            "write" => edits::of_content(path, EditChange::Changed, text("content")?),
+            "edit" => edits::of_texts(path, &[(text("oldString")?, text("newString")?)]),
+            _ => return None,
+        };
+        Some(vec![edit])
     }
 
     /// The tool `action` names, a server's where its call says so.

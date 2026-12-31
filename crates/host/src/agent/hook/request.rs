@@ -60,6 +60,17 @@ pub struct PromptRequest {
     /// Whether it is answered in the terminal only, whatever its tool: a
     /// subagent asks, or a client is not shown all that a yes would allow.
     pub terminal_only: bool,
+    /// Where the answer is given by an order to Floti's plugin
+    /// ([`crate::agent::orders`]) and not by a key: the request it is for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<ReplyTo>,
+}
+
+/// A request by the agent's own ids.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReplyTo {
+    pub session: String,
+    pub request: String,
 }
 
 impl PromptRequest {
@@ -74,6 +85,7 @@ impl PromptRequest {
             description: None,
             edits: None,
             terminal_only: text.trim().is_empty(),
+            reply_to: None,
         };
         request.tool = request.shown(tool);
         request.text = request.shown(text);
@@ -120,6 +132,12 @@ impl PromptRequest {
         let (shown, whole) = cut(revealed.as_deref().unwrap_or(text));
         self.terminal_only |= !whole;
         shown
+    }
+
+    /// Answered by an order, for the request `to`, where there is one.
+    pub fn replied_to(mut self, to: Option<ReplyTo>) -> Self {
+        self.reply_to = to;
+        self
     }
 
     /// Answered in the terminal only where `so`.

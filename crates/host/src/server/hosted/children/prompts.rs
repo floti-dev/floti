@@ -34,7 +34,9 @@
 //! tools they hold for, and none for a request answered in the terminal only.
 //! An agent that declares no keys shows no prompt.
 //!
-//! **An answer is one key press.** It takes the session's typing lock, reads
+//! **An answer is one key press**, or for a request that has no key for it one
+//! order to Floti's plugin in the agent ([`ReplyTo`]), which
+//! names the request it answers. It takes the session's typing lock, reads
 //! the agent's signals afresh and looks at all of the above again. The prompt
 //! is spent at the press, so a second tap or a second client is refused, and
 //! the lock is held until the agent has taken the key, so nothing typed next
@@ -59,8 +61,8 @@ use tokio::time::{Instant, sleep};
 
 use super::client::unknown;
 use super::send::shows_by;
-use crate::agent::hook::request::{KeptRequest, kept_requests, remove_request};
-use crate::agent::{PromptKeys, fill_random, hex};
+use crate::agent::hook::request::{KeptRequest, ReplyTo, kept_requests, remove_request};
+use crate::agent::{PromptKeys, fill_random, hex, orders};
 use crate::server::hosted::{Hosted, lock, session_id};
 use crate::session::{BlockedKind, SessionId, Touched, epoch_ms};
 
@@ -131,6 +133,7 @@ struct Open {
     /// The file of its request.
     name: String,
     touches: u64,
+    reply_to: Option<ReplyTo>,
 }
 
 /// What a session is found doing.
@@ -153,6 +156,7 @@ struct Look<'a> {
 struct Spent {
     name: String,
     touches: u64,
+    reply_to: Option<ReplyTo>,
 }
 
 impl Prompts {
@@ -224,6 +228,7 @@ impl Prompts {
         Ok(Spent {
             name: open.name,
             touches: open.touches,
+            reply_to: open.reply_to,
         })
     }
 
@@ -370,6 +375,7 @@ impl Asked {
             drawn_ms: after(began_ms, keys.drawn_within).max(held_ms),
             name: request.kept.name.clone(),
             touches: touched.count,
+            reply_to: asks.reply_to.clone(),
         })
     }
 }
@@ -425,7 +431,8 @@ impl Hosted {
         self.find_backend(backend)?.input()?.prompts
     }
 
-    /// Answers prompt `prompt` of session `session` with its agent's own key.
+    /// Answers prompt `prompt` of session `session` with its agent's own key,
+    /// or by an order where it has none for it.
     /// Call it from a blocking thread of a Tokio runtime.
     ///
     /// # Errors
@@ -449,11 +456,15 @@ impl Hosted {
         activity.read_now().ok_or(GONE)?;
         let session = self.sessions.get(id).ok_or(GONE)?;
         let spent = lock(&self.children.prompts).spend(id, prompt, answer, epoch_ms())?;
-        let pressed = session.press_untouched(keys.key(answer), spent.touches);
-        if let Some(folder) = session.launch_folder() {
+        let folder = session.launch_folder();
+        let given = match (&spent.reply_to, folder) {
+            (Some(to), Some(folder)) => Ok(orders::answer(folder, to, answer)),
+            _ => session.press_untouched(keys.key(answer), spent.touches),
+        };
+        if let Some(folder) = folder {
             forget(folder, &spent.name);
         }
-        if !pressed.map_err(|err| err.to_string())? {
+        if !given.map_err(|err| err.to_string())? {
             return Err(GONE.to_owned());
         }
 
@@ -632,6 +643,24 @@ mod tests {
         assert_eq!(host.shows(10_000), None, "a prompt no hook reported");
         host.asks("make", 10_100);
         assert_eq!(host.shows(10_000).as_deref(), Some("make"));
+    }
+
+    #[test]
+    fn an_answer_that_no_key_gives_names_its_request() {
+        let to = ReplyTo {
+            session: "ses_2".into(),
+            request: "per_1".into(),
+        };
+        let mut host = Host::new();
+        host.asks("make", 10_000);
+        let asks = host.kept[0].request.take().unwrap();
+        host.kept[0].request = Some(asks.replied_to(Some(to.clone())));
+        let prompt = host.waits(10_000).expect("a prompt");
+        let spent = host
+            .prompts
+            .spend(ID, &prompt.id, PromptAnswer::Deny, host.now_ms)
+            .unwrap();
+        assert_eq!(spent.reply_to, Some(to));
     }
 
     #[test]

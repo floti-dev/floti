@@ -2,7 +2,8 @@
 //! plugin depends on it, and the plugin holds against it: a message goes to
 //! the model chosen in Floti whatever the screen picked, and so do a title and
 //! a subagent's work, a turn that was cut off is taken up by no other OpenCode,
-//! and the session goes on after it. A session without the plugin is ended with
+//! and the session goes on after it. A Stop, an answer and the rules reach its
+//! subagents, and a session that is ended leaves no turn under way. A session without the plugin is ended with
 //! no message sent. And, so that no test can reach the real folders, it refuses
 //! a start with none of the test's own.
 
@@ -19,9 +20,14 @@ use floti_host::server::TEST_READY_GRACE_MARKER;
 use floti_host::testkit::{FakeOpenCode, TestDirs, eventually};
 use floti_protocol::channels::common::PermissionMode;
 use floti_protocol::channels::host::HostStopReason;
-use floti_protocol::channels::sessions::{EffortLevel, SessionStart, StartSessionRequest};
+use floti_protocol::channels::sessions::{
+    AnswerPromptRequest, CloseSessionRequest, EffortLevel, PromptAnswer, SessionActivity,
+    SessionAnswerPrompt, SessionClose, SessionInterrupt, SessionInterruptRequest, SessionStart,
+    StartSessionRequest,
+};
 use serde_json::{Value, json};
 
+use super::contract::scenarios::{ACTIVITY, next_state};
 use super::contract::subjects::OpenCode;
 use super::contract::world;
 
@@ -568,5 +574,188 @@ async fn a_parent_hears_why_a_child_whose_session_could_not_be_made_was_ended() 
         heard += &news.await.done().to_string();
     }
     assert!(heard.contains("Floti's plugin could not begin"), "{heard}");
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// The run log of the one session there is.
+fn log(world: &world::World<OpenCode>) -> Value {
+    world.subject.install.logs().remove(0)
+}
+
+/// Its own stop keys leave the subagent at work, whose report then begins a
+/// turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_ends_a_subagents_turn_and_the_one_its_report_begins() {
+    let world = world::World::<OpenCode>::new();
+    let host = world.host().await;
+    let session = world.start(asked(&world, "/child /busy hold")).await;
+    let own = session.record.conversation_id.clone().unwrap();
+    let child = eventually("the subagent alone to be at work", || {
+        let log = log(&world);
+        let turns = log["turns"].as_array()?;
+        let child = turns.iter().find(|turn| turn["text"] == "/busy hold")?;
+        let rests = world.subject.install.session(&own)?["claimed"] == false;
+        rests.then(|| child["sessionID"].as_str().unwrap().to_owned())
+    })
+    .await;
+
+    let stopped = world
+        .client()
+        .await
+        .request::<SessionInterrupt>(&SessionInterruptRequest {
+            host_session_id: session.id(),
+        })
+        .await
+        .expect("it can be stopped");
+    assert!(stopped.interrupted);
+    let log = eventually("both to be stopped", || {
+        let log = log(&world);
+        (log["stopped"].as_array()?.len() == 2).then_some(log)
+    })
+    .await;
+    assert_eq!(log["stopped"], json!([child, own]));
+    for id in [&child, &own] {
+        eventually("no turn to be left", || {
+            (world.subject.install.session(id)?["claimed"] == false).then_some(())
+        })
+        .await;
+    }
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// Escape on a subagent's request opens a box for the reason and refuses
+/// nothing, so a client's answers go by order.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_allows_and_denies_what_a_subagent_asks_and_a_rule_refuses_it() {
+    let world = world::World::<OpenCode>::new();
+    let host = world.host().await;
+    let mut watcher = world.client().await;
+    watcher.subscribe_on(ACTIVITY, "session:activity").await;
+    let mut phone = world.client().await;
+    let session = world
+        .start(world.request(&world.project("app"), "app"))
+        .await;
+    let id = session.id();
+    let of_kind = |kind: &'static str, at: usize| {
+        let log = log(&world);
+        let actions = log["actions"].as_array()?.iter();
+        let mut of_kind = actions.filter(|action| action["kind"] == kind);
+        of_kind.nth(at)?["outcome"].as_str().map(str::to_owned)
+    };
+    for (at, (given, outcome)) in [
+        (PromptAnswer::Deny, "declined"),
+        (PromptAnswer::AllowOnce, "allowed"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let line = format!("/child /act write made-{at}.txt");
+        world.type_line(&session, &line).await;
+        let state = next_state(&mut watcher, id, |state| state.prompt.is_some()).await;
+        assert_eq!(state.activity, Some(SessionActivity::Waiting));
+        let prompt = state.prompt.unwrap();
+        assert!(
+            prompt.text.contains(&format!("made-{at}.txt")),
+            "{prompt:?}"
+        );
+        phone
+            .request::<SessionAnswerPrompt>(&AnswerPromptRequest {
+                host_session_id: id,
+                prompt_id: prompt.id,
+                answer: given,
+            })
+            .await
+            .expect("the prompt that is open");
+        let became = eventually("the answer", || of_kind("write", at)).await;
+        assert_eq!(became, outcome);
+        next_state(&mut watcher, id, |state| {
+            state.activity == Some(SessionActivity::Idle)
+        })
+        .await;
+    }
+    assert_eq!(log(&world)["answers"], json!([]), "no key was pressed");
+
+    // The launch folder's own files are refused in every mode.
+    let rules = session.run.launch_dir.as_ref().unwrap().join("rules.json");
+    let line = format!("/child /act write {}", rules.display());
+    world.type_line(&session, &line).await;
+    assert_eq!(
+        eventually("the rule", || of_kind("write", 2)).await,
+        "refused"
+    );
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// OpenCode takes up a turn that was cut off, so it is stopped first.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_ended_in_a_turn_leaves_none_under_way() {
+    let world = world::World::<OpenCode>::new();
+    let host = world.host().await;
+    let mut watcher = world.client().await;
+    watcher.subscribe_on(ACTIVITY, "session:activity").await;
+    let session = world.start(asked(&world, "/busy hold")).await;
+    let own = session.record.conversation_id.clone().unwrap();
+    let claimed = || world.subject.install.session(&own).unwrap()["claimed"].clone();
+    eventually("the turn to begin", || (claimed() == true).then_some(())).await;
+    next_state(&mut watcher, session.id(), |state| {
+        state.activity == Some(SessionActivity::Busy)
+    })
+    .await;
+    world
+        .client()
+        .await
+        .request::<SessionClose>(&CloseSessionRequest {
+            id: session.id(),
+            force: true,
+        })
+        .await
+        .expect("it ends");
+    world.gone(&session).await;
+    assert_eq!(claimed(), false);
+    assert_eq!(log(&world)["stopped"], json!([own]));
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// A turn that failed is a rest in OpenCode's reports, and its plugin says why.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_that_failed_shows_why_until_the_next() {
+    let world = world::World::<OpenCode>::new();
+    let host = world.host().await;
+    let mut watcher = world.client().await;
+    watcher.subscribe_on(ACTIVITY, "session:activity").await;
+    let session = world.start(asked(&world, "/fail no credit")).await;
+    let failed = next_state(&mut watcher, session.id(), |state| {
+        state.activity == Some(SessionActivity::Error)
+    })
+    .await;
+    assert_eq!(failed.message.as_deref(), Some("no credit"));
+    world.type_line(&session, "hello").await;
+    next_state(&mut watcher, session.id(), |state| {
+        state.activity == Some(SessionActivity::Idle)
+    })
+    .await;
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// A child has to report, so its model is shown the tool for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_child_alone_is_shown_the_tool_it_reports_with() {
+    let world = world::World::<OpenCode>::new();
+    let host = world.host().await;
+    let parent = world.start(asked(&world, "hello")).await;
+    let start = json!({ "task": "go", "name": "kid", "backend": "opencode" });
+    parent.agents("agents_start", start).await.done();
+    for (text, pinned) in [
+        ("hello", json!([])),
+        ("go", json!(["floti-agents_agents_report"])),
+    ] {
+        let turn = eventually("its first turn", || {
+            let logs = world.subject.install.logs();
+            let mut turns = logs.iter().filter_map(|log| log["turns"][0].as_object());
+            turns.find(|turn| turn["text"] == text).cloned()
+        })
+        .await;
+        assert_eq!(turn["pinned"], pinned, "{text}");
+    }
     host.stop(HostStopReason::Stop).await;
 }

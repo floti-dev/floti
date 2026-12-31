@@ -19,6 +19,9 @@ pub trait Subject: Send + Sync + Sized + 'static {
     /// it is given a turn.
     const STARTS_AT_FIRST_PROMPT: bool = false;
 
+    /// The key that allows what it asks, once.
+    const ALLOWS: &'static str = "y";
+
     /// The key that declines what it asks.
     const DECLINES: &'static str = "n";
 

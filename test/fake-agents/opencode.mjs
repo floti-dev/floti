@@ -63,12 +63,14 @@
 //
 //   /exit, /crash [code]
 //   /busy <ms>|hold  a turn that lasts, until `/idle [text]` ends it
-//   /wait [two]    asks before a command, or before two
+//   /wait [two|unhooked]  asks before a command, before two, or before one it
+//                  does not tell its plugins of
 //   /act <kind> <target>  one of its own tools: read, write, edit, run, fetch,
 //                  or `other`, a tool of another plugin
 //   /fail <why>    a turn that fails
 //   /mcp <server> <tool> [json]  a tool of a server in its config
-//   /child <line>  a subagent, which takes the line as its task
+//   /child <line>  a subagent, which takes the line as its task. Its report, a
+//                  message that is not the user's, begins a turn of a while
 //   /compact       has the session summed up
 //   /new           another session with the next message
 //   /shell <line>, /report <state> [text], /flood [n]
@@ -276,6 +278,8 @@ const runLog = new RunLog(folder, {
   synthetic: [],
   // Every message that was refused, and why.
   refused: [],
+  // The session of each turn that was stopped.
+  stopped: [],
   launchDir: (process.env.FLOTI_LAUNCH_DIR ?? '').trim() || null,
   hooks: [],
   screen: null,
@@ -411,6 +415,18 @@ syncBuiltinESMExports()
 
 const hooks = { evaluate: [], prompt: [], 'experimental.model.resolve': [], 'execute.before': [], 'execute.after': [] }
 const listeners = new Set()
+/** What the plugins change of its tools. */
+const transforms = []
+
+/** The servers' tools a request shows the model whole, for the scripts it writes: those a plugin pins. */
+function pinnedTools() {
+  const tools = Object.values(log.mcpTools)
+    .flat()
+    .map((id) => ({ id, options: {} }))
+  const editor = { list: () => tools, update: (id, apply) => apply(tools.find((tool) => tool.id === id)) }
+  for (const change of transforms) change(editor)
+  return tools.filter(({ options }) => options.codemode?.pinned === true).map(({ id }) => id)
+}
 let pluginsAreReady
 const pluginsReady = new Promise((ready) => {
   pluginsAreReady = ready
@@ -485,7 +501,12 @@ const context = (options) => ({
       asked.settle(decision, message)
     }
   },
-  tool: { hook: hookOn(['execute.before', 'execute.after']) },
+  tool: {
+    hook: hookOn(['execute.before', 'execute.after']),
+    async transform(change) {
+      transforms.push(change)
+    }
+  },
   mcp: {
     list: async () => ({
       data: Object.keys(config.servers).map((name) => ({ name, status: { status: serverStates.get(name) ?? 'pending' } }))
@@ -543,9 +564,10 @@ const context = (options) => ({
       return { id, sessionID, type: 'user', payload: { text, metadata } }
     },
     interrupt: async ({ sessionID }) => ({ interrupted: interrupt(sessionID) }),
-    async synthetic({ sessionID, text }) {
+    async synthetic({ sessionID, text, description, resume = true }) {
+      if (resume) throw new Error('the fake begins no turn for a text of a plugin')
       sessionOf(sessionID)
-      log.synthetic.push({ sessionID, text })
+      log.synthetic.push({ sessionID, text, description })
       saveLog()
       emit('session.inbox.enqueued', { sessionID, item: { type: 'synthetic', payload: { text } }, delivery: 'steer' })
     }
@@ -584,16 +606,16 @@ function drawDialog() {
 }
 
 /** Asks a person, and answers what they decided. A Stop of the turn closes it. */
-function askPerson({ sessionID, action, resources, source, message, signal }) {
+function askPerson({ sessionID, action, resources, source, message, signal, isUntold }) {
   const id = `per_${randomUUID()}`
-  emit('permission.asked', { id, sessionID, action, resources, source, message })
+  if (!isUntold) emit('permission.asked', { id, sessionID, action, resources, save: resources, source, message })
   return new Promise((decided) => {
     const asked = { id, sessionID, action, resources, reasoning: false }
     asked.settle = (decision) => {
       const at = dialogs.indexOf(asked)
       if (at < 0) return
       dialogs.splice(at, 1)
-      emit('permission.replied', { sessionID, requestID: id, reply: decision })
+      if (!isUntold) emit('permission.replied', { sessionID, requestID: id, reply: decision })
       if (dialogs.length === 0) report(isWorking() ? 'working' : 'idle')
       else drawDialog()
       decided(decision)
@@ -643,7 +665,7 @@ async function permit(turn, call, action, resources, metadata) {
   if (event.effect === 'deny') throw new Refused(event.message ?? `Permission denied: ${action}`)
   call.entry.asked = true
   saveLog()
-  const decision = await askPerson({ ...event, signal: turn.signal })
+  const decision = await askPerson({ ...event, signal: turn.signal, isUntold: call.isUntold })
   if (turn.signal.aborted) throw new Stopped()
   if (decision === 'reject') throw new (turn.sessionID === route.sessionID ? Declined : Refused)('The user rejected this.')
 }
@@ -651,6 +673,11 @@ async function permit(turn, call, action, resources, metadata) {
 // ---------------------------------------------------------------------------
 // Turns
 // ---------------------------------------------------------------------------
+
+/** What a subagent's report to its parent begins with. */
+const REPORT = '<background-result'
+/** How long the turn takes that one begins. */
+const REPORT_TURN_MS = 300
 
 /** The turn that runs in each session that has one, by the session's id. */
 const turns = new Map()
@@ -673,12 +700,13 @@ async function take(sessionID, text, { by, metadata = {} }) {
   if (sessionOf(sessionID).metadata?.codemodeAgent?.closed === true) {
     refuse(new Error(`Session is closed and read-only: ${sessionID}`))
   }
+  const type = text.startsWith(REPORT) ? 'synthetic' : 'user'
   try {
-    await askHooks('prompt', { sessionID, text, metadata })
+    if (type === 'user') await askHooks('prompt', { sessionID, text, metadata })
   } catch (error) {
     refuse(error, new Error('UnexpectedStatus: 500'))
   }
-  emit('session.inbox.enqueued', { sessionID, item: { type: 'user', payload: { text } }, delivery: 'steer' })
+  emit('session.inbox.enqueued', { sessionID, item: { type, payload: { text } }, delivery: 'steer' })
   const running = turns.get(sessionID)
   if (running !== undefined) {
     running.steering.push({ text, by })
@@ -738,7 +766,8 @@ async function runTurn(sessionID, first) {
       text: next.text,
       by: next.by,
       model: `${model.providerID}/${model.id}`,
-      effort: model.variant ?? null
+      effort: model.variant ?? null,
+      pinned: pinnedTools()
     })
     if (isMain && next !== first) log.joined.push(next.text)
     // Those of a request are the ones that are there as it goes out.
@@ -768,7 +797,7 @@ async function runTurn(sessionID, first) {
   }
   const { parentID } = sessionOf(sessionID)
   if (parentID !== undefined) {
-    await take(parentID, `<background-result kind="subagent" sessionID="${sessionID}">${ending}</background-result>`, { by: 'task' })
+    await take(parentID, `${REPORT} kind="subagent" sessionID="${sessionID}">${ending}</background-result>`, { by: 'task' })
   }
 }
 
@@ -776,13 +805,22 @@ async function runTurn(sessionID, first) {
 function interrupt(sessionID) {
   const turn = turns.get(sessionID)
   if (turn === undefined || turn.signal.aborted) return false
-  if (sessionID === log.conversation) {
-    log.interrupts += 1
-    saveLog()
-  }
+  if (sessionID === log.conversation) log.interrupts += 1
+  log.stopped.push(sessionID)
+  saveLog()
   turn.stop.abort()
   turn.release?.(null)
   return true
+}
+
+/** Works for `ms`, or until it is let go, and answers what it then says. */
+async function lasting(turn, ms) {
+  const timer = ms === undefined ? undefined : setTimeout(() => turn.release('Done.'), ms)
+  const said = await new Promise((release) => (turn.release = release))
+  clearTimeout(timer)
+  turn.release = null
+  if (turn.signal.aborted) throw new Stopped()
+  return said
 }
 
 /** What one message has it do: answers what it said. */
@@ -791,16 +829,14 @@ async function perform(turn, line) {
   const [command, arg] = trimmed.split(/\s+/, 2)
   const rest = trimmed.slice(command.length).trim()
   switch (command) {
-    case '/busy': {
-      const timer = arg === 'hold' ? undefined : setTimeout(() => turn.release('Done.'), Number(arg) || 1000)
-      const said = await new Promise((release) => (turn.release = release))
-      clearTimeout(timer)
-      turn.release = null
-      if (turn.signal.aborted) throw new Stopped()
-      return said
-    }
+    case '/busy':
+      return lasting(turn, arg === 'hold' ? undefined : Number(arg) || 1000)
+    case REPORT:
+      return lasting(turn, REPORT_TURN_MS)
     case '/wait': {
-      const ask = (target) => useTool(turn, { entry: {}, tool: 'shell', input: { command: target }, wants: [['shell', [target]]] })
+      const isUntold = arg === 'unhooked'
+      const ask = (target) =>
+        useTool(turn, { entry: {}, tool: 'shell', input: { command: target }, wants: [['shell', [target]]], isUntold })
       const ran = await Promise.all([ask('make'), ...(arg === 'two' ? [ask('other-tool')] : [])])
       return ran.every(({ outcome }) => outcome === 'allowed') ? 'Allowed.' : 'Denied.'
     }
@@ -830,8 +866,8 @@ async function perform(turn, line) {
  * then `run` does it. Answers `{ outcome, text, isError }`. One inside the
  * call `script` is asked for as that.
  */
-async function useTool(turn, { entry, tool, input, wants, server, script, run = async () => 'Done.' }) {
-  const call = { id: `call_${randomUUID()}`, entry }
+async function useTool(turn, { entry, tool, input, wants, server, script, isUntold, run = async () => 'Done.' }) {
+  const call = { id: `call_${randomUUID()}`, entry, isUntold }
   const source = script === undefined ? call : { id: script, entry }
   entries.set(source.id, entry)
   const info = {
