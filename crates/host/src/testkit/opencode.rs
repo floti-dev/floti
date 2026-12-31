@@ -85,6 +85,33 @@ impl FakeOpenCode {
         serde_json::from_slice(&std::fs::read(file).ok()?).ok()
     }
 
+    /// Keeps `session` as it keeps one, by which its database changes.
+    pub fn keep_session(&self, session: &Value) {
+        let id = session["id"].as_str().expect("its id");
+        self.write(
+            &format!("data/opencode/sessions/{id}.json"),
+            &session.to_string(),
+        );
+        self.touch_database();
+    }
+
+    /// Has it no session `id` any more.
+    pub fn forget_session(&self, id: &str) {
+        let file = self.dir.join(format!("data/opencode/sessions/{id}.json"));
+        std::fs::remove_file(file).expect("the session");
+        self.touch_database();
+    }
+
+    fn touch_database(&self) {
+        use std::io::Write as _;
+        let mut database = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.dir.join("data/opencode/opencode.db"))
+            .expect("what stands for its database");
+        database.write_all(b".").expect("a change");
+    }
+
     /// The sessions whose turn its background service took up.
     pub fn taken_up(&self) -> Vec<String> {
         self.lines("taken-up.log")

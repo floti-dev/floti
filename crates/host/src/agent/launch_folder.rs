@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 
 use super::rules::{LaunchRules, RULES_FILE};
 use crate::platform::links;
+use crate::platform::private_files::{Native as PrivateNative, PrivateFiles as _};
 use crate::platform::process_tree::ProcessTree;
 use crate::session::{BlockedKind, ReportedStatus};
 use crate::{Error, Result};
@@ -62,6 +63,9 @@ struct Owners {
     pids: Vec<u32>,
 }
 
+/// What a launch folder keeps, as it is to be under Floti's data folder.
+pub const KEPT_DIR: &str = "kept";
+
 /// One launch's folder, made fresh for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaunchFolder {
@@ -92,6 +96,17 @@ impl LaunchFolder {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// A folder in this one for what outlives the launch: when the launch
+    /// folder is removed its files go to `place` under Floti's data folder.
+    /// Here and there it is this user's alone.
+    pub fn keeping(&self, place: &Path) -> Result<PathBuf> {
+        let kept = self.path.join(KEPT_DIR);
+        PrivateNative.private_folder(&kept)?;
+        let path = kept.join(place);
+        std::fs::create_dir_all(&path).map_err(|source| Error::path("create", &path, source))?;
+        Ok(path)
     }
 
     /// Writes `contents` to `name` in the folder and answers its path.
@@ -352,9 +367,40 @@ pub fn read_report(folder: &Path) -> Option<ReportedStatus> {
 }
 
 /// Removes the launch folder at `path`, unlinking every link in it and never
-/// walking into one.
+/// walking into one, once what it keeps ([`LaunchFolder::keeping`]) is in its
+/// place.
 pub fn remove_launch_folder(path: &Path) -> Result<()> {
+    if let Some(data) = path.parent().and_then(Path::parent) {
+        for kept in std::fs::read_dir(path.join(KEPT_DIR)).into_iter().flatten() {
+            let Ok(kept) = kept else { continue };
+            let place = data.join(kept.file_name());
+            if PrivateNative.private_folder(&place).is_ok() {
+                move_files(&kept.path(), &place);
+            }
+        }
+    }
     links::remove_tree(&links::Native, path)
+}
+
+/// Moves the files under `from`, but for empty ones, to the same places under
+/// `to`. One that cannot be moved is left.
+fn move_files(from: &Path, to: &Path) {
+    let Ok(entries) = std::fs::read_dir(from) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let (path, place) = (entry.path(), to.join(entry.file_name()));
+        if links::is_link(&path) {
+            continue;
+        }
+        if path.is_dir() {
+            move_files(&path, &place);
+        } else if entry.metadata().is_ok_and(|meta| meta.len() > 0)
+            && std::fs::create_dir_all(to).is_ok()
+        {
+            let _ = std::fs::rename(&path, &place);
+        }
+    }
 }
 
 fn read_owners(folder: &Path) -> Option<Owners> {
@@ -611,6 +657,25 @@ mod tests {
         for kept in [&one_alive, &denied, &unknown, &unreadable, &not_ours] {
             assert!(kept.exists(), "{} was kept", kept.display());
         }
+    }
+
+    #[test]
+    fn what_a_launch_keeps_is_in_its_place_once_the_folder_is_gone() {
+        let dirs = TestDirs::new();
+        let folder = LaunchFolder::create(&dirs.data).unwrap();
+        let kept = folder.keeping(Path::new("agent/chats")).unwrap();
+        let place = dirs.data.join("agent");
+        PrivateNative.private_folder(&place).unwrap();
+        std::fs::create_dir(place.join("chats")).unwrap();
+        std::fs::write(place.join("chats/one"), "before").unwrap();
+        std::fs::write(kept.join("one"), "since").unwrap();
+        std::fs::write(kept.join("empty"), "").unwrap();
+        folder.remove().unwrap();
+
+        assert!(!folder.path().exists());
+        let read = |name: &str| std::fs::read_to_string(dirs.data.join("agent/chats").join(name));
+        assert_eq!(read("one").unwrap(), "since");
+        assert!(read("empty").is_err());
     }
 
     #[test]

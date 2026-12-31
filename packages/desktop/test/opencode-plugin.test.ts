@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import floti, {
   isPlain,
+  laterHalf,
+  lean,
   type Calling,
   type Evaluation,
   type Happened,
@@ -80,7 +82,7 @@ type Servers = Awaited<ReturnType<OpenCode['mcp']['list']>>['data']
  * OpenCode with one session of the launch at most, which is there already when
  * `there` is given, and those of `others`.
  */
-async function load(options: { there?: Partial<Session>; launch?: object | null; fails?: 'create' | 'update'; others?: Session[]; agents?: object[]; servers?: Servers; variants?: string[] } = {}) {
+async function load(options: { there?: Partial<Session>; launch?: object | null; fails?: 'create' | 'update'; others?: Session[]; agents?: object[]; servers?: Servers; variants?: string[]; context?: object[] } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'floti opencode-'))
   let session: Session | undefined = options.there && { id: OWN, ...options.there }
   const others = new Map((options.others ?? []).map((other) => [other.id, other]))
@@ -108,6 +110,7 @@ async function load(options: { there?: Partial<Session>; launch?: object | null;
       found(sessionID).metadata = metadata
     }),
     switchModel: vi.fn<OpenCode['session']['switchModel']>(async ({ sessionID, model }) => void (found(sessionID).model = model)),
+    context: vi.fn<OpenCode['session']['context']>(async () => options.context ?? []),
     interrupt: vi.fn<OpenCode['session']['interrupt']>(async () => undefined),
     synthetic: vi.fn<OpenCode['session']['synthetic']>(async () => undefined)
   }
@@ -860,6 +863,76 @@ describe('what the host is told', () => {
     expect(code.isStopping()).toBe(true)
     await vi.advanceTimersByTimeAsync(300)
     expect(code.isStopping()).toBe(false)
+  })
+
+  /** A launch whose chats go to a folder with the copy of an earlier conversation. */
+  async function chatting(context: object[] = []) {
+    const chats = mkdtempSync(join(tmpdir(), 'floti chats-'))
+    const conversations = mkdtempSync(join(tmpdir(), 'floti copies-'))
+    writeFileSync(join(conversations, `${OWN}.jsonl`), '{"session":{"id":"ses_own"}}\n')
+    const code = await load({ context, launch: { chats, conversations }, others: [structuredClone(CHILD)] })
+    await code.start()
+    await vi.advanceTimersByTimeAsync(0)
+    const chat = (): Told[] => {
+      const lines = readFileSync(join(chats, `${OWN}.jsonl`), 'utf8').split('\n')
+      expect(lines.pop()).toBe('')
+      return lines.map((line) => JSON.parse(line) as Told)
+    }
+    return { ...code, chat, chats }
+  }
+  const said = (id: string): object => ({ id, type: 'user', text: id, time: { created: 1 } })
+
+  it('keeps the chat of the session from what there was before on, and no subagent’s', async () => {
+    const code = await chatting([said('msg_1')])
+    const item = { type: 'user', payload: { text: 'look', files: [{ mime: 'image/png', data: 'AAAA', source: { type: 'uri', uri: 'file:///a.png' } }] } }
+    await code.tells('session.inbox.enqueued', { inboxID: 'msg_2', item })
+    await code.tells('session.inbox.delivered', { inboxID: 'msg_2' })
+    await code.tells('session.text.delta', { delta: 'x' })
+    const call = { assistantMessageID: 'msg_3', id: 'call_1' }
+    await code.tells('session.tool.input.started', { ...call, name: 'read' })
+    await code.tells('session.tool.called', { ...call, input: { path: 'a' } })
+    await code.tells('session.created', { sessionID: CHILD.id, parentID: OWN })
+    await code.tells('session.text.ended', { sessionID: CHILD.id, assistantMessageID: 'msg_4', text: 'no' })
+    const chat = code.chat()
+    expect(chat.slice(0, 2)).toEqual([{ session: { id: OWN } }, { message: said('msg_1') }])
+    expect(chat.slice(2)).toMatchObject([
+      { event: 'session.inbox.delivered', data: { inboxID: 'msg_2', item: { payload: { files: [{ source: { uri: 'file:///a.png' } }] } } } },
+      { event: 'session.tool.called', data: { ...call, name: 'read', input: { path: 'a' } } }
+    ])
+    expect(JSON.stringify(chat)).not.toContain('AAAA')
+    expect(existsSync(join(code.chats, `${CHILD.id}.jsonl`))).toBe(false)
+  })
+
+  it('takes what is undone out of the chat, and puts it back', async () => {
+    const code = await chatting(['msg_1', 'msg_2', 'msg_3'].map(said))
+    const kinds = (): string[] => code.chat().map((line) => Object.keys(line).join())
+    await code.tells('session.revert.staged', { revert: { messageID: 'msg_2' } })
+    expect(kinds()).toEqual(['session', 'message', 'undone', 'undone'])
+    await code.tells('session.revert.staged', { revert: { messageID: 'msg_3' } })
+    expect(kinds()).toEqual(['session', 'message', 'message', 'undone'])
+    await code.tells('session.revert.cleared')
+    expect(kinds()).toEqual(['session', 'message', 'message', 'message'])
+    await code.tells('session.revert.staged', { revert: { messageID: 'msg_2' } })
+    await code.tells('session.revert.committed', { to: 'msg_2' })
+    expect(kinds()).toEqual(['session', 'message'])
+  })
+
+  it('keeps the later half of a chat that is too large, from a message on', () => {
+    const long = 'x'.repeat(1024 * 1024)
+    const line = (n: number): string[] => [
+      JSON.stringify({ event: 'session.step.started', at: n, data: {} }),
+      JSON.stringify({ event: 'session.text.ended', at: n, data: { text: long } })
+    ]
+    const lines = Array.from({ length: 40 }, (_, n) => line(n)).flat()
+    const later = laterHalf(lines).split('\n').slice(0, -1)
+    expect(JSON.parse(later[0]!)).toEqual({ earlier: 25 })
+    expect(later.slice(1)).toEqual(lines.slice(50))
+  })
+
+  it('leaves out of a line what no chat shows', () => {
+    const file = { data: 'AAAA', source: { uri: 'data:image/png;base64,AAAA' }, name: 'a.png' }
+    const given = { native: { key: 1 }, credentialID: 'cred', files: [file], text: 'y'.repeat(100_000), command: 'y'.repeat(100_000), data: { kept: 1 } }
+    expect(lean(given)).toEqual({ files: [{ source: {}, name: 'a.png' }], text: given.text, command: 'y'.repeat(64 * 1024), data: { kept: 1 } })
   })
 
   it('has the model shown the tools the launch names, and no other', async () => {

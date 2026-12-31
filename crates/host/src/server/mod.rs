@@ -656,6 +656,7 @@ impl Host {
             }
             let (file, id) = (store.file().to_owned(), backend.id().clone());
             backend.use_whereabouts(Arc::new(move || crate::history::whereabouts(&file, &id)));
+            backend.use_data_folder(&folders.data);
         }
         let identity = Arc::new(Identity {
             protocol: host_protocol(&folders.data),

@@ -137,7 +137,9 @@ impl HistoryHandle {
 
     /// The past sessions `query` asks for and how many there are in all.
     pub fn past(&self, query: &PastQuery) -> Result<(Vec<PastSession>, u32), String> {
-        self.shared()?.with_index(|index| index.past(query))
+        let shared = self.shared()?;
+        shared.ask();
+        shared.with_index(|index| index.past(query))
     }
 
     /// The conversation of every past session, as
@@ -189,6 +191,7 @@ impl Feature for History {
             .handle::<ReadHistorySummary>(|()| Ok(memory.last().summary.clone()))
             .handle_blocking::<HistorySessions, _>(move |query| {
                 let shared = shared();
+                shared.ask();
                 move || shared.with_index(|index| index.sessions(&query))
             })
             .handle_blocking::<HistoryPrompts, _>(move |request| {
@@ -203,7 +206,7 @@ impl Feature for History {
                 let shared = shared();
                 move || {
                     shared
-                        .pass()
+                        .look()
                         .map(|indexed| indexed.summary)
                         .map_err(|err| err.to_string())
                 }
@@ -278,6 +281,22 @@ impl Shared {
         Ok(indexed)
     }
 
+    /// Somebody looks at History, so an agent may be started and asked in the
+    /// next pass.
+    fn ask(&self) {
+        for source in &self.sources {
+            if let Some(history) = source.history() {
+                history.look();
+            }
+        }
+    }
+
+    /// A [`pass`](Self::pass) for which an agent may be started and asked.
+    fn look(&self) -> crate::Result<Indexed> {
+        self.ask();
+        self.pass()
+    }
+
     fn rename(
         &self,
         session_id: &str,
@@ -336,7 +355,7 @@ async fn pass_on_exits(mut exits: broadcast::Receiver<ExitNotice>, shared: Weak<
                 else {
                     return;
                 };
-                match tokio::task::spawn_blocking(move || shared.pass().map(drop)).await {
+                match tokio::task::spawn_blocking(move || shared.look().map(drop)).await {
                     Ok(Ok(())) => {}
                     Ok(Err(err)) => log_line!("floti host: {err}"),
                     Err(_) => return,

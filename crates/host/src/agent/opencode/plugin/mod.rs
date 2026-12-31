@@ -68,6 +68,12 @@ pub struct Options<'a> {
     pub folder: &'a Path,
     #[serde(rename = "sessionID")]
     pub session: &'a str,
+    /// Where the chat of each session is written.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chats: Option<&'a Path>,
+    /// Where the copies of past conversations are, which a chat goes on from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conversations: Option<&'a Path>,
     /// Whether the session was there before, so that it is not made.
     pub reopened: bool,
     #[serde(skip_serializing_if = "Option::is_none")]

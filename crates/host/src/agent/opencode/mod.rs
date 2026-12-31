@@ -31,12 +31,20 @@
 //! a program nothing but its version until there is nothing left to convert
 //! ([`OpenCodeBackend::may_ask`]), and its models ([`models`]) not before a
 //! client looks at them.
+//!
+//! Its conversations are in its database, which Floti does not open: a running
+//! session's is in a file the plugin writes in the launch folder, and a past
+//! one is asked of OpenCode's own server ([`history`]). Both are one shape
+//! ([`record`]).
 
 mod commands;
+mod history;
 pub mod hook;
 mod models;
 mod note;
 pub mod plugin;
+mod record;
+mod server;
 mod shim;
 
 use std::ffi::OsString;
@@ -45,7 +53,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 use std::time::Duration;
 
 use floti_protocol::channels::common::PermissionMode;
-use floti_protocol::channels::sessions::EffortLevel;
+use floti_protocol::channels::sessions::{EffortLevel, ModelUse};
 use floti_protocol::{BackendId, Knowable, WorkspacePart, WorkspaceSupport};
 use serde_json::json;
 
@@ -55,15 +63,16 @@ use super::catalogs::{self, Catalogs, Listing};
 use super::commands::AgentCommands;
 use super::hook::{EventFormat, HookCommand};
 use super::kept_version::KeptVersion;
+use super::live::{LaunchedWith, LiveConversations, RecordReader};
 use super::rules::Rule;
 use super::shipped_skills;
 use super::workspace::{self, PortableLayer, launch_instructions};
 use super::{
-    AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Delivery, ExecutableFixes,
-    ExecutableSetup, HookBinding, Launch, LaunchFolder, LaunchRequest, LaunchSpec, Permissions,
-    PictureInput, PortableDelivery, PromptKeys, Readiness, Registration, ResumeRequest, Resumer,
-    SignIn, SignInCheck, StatusOrigin, TestedVersions, TooOld, ToolRule, ToolSupport, Version,
-    WhereaboutsRead,
+    AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Conversation, Delivery,
+    ExecutableFixes, ExecutableSetup, HistorySource, HookBinding, Launch, LaunchFolder,
+    LaunchRequest, LaunchSpec, Permissions, PictureInput, PortableDelivery, PromptKeys, Readiness,
+    Registration, ResumeRequest, Resumer, SignIn, SignInCheck, StatusOrigin, TestedVersions,
+    TooOld, ToolRule, ToolSupport, Transcript, Version, WhereaboutsRead,
 };
 use crate::agent_cli::TOKEN_VAR;
 use crate::platform::command_shell::{self, CommandShell, ShellFamily};
@@ -268,6 +277,7 @@ pub struct OpenCodeBackend {
     /// Beside what its models were last read.
     listed: Mutex<Option<models::Stamp>>,
     whereabouts: OnceLock<Arc<WhereaboutsRead>>,
+    past: history::Past,
 }
 
 impl OpenCodeBackend {
@@ -280,6 +290,7 @@ impl OpenCodeBackend {
             version: KeptVersion::new(),
             listed: Mutex::new(None),
             whereabouts: OnceLock::new(),
+            past: history::Past::default(),
         }
     }
 
@@ -287,14 +298,31 @@ impl OpenCodeBackend {
     /// converts what version 1 left. So where there is a database, only once
     /// version 2 has run there, in Floti or as its background service.
     fn may_ask(&self) -> bool {
-        let own = self.settings.data_dir.join("opencode.db");
-        let database = self.settings.database.as_ref().unwrap_or(&own);
-        matches!(database.try_exists(), Ok(false))
+        matches!(self.database().try_exists(), Ok(false))
             || self.settings.config_dir.join("service.json").is_file()
             || self
                 .whereabouts
                 .get()
                 .is_some_and(|read| read().is_ok_and(|known| known.ran))
+    }
+
+    /// Where its database is, which is never opened.
+    fn database(&self) -> PathBuf {
+        let own = || self.settings.data_dir.join("opencode.db");
+        self.settings.database.clone().unwrap_or_else(own)
+    }
+
+    /// How its past conversations are asked for, where they may be.
+    fn past_source(&self) -> Option<history::Source> {
+        let said = self.version_of(&self.executable_found()?, true);
+        if !<models::Catalog as Listing>::listed_by(said.as_deref()) || !self.may_ask() {
+            return None;
+        }
+        Some(history::Source {
+            program: self.asked_program()?,
+            env: self.settings.env.clone(),
+            database: self.database(),
+        })
     }
 
     /// What a run that is only asked something is given.
@@ -459,8 +487,15 @@ impl OpenCodeBackend {
         ];
         let program = launcher::Native.resolve(executable.as_os_str(), &args);
 
+        let copies = self.past.copies();
+        let chats = copies
+            .is_some()
+            .then(|| folder.keeping(&history::place()))
+            .transpose()?;
         let options = plugin::Options {
             folder: folder.path(),
+            chats: chats.as_deref(),
+            conversations: copies.as_deref(),
             session: &conversation,
             reopened: reopened.is_some(),
             model: model.as_ref(),
@@ -680,6 +715,18 @@ impl AgentBackend for OpenCodeBackend {
         Some(self)
     }
 
+    fn history(&self) -> Option<&dyn HistorySource> {
+        Some(self)
+    }
+
+    fn live_conversations(&self) -> Option<&dyn LiveConversations> {
+        Some(self)
+    }
+
+    fn use_data_folder(&self, data: &Path) {
+        self.past.use_data_folder(data);
+    }
+
     /// Its own OSC 7501 reports, which it writes unasked.
     fn status_origin(&self) -> StatusOrigin {
         StatusOrigin::OwnReports
@@ -798,6 +845,58 @@ impl AgentBackend for OpenCodeBackend {
                 .answering(Some(&PROMPT_KEYS))
                 .taking_orders(),
         )
+    }
+}
+
+impl HistorySource for OpenCodeBackend {
+    fn conversations(&self) -> Result<Vec<Conversation>> {
+        let source = self.past.is_asked().then(|| self.past_source()).flatten();
+        self.past.conversations(source.as_ref())
+    }
+
+    fn look(&self) {
+        self.past.ask();
+    }
+
+    fn transcript(&self, conversation_id: &str) -> Result<Option<Transcript>> {
+        self.past.transcript(conversation_id)
+    }
+
+    fn holds(&self, conversation_id: &str) -> Result<bool> {
+        self.past
+            .holds(conversation_id, self.past_source().as_ref())
+    }
+
+    /// What was undone is no message of it any more.
+    fn branches(&self) -> bool {
+        true
+    }
+
+    fn transcripts_dir(&self) -> Option<PathBuf> {
+        self.past.copies()
+    }
+}
+
+impl LiveConversations for OpenCodeBackend {
+    fn root(&self) -> PathBuf {
+        // Without the host's data folder there is none.
+        self.past.launches().unwrap_or_default()
+    }
+
+    fn records(&self, conversation_id: &str) -> Result<Vec<PathBuf>> {
+        self.past.records(conversation_id)
+    }
+
+    fn reader(&self, _: &str, _: &Path) -> Box<dyn RecordReader> {
+        Box::new(record::Reader::default())
+    }
+
+    fn counted(&self, using: ModelUse, _: Option<&str>, launched: &LaunchedWith) -> ModelUse {
+        note::counted(using, launched)
+    }
+
+    fn counted_from(&self, launched: &LaunchedWith) -> Option<PathBuf> {
+        launched.folder.as_deref().map(note::file_in)
     }
 }
 

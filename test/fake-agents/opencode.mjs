@@ -21,6 +21,13 @@
 //   is taken up there, with none of the launch's rules: a line of
 //   `taken-up.log`.
 //
+// - `serve --stdio --port 0` answers what its sessions are and what was said in
+//   them, for as long as its input is open, to who has the password it was given.
+//   It refuses to run with anything of the user's, or in a folder with something
+//   in it, and is asked for nothing else: each address is a line of
+//   `fake-asks.log`. With `serve-strange` in the folder it answers in a shape of
+//   its own. As it ends it adds the line `ended`.
+//
 // It loads the plugins its config names as OpenCode does, the TypeScript as it
 // is, and gives them its API, so Floti's own plugin runs here. The points that
 // plugin is built around are the real program's:
@@ -72,6 +79,9 @@
 // secret in it. The address it gives for each server is one of its own, which
 // passes what a test asks on to the server with the launch's token.
 //
+// The path of a picture that is pasted by itself becomes `[Image 1]`, and goes
+// with the message as a file.
+//
 // What is typed at its prompt, once Enter submits it:
 //
 //   /exit, /crash [code]
@@ -85,6 +95,10 @@
 //   /child <line>  a subagent, which takes the line as its task. Its report, a
 //                  message that is not the user's, begins a turn of a while
 //   /compact       has the session summed up
+//   /task command <name>, /task end <name>  a command that goes on in the
+//                  background, and its end, which begins a turn as a report does
+//   /undo, /redo   takes back the last message with what came after it, and
+//                  brings it back. The next message makes it final
 //   /new           another session with the next message
 //   /shell <line>, /report <state> [text], /flood [n]
 //   anything else  a prompt: a turn, recorded and answered
@@ -95,7 +109,7 @@ import { EventEmitter } from 'node:events'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import { syncBuiltinESMExports } from 'node:module'
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { pathToFileURL } from 'node:url'
 import {
@@ -129,12 +143,13 @@ const fail = (message, code = 1) => {
 }
 
 const OPTION_SPEC = {
-  commands: ['service', 'models', 'auth'],
+  commands: ['service', 'models', 'auth', 'serve'],
   options: {
     '--version': { key: 'version', arity: 'flag' },
     '-v': { key: 'version', arity: 'flag' },
     '--format': { key: 'format', arity: 'value' },
     '--standalone': { key: 'standalone', arity: 'flag' },
+    '--stdio': { key: 'stdio', arity: 'flag' },
     '--session': { key: 'session', arity: 'value' },
     '-s': { key: 'session', arity: 'value' },
     '--prompt': { key: 'prompt', arity: 'value' },
@@ -199,7 +214,13 @@ const sessionsDir = join(process.env.XDG_DATA_HOME, 'opencode', 'sessions')
 const sessionFile = (id) => join(sessionsDir, `${id}.json`)
 
 const stored = (id) => readJson(sessionFile(id))
-const store = (session) => writeJsonAtomically(sessionFile(session.id), session)
+/** Stores a session, by which what stands for its database changes too. */
+function store(session) {
+  session.updated = Math.max(Date.now(), (session.updated ?? 0) + 1)
+  writeJsonAtomically(sessionFile(session.id), session)
+  mkdirSync(dirname(process.env.OPENCODE_DB), { recursive: true })
+  appendFileSync(process.env.OPENCODE_DB, '.')
+}
 
 function sessionOf(id) {
   const session = stored(id)
@@ -235,6 +256,67 @@ function sweep() {
       else appendFileSync(own('taken-up.log'), `${id}\n`)
     })
   }
+}
+
+const infoOf = ({ id, parentID, title, agent, model, metadata, directory, created, updated, revert }) => ({
+  id,
+  ...(parentID === undefined ? {} : { parentID }),
+  title,
+  agent,
+  model: model && { ...model, variant: model.variant ?? 'default' },
+  metadata,
+  location: { directory },
+  time: { created, updated },
+  ...(revert === undefined ? {} : { revert })
+})
+
+/** One page of `items`: `limit` of them from the place a cursor names. */
+function pageOf(items, query) {
+  const from = Number(Buffer.from(query.get('cursor') ?? '', 'base64').toString() || 0)
+  const data = items.slice(from, from + Number(query.get('limit') ?? 50))
+  const next = data.length === 0 ? null : Buffer.from(String(from + data.length)).toString('base64')
+  return { data, cursor: { next } }
+}
+
+/** What the server answers at `url`: a status and what it says. */
+function served(url) {
+  const { pathname, searchParams: query } = new URL(url, 'http://localhost')
+  if (query.has('cursor') && query.has('order')) return [400, { message: 'a cursor has its order' }]
+  if (holds('serve-strange')) return [200, { sessions: [] }]
+  if (pathname === '/api/session') return [200, pageOf(allSessions().sort((a, b) => b.updated - a.updated).map(infoOf), query)]
+  const [, id, messages] = /^\/api\/session\/([^/]+)(\/message)?$/.exec(pathname) ?? []
+  if (id === undefined) return [500, { message: 'the fake is asked for sessions alone' }]
+  const session = stored(id)
+  if (session === undefined) return [404, { message: 'Session not found' }]
+  return [200, messages === undefined ? { data: infoOf(session) } : pageOf(session.messages, query)]
+}
+
+if (parsed.command === 'serve') {
+  const { OPENCODE_PASSWORD: password = '', OPENCODE_CONFIG_DIR: configDir = '' } = process.env
+  const isSet = (name) => process.env[`OPENCODE_${name}`] === '1'
+  if (!argv.includes('--stdio') || argv[argv.indexOf('--port') + 1] !== '0') fail('Error: a server for a reader runs with --stdio, on a port of its own')
+  if (password.length < 32) fail('Error: a server needs a password')
+  if (configDir === '' || readdirSync(configDir).length > 0) fail("Error: a server would read the user's config")
+  if (readdirSync(process.cwd()).length > 0) fail('Error: a server would read a project')
+  if (!['CONFIG_PROJECT_DISABLE', 'DISABLE_CLAUDE_CODE', 'DISABLE_MODELS_FETCH', 'DISABLE_AUTOUPDATE'].every(isSet)) {
+    fail("Error: a server would read what is the user's, or reach the network")
+  }
+  if (process.env.OPENCODE_CONFIG_CONTENT !== '{"automations":false}') fail("Error: a server would run the user's automations")
+  const sign = `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}`
+  const server = http.createServer((request, response) => {
+    appendFileSync(own('fake-asks.log'), `GET ${request.url}\n`)
+    const [status, said] = request.headers.authorization === sign ? served(request.url) : [401, {}]
+    response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(said))
+  })
+  await new Promise((listening) => server.listen(0, '127.0.0.1', listening))
+  out(`${JSON.stringify({ url: `http://127.0.0.1:${String(server.address().port)}` })}\n`)
+  watchOwner(folder, () => process.exit(0))
+  process.stdin.on('end', () => {
+    appendFileSync(own('fake-asks.log'), 'ended\n')
+    process.exit(0)
+  })
+  process.stdin.resume()
+  await new Promise(() => {})
 }
 
 if (parsed.command === 'service') {
@@ -458,20 +540,12 @@ const pluginsReady = new Promise((ready) => {
   pluginsAreReady = ready
 })
 
-/** Tells every plugin that listens of `type`. */
+/** Tells every plugin that listens of `type`, and answers what a message made of it is called. */
 function emit(type, data) {
-  for (const heard of listeners) heard({ id: `evt_${randomUUID()}`, created: Date.now(), type, data })
+  const id = randomUUID()
+  for (const heard of listeners) heard({ id: `evt_${id}`, created: Date.now(), type, data })
+  return `msg_${id}`
 }
-
-const infoOf = ({ id, parentID, title, agent, model, metadata, directory }) => ({
-  id,
-  ...(parentID === undefined ? {} : { parentID }),
-  title,
-  agent,
-  model: model && { ...model, variant: model.variant ?? 'default' },
-  metadata,
-  location: { directory }
-})
 
 /** Has each hook on `name` change `event`, in the order the plugins were loaded. */
 async function askHooks(name, event) {
@@ -488,7 +562,7 @@ const hookOn = (names) => async (name, run) => {
 function createSession({ id = `ses_${randomUUID().replaceAll('-', '')}`, agent = 'build', model, metadata, parentID }) {
   const there = stored(id)
   if (there !== undefined) return there
-  const session = { id, parentID, title: 'New session', agent, model, metadata, directory: cwd, claimed: false, messages: [] }
+  const session = { id, parentID, title: 'New session', agent, model, metadata, directory: cwd, claimed: false, messages: [], created: Date.now() }
   store(session)
   emit('session.created', { sessionID: id, parentID, title: session.title, agent, model, metadata })
   noteModel(session)
@@ -592,8 +666,7 @@ const context = (options) => ({
     switchModel: async ({ sessionID, model }) => switchModel(sessionID, model),
     async prompt({ sessionID, text, metadata }) {
       await pluginsReady
-      const id = `msg_${randomUUID()}`
-      await take(sessionID, text, { by: 'plugin', metadata })
+      const id = await take(sessionID, text, { by: 'plugin', metadata })
       return { id, sessionID, type: 'user', payload: { text, metadata } }
     },
     interrupt: async ({ sessionID }) => ({ interrupted: interrupt(sessionID) }),
@@ -602,9 +675,18 @@ const context = (options) => ({
       sessionOf(sessionID)
       log.synthetic.push({ sessionID, text, description })
       saveLog()
-      emit('session.inbox.enqueued', { sessionID, item: { type: 'synthetic', payload: { text } }, delivery: 'steer' })
+      const message = { id: `msg_${randomUUID()}`, type: 'synthetic', text, description }
+      emit('session.inbox.enqueued', { sessionID, inboxID: message.id, item: { type: 'synthetic', payload: { text, description } }, delivery: 'steer' })
+      const running = turns.get(sessionID)
       // The model answers what comes during a turn.
-      turns.get(sessionID)?.steering.push({ text, by: 'plugin' })
+      if (running !== undefined) return void running.steering.push({ message, by: 'plugin' })
+      deliver(sessionID, message)
+    },
+    async context({ sessionID }) {
+      const { messages, revert } = sessionOf(sessionID)
+      const last = messages.findLastIndex(({ type }) => type === 'compaction')
+      const undone = messages.findIndex(({ id }) => id === revert?.messageID)
+      return messages.slice(Math.max(last, 0), undone < 0 ? undefined : undone)
     }
   }
 })
@@ -737,7 +819,7 @@ function isWorking() {
  * Takes a message for a session: the plugins see it first, and one that throws
  * keeps it out. In a turn it joins it.
  */
-async function take(sessionID, text, { by, metadata = {} }) {
+async function take(sessionID, text, { by, metadata = {}, files, description }) {
   const refuse = (error, shown = error) => {
     log.refused.push({ text, by, why: String(error?.message ?? error) })
     saveLog()
@@ -752,13 +834,42 @@ async function take(sessionID, text, { by, metadata = {} }) {
   } catch (error) {
     refuse(error, new Error('UnexpectedStatus: 500'))
   }
-  emit('session.inbox.enqueued', { sessionID, item: { type, payload: { text } }, delivery: 'steer' })
+  settleUndo(sessionID)
+  const payload = { text, files, description, metadata }
+  const message = { id: `msg_${randomUUID()}`, type, ...payload }
+  emit('session.inbox.enqueued', { sessionID, inboxID: message.id, item: { type, payload }, delivery: 'steer' })
   const running = turns.get(sessionID)
-  if (running !== undefined) {
-    running.steering.push({ text, by })
-    return
-  }
-  void runTurn(sessionID, { text, by })
+  if (running === undefined) void runTurn(sessionID, { message, by })
+  else running.steering.push({ message, by })
+  return message.id
+}
+
+/** Puts a message in its session, as the model comes to it, and answers the session. */
+function deliver(sessionID, message) {
+  const session = change(sessionID, ({ messages }) => messages.push({ ...message, time: { created: Date.now() } }))
+  emit('session.inbox.delivered', { sessionID, inboxID: message.id })
+  return session
+}
+
+/** Takes back the last message of the session on screen, or brings back what was. */
+function undo(isRedo) {
+  const { sessionID } = route
+  const messageID = sessionOf(sessionID).messages.findLast(({ type }) => type === 'user')?.id
+  change(sessionID, (session) => (session.revert = isRedo ? undefined : { messageID }))
+  if (isRedo) emit('session.revert.cleared', { sessionID })
+  else emit('session.revert.staged', { sessionID, revert: { messageID } })
+  show(isRedo ? 'Brought back' : 'Taken back')
+}
+
+/** Makes what was taken back of a session final. */
+function settleUndo(sessionID) {
+  const to = stored(sessionID).revert?.messageID
+  if (to === undefined) return
+  change(sessionID, (session) => {
+    session.messages.splice(session.messages.findIndex(({ id }) => id === to))
+    delete session.revert
+  })
+  emit('session.revert.committed', { sessionID, to })
 }
 
 /** Has the model for `kind` of request, `asked` unless a plugin gives another, noted in `made`. Answers whether there is one. */
@@ -781,7 +892,9 @@ async function compact(sessionID) {
   await pluginsReady
   const asked = modelNamed(config.agents.compaction?.model) ?? sessionOf(sessionID).model ?? CLOUD_MODEL
   if (!(await askAside(sessionID, 'compaction', asked, log.summaries))) return
-  emit('session.compaction.ended', { sessionID, text: 'What there was.', tokens: 100 })
+  const summary = 'What there was.'
+  const id = emit('session.compaction.ended', { sessionID, text: summary, tokens: 100 })
+  change(sessionID, ({ messages }) => messages.push({ id, type: 'compaction', status: 'completed', summary, time: { created: Date.now() } }))
   show('Compacted')
 }
 
@@ -797,9 +910,11 @@ async function runTurn(sessionID, first) {
   let ending = 'succeeded'
   let failure
   for (let next = first; next !== undefined; next = turn.steering.shift()) {
-    const { model: chosen } = change(sessionID, (session) => session.messages.push({ role: 'user', text: next.text }))
+    const { text } = next.message
+    const { model: chosen } = deliver(sessionID, next.message)
     const request = { sessionID, agent: 'build', kind: 'primary', model: chosen ?? CLOUD_MODEL }
-    if (sessionOf(sessionID).messages.length === 1) await entitle(sessionID, request.model)
+    const isUsers = ({ type }) => type === 'user'
+    if (isUsers(next.message) && sessionOf(sessionID).messages.filter(isUsers).length === 1) await entitle(sessionID, request.model)
     const { model } = await askHooks('experimental.model.resolve', { ...request })
     if (model.providerID !== request.model.providerID) {
       notice(`Model unavailable: ${model.providerID}/${model.id}`)
@@ -809,23 +924,33 @@ async function runTurn(sessionID, first) {
     const isMain = sessionID === log.conversation
     log.turns.push({
       sessionID,
-      text: next.text,
+      text,
       by: next.by,
       model: `${model.providerID}/${model.id}`,
       effort: model.variant ?? null,
       pinned: pinnedTools()
     })
-    if (isMain && next !== first) log.joined.push(next.text)
+    if (isMain && next !== first) log.joined.push(text)
     // Those of a request are the ones that are there as it goes out.
     turn.tools = structuredClone(log.mcpTools)
     saveLog()
+    const assistantMessageID = `msg_${randomUUID()}`
+    const answer = { id: assistantMessageID, type: 'assistant', agent: 'build', model, content: [], time: { created: Date.now() } }
+    turn.answer = answer
+    emit('session.step.started', { sessionID, assistantMessageID, agent: 'build', model })
+    const kept = () => change(sessionID, ({ messages }) => messages.push(answer))
     try {
-      const said = await perform(turn, next.text)
-      change(sessionID, (session) => session.messages.push({ role: 'assistant', text: said }))
-      if (sessionID === route.sessionID) show(said)
+      const said = await perform(turn, text)
       const tokens = { input: 1000, output: 20, reasoning: 0, cache: { read: 200, write: 0 } }
-      emit('session.step.ended', { sessionID, tokens, cost: 0, finish: 'stop' })
+      answer.content.push({ type: 'text', text: said })
+      kept(Object.assign(answer, { tokens, cost: 0, finish: 'stop' }))
+      emit('session.text.ended', { sessionID, assistantMessageID, ordinal: 0, text: said })
+      if (sessionID === route.sessionID) show(said)
+      emit('session.step.ended', { sessionID, assistantMessageID, tokens, cost: 0, finish: 'stop' })
     } catch (error) {
+      answer.error = error instanceof Failed ? { type: 'unknown', message: error.message } : { type: 'aborted', message: 'Interrupted' }
+      kept()
+      emit('session.step.failed', { sessionID, assistantMessageID, error: answer.error })
       if (error instanceof Failed) failure = { message: error.message }
       else if (!(error instanceof Stopped || error instanceof Declined)) throw error
       ending = failure === undefined ? 'interrupted' : 'failed'
@@ -843,7 +968,7 @@ async function runTurn(sessionID, first) {
   }
   const { parentID } = sessionOf(sessionID)
   if (parentID !== undefined) {
-    await take(parentID, `${REPORT} kind="subagent" sessionID="${sessionID}">${ending}</background-result>`, { by: 'task' })
+    await take(parentID, `${REPORT} kind="subagent" sessionID="${sessionID}">\n${ending}\n</background-result>`, { by: 'task' })
   }
 }
 
@@ -890,6 +1015,8 @@ async function perform(turn, line) {
       throw new Failed(rest || 'the provider refused')
     case '/act':
       return act(turn, rest)
+    case '/task':
+      return task(turn, arg, rest.slice((arg ?? '').length).trim())
     case '/mcp':
       return mcp(turn, rest)
     case '/child':
@@ -912,7 +1039,7 @@ async function perform(turn, line) {
  * then `run` does it. Answers `{ outcome, text, isError }`. One inside the
  * call `script` is asked for as that.
  */
-async function useTool(turn, { entry, tool, input, wants, server, script, isUntold, run = async () => 'Done.' }) {
+async function useTool(turn, { entry, tool, input, wants, server, script, isUntold, metadata, run = async () => 'Done.' }) {
   const call = { id: `call_${randomUUID()}`, entry, isUntold }
   const source = script === undefined ? call : { id: script, entry }
   entries.set(source.id, entry)
@@ -923,12 +1050,22 @@ async function useTool(turn, { entry, tool, input, wants, server, script, isUnto
   }
   const event = { tool, info, codemode: script !== undefined, input, sessionID: turn.sessionID, agent: 'build', messageID: 'msg_fake', id: call.id }
   holdWhile(own('hold-tool'))
-  emit('session.tool.called', { sessionID: turn.sessionID, id: call.id, input })
+  // What a script calls is no part of the answer.
+  const part = { type: 'tool', id: call.id, name: tool, time: { created: Date.now(), ran: Date.now() }, state: { status: 'running', input, metadata: {} } }
+  const tell = (what, data) => {
+    if (script === undefined) emit(`session.tool.${what}`, { sessionID: turn.sessionID, assistantMessageID: turn.answer.id, id: call.id, ...data })
+  }
+  if (script === undefined) turn.answer.content.push(part)
+  tell('input.started', { name: tool })
+  tell('called', { input })
   entry.outcome = null
   const settle = (outcome, text, isError) => {
     entry.outcome = outcome
     saveLog()
-    emit(`session.tool.${isError ? 'failed' : 'success'}`, { sessionID: turn.sessionID, id: call.id, content: [{ type: 'text', text }] })
+    const came = { content: [{ type: 'text', text }], ...(isError ? { error: { type: 'unknown', message: text } } : { metadata: metadata?.() }) }
+    part.state = { status: isError ? 'error' : 'completed', input, ...came }
+    part.time.completed = Date.now()
+    tell(isError ? 'failed' : 'success', came)
     return { outcome, text, isError }
   }
   try {
@@ -969,6 +1106,35 @@ function placed(target) {
   return { resource: slashed(path), outside: [['external_directory', [`${slashed(dirname(path))}/*`]]] }
 }
 
+/** What a tool says of a file it changed: the whole of it, before and after. */
+function changed(file, before, after) {
+  const linesOf = (text) => text.split('\n').slice(0, -1)
+  const [removed, added] = [linesOf(before), linesOf(after)]
+  const range = (lines) => `${lines.length === 0 ? '0' : '1'},${String(lines.length)}`
+  const patch = [`--- ${file}`, `+++ ${file}`, `@@ -${range(removed)} +${range(added)} @@`, ...removed.map((line) => `-${line}`), ...added.map((line) => `+${line}`), '']
+  return { file, patch: patch.join('\n'), additions: added.length, deletions: removed.length, status: before === '' ? 'added' : 'modified' }
+}
+
+/** The commands that go on in the background, by their names. */
+const commands = new Map()
+
+/** `/task command <name>` or `/task end <name>`. */
+async function task(turn, what, name) {
+  if (what === 'command') {
+    const shellID = `sh_${randomUUID()}`
+    commands.set(name, shellID)
+    const metadata = () => ({ shellID, status: 'running', truncated: false })
+    const run = async () => `Command moved to the background (shell ID: ${shellID}).`
+    return (await useTool(turn, { entry: {}, tool: 'shell', input: { command: name, background: true }, wants: [], metadata, run })).text
+  }
+  const shellID = commands.get(name)
+  if (what !== 'end' || shellID === undefined) return 'usage: /task command|end <name>'
+  commands.delete(name)
+  const said = `${REPORT} kind="shell" id="job_${shellID}" state="completed" command="${name}">\nIt is over.\n</background-result>`
+  await take(turn.sessionID, said, { by: 'task', description: name, metadata: { source: 'shell', shellID, state: 'completed' } })
+  return `Ended ${name}`
+}
+
 /** `/act <kind> <target>`: one of its own tools. */
 async function act(turn, rest) {
   const [, kind = '', target = ''] = /^(\S+)\s*([\s\S]*)$/.exec(rest) ?? []
@@ -986,11 +1152,15 @@ async function act(turn, rest) {
   const [tool, input, wants] = tools[kind]
   const entry = { kind, target, answer: null, outcome: null, asked: false }
   log.actions.push(entry)
+  const isEdit = kind === 'write' || kind === 'edit'
+  const file = resolve(cwd, target)
+  const before = isEdit && existsSync(file) ? readFileSync(file, 'utf8') : ''
   const { text } = await useTool(turn, {
     entry,
     tool,
     input,
     wants,
+    metadata: () => (isEdit ? { files: [changed(file, before, readFileSync(file, 'utf8'))] } : {}),
     async run() {
       if (kind === 'write') writeFileSync(resolve(cwd, target), input.content)
       if (kind === 'edit') writeFileSync(resolve(cwd, target), `edited by ${BACKEND}\n`)
@@ -1191,8 +1361,10 @@ async function mcp(turn, rest) {
 async function child(turn, task) {
   const entry = { kind: 'child', target: task, answer: null, outcome: null, asked: false }
   log.actions.push(entry)
+  let started
   const { text } = await useTool(turn, {
     entry,
+    metadata: () => ({ sessionID: started, status: 'running' }),
     tool: 'subagent',
     input: { agent: 'general', description: 'a task', prompt: task, model: `${CLOUD_MODEL.providerID}/${CLOUD_MODEL.id}` },
     wants: [['subagent', ['general']]],
@@ -1203,6 +1375,7 @@ async function child(turn, task) {
         throw new Failed(`Variant "${model.variant}" is not available for ${model.providerID}/${model.id}`)
       }
       const { id } = createSession({ parentID: turn.sessionID, agent: 'general', model, metadata })
+      started = id
       await take(id, task, { by: 'task' })
       return `Started ${id}`
     }
@@ -1228,8 +1401,34 @@ function screenModel(session) {
   return { providerID, id, ...(variant === undefined ? {} : { variant }) }
 }
 
+const PICTURES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' }
+/** The pictures in the box, by what stands for each there. */
+const pasted = new Map()
+
+/** What a paste of `text` puts in the box: a picture's path something that stands for it. */
+function boxed(text) {
+  const path = text.trim().replace(/^(['"])(.*)\1$/, '$2')
+  const mime = PICTURES[extname(path).toLowerCase()]
+  if (mime === undefined || !existsSync(path)) return text
+  const tag = `[Image ${String(pasted.size + 1)}]`
+  const data = readFileSync(path).toString('base64')
+  pasted.set(tag, { name: basename(path), mime, data, source: { type: 'uri', uri: pathToFileURL(path).href } })
+  return tag
+}
+
+/** The files `line` has something of the box for. */
+function filesIn(line) {
+  const files = [...pasted].flatMap(([text, file]) => {
+    const start = line.indexOf(text)
+    return start < 0 ? [] : [{ ...file, mention: { start, end: start + text.length, text } }]
+  })
+  pasted.clear()
+  return files.length === 0 ? undefined : files
+}
+
 /** Sends `line` from the screen, in the session on it or the one it begins. */
 async function send(line) {
+  const files = filesIn(line)
   await pluginsReady
   const isFirst = route.type === 'home'
   try {
@@ -1239,7 +1438,7 @@ async function send(line) {
       log.conversation = session.id
     }
     switchModel(route.sessionID, screenModel(sessionOf(route.sessionID)))
-    await take(route.sessionID, line, { by: 'screen' })
+    await take(route.sessionID, line, { by: 'screen', files })
     hasSent = true
   } catch (error) {
     if (isFirst) {
@@ -1272,6 +1471,9 @@ function submit(line, key) {
       return isHeld ? turn.release(rest || 'Done.') : show('no turn is held')
     case '/compact':
       return void (route.type === 'session' ? compact(route.sessionID) : show('nothing to sum up'))
+    case '/undo':
+    case '/redo':
+      return undo(command === '/redo')
     case '/new':
       route = { type: 'home' }
       log.conversation = null
@@ -1328,7 +1530,7 @@ function onPaste(text, withSubmit) {
   log.pastes.push({ text, withSubmit })
   saveLog()
   if (dialogs.length > 0) return
-  box += withSubmit ? `${text}\n` : text
+  box += withSubmit ? `${text}\n` : boxed(text)
   drawPrompt()
 }
 
@@ -1378,7 +1580,8 @@ if (!holds('hold-mcp')) await connected
 if (isReopened) {
   const session = sessionOf(opts.session)
   noteModel(session)
-  for (const { text } of session.messages) out(`${text}\r\n`)
+  const said = ({ text, content = [] }) => text ?? content.flatMap((part) => part.text ?? []).join('\n')
+  for (const message of session.messages) out(`${said(message)}\r\n`)
 }
 log.listening = true
 saveLog()

@@ -542,6 +542,11 @@ pub trait AgentBackend: Send + Sync {
     /// takes no lock of the store's. The default has no use for it.
     fn use_whereabouts(&self, _read: Arc<WhereaboutsRead>) {}
 
+    /// Gives the backend Floti's data folder, once and before anything is
+    /// asked of its conversations: for an agent whose conversations Floti
+    /// keeps copies of. The default has no use for it.
+    fn use_data_folder(&self, _data: &Path) {}
+
     /// Why `launch` cannot start, its command line being past what the OS
     /// starts (`overrun`), and what the person launching can do. A backend
     /// that puts a session's own content on its command line says which part
@@ -898,6 +903,11 @@ pub type WhereaboutsRead = dyn Fn() -> Result<Whereabouts> + Send + Sync;
 pub trait HistorySource: Send + Sync {
     /// Every conversation on disk, most recent first.
     fn conversations(&self) -> Result<Vec<Conversation>>;
+
+    /// Somebody looks at History, or a session ended: the next
+    /// [`conversations`](Self::conversations) may start the agent to ask it
+    /// for them. The default has no use for it.
+    fn look(&self) {}
 
     /// One conversation's messages, or `None` when it is not on disk.
     fn transcript(&self, conversation_id: &str) -> Result<Option<Transcript>>;

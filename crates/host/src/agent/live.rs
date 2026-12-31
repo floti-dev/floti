@@ -392,10 +392,11 @@ pub fn published(id: &str, version: u32) -> String {
 
 /// Whether a call named `name`, on `summary`, is one of [`ARTIFACT_PUBLISH`]:
 /// every agent puts the server before the tool in a name, in its own way, but
-/// for Codex's `exec`, which runs a script that calls it.
+/// for Codex's `exec` and OpenCode's `execute`, which run a script that calls
+/// it.
 fn publishes(name: &str, summary: &str) -> bool {
     name.ends_with(ARTIFACT_PUBLISH)
-        || name == "exec" && summary.contains(&format!("{ARTIFACT_PUBLISH}("))
+        || matches!(name, "exec" | "execute") && summary.contains(&format!("{ARTIFACT_PUBLISH}("))
 }
 
 /// The version a publish answered with, wherever in `output` its agent put

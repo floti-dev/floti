@@ -48,12 +48,17 @@
  * the launch folder: stop every turn, the subagents' too, with a no to what is
  * asked, and answer a subagent's request.
  *
+ * What is said and done in the session it writes as it happens to a file of
+ * its own in the launch folder, a line for each thing, which the host makes the
+ * chat of. It begins with what was there before, leaves out pictures and what
+ * only a provider has use for, and loses its older half where it grows too large.
+ *
  * It is told of the launch by its options and of the hook by its environment,
  * and uses nothing but Node's own modules. OpenCode runs it as it is, so it
  * holds only TypeScript that erases to JavaScript.
  */
 import { spawn, type ChildProcessByStdio } from 'node:child_process'
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 
@@ -62,6 +67,43 @@ const NOTE_FILE = 'opencode.json'
 
 /** The session on screen, which the plugin's other part (`tui.ts`) keeps in the launch folder. */
 const SCREEN_FILE = 'screen.json'
+
+/** How large the file of a conversation may grow. */
+const CHAT_LIMIT = 32 * 1024 * 1024
+
+/** How often such a file is tried to be replaced while the host reads it. */
+const REPLACE_TRIES = 40
+const REPLACE_EVERY_MS = 50
+
+/** The events a chat is made of. */
+const CHATTED = new Set([
+  'session.inbox.delivered',
+  'session.synthetic',
+  'session.skill.activated',
+  'session.shell.started',
+  'session.shell.ended',
+  'session.step.started',
+  'session.step.ended',
+  'session.step.failed',
+  'session.text.ended',
+  'session.reasoning.ended',
+  'session.tool.called',
+  'session.tool.success',
+  'session.tool.failed',
+  'session.compaction.ended',
+  'session.model.selected',
+  'session.execution.succeeded',
+  'session.execution.failed',
+  'session.execution.interrupted'
+])
+
+/** What a line of a chat leaves out, and the most of a text it has: more of what was said than of the rest. */
+const LEFT_OUT = new Set(['native', 'snapshot', 'credentialID', 'instructionDelta'])
+const SAID_LIMIT = 1024 * 1024
+const TEXT_LIMIT = 64 * 1024
+
+/** What a line that was undone is put in. */
+const UNDONE = '{"undone":'
 
 /** How often that is looked at. */
 const SCREEN_EVERY_MS = 250
@@ -183,7 +225,10 @@ export interface Editor {
 }
 
 export interface Happened {
+  id?: string
   type: string
+  /** When, in epoch milliseconds. */
+  created?: number
   data?: Record<string, unknown>
 }
 
@@ -238,6 +283,8 @@ export interface OpenCode {
     update(input: { sessionID: string; metadata: Record<string, unknown> }): Promise<unknown>
     switchModel(input: { sessionID: string; model: Model }): Promise<unknown>
     interrupt(input: { sessionID: string }): Promise<unknown>
+    /** The messages since the last summary. */
+    context(input: { sessionID: string }): Promise<unknown>
     /** Puts a text in the session for the model, of which the user sees `description`. It begins a turn unless `resume` is false. */
     synthetic(input: { sessionID: string; text: string; description: string; resume: false }): Promise<unknown>
   }
@@ -248,6 +295,10 @@ interface Launch {
   /** The launch folder. */
   folder: string
   sessionID: string
+  /** The folder the chats are written to. */
+  chats?: string | undefined
+  /** The folder with the host's copies of past conversations. */
+  conversations?: string | undefined
   /** Whether the session is one there was before. */
   reopened: boolean
   model?: { providerID: string; id: string } | undefined
@@ -314,6 +365,10 @@ interface Kept {
   /** The model of each session that has had a message, which is the only one its requests go to. */
   models: Map<string, Model>
   children: Map<string, Child>
+  /** The messages that wait for their turn, by their ids. */
+  waiting: Map<string, unknown>
+  /** The name of the tool of each call that has not ended. */
+  tools: Map<string, string>
 }
 
 export default {
@@ -723,10 +778,27 @@ export default {
     if (problem !== undefined) return () => undefined
     tellSession()
 
+    /** The conversations whose files are kept, and the writing of them, one thing after another. */
+    const chats = new Map<string, string>()
+    let written: Promise<unknown> = Promise.resolve()
+    const write = (work: () => Promise<void> | void): void => {
+      written = written.then(work).catch(() => undefined)
+    }
+    const beginChat = (sessionID: string): void => {
+      if (launch.chats === undefined || chats.has(sessionID) || !/^[\w-]+$/.test(sessionID)) return
+      const file = join(launch.chats, `${sessionID}.jsonl`)
+      chats.set(sessionID, file)
+      write(() => startChat(ctx, launch, sessionID, file))
+    }
+    beginChat(own)
+
     /** One thing that happened in this process, in any session of it, the subagents' too. */
-    const seen = async ({ type, data }: Happened): Promise<void> => {
+    const seen = async (event: Happened): Promise<void> => {
+      const { type, data } = event
       const sessionID = typeof data?.sessionID === 'string' ? data.sessionID : undefined
       if (sessionID === undefined) return
+      const chat = chats.get(sessionID)
+      if (chat !== undefined) write(() => tellChat(chat, kept, event))
       if (type === 'session.created' && typeof data?.parentID === 'string' && !kept.children.has(sessionID)) {
         const agent = typeof data.agent === 'string' ? data.agent : undefined
         kept.children.set(sessionID, { parentID: data.parentID, agent, begun: false })
@@ -781,6 +853,7 @@ export default {
       const now = screenIn(launch.folder)
       if (now === undefined || now === shown) return
       shown = now
+      if (!kept.children.has(now)) beginChat(now)
       told.contextTokens = undefined
       tellSession()
       // One the user opened there may be summed up before it has a message.
@@ -1097,18 +1170,150 @@ function note(launch: Launch, problem: string | undefined, told: Told): void {
   }
 }
 
+/** Begins the file of a conversation with what was there: the host's copy, and what OpenCode has since the last summary. */
+async function startChat(ctx: OpenCode, launch: Launch, sessionID: string, file: string): Promise<void> {
+  // The plugin was loaded again.
+  if (existsSync(file)) return
+  const messages = await ctx.session.context({ sessionID }).catch(() => [])
+  const given = Array.isArray(messages) ? messages : record(messages)?.data
+  const now = (Array.isArray(given) ? given : []).map((message: unknown) => lineOf({ message: lean(message) }))
+  const before = `${copyOf(launch, sessionID)}${now.join('')}`
+  // One in which nothing was said yet has no file.
+  if (before !== '') await replace(file, before)
+}
+
+function copyOf({ conversations }: Launch, sessionID: string): string {
+  try {
+    return conversations === undefined ? '' : readFileSync(join(conversations, `${sessionID}.jsonl`), 'utf8')
+  } catch {
+    // There is none.
+    return ''
+  }
+}
+
+/** Adds what happened to the file of its conversation. */
+async function tellChat(file: string, kept: Kept, { id, type, created, data = {} }: Happened): Promise<void> {
+  const call = callKey(String(data.assistantMessageID), String(data.id))
+  let told = data
+  switch (type) {
+    case 'session.inbox.enqueued':
+      kept.waiting.set(String(data.inboxID), data.item)
+      return
+    case 'session.inbox.cancelled':
+      kept.waiting.delete(String(data.inboxID))
+      return
+    case 'session.inbox.delivered':
+      told = { ...data, item: kept.waiting.get(String(data.inboxID)) }
+      kept.waiting.delete(String(data.inboxID))
+      break
+    case 'session.tool.input.started':
+      kept.tools.set(call, String(data.name))
+      return
+    case 'session.tool.called':
+      told = { ...data, name: kept.tools.get(call) }
+      kept.tools.delete(call)
+      break
+    case 'session.revert.staged':
+      return replace(file, undone(linesOf(file), record(data.revert)?.messageID))
+    case 'session.revert.cleared':
+      return replace(file, undone(linesOf(file), undefined))
+    case 'session.revert.committed': {
+      const left = undone(linesOf(file), data.to)
+      return replace(file, left.slice(0, startOf(left, UNDONE)))
+    }
+  }
+  if (!CHATTED.has(type)) return
+  appendFileSync(file, lineOf({ event: type, id, at: created ?? Date.now(), data: lean(told) }))
+  if (statSync(file).size > CHAT_LIMIT) await replace(file, laterHalf(linesOf(file)))
+}
+
+function lineOf(value: unknown): string {
+  return `${JSON.stringify(value)}\n`
+}
+
+function linesOf(file: string): string[] {
+  return readFileSync(file, 'utf8').split('\n').filter((line) => line !== '')
+}
+
+/** `lines` with those from the message `from` on as undone, and no other. */
+function undone(lines: string[], from: unknown): string {
+  const all = lines.map((line) => (line.startsWith(UNDONE) ? line.slice(UNDONE.length, -1) : line))
+  const at = from === undefined ? -1 : all.findIndex((line) => messageOfLine(line) === from)
+  return all.map((line, n) => `${at < 0 || n < at ? line : `${UNDONE}${line}}`}\n`).join('')
+}
+
+/** Where the first line that begins with `begins` is in `text`, or its end. */
+function startOf(text: string, begins: string): number {
+  if (text.startsWith(begins)) return 0
+  const at = text.indexOf(`\n${begins}`)
+  return at < 0 ? text.length : at + 1
+}
+
+/** The message a line of a chat is about. */
+function messageOfLine(line: string): unknown {
+  const { message, data } = record(parsed(line)) ?? {}
+  const told = record(data)
+  return record(message)?.id ?? told?.inboxID ?? told?.assistantMessageID
+}
+
+/** The later half of `lines`, from where a message begins, after a line that says so. */
+export function laterHalf(lines: string[]): string {
+  let at = lines.length
+  for (let size = 0; at > 0 && size < CHAT_LIMIT / 2; at -= 1) size += Buffer.byteLength(lines[at - 1] ?? '') + 1
+  const begins = (line: string): boolean => /^\{(?:"message":|"event":"session\.(?:inbox\.delivered|step\.started)")/.test(line)
+  const first = lines.findIndex((line, n) => n >= at && begins(line))
+  const later = first < 0 ? [] : lines.slice(first)
+  const { at: when, message } = record(parsed(later[0] ?? '')) ?? {}
+  const earlier = when ?? record(record(message)?.time)?.created ?? Date.now()
+  return [JSON.stringify({ earlier }), ...later].map((line) => `${line}\n`).join('')
+}
+
+/** `value` as a line keeps it: no picture, nothing of a provider's own, and no text longer than a chat shows. The host does the same for its copies. */
+export function lean(value: unknown, name = ''): unknown {
+  if (typeof value === 'string') return value.slice(0, name === 'text' || name === 'summary' ? SAID_LIMIT : TEXT_LIMIT)
+  if (Array.isArray(value)) return value.map((item) => lean(item))
+  const fields = record(value)
+  if (fields === undefined) return value
+  // Such as a date, which has a form of its own.
+  if (typeof fields.toJSON === 'function') return value
+  const isPicture = (key: string, held: unknown): boolean =>
+    typeof held === 'string' && (key === 'data' || (key === 'uri' && held.startsWith('data:')))
+  return Object.fromEntries(
+    Object.entries(fields).flatMap(([key, held]) => (LEFT_OUT.has(key) || isPicture(key, held) ? [] : [[key, lean(held, key)]]))
+  )
+}
+
+/** Writes `text` in place of `file`, whole or not at all, once nobody has it open. */
+async function replace(file: string, text: string): Promise<void> {
+  const temporary = `${file}.tmp`
+  writeFileSync(temporary, text)
+  for (let tries = 1; ; tries += 1) {
+    try {
+      return renameSync(temporary, file)
+    } catch (error) {
+      if (tries >= REPLACE_TRIES) {
+        rmSync(temporary, { force: true })
+        throw error
+      }
+      await new Promise((later) => setTimeout(later, REPLACE_EVERY_MS))
+    }
+  }
+}
+
 function refusal(problem: string): string {
   return `Floti stopped this, as ${problem}. Start the session again.`
 }
 
 function launchIn(options: unknown): Launch | undefined {
   const given = record(options)
-  const { folder, sessionID, reopened, model, effort, servers, pinned } = given ?? {}
+  const { folder, sessionID, chats, conversations, reopened, model, effort, servers, pinned } = given ?? {}
   if (typeof folder !== 'string' || typeof sessionID !== 'string') return undefined
   const { providerID, id } = record(model) ?? {}
   return {
     folder,
     sessionID,
+    chats: typeof chats === 'string' ? chats : undefined,
+    conversations: typeof conversations === 'string' ? conversations : undefined,
     reopened: reopened === true,
     model: typeof providerID === 'string' && typeof id === 'string' ? { providerID, id } : undefined,
     effort: typeof effort === 'string' ? effort : undefined,
@@ -1123,7 +1328,7 @@ function names(given: unknown): string[] {
 
 function keptHere(): Kept {
   const here = globalThis as { [KEPT]?: Kept }
-  return (here[KEPT] ??= { made: false, begun: false, models: new Map(), children: new Map() })
+  return (here[KEPT] ??= { made: false, begun: false, models: new Map(), children: new Map(), waiting: new Map(), tools: new Map() })
 }
 
 function messageOf(error: unknown): string {

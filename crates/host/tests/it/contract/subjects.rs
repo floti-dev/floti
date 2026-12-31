@@ -691,6 +691,9 @@ impl Subject for OpenCode {
 
     const BEGINS_ANOTHER: Option<&'static str> = Some("/new");
 
+    /// A subagent there keeps its parent's turn from ending.
+    const RECORDS_TASKS: &'static [&'static str] = &["command"];
+
     /// Its to-do tool is off unless the user turns it on.
     const RECORDS_TODOS: bool = false;
 

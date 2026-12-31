@@ -3,10 +3,12 @@
 
 use std::path::{Path, PathBuf};
 
+use floti_protocol::channels::sessions::{ContextUse, ModelUse};
 use serde::Deserialize;
 
 use super::plugin::{NOTE_FILE, SCREEN_FILE};
 use crate::agent::Readiness;
+use crate::agent::live::LaunchedWith;
 
 /// The shape of the note this reads.
 const VERSION: u32 = 1;
@@ -17,6 +19,10 @@ pub(super) struct Note {
     version: u32,
     /// Why nothing can run in the session.
     problem: Option<String>,
+    /// How much of the context the last answer took, and how much there is: not
+    /// known before one, and after a compaction.
+    context_tokens: Option<u64>,
+    context_window: Option<u64>,
     /// The commands of OpenCode's config, plugins and skills.
     #[serde(default)]
     pub commands: Vec<Command>,
@@ -53,6 +59,21 @@ pub(super) fn readiness(folder: &Path) -> Readiness {
         }) => Readiness::Failed(format!("Floti's plugin could not begin: {problem}.")),
         Some(_) if folder.join(SCREEN_FILE).is_file() => Readiness::Ready,
         _ => Readiness::Waiting("OpenCode did not load Floti's plugin.".to_owned()),
+    }
+}
+
+/// `using` with the context as OpenCode counts it now in the session
+/// `launched`, while it runs.
+pub(super) fn counted(using: ModelUse, launched: &LaunchedWith) -> ModelUse {
+    let Some(note) = launched.folder.as_deref().and_then(read) else {
+        return using;
+    };
+    ModelUse {
+        context: note.context_tokens.map(|tokens| ContextUse {
+            tokens,
+            window: note.context_window,
+        }),
+        ..using
     }
 }
 

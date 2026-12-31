@@ -1948,7 +1948,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     are given a config that starts none of the user's plugins, tool servers or
     automations, though OpenCode may ask a provider the user is signed in to
     for its models. Whatever Floti runs of OpenCode but `--version` has
-    `--standalone`: without it, OpenCode's shared service stays behind with
+    `--standalone` or `--stdio`: without one, OpenCode's shared service stays behind with
     Floti's config, and the user's own OpenCode works in it. Any run of version 2 but `--version`
     converts version 1's conversations, so where there is a database neither
     is run before version 2 has: a session of Floti's, or its service's file.
@@ -1969,6 +1969,20 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     in a turn, because a person or a parent stopped it or its parent ended, it
     orders the stop and waits for it, 4.5 s at most. The mark covers the ends
     that leave no time for it: a crash, and the host's own stop.
+  - Its conversations are in its database, which Floti never opens. A running
+    session's chat is written by the plugin as it happens, a line for each
+    thing, under the launch folder's `kept` (`record.rs` says the shape). It
+    begins with what was there before, holds no picture and no text over 1 MB,
+    and is replaced by its later half at 32 MB. What a launch folder has under
+    `kept` moves to the same place in the data folder as the folder is removed.
+  - Past ones are asked of its own server (`server.rs`), `opencode serve
+    --stdio` on loopback in two empty folders, with a password in its
+    environment alone, nothing of the user's loaded and no automation run. It
+    is asked for sessions and their messages and nothing else, as it would
+    answer with the user's keys too. `history.rs` keeps a copy of each in the
+    same shape. The server is started when History is looked at or a session
+    ended, and the database's size or time changed, and ends with the look. One
+    that fails is an error, never an empty history.
   - It reads `AGENTS.md`, or `CLAUDE.md` where a folder has none, from its
     folder up to the user's own, and the skills it finds there, which are not
     named again. What it does
@@ -2278,7 +2292,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   same tables of `floti.db`, each row naming its backend (`backend`); a
   backend's pass writes and forgets only its own rows and archive cursors,
   and every read lists them all together. A backend with no prompt record
-  (Codex, Antigravity, Pi) has its prompts read from its transcripts. Where a
+  (Codex, Antigravity, Pi, OpenCode) has its prompts read from its transcripts. Where a
   conversation can go back and on another way (`HistorySource::branches`), the
   archive drops the messages it went on without. A
   conversation's id is the one its first report names (Codex's and
