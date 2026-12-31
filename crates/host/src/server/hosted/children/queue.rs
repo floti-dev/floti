@@ -659,7 +659,7 @@ pub(super) fn hold(moment: &Moment, interrupt: bool) -> Option<Hold> {
     if moment.person_typed {
         return Some(Hold::Person);
     }
-    if moment.at_a_prompt || moment.activity == Some(SessionActivity::Waiting) {
+    if waits_at_a_prompt(moment) {
         return Some(Hold::Prompt);
     }
     if !moment.ready {
@@ -698,8 +698,19 @@ pub(super) fn may_send_now(moment: &Moment) -> bool {
 /// running ([`SessionActivity::Shell`]) is at its own prompt, not in a turn.
 /// What a person has half typed there does not hold it: they asked for the
 /// stop. An agent's is held by it ([`holds_a_stop`]).
-pub(super) fn may_stop(moment: &Moment) -> bool {
-    !moment.at_a_prompt && moment.activity == Some(SessionActivity::Busy)
+///
+/// With `refusing`, the stop is no key and refuses what a prompt asks, so an
+/// open prompt is stopped too.
+pub(super) fn may_stop(moment: &Moment, refusing: bool) -> bool {
+    if waits_at_a_prompt(moment) {
+        return refusing;
+    }
+    moment.activity == Some(SessionActivity::Busy)
+}
+
+/// Whether a prompt or a dialog waits on a person at `moment`.
+pub(super) fn waits_at_a_prompt(moment: &Moment) -> bool {
+    moment.at_a_prompt || moment.activity == Some(SessionActivity::Waiting)
 }
 
 /// What keeps an agent from stopping the child's turn at `moment` with nothing
@@ -880,7 +891,7 @@ mod tests {
         assert_eq!(holds_a_stop(&busy), None);
         assert_eq!(holds_a_stop(&typed), Some(Hold::Person));
         assert_eq!(holds_a_stop(&asked), Some(Hold::Prompt));
-        assert!(may_stop(&typed), "the person asked for it");
+        assert!(may_stop(&typed, false), "the person asked for it");
     }
 
     #[test]
@@ -1232,11 +1243,13 @@ mod tests {
                 activity: Some(SessionActivity::Busy),
                 ..resting()
             };
-            assert!(may_stop(&busy));
-            assert!(!may_stop(&Moment {
+            assert!(may_stop(&busy, false));
+            let asked = Moment {
                 at_a_prompt: true,
                 ..busy
-            }));
+            };
+            assert!(!may_stop(&asked, false));
+            assert!(may_stop(&asked, true), "it refuses what is asked");
         }
         for activity in [
             None,
@@ -1246,11 +1259,14 @@ mod tests {
             Some(SessionActivity::Error),
         ] {
             assert!(
-                !may_stop(&Moment {
-                    activity,
-                    given_a_turn: true,
-                    ..resting()
-                }),
+                !may_stop(
+                    &Moment {
+                        activity,
+                        given_a_turn: true,
+                        ..resting()
+                    },
+                    false
+                ),
                 "{activity:?}"
             );
         }

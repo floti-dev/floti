@@ -1041,10 +1041,10 @@ impl Hosted {
             }
         };
         let mut model_asked = false;
-        if let Some(chosen) = request.chosen {
+        let not_taken = request.chosen.and_then(|chosen| {
             model_asked = non_empty(chosen.model.clone()).is_some();
-            narrow_chosen(&mut composition, chosen, backend.as_ref(), &self.backends);
-        }
+            narrow_chosen(&mut composition, chosen, backend.as_ref(), &self.backends)
+        });
         let (folder, name, prompt) = match &history {
             Some(history) => (PathBuf::from(&history.project), history_name(history), None),
             None => {
@@ -1062,7 +1062,7 @@ impl Hosted {
             }
             _ => None,
         };
-        let launched = self.run(
+        let mut launched = self.run(
             Plan {
                 origin: SessionOrigin {
                     project_path: history
@@ -1093,6 +1093,9 @@ impl Hosted {
             TermSize::new(request.cols, request.rows),
             Some(client),
         );
+        if let Ok(launched) = &mut launched {
+            launched.warnings.extend(not_taken);
+        }
         // A worktree made for a session that never started holds no work.
         if launched.is_err()
             && let Some(Err(err)) = made.as_ref().map(Made::discard)
@@ -2672,13 +2675,14 @@ fn composition_of(profile: Option<&Profile>, backend: &BackendId) -> Composition
 /// lists and `backend` does not is that provider's, not this one's, so the
 /// composition's stays; a model nobody lists is one typed by hand and is
 /// passed on. An effort the model on `backend` lacks leaves the
-/// composition's where the model takes it, and none otherwise.
+/// composition's where the model takes it, and none otherwise. Answers a
+/// sentence where the effort chosen is not the one it starts with.
 fn narrow_chosen(
     composition: &mut Composition,
     chosen: LaunchChoices,
     backend: &dyn AgentBackend,
     backends: &[Arc<dyn AgentBackend>],
-) {
+) -> Option<String> {
     let model = non_empty(chosen.model).map(|model| model.trim().to_owned());
     composition.model = match model {
         Some(model) if belongs_elsewhere(&model, backend, backends) => composition.model.take(),
@@ -2689,11 +2693,17 @@ fn narrow_chosen(
         None => backend.efforts_for_start(),
     };
     let previous = composition.effort.take();
-    composition.effort = match chosen.effort {
-        None => None,
-        Some(effort) if takes.contains(&effort) => Some(effort),
-        Some(_) => previous.filter(|effort| takes.contains(effort)),
-    };
+    let chosen = chosen.effort?;
+    if takes.contains(&chosen) {
+        composition.effort = Some(chosen);
+        return None;
+    }
+    composition.effort = previous.filter(|effort| takes.contains(effort));
+    let on = composition.model.as_deref().unwrap_or(backend.name());
+    Some(format!(
+        "{on} has no {} effort, so the session started without it.",
+        chosen.as_str()
+    ))
 }
 
 /// Whether `model` is another backend's: one of `backends` other than

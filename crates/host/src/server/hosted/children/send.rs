@@ -482,27 +482,32 @@ pub(in crate::server::hosted) fn stop_and_wait(folder: &Path) {
 
 /// Has `child` stop its turn, by an order where its agent takes one and else
 /// by `stop`, its stop key, and keeps `turn`, the lock on its typing, until the
-/// stop has been taken. Call it from a blocking thread of a Tokio runtime.
+/// stop has been taken. Whether it was given one: with no `stop`, as at a
+/// prompt that the key would answer, only the order is. Call it from a blocking
+/// thread of a Tokio runtime.
 ///
 /// # Errors
 ///
 /// A sentence when the terminal takes no more.
 fn press_stop(
     child: Arc<impl Child + Send + Sync + 'static>,
-    stop: &[u8],
+    stop: Option<&[u8]>,
     input: AgentInput,
     turn: OwnedMutexGuard<()>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let stopped = child.now();
     let ordered = order_folder(&*child, &input).is_some_and(|folder| orders::stop(&folder));
     if !ordered {
+        let Some(stop) = stop else {
+            return Ok(false);
+        };
         child.press(stop)?;
     }
     tokio::spawn(async move {
         let _one_at_a_time = turn;
         stop_taken(&*child, &input, stopped, true, ordered).await;
     });
-    Ok(())
+    Ok(true)
 }
 
 /// After a stop at `stopped`. One that was `ordered` is waited for until every
@@ -899,7 +904,7 @@ impl Hosted {
         name: &str,
     ) -> Result<(String, bool), String> {
         let target = self.target_of(parent, name)?;
-        self.stop_turn_unless(target.session.id(), |moment| {
+        self.stop_turn_unless(target.session.id(), false, |moment| {
             queue::holds_a_stop(moment).map(|hold| {
                 format!(
                     "{}'s turn was not stopped: {}.",
@@ -1278,6 +1283,9 @@ impl Hosted {
     /// ([`queue::may_stop`]) by its records as of now. Whether there was one
     /// to stop. Call it from a blocking thread of a Tokio runtime.
     ///
+    /// A stop `by_person` refuses what an open prompt asks, where the agent
+    /// takes an order for it: nobody but a person answers a prompt.
+    ///
     /// The session's typing stays locked until the stop has been taken: a
     /// queued message is not read together with the key, and a second stop
     /// asked for meanwhile finds the turn over and presses nothing, where the
@@ -1287,8 +1295,8 @@ impl Hosted {
     ///
     /// A sentence when the agent has no stop key or its terminal takes no
     /// more.
-    pub(super) fn stop_turn(&self, id: SessionId) -> Result<bool, String> {
-        self.stop_turn_unless(id, |_| None)
+    pub(super) fn stop_turn(&self, id: SessionId, by_person: bool) -> Result<bool, String> {
+        self.stop_turn_unless(id, by_person, |_| None)
     }
 
     /// [`Self::stop_turn`], unless `held` says why the moment holds it, which
@@ -1296,6 +1304,7 @@ impl Hosted {
     fn stop_turn_unless(
         &self,
         id: SessionId,
+        by_person: bool,
         held: impl FnOnce(&Moment) -> Option<String>,
     ) -> Result<bool, String> {
         let turn = self.children.typing_lock(id).blocking_lock_owned();
@@ -1313,11 +1322,16 @@ impl Hosted {
         if let Some(why) = held(&moment) {
             return Err(why);
         }
-        if !queue::may_stop(&moment) {
+        let refusing = by_person && recipient.input.takes_orders;
+        if !queue::may_stop(&moment, refusing) {
             return Ok(false);
         }
-        press_stop(recipient.session, stop, recipient.input.clone(), turn)?;
-        Ok(true)
+        press_stop(
+            recipient.session,
+            (!queue::waits_at_a_prompt(&moment)).then_some(stop.as_slice()),
+            recipient.input.clone(),
+            turn,
+        )
     }
 
     /// Stops the turns of `ending`, which are ended next, where their agent
@@ -2004,7 +2018,7 @@ mod tests {
         child.pass(SessionActivity::Busy);
         let typing = Arc::new(tokio::sync::Mutex::new(()));
         let turn = Arc::clone(&typing).lock_owned().await;
-        press_stop(Arc::clone(&child), b"\x1b", input(), turn).unwrap();
+        press_stop(Arc::clone(&child), Some(b"\x1b"), input(), turn).unwrap();
         assert_eq!(child.sent(), [b"\x1b".to_vec()]);
 
         // The key's pause has passed, and the turn has not been seen to end:

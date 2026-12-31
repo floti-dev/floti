@@ -61,6 +61,10 @@
 //   before those it walks to, and it reads a file of instructions once.
 // - It asks nothing before a command line with no command in it, such as a lone
 //   redirect, nor before a tool of another plugin.
+// - Down and Enter in its dialog is "Always allow", kept for the project in
+//   `data/opencode/saved.json`, for what it asks by itself. That settles what
+//   its config would ask, before the plugins hear of it. A request that goes
+//   with its turn is told of to nobody.
 // - Two Escapes in one write are no key, and a Stop takes two presses. It stops
 //   the session on screen and none of its children.
 //
@@ -515,7 +519,7 @@ const context = (options) => ({
     hook: hookOn(['evaluate']),
     async assert({ sessionID, action, resources, metadata, source }) {
       const turn = turns.get(sessionID)
-      await permit(turn, { id: source.id, entry: entries.get(source.id) ?? {} }, action, resources, metadata)
+      await permit(turn, { id: source.id, entry: entries.get(source.id) ?? {}, isPlugins: true }, action, resources, metadata)
     },
     async reply({ requestID, decision, message }) {
       const asked = dialogs.find((one) => one.id === requestID)
@@ -532,6 +536,11 @@ const context = (options) => ({
   mcp: {
     list: async () => ({
       data: Object.keys(config.servers).map((name) => ({ name, status: { status: serverStates.get(name) ?? 'pending' } }))
+    })
+  },
+  agent: {
+    list: async () => ({
+      data: ['build', 'general'].map((id) => ({ id, model: modelNamed(config.agents[id]?.model), permissions: config.permissions }))
     })
   },
   command: { list: async () => ({ data: [{ name: 'review', description: 'Review the changes' }] }) },
@@ -627,26 +636,27 @@ const dialogs = []
 function drawDialog() {
   const [asked] = dialogs
   if (asked === undefined) return
-  const words = asked.reasoning ? 'Tell OpenCode what to do differently' : ' > Allow once\n   Always allow\n   Reject'
+  const words = asked.reasoning ? 'Tell OpenCode what to do differently' : ['once', 'always', 'reject'].map((one) => `${one === asked.choice ? ' >' : '  '} ${one}`).join('\n')
   out(`\r\nPermission required: ${asked.action} ${asked.resources.join(', ')}\r\n${words.replaceAll('\n', '\r\n')}`)
 }
 
 /** Asks a person, and answers what they decided. A Stop of the turn closes it. */
-function askPerson({ sessionID, action, resources, source, message, signal, isUntold }) {
+function askPerson({ sessionID, action, resources, save, source, message, signal, isUntold }) {
   const id = `per_${randomUUID()}`
-  if (!isUntold) emit('permission.asked', { id, sessionID, action, resources, save: resources, source, message })
+  if (!isUntold) emit('permission.asked', { id, sessionID, action, resources, save, source, message })
   return new Promise((decided) => {
-    const asked = { id, sessionID, action, resources, reasoning: false }
-    asked.settle = (decision) => {
+    const asked = { id, sessionID, action, resources, reasoning: false, choice: 'once' }
+    asked.settle = (decision, isGone = false) => {
       const at = dialogs.indexOf(asked)
       if (at < 0) return
       dialogs.splice(at, 1)
-      if (!isUntold) emit('permission.replied', { sessionID, requestID: id, reply: decision })
+      if (decision === 'always') saveRules(action, save ?? [])
+      if (!isUntold && isGone !== true) emit('permission.replied', { sessionID, requestID: id, reply: decision })
       if (dialogs.length === 0) report(isWorking() ? 'working' : 'idle')
       else drawDialog()
       decided(decision)
     }
-    signal.addEventListener('abort', () => asked.settle('reject'))
+    signal.addEventListener('abort', () => asked.settle('reject', true))
     dialogs.push(asked)
     if (dialogs.length === 1) drawDialog()
     report('blocked', ['kind=permission'], `${action} ${resources.join(', ')}`)
@@ -655,6 +665,13 @@ function askPerson({ sessionID, action, resources, source, message, signal, isUn
 
 const matches = (pattern, text) =>
   new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*')}$`, 's').test(text)
+
+/** What was allowed for good, in every project. */
+const savedFile = join(process.env.XDG_DATA_HOME, 'opencode', 'saved.json')
+const savedRules = () => (readJson(savedFile) ?? []).filter((rule) => rule.project === cwd)
+function saveRules(action, resources) {
+  writeJsonAtomically(savedFile, [...(readJson(savedFile) ?? []), ...resources.map((resource) => ({ project: cwd, action, resource }))])
+}
 
 /** A call that was refused, by a rule or by a person. */
 class Refused extends Error {}
@@ -665,10 +682,13 @@ class Stopped extends Error {}
 /** The turn failed, as one whose provider answers with an error does. */
 class Failed extends Error {}
 
-/** Whether `call` may do `action` to `resources`: the config's rules, then the plugins', then a person. */
+/** Whether `call` may do `action` to `resources`: the config's rules and what was saved, then the plugins', then a person. */
 async function permit(turn, call, action, resources, metadata) {
-  const effectOf = (resource) =>
-    config.permissions.findLast((rule) => matches(rule.action, action) && matches(rule.resource, resource))?.effect ?? 'allow'
+  const ruleFor = (rules, resource) => rules.findLast((rule) => matches(rule.action, action) && matches(rule.resource, resource))
+  const effectOf = (resource) => {
+    const effect = ruleFor(config.permissions, resource)?.effect ?? 'allow'
+    return effect === 'ask' && ruleFor(savedRules(), resource) !== undefined ? 'allow' : effect
+  }
   const effects = resources.map(effectOf)
   if (effects.includes('deny')) throw new Refused(`Permission denied: ${action}`)
   const source = { type: 'tool', messageID: 'msg_fake', id: call.id }
@@ -691,7 +711,7 @@ async function permit(turn, call, action, resources, metadata) {
   if (event.effect === 'deny') throw new Refused(event.message ?? `Permission denied: ${action}`)
   call.entry.asked = true
   saveLog()
-  const decision = await askPerson({ ...event, signal: turn.signal, isUntold: call.isUntold })
+  const decision = await askPerson({ ...event, save: call.isPlugins ? undefined : resources, signal: turn.signal, isUntold: call.isUntold })
   if (turn.signal.aborted) throw new Stopped()
   if (decision === 'reject') throw new (turn.sessionID === route.sessionID ? Declined : Refused)('The user rejected this.')
 }
@@ -1290,7 +1310,7 @@ function answerDialog(key) {
   const [asked] = dialogs
   log.answers.push(key)
   saveLog()
-  if (key === '\r') return asked.settle(asked.reasoning ? 'reject' : 'once')
+  if (key === '\r') return asked.settle(asked.reasoning ? 'reject' : asked.choice)
   // For a subagent's request, Escape opens a box for the reason.
   if (asked.sessionID === route.sessionID || asked.reasoning) return asked.settle('reject')
   asked.reasoning = true
@@ -1298,6 +1318,7 @@ function answerDialog(key) {
 }
 
 function onSequence(sequence) {
+  if (sequence === '\x1b[B' && dialogs.length > 0) dialogs[0].choice = 'always'
   if (sequence !== '\x1b') return
   if (dialogs.length > 0) answerDialog('escape')
   else if (stopKeys.includes('escape')) pressStop()

@@ -686,6 +686,100 @@ async fn a_client_allows_and_denies_what_a_subagent_asks_and_a_rule_refuses_it()
     host.stop(HostStopReason::Stop).await;
 }
 
+/// Escape on a subagent's request opens a box for the reason and answers
+/// nothing: it stays the prompt a client answers, and a Stop refuses it.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_subagent_asks_stays_open_after_escape_and_a_stop_refuses_it() {
+    let world = world::World::<OpenCode>::new();
+    let host = world.host().await;
+    let mut watcher = world.client().await;
+    watcher.subscribe_on(ACTIVITY, "session:activity").await;
+    let mut phone = world.client().await;
+    let session = world
+        .start(world.request(&world.project("app"), "app"))
+        .await;
+    let id = session.id();
+    let outcome = |at: usize| {
+        let log = log(&world);
+        let actions = log["actions"].as_array()?.iter();
+        let mut writes = actions.filter(|action| action["kind"] == "write");
+        writes.nth(at)?["outcome"].as_str().map(str::to_owned)
+    };
+    for at in 0..2 {
+        let line = format!("/child /act write made-{at}.txt");
+        world.type_line(&session, &line).await;
+        let state = next_state(&mut watcher, id, |state| state.prompt.is_some()).await;
+        world.press(&session, "\x1b").await;
+        eventually("the box for the reason", || {
+            (log(&world)["answers"].as_array()?.len() == at + 1).then_some(())
+        })
+        .await;
+        if at == 0 {
+            phone
+                .request::<SessionAnswerPrompt>(&AnswerPromptRequest {
+                    host_session_id: id,
+                    prompt_id: state.prompt.unwrap().id,
+                    answer: PromptAnswer::AllowOnce,
+                })
+                .await
+                .expect("the prompt is still open");
+            assert_eq!(eventually("the answer", || outcome(at)).await, "allowed");
+        } else {
+            let stopped = phone
+                .request::<SessionInterrupt>(&SessionInterruptRequest {
+                    host_session_id: id,
+                })
+                .await
+                .expect("it can be stopped");
+            assert!(stopped.interrupted);
+            let became = eventually("the refusal", || outcome(at)).await;
+            assert!(
+                ["declined", "aborted"].contains(&became.as_str()),
+                "{became}"
+            );
+        }
+        next_state(&mut watcher, id, |state| {
+            state.activity == Some(SessionActivity::Idle) && state.prompt.is_none()
+        })
+        .await;
+    }
+    world.type_line(&session, "go on").await;
+    eventually("the next message", || {
+        let log = log(&world);
+        let mut turns = log["turns"].as_array()?.iter();
+        turns.any(|turn| turn["text"] == "go on").then_some(())
+    })
+    .await;
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_always_allowed_in_opencode_is_not_asked_again() {
+    let world = world::World::<OpenCode>::new();
+    let host = world.host().await;
+    let mut watcher = world.client().await;
+    watcher.subscribe_on(ACTIVITY, "session:activity").await;
+    let session = world
+        .start(world.request(&world.project("app"), "app"))
+        .await;
+    let outcome = |at: usize| {
+        let log = log(&world);
+        log["actions"][at]["outcome"].as_str().map(str::to_owned)
+    };
+    world.type_line(&session, "/act run npm test").await;
+    next_state(&mut watcher, session.id(), |state| state.prompt.is_some()).await;
+    world.press(&session, "\x1b[B").await;
+    world.press(&session, "\r").await;
+    assert_eq!(eventually("the yes", || outcome(0)).await, "allowed");
+    next_state(&mut watcher, session.id(), |state| {
+        state.activity == Some(SessionActivity::Idle)
+    })
+    .await;
+    world.type_line(&session, "/act run npm test").await;
+    assert_eq!(eventually("the second run", || outcome(1)).await, "ran");
+    host.stop(HostStopReason::Stop).await;
+}
+
 /// OpenCode takes up a turn that was cut off, so it is stopped first.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_session_ended_in_a_turn_leaves_none_under_way() {

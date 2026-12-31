@@ -482,6 +482,45 @@ describe('the rules in OpenCode', () => {
     })
   })
 
+  describe('what the user allowed for good in OpenCode', () => {
+    const ASKS = { action: '*', resource: '*', effect: 'ask' }
+    const ALLOWS = { action: '*', resource: '*', effect: 'allow' }
+    const theirs = { agent: 'build', action: 'shell', resources: ['npm test'], source: { id: 'call_1' } }
+
+    it('is not asked again, but for a line its parts do not tell', async () => {
+      const code = await load({ agents: [{ id: 'build', permissions: [ALLOWS, ASKS, { ...ALLOWS, effect: 'deny', action: 'edit' }] }] })
+      await code.start()
+      answers({ answer: 'ask' })
+      await code.calls('shell', { command: 'npm test' })
+      expect((await code.evaluate('allow', OWN, theirs)).effect).toBe('allow')
+      expect((await code.evaluate('ask', OWN, theirs)).effect).toBe('ask')
+      expect((await code.evaluate('allow', OWN, { ...theirs, source: { id: 'call_9' } })).effect).toBe('ask')
+      await code.calls('shell', { command: 'npm test > a' }, { id: 'call_2' })
+      code.assert.mockClear()
+      const line = { ...theirs, resources: ['npm test > a'], source: { id: 'call_2' } }
+      await code.evaluate('ask', OWN, line)
+      expect((await code.evaluate('allow', OWN, line)).effect).toBe('ask')
+    })
+
+    it('stands over no refusal of Floti’s', async () => {
+      const code = await load({ agents: [{ id: 'build', permissions: [ASKS] }] })
+      await code.start()
+      answers({ answer: 'deny', reason: 'a rule says no' })
+      expect(await code.evaluate('allow', OWN, { agent: 'build' })).toMatchObject({ effect: 'deny', message: 'a rule says no' })
+    })
+
+    it.each([
+      ['an agent’s own rule', [ASKS, { ...ALLOWS, action: 'web*' }], undefined],
+      ['a session’s own rule', [ASKS], [{ ...ALLOWS, action: 'webfetch' }]],
+      ['rules without the launch’s', [ALLOWS], undefined]
+    ])('is not taken from %s', async (_, permissions, own) => {
+      const code = await load({ agents: [{ id: 'build', permissions }], others: [{ ...CHILD, permissions: own } as Session] })
+      await code.start()
+      answers({ answer: 'ask' })
+      expect((await code.evaluate('allow', CHILD.id, { agent: 'build' })).effect).toBe('ask')
+    })
+  })
+
   it('leaves a refusal of OpenCode’s own as it is', async () => {
     const code = await load()
     await code.start()
@@ -760,6 +799,30 @@ describe('what the host is told', () => {
     stopped()
     await code.tells('session.execution.started')
     expect(stopped()).toEqual([])
+  })
+
+  it('has a stop refuse what is asked, then and while it lasts', async () => {
+    const code = await load({ others: [structuredClone(CHILD)] })
+    await code.start()
+    await code.tells('session.created', { sessionID: CHILD.id, parentID: OWN })
+    await code.tells('session.execution.started', { sessionID: CHILD.id })
+    const asks = { sessionID: CHILD.id, action: 'edit', resources: ['a.txt'] }
+    await code.tells('permission.asked', { ...asks, id: 'per_1' })
+    await code.ordered('stop')
+    await code.tells('permission.asked', { ...asks, id: 'per_2' })
+    expect(code.reply.mock.calls.map(([to]) => to)).toEqual(
+      ['per_1', 'per_2'].map((requestID) => ({ sessionID: CHILD.id, requestID, decision: 'reject' }))
+    )
+    expect(code.reply.mock.invocationCallOrder[0]).toBeLessThan(code.api.interrupt.mock.invocationCallOrder[0]!)
+
+    // The turn is over, and OpenCode has said nothing of them.
+    hook.told.length = 0
+    await code.tells('session.execution.interrupted', { sessionID: CHILD.id })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(hook.told.map(({ event, id }) => [event, id])).toEqual([
+      ['answered', 'per_1'],
+      ['answered', 'per_2']
+    ])
   })
 
   it('gives a stop up that does not take', async () => {

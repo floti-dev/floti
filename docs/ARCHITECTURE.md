@@ -1272,7 +1272,8 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   prompt open. An agent whose plugin of Floti's takes orders
   (`AgentInput::takes_orders`, `agent/orders.rs`) is ordered to stop, by a file
   in the launch folder that the plugin takes by renaming it. Its stop key is
-  pressed where no one takes the order.
+  pressed where no one takes the order. A person's stop is ordered while a
+  prompt is open too, and refuses what it asks. An agent's is not.
 - A client is shown the permission prompt a session waits on (`prompt` in
   `session:activity`) and answers it on `session:answerPrompt`: allow once or
   deny, with the agent's own key, or by an order for a request no key answers
@@ -1819,7 +1820,10 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   not for all of it: a command line that is more than plain commands one after
   another (a quote, a redirect or a variable is enough), whole, and a tool of
   another plugin. A person's yes there answers OpenCode's own question for the
-  same call and the same thing, once. A hook that is missing, fails, answers
+  same call and the same thing, once. What the user saved with "Always allow" in
+  OpenCode's dialog holds where Floti's rules and mode would only ask, for a
+  line of plain commands or another action. A refusal of Floti's stands over it,
+  and an allow in an agent's own definition does not count. A hook that is missing, fails, answers
   nothing it knows or takes 30 s is a refusal, and so is one that cannot read
   the rules or the event, in every mode. The plugin's other part
   (`plugin/tui.ts`) runs in OpenCode's screen and says which session is on it,
@@ -1958,7 +1962,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     order: the plugin interrupts every session of the process that has a turn,
     and for a second what the reports begin, until the user sends something.
     The keys are the fallback. A subagent's request is answered by an order too,
-    as Escape there asks for a reason.
+    as Escape there asks for a reason, and stays open for a client until the
+    plugin says it is answered, whatever is typed.
   - OpenCode takes up a turn that was cut off, so before the host ends a session
     in a turn, because a person or a parent stopped it or its parent ended, it
     orders the stop and waits for it, 4.5 s at most. The mark covers the ends

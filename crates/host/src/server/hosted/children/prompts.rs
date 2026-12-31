@@ -18,6 +18,11 @@
 //!    earlier of its coming and the wait's beginning: the prompt may have
 //!    been on the screen from then on.
 //!
+//! A request that Floti's plugin in the agent answers by its id ([`ReplyTo`])
+//! needs only the first two: no key is pressed for it, and the plugin says
+//! when it has been answered, so what is typed meanwhile, such as the reason
+//! for a no, leaves it open.
+//!
 //! Whatever is in doubt (a request that cannot be read, a wait with no known
 //! beginning, one from before this host started, when nobody can say what was
 //! typed) leaves the session with no prompt a client is shown, and its
@@ -329,26 +334,31 @@ impl Asked {
         if wait.on.as_deref() != Some(BlockedKind::Permission.words()) {
             return None;
         }
-        let since_ms = wait.since_ms?;
         let mut pending = self.requests.iter().filter(|request| !request.ended);
         let request = pending.next()?;
         if pending.next().is_some() {
             return None;
         }
         let at_ms = request.kept.at_ms;
-        let began_it = at_ms.abs_diff(since_ms) <= OF_ITS_WAIT_MS;
-        let followed = at_ms > since_ms && settled_ms.is_some();
-        if request.outlived || !(began_it || followed) {
-            return None;
-        }
-        // From here on its prompt may have been on the screen.
-        let from_ms = at_ms.min(since_ms);
-        let untouched = request.touches == touched.count
-            && touched.at_ms.is_none_or(|touched| touched < from_ms);
-        if !untouched || from_ms < host_began_ms {
-            return None;
-        }
         let asks = request.kept.request.as_ref()?;
+        let since_ms = if asks.reply_to.is_some() {
+            wait.since_ms.unwrap_or(at_ms)
+        } else {
+            let since_ms = wait.since_ms?;
+            let began_it = at_ms.abs_diff(since_ms) <= OF_ITS_WAIT_MS;
+            let followed = at_ms > since_ms && settled_ms.is_some();
+            if request.outlived || !(began_it || followed) {
+                return None;
+            }
+            // From here on its prompt may have been on the screen.
+            let from_ms = at_ms.min(since_ms);
+            let untouched = request.touches == touched.count
+                && touched.at_ms.is_none_or(|touched| touched < from_ms);
+            if !untouched || from_ms < host_began_ms {
+                return None;
+            }
+            since_ms
+        };
         let answers = if keys.hold_for(&asks.tool) && !asks.terminal_only {
             vec![PromptAnswer::AllowOnce, PromptAnswer::Deny]
         } else {
@@ -661,6 +671,25 @@ mod tests {
             .spend(ID, &prompt.id, PromptAnswer::Deny, host.now_ms)
             .unwrap();
         assert_eq!(spent.reply_to, Some(to));
+    }
+
+    #[test]
+    fn a_request_answered_by_its_id_stays_the_prompt_until_it_is_answered() {
+        let mut host = Host::new();
+        host.asks("make", 10_000);
+        let asks = host.kept[0].request.take().unwrap();
+        host.kept[0].request = Some(asks.replied_to(Some(ReplyTo {
+            session: "ses_2".into(),
+            request: "per_1".into(),
+        })));
+        let prompt = host.waits(10_000).expect("a prompt");
+        // Somebody begins to write why not, and the agent says anew that it waits.
+        host.touches(11_000);
+        assert_eq!(host.waits(10_000).as_ref(), Some(&prompt));
+        assert_eq!(host.waits(20_000).as_ref(), Some(&prompt));
+        assert_eq!(host.answers(&prompt.id, host.now_ms), Ok(()));
+        host.finishes("make");
+        assert_eq!(host.shows(20_000), None);
     }
 
     #[test]

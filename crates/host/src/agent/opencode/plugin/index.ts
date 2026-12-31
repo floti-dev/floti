@@ -36,14 +36,17 @@
  * script's call: each question is then one of its own, and its server and tool
  * are read from the action.
  *
+ * What the user has allowed for good in OpenCode's own dialog is not asked
+ * again, where Floti would only ask.
+ *
  * Whether the session is ready, and what only OpenCode knows, how full the
  * context is and its commands, it keeps in the launch folder for the host,
  * which sends no message before the session is ready.
  *
  * What a person is asked, by OpenCode's own dialog, it tells the hook as well, so
  * that a client is shown it. The host has it do what no key does, by orders in
- * the launch folder: stop every turn, the subagents' too, and answer a
- * subagent's request.
+ * the launch folder: stop every turn, the subagents' too, with a no to what is
+ * asked, and answer a subagent's request.
  *
  * It is told of the launch by its options and of the hook by its environment,
  * and uses nothing but Node's own modules. OpenCode runs it as it is, so it
@@ -128,21 +131,31 @@ export interface Model {
   variant?: string | undefined
 }
 
+/** A rule of OpenCode's own permissions, of which the last that matches holds. */
+export interface Rule {
+  action: string
+  resource: string
+  effect: 'allow' | 'ask' | 'deny'
+}
+
 export interface Session {
   id: string
   parentID?: string
   agent?: string
   model?: Model
+  permissions?: readonly Rule[]
   metadata?: Record<string, unknown>
   location?: { directory: string }
 }
 
 export interface Evaluation {
   sessionID: string
+  agent?: string
   action: string
   resources: readonly string[]
   metadata?: Record<string, unknown>
   source?: { id?: string; messageID?: string }
+  /** What OpenCode's rules say, and where those ask, what the user has allowed for good in this project. */
   effect: 'allow' | 'ask' | 'deny'
   message?: string
 }
@@ -207,8 +220,8 @@ export interface OpenCode {
     transform(change: (editor: Editor) => void): Promise<unknown>
   }
   mcp: { list(): Promise<{ data: readonly { name: string; status?: { status?: string } }[] }> }
-  /** Its agents, where it tells of them, each with the model its definition names. */
-  agent?: { list(): Promise<{ data: readonly { id?: string; name?: string; model?: unknown }[] }> }
+  /** Its agents, where it tells of them, each with the model its definition names and the rules it works under. */
+  agent?: { list(): Promise<{ data: readonly { id?: string; name?: string; model?: unknown; permissions?: readonly Rule[] }[] }> }
   command: { list(): Promise<{ data: readonly { name: string; description?: string }[] }> }
   model: { list(): Promise<{ data: readonly { providerID: string; id: string; limit?: { context?: number }; variants?: readonly { id: string }[] }[] }> }
   event: { subscribe(options: { signal: AbortSignal }): AsyncIterable<Happened> }
@@ -394,8 +407,8 @@ export default {
 
     /** What OpenCode is about to ask a person, the latest first. */
     const questions: Question[] = []
-    /** The requests the hook was told of, by their ids, and not yet that they are answered. */
-    const open = new Set<string>()
+    /** The requests the hook was told of, and not yet that they are answered: the session of each by its id. */
+    const open = new Map<string, string>()
 
     await ctx.permission.hook('evaluate', async (event) => {
       const why = problem ?? held.get(event.sessionID)
@@ -405,25 +418,28 @@ export default {
         return
       }
       if (event.effect === 'deny') return
+      const isAllowed = event.effect === 'allow'
       const verdict = await judge(event).catch((error: unknown) => unchecked(messageOf(error)))
       if (verdict.answer === 'refuse') {
         event.effect = 'deny'
         event.message = verdict.reason
       } else {
-        event.effect = verdict.answer === 'run' ? 'allow' : 'ask'
-        if (verdict.answer === 'run') return
+        const runs = verdict.answer === 'run' || (isAllowed && isWhatItSays(event, namedIn(event)) && (await isSaved(ctx, event)))
+        event.effect = runs ? 'allow' : 'ask'
+        if (runs) return
         questions.unshift({ event, call: await callOf(event).catch(() => undefined) })
         questions.length = Math.min(questions.length, QUESTIONS_KEPT)
       }
     })
 
+    const tellAnswered = (id: string): void => {
+      if (open.delete(id)) void hook('answered', { id, running: running.size > 0 })
+    }
+    const refuse = (sessionID: string, requestID: string): void =>
+      void ctx.permission.reply({ sessionID, requestID, decision: 'reject' }).catch(() => undefined)
     /** Tells the hook of a request OpenCode puts to a person, or has had an answer to. */
     const tellRequest = (type: string, data: Record<string, unknown>): void => {
-      if (type === 'permission.replied') {
-        const id = String(data.requestID)
-        if (open.delete(id)) void hook('answered', { id, running: running.size > 0 })
-        return
-      }
+      if (type === 'permission.replied') return tellAnswered(String(data.requestID))
       const { id, sessionID: asker, action, resources, source } = data as unknown as Evaluation & { id: string }
       const at = questions.findIndex(
         ({ event }) =>
@@ -433,7 +449,7 @@ export default {
           String(event.resources) === String(resources)
       )
       const [asked] = at < 0 ? [] : questions.splice(at, 1)
-      open.add(id)
+      open.set(id, asker)
       void hook('asked', {
         id,
         asker,
@@ -443,6 +459,7 @@ export default {
         metadata: asked?.event.metadata,
         ...toldOf(asked?.call)
       })
+      if (stopping !== undefined) refuse(asker, id)
     }
 
     /** The stop the host has ordered, until all is still. */
@@ -456,6 +473,7 @@ export default {
     const obey = (folder: string): void => {
       if (takeOrder(folder, 'stop') !== undefined) {
         stopping = { until: Date.now() + STOP_WITHIN_MS, reports: 0 }
+        for (const [request, sessionID] of open) refuse(sessionID, request)
         for (const sessionID of new Set([...running, ...(shown === undefined ? [] : [shown])])) stopTurn(sessionID)
       } else if (stopping !== undefined) {
         const now = Date.now()
@@ -700,6 +718,8 @@ export default {
       const ended = /^session\.execution\.(?:succeeded|failed|interrupted)$/.test(type)
       if (ended) {
         running.delete(sessionID)
+        // OpenCode says nothing of a request that went with its turn.
+        for (const [request, asker] of open) if (asker === sessionID) tellAnswered(request)
         if (!kept.children.has(sessionID)) rested = { sessionID, at: Date.now() }
         if (stopping !== undefined && kept.children.has(sessionID)) stopping.reports = Date.now() + REPORTS_WITHIN_MS
       }
@@ -898,6 +918,31 @@ export function isPlain(line: string): boolean {
 /** A call's id is its session's own. */
 function callKey(sessionID: string, id: string): string {
   return `${sessionID} ${id}`
+}
+
+/** Whether what `event` asks for says all that `call` does, which a command's parts do of a plain line alone. */
+function isWhatItSays(event: Evaluation, call: Call | undefined): boolean {
+  if (event.action !== 'shell') return true
+  const line = call?.tool === 'shell' ? record(call.input)?.command : undefined
+  return typeof line === 'string' && isPlain(line)
+}
+
+/**
+ * Whether what OpenCode allows is what the user saved with "Always allow", and
+ * not a rule of the agent's or the session's own: the launch's config asks
+ * about everything, and what comes after that in the agent's rules is its own.
+ */
+async function isSaved(ctx: OpenCode, { sessionID, agent, action }: Evaluation): Promise<boolean> {
+  try {
+    const session = await ctx.session.get({ sessionID })
+    const { data } = (await ctx.agent?.list()) ?? { data: [] }
+    const rules = data.find(({ id }) => id !== undefined && id === (agent ?? session.agent))?.permissions ?? []
+    const asks = rules.findLastIndex((rule) => rule.action === '*' && rule.resource === '*' && rule.effect === 'ask')
+    const own = [...rules.slice(asks + 1), ...(session.permissions ?? [])]
+    return asks >= 0 && !own.some((rule) => rule.effect === 'allow' && (rule.action === action || /[*?]/.test(rule.action)))
+  } catch {
+    return false
+  }
 }
 
 function isWhole(resources: readonly string[]): boolean {

@@ -994,8 +994,9 @@ pub async fn waits_on_its_own_tasks<S: Subject>() {
 }
 
 /// A client stops a turn in progress with the key the agent stops on, once.
-/// With no turn to stop, or its prompt up, it is told so and the agent takes
-/// no key.
+/// With no turn to stop it is told so and the agent takes no key, and with its
+/// prompt up too, but for an agent that stops by an order: that one refuses
+/// what it asks and stops.
 pub async fn interrupted_by_a_client<S: Subject>() {
     async fn interrupt(client: &mut TestClient, id: u64) -> bool {
         client
@@ -1008,6 +1009,10 @@ pub async fn interrupted_by_a_client<S: Subject>() {
     }
 
     let world = World::<S>::new();
+    let by_order = world
+        .backend()
+        .input()
+        .is_some_and(|input| input.takes_orders);
     let host = world.host().await;
     let mut watcher = world.client().await;
     watcher.subscribe_on(ACTIVITY, "session:activity").await;
@@ -1026,8 +1031,10 @@ pub async fn interrupted_by_a_client<S: Subject>() {
         state.activity == Some(SessionActivity::Waiting)
     })
     .await;
-    assert!(!interrupt(&mut phone, id).await, "at a prompt");
-    world.press(&session, S::ALLOWS).await;
+    assert_eq!(interrupt(&mut phone, id).await, by_order, "at a prompt");
+    if !by_order {
+        world.press(&session, S::ALLOWS).await;
+    }
     next_state(&mut watcher, id, idle).await;
 
     world.type_line(&session, "/busy hold").await;
@@ -1038,7 +1045,8 @@ pub async fn interrupted_by_a_client<S: Subject>() {
     assert!(interrupt(&mut phone, id).await, "in a turn");
     next_state(&mut watcher, id, idle).await;
     assert!(!interrupt(&mut phone, id).await, "stopped already");
-    assert_eq!(world.reread(&session).interrupts, 1);
+    let stops = if by_order { 2 } else { 1 };
+    assert_eq!(world.reread(&session).interrupts, stops);
     host.stop(HostStopReason::Stop).await;
 }
 
@@ -2415,7 +2423,15 @@ pub async fn model_and_effort<S: Subject>() {
                 model: Some(narrow.clone()),
                 effort: Some(level.clone()),
             });
-            let narrowed = world.launch(chosen).await;
+            let launched = world
+                .client()
+                .await
+                .request::<SessionLaunch>(&chosen)
+                .await
+                .expect("it launches");
+            let said = launched.warnings.join(" ");
+            assert!(said.contains(&effort_word(&level)), "{said}");
+            let narrowed = world.session_of(launched.session, &[]).await;
             assert_eq!(narrowed.run.model.as_deref(), Some(narrow.as_str()));
             assert_eq!(narrowed.run.effort, None, "the effort the model lacks");
 
