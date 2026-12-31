@@ -72,6 +72,7 @@ export function sessionsOf(
       command: record.command ?? null,
       state: pending.has(record.id) ? 'pending' : doing ? STATES[doing] : 'unknown',
       ...(doing === 'busy' && now?.progress !== undefined && { progress: now.progress }),
+      ...(doing === 'busy' && now?.doing !== undefined && { doing: now.doing }),
       since: sinceMs === null ? null : sinceMs + ahead,
       detail: (doing === 'waiting' ? now?.waitingFor : doing === 'error' ? now?.message : null) ?? null,
       prompt: doing === 'waiting' ? now?.prompt : undefined,
@@ -93,7 +94,7 @@ export function crashOf(
   ahead: number
 ): HostSession | null {
   if (session.command !== null || session.backend === PLAIN || !isCrash(ended)) return null
-  const { progress: _, prompt: __, ...rest } = session
+  const { progress: _, prompt: __, doing: ___, ...rest } = session
   return {
     ...rest,
     state: 'crashed',

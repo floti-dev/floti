@@ -14,13 +14,16 @@ import { Text } from '../../components/Text'
 import { useNow } from '../../hosts'
 import type { HostSession } from '../../runtime/types'
 import { control, makeStyles, useReducedMotion } from '../../theme'
-import { lasting } from '../../../../core/src/chat/summary'
+import { doingSays, lasting } from '../../../../core/src/chat/summary'
+import type { SessionDoing } from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
 
 /** What the session is doing, under what was said: nothing while it is idle or waits on its own work, does not say, or asks something, which is told over the message box. */
 export function StatusLine({ session }: { session: HostSession }) {
   const styles = useStyles()
   const { state, detail } = session
-  if (state === 'working') return <Working since={session.since} />
+  if (state === 'working') {
+    return session.doing === undefined ? <Working since={session.since} /> : <Before doing={session.doing} progress={session.progress} />
+  }
   if (state !== 'error') return null
   return (
     <View style={styles.line} accessibilityLiveRegion="polite">
@@ -43,6 +46,28 @@ function Working({ since }: { since: number | null }) {
         <Turning />
       </View>
       <Facts size="secondary" facts={['Working', since === null ? null : lasting(now - since)]} />
+    </View>
+  )
+}
+
+/** What a local model does before it answers. */
+function Before({ doing, progress }: { doing: SessionDoing; progress: number | undefined }) {
+  const styles = useStyles()
+  const says = doingSays(doing)
+  const percent = doing.kind === 'readingMessage' && progress !== undefined ? `${progress}%` : null
+  return (
+    <View style={styles.line} accessible accessibilityLabel={percent === null ? says : `${says}, ${percent}`}>
+      <View style={styles.lead}>
+        <Turning />
+      </View>
+      <Text size="secondary" tone="fgMuted" numberOfLines={1} style={styles.text}>
+        {says}
+      </Text>
+      {percent !== null && (
+        <Text size="small" tone="fgMuted" mono>
+          {percent}
+        </Text>
+      )}
     </View>
   )
 }

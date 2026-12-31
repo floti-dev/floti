@@ -472,7 +472,9 @@ the same look.
   host's first look; the program's own then stand under **Account** where they
   had no heading, and the list is searched. Until llama.cpp is there, choosing
   one opens the Local models page, but in the profile editor, where the field
-  says so instead. `ModelsPicker` offers none.
+  says so instead. `ModelsPicker` offers none. The phone's row has the model's
+  size in mono after where it would run, and as it has no Local models page, a
+  local model chosen before llama.cpp says to set it up on the computer.
 - **List in a field** (`ListWell`): a role's rules, a Pi extension. A field
   whose items are small filled chips, each with a cross, then a place to type
   the next, taken on Enter or on leaving it. Backspace in an empty one takes

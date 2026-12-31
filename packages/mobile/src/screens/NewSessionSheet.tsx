@@ -9,10 +9,13 @@ import { TryAgain } from '../components/TryAgain'
 import { awayOf, isLive } from '../hosts/home'
 import { needsNewCode } from '../runtime/retries'
 import { placeOf, sameCase, shortPath } from '../launch/choices'
+import { useLocalModels } from '../launch/useLocalModels'
 import { choose, chooseOfProgram, type Draft, gridFor, MODE_NAMES, type Plan, requestOf, shellOf, terminalRequestOf } from '../launch/draft'
 import { Folders, Models, type Option, Options } from '../launch/Options'
 import { Pick, PickHere } from '../launch/Picks'
 import { whyAway, whyNotStarted } from '../launch/reasons'
+import { listedLocalModels } from '../../../core/src/models/localModels'
+import { type ListedLocal, LOCAL_MODEL_PREFIX, modelList, modelName } from '../../../core/src/models/modelList'
 import { type NewSession, useNewSession } from '../launch/useNewSession'
 import type { PageProps } from '../navigation/types'
 import type { PermissionMode } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
@@ -56,6 +59,13 @@ export function NewSessionSheet({ navigation, route }: PageProps<'NewSession'>) 
   const [started, setStarted] = useState<{ warnings: readonly string[]; open: () => void } | null>(null)
   const { width, height } = useWindowDimensions()
   const { on, plan, keep, draft, choices } = session
+  // Followed while the sheet is up, so the list of models has them and a chosen one its name.
+  const told = useLocalModels(plan.program?.localModels === true ? (on?.runtime ?? null) : null)
+  const local = told === null ? null : listedLocalModels(told)
+  // Its page is the desktop's, so a local model chosen before llama.cpp is there says so.
+  const isLocal = plan.model?.startsWith(LOCAL_MODEL_PREFIX) === true
+  const needsProgram = isLocal && told !== null && told.program.standing.kind !== 'ready'
+  const modelShown = isLocal ? modelName(modelList(plan.program, local), plan.model) : plan.model
 
   // The phone's own back leaves a list before it leaves the sheet.
   useEffect(() => {
@@ -88,6 +98,7 @@ export function NewSessionSheet({ navigation, route }: PageProps<'NewSession'>) 
         <Picker
           picking={picking}
           session={session}
+          local={local}
           onDone={() => {
             setPicking(null)
             setRefusal(null)
@@ -138,6 +149,8 @@ export function NewSessionSheet({ navigation, route }: PageProps<'NewSession'>) 
         setRefusal(null)
       }}
       session={session}
+      modelShown={modelShown}
+      needsProgram={needsProgram}
       more={more}
       onMore={() => setMore(!more)}
       onPick={(what) => {
@@ -160,6 +173,10 @@ interface FormProps {
   kind: Kind
   onKind: (kind: Kind) => void
   session: NewSession
+  /** The chosen model as it reads. */
+  modelShown: string | null
+  /** A local model is chosen and the host has no llama.cpp yet. */
+  needsProgram: boolean
   more: boolean
   onMore: () => void
   onPick: (what: Picking) => void
@@ -170,7 +187,7 @@ interface FormProps {
   onCancel: () => void
 }
 
-function Form({ kind, onKind, session, more, onMore, onPick, onHost, starting, refusal, onStart, onCancel }: FormProps) {
+function Form({ kind, onKind, session, modelShown, needsProgram, more, onMore, onPick, onHost, starting, refusal, onStart, onCancel }: FormProps) {
   const styles = useStyles()
   const { height } = useWindowDimensions()
   const { hosts, on, choices, plan, failure, draft } = session
@@ -225,13 +242,13 @@ function Form({ kind, onKind, session, more, onMore, onPick, onHost, starting, r
                   label="More"
                   glyph="chevron"
                   aside={!more && isDefault(plan) ? 'Model, Effort, Permissions' : undefined}
-                  value={known ? (more ? '' : moreOf(plan)) : null}
+                  value={known ? (more ? '' : moreOf({ ...plan, model: modelShown })) : null}
                   open={more}
                   onPress={onMore}
                 />
                 {more && known && (
                   <>
-                    <Pick inner label="Model" value={plan.model ?? 'Default'} onPress={() => onPick('model')} />
+                    <Pick inner label="Model" value={modelShown ?? 'Default'} onPress={() => onPick('model')} />
                     {plan.efforts.length > 0 && (
                       <Pick inner label="Effort" value={plan.effort ?? 'Default'} onPress={() => onPick('effort')} />
                     )}
@@ -252,6 +269,11 @@ function Form({ kind, onKind, session, more, onMore, onPick, onHost, starting, r
         <Problem session={session} away={away !== null} problem={problem} />
       ) : (
         kind === 'session' && <AlreadyThere session={session} />
+      )}
+      {kind === 'session' && plan.command === null && needsProgram && (
+        <Text size="small" tone="warn">
+          Needs llama.cpp. Set it up on the computer.
+        </Text>
       )}
       <Buttons>
         <Button
@@ -319,11 +341,12 @@ function moreOf({ model, effort, mode }: Plan): string {
 interface PickerProps {
   picking: Picking
   session: NewSession
+  local: ListedLocal | null
   onDone: () => void
 }
 
 /** The list for one of the choices. */
-function Picker({ picking, session, onDone }: PickerProps) {
+function Picker({ picking, session, local, onDone }: PickerProps) {
   const { hosts, on, onHost, draft, setDraft, choices, plan } = session
   const set = (next: Draft) => {
     setDraft(next)
@@ -377,7 +400,7 @@ function Picker({ picking, session, onDone }: PickerProps) {
       )
     case 'model':
       return (
-        <Models program={plan.program} chosen={plan.model} onChoose={(model) => set(chooseOfProgram(draft, plan, { model }))} />
+        <Models program={plan.program} local={local} chosen={plan.model} onChoose={(model) => set(chooseOfProgram(draft, plan, { model }))} />
       )
     case 'effort':
       return (

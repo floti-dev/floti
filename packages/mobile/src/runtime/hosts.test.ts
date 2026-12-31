@@ -1130,3 +1130,16 @@ test('a crashed session is resumed as it was launched, and its page has the new 
   await settle()
   expect(link.asked[1]).toMatchObject({ channel: 'history:resume', payload: { sessionId: 'c2', agent: 'lead' } })
 })
+
+test('a working session on a local model says what it does before it answers', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  await say(world.link, [record(1)])
+  world.link.subscriber('session:activity').event([
+    { id: 1, activity: 'busy', waitingFor: null, message: null, doing: { kind: 'readingMessage' }, progress: 64 }
+  ])
+  await settle()
+  expect(host.sessions.get().list[0]).toMatchObject({ state: 'working', doing: { kind: 'readingMessage' }, progress: 64 })
+})

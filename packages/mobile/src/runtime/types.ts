@@ -12,6 +12,7 @@ import type {
   RequestChannels,
   NotifyLevel,
   RouteState,
+  SessionDoing,
   SessionNotifyLevel,
   SessionPrompt,
   StreamChannels,
@@ -144,6 +145,8 @@ export interface HostSession {
   readonly state: SessionState
   /** How far a `working` one's program says it is, 0 to 100. Absent where it does not say. */
   readonly progress?: number | undefined
+  /** What a `working` one on a local model does before it answers; `progress` then says how far that is. */
+  readonly doing?: SessionDoing | undefined
   /** When it came to `state`, epoch ms, or null where its agent does not say. */
   readonly since: number | null
   /** What a `waiting` session waits on, or an `error`'s message, in the agent's words. How a `crashed` one exited. */
