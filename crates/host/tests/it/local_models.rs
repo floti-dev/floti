@@ -12,8 +12,9 @@ use floti_host::local_models::{Given, LocalModelsFrom, ProgramFrom};
 use floti_host::platform::socket::Endpoint;
 use floti_host::server::{HostConfig, HostRun};
 use floti_host::testkit::{
-    FakeAgent, FakeCodex, FakeOpenCode, FakePi, LOCAL_MODELS_FILE, OtherAgent, OtherAgentBackend,
-    PATIENCE, RunningHost, TestClient, TestDirs, eventually, gguf_model, http_client,
+    FakeAgent, FakeCodex, FakeModelServer, FakeOpenCode, FakePi, LOCAL_MODELS_FILE, OtherAgent,
+    OtherAgentBackend, PATIENCE, RunningHost, TestClient, TestDirs, eventually, gguf_model,
+    http_client,
 };
 use floti_protocol::channel::{EventChannel, from_payload};
 use floti_protocol::channels::agent_desktop::{AgentDesktopCalls, AgentDesktopToolCall};
@@ -55,6 +56,14 @@ struct World {
 
 impl World {
     async fn start() -> Self {
+        Self::start_with(ProgramFrom::Given {
+            own: Some(env!("CARGO_BIN_EXE_floti-fake-llama").into()),
+            archives: None,
+        })
+        .await
+    }
+
+    async fn start_with(program: ProgramFrom) -> Self {
         let dirs = TestDirs::new();
         let agent = fake_agent!(&dirs);
         let other = OtherAgent::new(&dirs);
@@ -62,7 +71,11 @@ impl World {
         let codex = FakeCodex::install(&dirs);
         let opencode = FakeOpenCode::install(&dirs);
         let folder = dirs.folder("my models");
-        let config = Self::config(&dirs, &agent, &other, &pi, &codex, &opencode);
+        let mut config = Self::config(&dirs, &agent, &other, &pi, &codex, &opencode);
+        config.run.local_models = LocalModelsFrom::Given(Box::new(Given {
+            program,
+            ..Given::default()
+        }));
         let endpoint = config.endpoint.clone();
         let host = RunningHost::start(config);
         Self {
@@ -1035,6 +1048,38 @@ async fn an_agent_does_with_the_models_what_the_page_does_and_the_user_is_told()
     assert_eq!(told[1]["undo"]["do"], "removeFolder");
     assert_eq!(told[2]["undo"]["do"], "addFolder");
 
+    let ollama = FakeModelServer::ollama();
+    let address = ollama.address();
+    let (_, added) = asked(json!({ "addServer": address })).await;
+    assert!(added.contains("Ollama has 2 models"), "{added}");
+    let (_, listed) = asked(json!({})).await;
+    assert!(listed.contains("writer, run by Ollama"), "{listed}");
+    let (refused, why) = asked(json!({ "unload": "writer" })).await;
+    assert!(refused && why.contains("Ollama runs this model"), "{why}");
+    let options = json!({ "setOptions": { "id": "writer", "contextSize": 8192 } });
+    let (refused, why) = asked(options).await;
+    assert!(refused && why.contains("Ollama runs this model"), "{why}");
+    assert!(!asked(json!({ "removeServer": address })).await.0);
+    let (refused, _) = asked(json!({ "removeServer": address })).await;
+    assert!(refused);
+    let mut undone = Vec::new();
+    while undone.len() < 2 {
+        let message = window.next(PATIENCE).await.expect("what was done");
+        if let Message::Event(event) = message
+            && event.subscription == CALLS
+        {
+            let call: AgentDesktopToolCall = from_payload(&event.payload).unwrap();
+            undone.push(from_payload::<Value>(&call.arguments).unwrap()["undo"].clone());
+        }
+    }
+    assert_eq!(
+        undone,
+        [
+            json!({ "do": "removeServer", "address": address }),
+            json!({ "do": "addServer", "address": address }),
+        ]
+    );
+
     // A child runs on one by the name the list gave.
     let (_, agents) = called(&run, "floti-agents", "agents_available", json!({})).await;
     assert!(agents.contains(&format!("{model}: One")), "{agents}");
@@ -1222,5 +1267,115 @@ async fn an_opencode_session_works_on_a_local_model_moves_off_it_and_back_and_re
         let kept = std::fs::read_dir(folder).map_or(0, Iterator::count);
         assert_eq!(kept, 0);
     }
+    world.host.stop(HostStopReason::Stop).await;
+}
+
+/// Runs one session of `backend` on `model` of a server, which calls `tool`
+/// once, and answers that session's log.
+async fn works_on(
+    world: &mut World,
+    attachment: u64,
+    (backend, tool): (&str, &str),
+    model: &str,
+) -> Value {
+    let logs = |world: &World| match backend {
+        "pi" => world.pi.logs(),
+        "codex" => world.codex.logs(),
+        _ => world.opencode.logs(),
+    };
+    let launched = world.launch(backend, &format!("local/{model}")).await;
+    let launched = launched.expect("it starts");
+    assert!(launched.warnings.is_empty(), "{:?}", launched.warnings);
+    let session = launched.session.id;
+    let listens = |log: &Value| log["listening"] == true;
+    run_of("it listens", || logs(world), listens).await;
+    world.client.attach(attachment, session).await;
+    let turn = format!("call {tool} {{\"title\":\"Fix the build\"}}\r");
+    world.client.type_into(attachment, turn.as_bytes()).await;
+    let ran = run_of(
+        "the model is told what its call came to",
+        || logs(world),
+        |log| {
+            let asked = log["asked"].as_array();
+            asked.is_some_and(|asked| asked.len() == 2)
+        },
+    )
+    .await;
+    let said = ran["asked"][1]["said"].as_str().unwrap();
+    assert!(
+        said.starts_with("It said: ") && said.contains("Fix the build"),
+        "{said}"
+    );
+    world.client.type_into(attachment, b"/exit\r").await;
+    let ended = |log: &Value| log["exitCode"].is_number();
+    let ran = run_of("it ends", || logs(world), ended).await;
+    world.has_ended(session).await;
+    ran
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sessions_work_on_the_models_of_the_users_servers_with_no_llama_cpp() {
+    let mut world = World::start_with(ProgramFrom::Nowhere).await;
+    let mut ollama = FakeModelServer::ollama();
+    let (studio, llama) = (FakeModelServer::lm_studio(), FakeModelServer::llama_cpp());
+    world
+        .client
+        .subscribe_on(STATUS, "localModels:status")
+        .await;
+    let addresses = [&ollama, &studio, &llama].map(FakeModelServer::address);
+    let patch = HostSettingsPatch {
+        local_model_servers: Some(addresses.to_vec()),
+        ..HostSettingsPatch::default()
+    };
+    world.client.request::<WriteSettings>(&patch).await.unwrap();
+    let state = world
+        .told("the three are there with their models", |state| {
+            state.models.len() == 5
+        })
+        .await;
+    let servers: Vec<_> = state.servers.iter().map(|one| one.name.as_str()).collect();
+    assert_eq!(servers, ["Ollama", "LM Studio", "llama.cpp"]);
+    let id = |name: &str| {
+        let model = state.models.iter().find(|model| model.name == name);
+        model.expect("it is listed").id.clone()
+    };
+
+    works_on(&mut world, 1, ("pi", TOOL), &id("writer")).await;
+    works_on(&mut world, 2, ("codex", TOOL), &id("writer-q4")).await;
+    let title = "floti-sessions_session_title";
+    works_on(&mut world, 3, ("opencode", title), &id("Seer 7B")).await;
+
+    // Nothing but questions and the sessions' own requests came to any.
+    let allowed = |what: &str| {
+        what.starts_with("GET ")
+            || ["/api/show", "/v1/chat/completions", "/v1/responses"]
+                .iter()
+                .any(|path| what == format!("POST {path}"))
+    };
+    for server in [&ollama, &studio, &llama] {
+        let asked = server.questions();
+        assert!(asked.iter().all(|what| allowed(what)), "{asked:?}");
+        assert!(asked.iter().any(|what| what.starts_with("POST /v1/")));
+    }
+
+    // One Codex cannot speak to is refused, by what it lacks.
+    ollama.answer("GET /api/version", 200, json!({ "version": "0.12.0" }));
+    world.client.request::<LocalModelsLook>(&()).await.unwrap();
+    let on_writer = format!("local/{}", id("writer"));
+    let refused = world.launch("codex", &on_writer).await.unwrap_err();
+    assert!(
+        refused
+            .message
+            .contains("Ollama does not have the Responses API"),
+        "{}",
+        refused.message
+    );
+    ollama.quit();
+    world.client.request::<LocalModelsLook>(&()).await.unwrap();
+    let refused = world.launch("pi", &on_writer).await.unwrap_err();
+    assert_eq!(
+        refused.message,
+        "Ollama does not answer. Choose another model."
+    );
     world.host.stop(HostStopReason::Stop).await;
 }

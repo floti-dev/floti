@@ -10,7 +10,7 @@ import {
   type Project
 } from '@floti/core/types'
 import { LocalModelsContext } from './LocalModelsContext'
-import { LOCAL_STATE } from './settings/localModels.testkit'
+import { LOCAL_STATE, localModel } from './settings/localModels.testkit'
 import { ProfileEditor, type ProfileEditorProps, type ProfilePrediction } from './ProfileEditor'
 
 const HUB = 'C:\\work\\hub'
@@ -633,7 +633,8 @@ describe('ProfileEditor', () => {
 
 describe('ProfileEditor with a local model', () => {
   it('keeps the choice and says llama.cpp is needed, so nothing edited is lost', () => {
-    const missing = { ...LOCAL_STATE, program: { ...LOCAL_STATE.program, standing: { kind: 'missing' as const } } }
+    const models = [...LOCAL_STATE.models, localModel('ollama/writer', 'writer', { server: 'Ollama' })]
+    const missing = { ...LOCAL_STATE, models, program: { ...LOCAL_STATE.program, standing: { kind: 'missing' as const } } }
     render(
       <LocalModelsContext.Provider value={{ state: missing, onOpen: () => undefined, onSetUp: null }}>
         <ProfileEditor
@@ -650,5 +651,8 @@ describe('ProfileEditor with a local model', () => {
     chooseModel('Finch Code 8BFits your card')
     expect(screen.getByRole('combobox', { name: 'Model' }).textContent).toBe('Finch Code 8B')
     expect(screen.getByText(/Needs llama\.cpp/)).toBeTruthy()
+    // A server of the user's runs its own.
+    chooseModel('writerOllama')
+    expect(screen.queryByText(/Needs llama\.cpp/)).toBeNull()
   })
 })

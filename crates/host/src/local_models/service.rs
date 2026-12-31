@@ -446,6 +446,11 @@ impl LocalModels {
         Some(given)
     }
 
+    /// Has the user's servers asked, and answers once they were. Blocking.
+    pub fn ask_servers(&self) {
+        self.0.servers_answer(self.0.ask_servers());
+    }
+
     /// Model `id` as a launch on it is told of it, though it may be one
     /// [`Self::given`] leaves to a server that has it too. One of a server that
     /// was not there at the last look is asked for again. Blocking.

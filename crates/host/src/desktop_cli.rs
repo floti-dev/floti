@@ -48,7 +48,7 @@ use crate::agent_cli::{Family, Outcome, TOKEN_VAR, address_and_token, call, prin
 pub const DESKTOP_URL_VAR: &str = "FLOTI_AGENT_DESKTOP_URL";
 
 /// What `floti desktop` accepts.
-pub const USAGE: &str = "usage: floti desktop open file <path> [--line <n>] [--changes] [--json]\n       floti desktop open folder <path> [--json]\n       floti desktop open project <path> [--json]\n       floti desktop open history [<search>...] [--past <handle>] [--json]\n       floti desktop open plugin <link>... [--json]\n       floti desktop open settings [<section>] [--json]\n       floti desktop settings [--json]\n       floti desktop set <name> <value> [<name> <value>...] [--host <id>] [--json]\n       floti desktop status [--json]\n       floti desktop log [<word>] [--lines <n>] [--plugin <id>] [--json]\n       floti desktop panels [--session <n> | --group <id>] [--json]\n       floti desktop arrange <steps as JSON, or - for standard input> [--json]\n       floti desktop retry --plugin <id>|--host <id> [--json]\n       floti desktop plugin add <folder>|remove <plugin> [--json]\n       floti desktop pi [install|remove <package>] [update packages|models] [removeServer <id>] [findModels|saveServer|set <JSON, or - for standard input>] [--json]\n       floti desktop local-models [unload <model>] [addFolder|removeFolder <folder>] [llamaCpp download|stop|remove] [setOptions <JSON, or - for standard input>] [--json]";
+pub const USAGE: &str = "usage: floti desktop open file <path> [--line <n>] [--changes] [--json]\n       floti desktop open folder <path> [--json]\n       floti desktop open project <path> [--json]\n       floti desktop open history [<search>...] [--past <handle>] [--json]\n       floti desktop open plugin <link>... [--json]\n       floti desktop open settings [<section>] [--json]\n       floti desktop settings [--json]\n       floti desktop set <name> <value> [<name> <value>...] [--host <id>] [--json]\n       floti desktop status [--json]\n       floti desktop log [<word>] [--lines <n>] [--plugin <id>] [--json]\n       floti desktop panels [--session <n> | --group <id>] [--json]\n       floti desktop arrange <steps as JSON, or - for standard input> [--json]\n       floti desktop retry --plugin <id>|--host <id> [--json]\n       floti desktop plugin add <folder>|remove <plugin> [--json]\n       floti desktop pi [install|remove <package>] [update packages|models] [removeServer <id>] [findModels|saveServer|set <JSON, or - for standard input>] [--json]\n       floti desktop local-models [unload <model>] [addFolder|removeFolder <folder>] [addServer|removeServer <address>] [llamaCpp download|stop|remove] [setOptions <JSON, or - for standard input>] [--json]";
 
 const DESKTOP: Family = Family {
     url_var: DESKTOP_URL_VAR,
@@ -340,7 +340,10 @@ fn parse_local_models(
     let arguments = match words.as_slice() {
         [] => json!({}),
         [what @ ("addFolder" | "removeFolder"), folder] => json!({ *what: absolute(folder, here) }),
-        [what @ ("unload" | "llamaCpp"), value] => json!({ *what: value }),
+        [
+            what @ ("unload" | "addServer" | "removeServer" | "llamaCpp"),
+            value,
+        ] => json!({ *what: value }),
         ["setOptions", given] => {
             let text = if *given == "-" {
                 piped()?
@@ -353,7 +356,7 @@ fn parse_local_models(
         }
         _ => {
             return Err(
-                "Say nothing, or one of unload, addFolder, removeFolder, llamaCpp and setOptions with what it takes."
+                "Say nothing, or one of unload, addFolder, removeFolder, addServer, removeServer, llamaCpp and setOptions with what it takes."
                     .to_owned(),
             );
         }
@@ -925,6 +928,10 @@ mod tests {
         for (words, arguments) in [
             (&[][..], json!({})),
             (&["unload", "one"], json!({ "unload": "one" })),
+            (
+                &["addServer", "localhost:8000"],
+                json!({ "addServer": "localhost:8000" }),
+            ),
             (
                 &["addFolder", "models"],
                 json!({ "addFolder": absolute("models", &here()) }),

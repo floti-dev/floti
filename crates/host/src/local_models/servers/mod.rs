@@ -39,7 +39,7 @@ const WITHIN: Duration = Duration::from_secs(3);
 /// Names other ports to look at than the usual ones, `ollama=11500` and so on
 /// with commas between, or `none`: for a run in development, and a test, that
 /// must not meet the user's own servers.
-const PORTS_VAR: &str = "FLOTI_MODEL_SERVER_PORTS";
+pub const PORTS_VAR: &str = "FLOTI_MODEL_SERVER_PORTS";
 
 /// The programs that are known by what they answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

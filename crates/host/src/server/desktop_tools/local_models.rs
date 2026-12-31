@@ -7,7 +7,8 @@ use std::path::Path;
 
 use floti_protocol::channels::local_models::{
     LOCAL_MODEL_PREFIX, LocalModel, LocalModelFit, LocalModelOptions, LocalModelProgramStanding,
-    LocalModelStanding, LocalModelsState, local_model_id,
+    LocalModelServer, LocalModelServerStanding, LocalModelStanding, LocalModelsState,
+    local_model_id,
 };
 use floti_protocol::channels::workspace::HostSettingsPatch;
 use serde::{Deserialize, Deserializer};
@@ -17,7 +18,7 @@ use super::{DESKTOP_LOCAL_MODELS, path_from};
 use crate::agent_tools::JsonObject;
 use crate::local_models::service::LocalModels;
 use crate::server::hosted::LocalModelsUndo;
-use crate::workspace::settings::SettingsService;
+use crate::workspace::settings::{SettingsService, plain_address};
 
 const GIB: f64 = 1_073_741_824.0;
 
@@ -29,6 +30,8 @@ pub(crate) enum ModelsAsked {
     SetOptions(SetOptions),
     AddFolder(String),
     RemoveFolder(String),
+    AddServer(String),
+    RemoveServer(String),
     Program(Program),
 }
 
@@ -106,6 +109,8 @@ pub(super) fn asked(arguments: JsonObject) -> Result<ModelsAsked, String> {
         ),
         "addFolder" => ModelsAsked::AddFolder(named(value)?),
         "removeFolder" => ModelsAsked::RemoveFolder(named(value)?),
+        "addServer" => ModelsAsked::AddServer(address_of(&named(value)?)),
+        "removeServer" => ModelsAsked::RemoveServer(address_of(&named(value)?)),
         "llamaCpp" => ModelsAsked::Program(match value.as_str() {
             Some("download") => Program::Download,
             Some("stop") => Program::Stop,
@@ -118,6 +123,15 @@ pub(super) fn asked(arguments: JsonObject) -> Result<ModelsAsked, String> {
             ));
         }
     })
+}
+
+/// A server's address as it is kept: `localhost:8000` is `http://localhost:8000`.
+fn address_of(typed: &str) -> String {
+    if typed.contains("://") {
+        typed.to_owned()
+    } else {
+        format!("http://{typed}")
+    }
 }
 
 /// Does what was `asked`, a folder being one from `folder`. Blocking: it may
@@ -140,7 +154,7 @@ pub(super) fn carry_out(
         }
         ModelsAsked::Unload(named) => {
             let model = model(models, &named)?;
-            if model.standing == LocalModelStanding::Unloaded {
+            if model.server.is_none() && model.standing == LocalModelStanding::Unloaded {
                 return Ok(already(format!("{} is not loaded.", model.name)));
             }
             models.unload(&model.id)?;
@@ -148,6 +162,10 @@ pub(super) fn carry_out(
         }
         ModelsAsked::SetOptions(set) => {
             let model = model(models, &set.id)?;
+            if model.server.is_some() {
+                // It says whose these are to set.
+                models.set_options(&model.id, None)?;
+            }
             let had = model.options.clone();
             let options = set.over(had.clone());
             if options == had.clone().unwrap_or_default() {
@@ -194,6 +212,44 @@ pub(super) fn carry_out(
             Ok(done(
                 format!("Removed the model folder {path}"),
                 Some(LocalModelsUndo::AddFolder { path }),
+            ))
+        }
+        ModelsAsked::AddServer(address) => {
+            if !with_servers(settings, |servers| {
+                let new = !servers.iter().any(|each| is_same_server(each, &address));
+                new.then(|| servers.push(address.clone())).is_some()
+            })? {
+                return Ok(already("That server was added already.".to_owned()));
+            }
+            models.ask_servers();
+            let servers = models.state().servers;
+            let found = servers.iter().find(|server| server.address == address);
+            let mut answer = done(
+                format!("Added the model server {address}"),
+                Some(LocalModelsUndo::RemoveServer {
+                    address: address.clone(),
+                }),
+            );
+            if let Some(server) = found {
+                answer.sentence = format!("{} {}.", answer.sentence, described_server(server));
+            }
+            Ok(answer)
+        }
+        ModelsAsked::RemoveServer(address) => {
+            let mut removed = None;
+            with_servers(settings, |servers| {
+                let at = servers
+                    .iter()
+                    .position(|each| is_same_server(each, &address));
+                removed = at.map(|at| servers.remove(at));
+                removed.is_some()
+            })?;
+            let address = removed.ok_or_else(|| {
+                format!("{address} is not a server the user added, so it cannot be removed.")
+            })?;
+            Ok(done(
+                format!("Removed the model server {address}"),
+                Some(LocalModelsUndo::AddServer { address }),
             ))
         }
         ModelsAsked::Program(what) => program(models, what),
@@ -273,6 +329,29 @@ fn with_folders(
     Ok(changed)
 }
 
+/// The same of the servers the user added.
+fn with_servers(
+    settings: &SettingsService,
+    change: impl FnOnce(&mut Vec<String>) -> bool,
+) -> Result<bool, String> {
+    let mut changed = false;
+    settings
+        .update(|now| {
+            let mut servers = now.local_model_servers.clone();
+            changed = change(&mut servers);
+            changed.then(|| HostSettingsPatch {
+                local_model_servers: Some(servers),
+                ..HostSettingsPatch::default()
+            })
+        })
+        .map_err(|err| format!("The servers could not be saved: {err}."))?;
+    Ok(changed)
+}
+
+fn is_same_server(one: &str, other: &str) -> bool {
+    plain_address(one) == plain_address(other)
+}
+
 /// Whether two paths name one folder, as the settings compare them.
 fn is_same(one: &str, other: &str) -> bool {
     let plain = |path: &str| path.trim_end_matches(['/', '\\']).to_lowercase();
@@ -318,7 +397,7 @@ fn described(state: &LocalModelsState) -> String {
         (LocalModelProgramStanding::Ready, true) => "llama.cpp: the user's own".to_owned(),
         (LocalModelProgramStanding::Ready, false) => "llama.cpp: downloaded".to_owned(),
         (LocalModelProgramStanding::Missing, _) => format!(
-            "llama.cpp: not here, a download of {}. No local model runs without it",
+            "llama.cpp: not here, a download of {}. No model file runs without it",
             size(state.program.bytes)
         ),
         (LocalModelProgramStanding::Downloading, _) => format!(
@@ -352,13 +431,40 @@ fn described(state: &LocalModelsState) -> String {
     if !folders.is_empty() {
         lines.push(format!("Looked in: {}", folders.join(", ")));
     }
+    lines.extend(state.servers.iter().map(|server| {
+        let own = if server.own {
+            ", added by the user"
+        } else {
+            ""
+        };
+        format!(
+            "Server {}{own}: {}",
+            server.address,
+            described_server(server)
+        )
+    }));
     if state.partial {
         lines.push("There may be more: the look stopped at its limit of files.".to_owned());
     }
     lines.join("\n")
 }
 
+fn described_server(server: &LocalModelServer) -> String {
+    let name = &server.name;
+    match server.standing {
+        LocalModelServerStanding::Answers => format!("{name} has {} models", server.models),
+        LocalModelServerStanding::Silent => format!("{name} does not answer"),
+        LocalModelServerStanding::WantsKey => {
+            format!("{name} wants a key, so Floti can't use it")
+        }
+    }
+}
+
 fn line(model: &LocalModel) -> String {
+    if let Some(server) = &model.server {
+        let (id, name) = (&model.id, &model.name);
+        return format!("{LOCAL_MODEL_PREFIX}{id}: {name}, run by {server}");
+    }
     let fit = match model.fit {
         LocalModelFit::Card => "fits the graphics card",
         LocalModelFit::Partly => "runs partly from the computer's memory, slower",
@@ -416,9 +522,14 @@ mod tests {
             read(json!({ "llamaCpp": "download" })),
             Ok(ModelsAsked::Program(Program::Download))
         );
+        assert_eq!(
+            read(json!({ "addServer": "localhost:8000" })),
+            Ok(ModelsAsked::AddServer("http://localhost:8000".into()))
+        );
         for bad in [
             json!({ "unload": "one", "addFolder": "two" }),
             json!({ "unload": 3 }),
+            json!({ "addServer": "" }),
             json!({ "llamaCpp": "run" }),
             json!({ "delete": "one" }),
             json!({ "setOptions": { "contextSize": 8192 } }),
@@ -452,6 +563,39 @@ mod tests {
             "{why}"
         );
         assert!(id("robin").unwrap_err().contains("no local model robin"));
+    }
+
+    #[test]
+    fn a_server_and_its_models_are_told_by_its_name() {
+        let mut state: LocalModelsState = from_value(json!({
+            "program": {
+                "standing": { "kind": "missing" }, "own": false, "located": false, "lost": false,
+                "bytes": 1, "here": 0, "folder": "/llama", "version": null,
+            },
+            "computer": {
+                "cards": [], "cardKnown": true, "card": null, "memory": null, "memoryLimit": null,
+            },
+            "models": [{
+                "id": "ollama/writer:latest", "name": "writer", "quantization": null, "bytes": 1,
+                "fit": "unknown", "standing": "unloaded", "contextMax": null, "options": null,
+                "server": "Ollama",
+            }],
+            "folders": [], "partial": false, "looking": false,
+        }))
+        .unwrap();
+        state.servers = from_value(json!([
+            { "name": "Ollama", "address": "http://127.0.0.1:1", "own": false, "models": 2, "standing": "answers" },
+            { "name": "a:2", "address": "http://a:2", "own": true, "models": 0, "standing": "silent" },
+        ]))
+        .unwrap();
+        let said = described(&state);
+        for line in [
+            "local/ollama/writer:latest: writer, run by Ollama",
+            "Server http://127.0.0.1:1: Ollama has 2 models",
+            "Server http://a:2, added by the user: a:2 does not answer",
+        ] {
+            assert!(said.lines().any(|each| each == line), "{said}");
+        }
     }
 
     #[test]

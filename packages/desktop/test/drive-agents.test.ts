@@ -8,6 +8,7 @@ import { openStore, readSettings, writeSettings, type AppSettings } from '@floti
 import {
   ANTIGRAVITY_STATE_ENV,
   DRIVE_AGENT_ENV,
+  MODEL_SERVERS_ENV,
   OPENCODE_DIR_ENV,
   PI_AGENT_ENV,
   type DevHostSettings,
@@ -175,7 +176,8 @@ describe('the agents a driven dev window runs', () => {
       [ANTIGRAVITY_STATE_ENV]: drive.antigravityState,
       [PI_AGENT_ENV]: drive.piAgentDir,
       [OPENCODE_DIR_ENV]: drive.opencodeDir,
-      [DRIVE_AGENT_ENV]: drive.otherAgentHome
+      [DRIVE_AGENT_ENV]: drive.otherAgentHome,
+      [MODEL_SERVERS_ENV]: 'none'
     })
     expect(JSON.parse(readFileSync(join(drive.claudeConfigDir, '.claude.json'), 'utf8'))).toMatchObject({
       hasCompletedOnboarding: true

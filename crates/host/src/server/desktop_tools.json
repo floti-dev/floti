@@ -280,7 +280,7 @@
     },
     {
       "name": "desktop_local_models",
-      "description": "The models on this computer that sessions can run on through llama.cpp. With nothing, lists them: the name a start takes as its model (local/<id>), size, whether it fits the graphics card, whether it is loaded, and whether llama.cpp is here. Else one change a call, when the user asks; they are told, with an Undo where there is one. The card and the memory for all models are settings (desktop_set).",
+      "description": "The local models sessions can run on: files, through llama.cpp, and those of model servers the user runs (Ollama, LM Studio, llama.cpp). With nothing, lists them: the name a start takes as its model (local/<id>), size, whether it fits the graphics card, whether it is loaded, and whether llama.cpp is here; or the server that runs it, where its loading and options are set. Else one change a call, when the user asks; they are told, with an Undo where there is one. The card and the memory for all models are settings (desktop_set).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -301,6 +301,8 @@
           },
           "addFolder": { "type": "string", "description": "A folder to look for models in." },
           "removeFolder": { "type": "string", "description": "One the user added. Its files stay." },
+          "addServer": { "type": "string", "description": "The address of a model server that speaks OpenAI's chat completions and wants no key, such as http://10.0.0.4:8000. Those at their usual ports of this computer are found without it." },
+          "removeServer": { "type": "string", "description": "The address of one the user added." },
           "llamaCpp": { "type": "string", "enum": ["download", "stop", "remove"], "description": "Downloads it, stops the download, or deletes the downloaded one." }
         },
         "additionalProperties": false
