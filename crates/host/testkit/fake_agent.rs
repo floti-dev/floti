@@ -60,6 +60,7 @@
 //! (`owner.rs`).
 
 mod owner;
+mod run_id;
 
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, Write};
@@ -87,6 +88,8 @@ const RECORDED_VALUES: &[&str] = &[
 const DEFAULT_CHILD_MS: u64 = 600_000;
 
 struct Record {
+    /// This run's alone, where a later run can have its pid.
+    run_id: String,
     path: Option<PathBuf>,
     argv: Vec<String>,
     cwd: String,
@@ -120,6 +123,7 @@ impl Record {
         }
         env_names.sort();
         Self {
+            run_id: run_id::run_id(),
             path,
             argv,
             cwd,
@@ -137,6 +141,7 @@ impl Record {
     fn save(&self) {
         let Some(path) = &self.path else { return };
         let body = json!({
+            "runId": self.run_id,
             "pid": std::process::id(),
             "argv": self.argv,
             "cwd": self.cwd,

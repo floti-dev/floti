@@ -266,10 +266,10 @@ impl Session {
     }
 }
 
-/// The process of the fake that gave this answer.
-fn pid(answer: &str) -> &str {
-    let (_, rest) = answer.split_once(" pid ").expect("it says its process");
-    rest.split(' ').next().expect("its number")
+/// The run of the fake that gave this answer.
+fn run_of(answer: &str) -> &str {
+    let (_, rest) = answer.split_once(" run ").expect("it says its run");
+    rest.split(' ').next().expect("its name")
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -455,7 +455,7 @@ async fn a_failure_is_said_in_the_answer_and_the_next_request_starts_anew() {
     world.run_with("One", &json!({ "fake-cuts": "yes" }));
     let cut = session.asks(CHAT, &one).await.all().await;
     assert!(cut.contains("llama.cpp stopped while One"), "{cut}");
-    assert_ne!(pid(&died), pid(&cut), "it was started again");
+    assert_ne!(run_of(&died), run_of(&cut), "it was started again");
 
     world.run_with("One", &json!({}));
     let answer = session.asks(CHAT, &one).await.all().await;
@@ -483,7 +483,7 @@ async fn a_model_goes_once_the_last_session_that_used_it_has_ended() {
     second.asks(CHAT, &one).await.all().await;
     world.listener.revoke(first.grant);
     let still = second.asks(CHAT, &one).await.all().await;
-    assert_eq!(pid(&answer), pid(&still));
+    assert_eq!(run_of(&answer), run_of(&still));
     world
         .told("it is loaded", |state| {
             (state.models[0].standing == LocalModelStanding::Loaded).then_some(())

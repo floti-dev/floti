@@ -501,7 +501,7 @@ pub async fn conversation_and_resume<S: Subject>() {
         )
         .await
         .done();
-    let again = world.child_of(&parent, "kid", &[first.run.pid]).await;
+    let again = world.child_of(&parent, "kid", &[&first.run]).await;
     assert_ne!(again.id(), first.id(), "a new row for the resumed run");
     assert!(again.run.resumed, "{:?}", again.run);
     assert_eq!(again.run.conversation, conversation);
@@ -3069,7 +3069,7 @@ pub async fn artifacts_skill<S: Subject>() {
             .agents("agents_start", json!({ "task": "go on", "resume": "kid" }))
             .await
             .done();
-        let again = world.child_of(&parent, "kid", &[child.run.pid]).await;
+        let again = world.child_of(&parent, "kid", &[&child.run]).await;
         assert!(again.run.resumed, "{:?}", again.run);
         has(&again);
     }

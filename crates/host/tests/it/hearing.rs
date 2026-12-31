@@ -247,9 +247,9 @@ impl World {
         self.agent_after(record, &[]).await
     }
 
-    /// As [`Self::agent_of`], for a run other than the ones with a pid in
-    /// `seen`: a conversation reopened.
-    async fn agent_after(&self, record: SessionRecord, seen: &[u32]) -> Agent {
+    /// As [`Self::agent_of`], for a run other than those in `seen`: a
+    /// conversation reopened.
+    async fn agent_after(&self, record: SessionRecord, seen: &[&Run]) -> Agent {
         let conversation = record
             .conversation_id
             .clone()
@@ -258,7 +258,7 @@ impl World {
             self.runs_of(&conversation)
                 .into_iter()
                 .rev()
-                .find(|run| !seen.contains(&run.pid))
+                .find(|run| seen.iter().all(|before| before.id != run.id))
         })
         .await;
         Agent { record, run }
@@ -650,6 +650,8 @@ impl Watch {
 /// One run of either fake, as it logged itself.
 #[derive(Debug, Clone)]
 struct Run {
+    /// This run's alone, where a later run can have its pid.
+    id: String,
     pid: u32,
     argv: Vec<String>,
     /// The tool servers it loaded, by name: URL and bearer token.
@@ -687,6 +689,7 @@ impl Run {
             })
             .unwrap_or_default();
         Self {
+            id: log["runId"].as_str().expect("a run's id").to_owned(),
             pid: u32::try_from(log["pid"].as_u64().expect("a pid")).unwrap(),
             argv: strings(&log["argv"]),
             servers,
@@ -711,6 +714,7 @@ impl Run {
 
     fn of_other(record: &OtherAgentRecord) -> Self {
         Self {
+            id: record.run_id.clone(),
             pid: record.pid,
             argv: record.argv.clone(),
             servers: record
@@ -2439,7 +2443,7 @@ async fn s13_a_parent_that_exits_and_is_resumed_in_floti_hears_what_its_children
         .await
         .expect("the conversation resumes");
     drop(client);
-    let again = world.agent_after(resumed.session, &[parent.run.pid]).await;
+    let again = world.agent_after(resumed.session, &[&parent.run]).await;
     assert_ne!(
         again.id(),
         parent.id(),

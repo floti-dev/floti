@@ -415,8 +415,8 @@ async fn run_of(what: &str, logs: impl Fn() -> Vec<Value>, is: impl Fn(&Value) -
     eventually(what, || logs().into_iter().find(|log| is(log))).await
 }
 
-fn pids(logs: &[Value]) -> Vec<Value> {
-    logs.iter().map(|log| log["pid"].clone()).collect()
+fn run_ids(logs: &[Value]) -> Vec<Value> {
+    logs.iter().map(|log| log["runId"].clone()).collect()
 }
 
 const TOOL: &str = "mcp__floti_sessions__session_title";
@@ -687,7 +687,7 @@ async fn a_restore_opens_on_the_model_it_had_whatever_the_profile_says_since() {
     }
 
     let mut world = world.update().await;
-    let before = pids(&world.pi.logs());
+    let before = run_ids(&world.pi.logs());
     let again = sessions.iter().map(|(_, session)| SessionToRestore {
         id: *session,
         cols: 80,
@@ -703,7 +703,7 @@ async fn a_restore_opens_on_the_model_it_had_whatever_the_profile_says_since() {
     assert!(failed.is_empty(), "{failed:?}");
     let runs = eventually("their runs", || {
         let mut logs = world.pi.logs();
-        logs.retain(|log| !before.contains(&log["pid"]));
+        logs.retain(|log| !before.contains(&log["runId"]));
         (logs.len() == 3).then_some(logs)
     })
     .await;
@@ -951,7 +951,7 @@ async fn an_agent_does_with_the_models_what_the_page_does_and_the_user_is_told()
     let start = json!({ "task": "hello", "backend": "pi", "model": model });
     let (failed, started) = called(&run, "floti-agents", "agents_start", start).await;
     assert!(!failed, "{started}");
-    let is_new = |log: &Value| log["pid"] != run["pid"];
+    let is_new = |log: &Value| log["runId"] != run["runId"];
     let child = run_of("the child", || world.pi.logs(), is_new).await;
     assert_eq!(after(&child, "--model"), Some(&*format!("{LOCAL}/{id}")));
 

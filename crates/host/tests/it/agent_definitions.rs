@@ -254,8 +254,8 @@ impl World {
     }
 
     /// The agent behind `record`, once its fake has logged a run other than
-    /// the ones with a pid in `seen`.
-    async fn agent_of(&self, record: SessionRecord, seen: &[u32]) -> Agent {
+    /// those in `seen`.
+    async fn agent_of(&self, record: SessionRecord, seen: &[&Run]) -> Agent {
         let conversation = record
             .conversation_id
             .clone()
@@ -264,7 +264,7 @@ impl World {
             self.runs_of(&conversation)
                 .into_iter()
                 .rev()
-                .find(|run| !seen.contains(&run.pid))
+                .find(|run| seen.iter().all(|before| before.id != run.id))
         })
         .await;
         Agent { record, run }
@@ -453,6 +453,8 @@ fn request(folder: &Path, name: &str, backend: &str) -> StartSessionRequest {
 /// One run of either fake, as it logged itself.
 #[derive(Debug, Clone)]
 struct Run {
+    /// This run's alone, where a later run can have its pid.
+    id: String,
     pid: u32,
     argv: Vec<String>,
     opening_prompt: Option<String>,
@@ -485,6 +487,7 @@ impl Run {
             })
             .unwrap_or_default();
         Self {
+            id: log["runId"].as_str().expect("a run's id").to_owned(),
             pid: u32::try_from(log["pid"].as_u64().expect("a pid")).unwrap(),
             argv: strings(&log["argv"]),
             opening_prompt: log["openingPrompt"].as_str().map(str::to_owned),
@@ -499,6 +502,7 @@ impl Run {
 
     fn of_other(record: &OtherAgentRecord) -> Self {
         Self {
+            id: record.run_id.clone(),
             pid: record.pid,
             argv: record.argv.clone(),
             opening_prompt: record.opening_prompt.clone(),
@@ -2466,7 +2470,7 @@ async fn s2_a_lost_child_is_reopened_in_its_agent_as_the_file_reads_when_it_come
         .find(|restored| restored.from == kids["edited"].id())
         .expect("the edited child came back");
     let again = world
-        .agent_of(edited.launched.session.clone(), &[kids["edited"].run.pid])
+        .agent_of(edited.launched.session.clone(), &[&kids["edited"].run])
         .await;
     let composed = again
         .run
@@ -2506,7 +2510,7 @@ async fn s2_a_lost_child_is_reopened_in_its_agent_as_the_file_reads_when_it_come
         gone.launched.warnings
     );
     let reopened = world
-        .agent_of(gone.launched.session.clone(), &[kids["gone"].run.pid])
+        .agent_of(gone.launched.session.clone(), &[&kids["gone"].run])
         .await;
     // Floti's own guide is all it is given: nothing of the deleted agent's body.
     let told = reopened.run.instructions.as_deref().unwrap_or_default();
@@ -2710,7 +2714,7 @@ async fn a_lost_child_whose_row_says_agent_comes_back_as_the_default_with_no_war
         result.restored[0].launched.warnings
     );
     let again = world
-        .agent_of(result.restored[0].launched.session.clone(), &[kid.run.pid])
+        .agent_of(result.restored[0].launched.session.clone(), &[&kid.run])
         .await;
     let told = again.run.instructions.as_deref().unwrap_or_default();
     assert!(!told.contains("no longer exists"), "{told}");
@@ -2765,7 +2769,7 @@ async fn an_agent_md_with_no_default_md_is_the_default_for_a_new_start_and_a_res
     let id = newest_child_id(&world, parent.id(), "kid").expect("the resumed row");
     assert_ne!(id, kid.id());
     let record = world.record(id).await;
-    let again = world.agent_of(record, &[kid.run.pid]).await;
+    let again = world.agent_of(record, &[&kid.run]).await;
     let told = again.run.instructions.as_deref().unwrap_or_default();
     assert!(told.contains("Old default words."), "{told}");
     assert_eq!(world.column::<String>(id, "agent"), "default");
@@ -3479,7 +3483,7 @@ impl World {
         &self,
         conversation: &str,
         agent: Option<&str>,
-        seen: &[u32],
+        seen: &[&Run],
     ) -> Result<Agent, String> {
         let mut client = self.client().await;
         client
@@ -3972,7 +3976,7 @@ async fn history_names_a_conversations_agent_and_resuming_composes_it_from_its_f
         "---\nbackend: claude-code\n---\nSecond version.\n",
     );
     let resumed = world
-        .resume_from_history(&conversation, Some("research-lead"), &[lead.run.pid])
+        .resume_from_history(&conversation, Some("research-lead"), &[&lead.run])
         .await
         .expect("it resumes as its agent");
     let composed = resumed.run.instructions.as_deref().expect("instructions");
@@ -3996,7 +4000,7 @@ async fn history_names_a_conversations_agent_and_resuming_composes_it_from_its_f
     );
     assert_eq!(world.run_count(), runs);
     let without = world
-        .resume_from_history(&conversation, None, &[lead.run.pid, resumed.run.pid])
+        .resume_from_history(&conversation, None, &[&lead.run, &resumed.run])
         .await
         .expect("it resumes without the agent");
     assert_eq!(without.record.agent, None);
@@ -4108,7 +4112,7 @@ async fn the_restore_offer_names_an_agents_problem_and_restores_it_without_the_a
     // The planner comes back as its file reads now, still without the
     // agents family it may not have.
     let planner_again = world
-        .agent_of(restored(planner.id()).session, &[planner.run.pid])
+        .agent_of(restored(planner.id()).session, &[&planner.run])
         .await;
     let composed = planner_again
         .run
@@ -4127,7 +4131,7 @@ async fn the_restore_offer_names_an_agents_problem_and_restores_it_without_the_a
     );
     // The scribe comes back without its agent, as the person chose.
     let scribe_again = world
-        .agent_of(restored(scribe.id()).session, &[scribe.run.pid])
+        .agent_of(restored(scribe.id()).session, &[&scribe.run])
         .await;
     assert_eq!(scribe_again.record.agent, None);
     let told = scribe_again.run.instructions.as_deref().unwrap_or_default();
@@ -4168,7 +4172,7 @@ async fn a_resume_from_history_keeps_the_mode_the_session_ran_with_and_not_the_a
     );
 
     let resumed = world
-        .resume_from_history(&conversation, Some("planner"), &[planner.run.pid])
+        .resume_from_history(&conversation, Some("planner"), &[&planner.run])
         .await
         .expect("it resumes as its agent");
     assert_eq!(
@@ -4350,7 +4354,7 @@ async fn a_launch_takes_the_profiles_model_and_effort_for_its_own_backend_in_bot
         .await
         .expect("it reopens");
     drop(client);
-    let resumed = world.agent_of(reopened.session, &[claude.run.pid]).await;
+    let resumed = world.agent_of(reopened.session, &[&claude.run]).await;
     assert_eq!(resumed.record.backend, BackendId::new(CLAUDE));
     assert_eq!(
         (resumed.run.model(), resumed.run.effort()),

@@ -267,9 +267,9 @@ impl World {
         self.agent_after(record, &[]).await
     }
 
-    /// As [`Self::agent_of`], for a run other than the ones with a pid in
-    /// `seen`: a conversation reopened.
-    async fn agent_after(&self, record: SessionRecord, seen: &[u32]) -> Agent {
+    /// As [`Self::agent_of`], for a run other than those in `seen`: a
+    /// conversation reopened.
+    async fn agent_after(&self, record: SessionRecord, seen: &[&Run]) -> Agent {
         let conversation = record
             .conversation_id
             .clone()
@@ -278,7 +278,7 @@ impl World {
             self.runs_of(&conversation)
                 .into_iter()
                 .rev()
-                .find(|run| !seen.contains(&run.pid))
+                .find(|run| seen.iter().all(|before| before.id != run.id))
         })
         .await;
         Agent { record, run }
@@ -351,7 +351,7 @@ impl World {
             .unwrap_or_else(|| panic!("{} has no child named {name}", parent.name()));
         assert_ne!(id, before.id(), "a resume is a row of its own");
         let record = self.record(id).await;
-        self.agent_after(record, &[before.run.pid]).await
+        self.agent_after(record, &[&before.run]).await
     }
 
     /// Every session the host has a row for.
@@ -636,6 +636,8 @@ fn request(folder: &Path, name: &str, backend: &str) -> StartSessionRequest {
 /// One run of either fake, as it logged itself.
 #[derive(Debug, Clone)]
 struct Run {
+    /// This run's alone, where a later run can have its pid.
+    id: String,
     pid: u32,
     argv: Vec<String>,
     opening_prompt: Option<String>,
@@ -686,6 +688,7 @@ impl Run {
             })
             .unwrap_or_default();
         Self {
+            id: log["runId"].as_str().expect("a run's id").to_owned(),
             pid: u32::try_from(log["pid"].as_u64().expect("a pid")).unwrap(),
             argv: strings(&log["argv"]),
             opening_prompt: log["openingPrompt"].as_str().map(str::to_owned),
@@ -722,6 +725,7 @@ impl Run {
 
     fn of_other(record: &OtherAgentRecord) -> Self {
         Self {
+            id: record.run_id.clone(),
             pid: record.pid,
             argv: record.argv.clone(),
             opening_prompt: record.opening_prompt.clone(),
@@ -1664,7 +1668,7 @@ async fn s8_an_outliving_child_runs_on_names_its_parent_and_is_the_resumed_paren
         resumed.session.conversation_id.as_deref(),
         Some(conversation.as_str())
     );
-    let again = world.agent_after(resumed.session, &[parent.run.pid]).await;
+    let again = world.agent_after(resumed.session, &[&parent.run]).await;
     assert_eq!(again.children().await, ["keeper"]);
     let stopped = again.stop("keeper").await;
     assert_eq!(stopped.done()["stopped"], "keeper");
@@ -3510,7 +3514,7 @@ async fn a_resume_of_a_child_whose_conversation_a_person_reopened_is_refused_nam
         .expect("the conversation resumes");
     drop(client);
     assert!(!resumed.already_running);
-    let person = world.agent_after(resumed.session, &[ended.run.pid]).await;
+    let person = world.agent_after(resumed.session, &[&ended.run]).await;
     assert_eq!(person.record.parent_id, None);
 
     let (rows, runs) = (world.children_made(), world.run_count());
@@ -4255,7 +4259,7 @@ async fn s21_a_child_and_its_parent_reopened_through_the_restore_offer_run_remot
             .clone()
     };
     let parent_again = world
-        .agent_after(reopened(parent.id()), &[parent.run.pid])
+        .agent_after(reopened(parent.id()), &[&parent.run])
         .await;
     assert_eq!(
         value_of(&parent_again.run.argv, "--remote-control"),
@@ -4263,9 +4267,7 @@ async fn s21_a_child_and_its_parent_reopened_through_the_restore_offer_run_remot
         "{:?}",
         parent_again.run.argv
     );
-    let child_again = world
-        .agent_after(reopened(child.id()), &[child.run.pid])
-        .await;
+    let child_again = world.agent_after(reopened(child.id()), &[&child.run]).await;
     assert_eq!(
         value_of(&child_again.run.argv, "--remote-control"),
         Some(worker_line.as_str()),
@@ -4327,7 +4329,7 @@ impl World {
                 .find(|restored| restored.from == agent.id())
                 .unwrap_or_else(|| panic!("{} came back", agent.name()));
             let record = back.launched.session.clone();
-            again.push(self.agent_after(record, &[agent.run.pid]).await);
+            again.push(self.agent_after(record, &[&agent.run]).await);
         }
         again.try_into().expect("one for each")
     }
@@ -4466,7 +4468,7 @@ async fn a_child_restored_without_its_parent_runs_alone_until_the_parent_is_back
         .await
         .expect("the conversation resumes");
     drop(client);
-    let lead_again = world.agent_after(resumed.session, &[lead.run.pid]).await;
+    let lead_again = world.agent_after(resumed.session, &[&lead.run]).await;
     assert_eq!(
         world.record(alone.id()).await.parent_id,
         Some(lead_again.id())

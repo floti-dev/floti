@@ -344,22 +344,23 @@ impl<S: Subject> World<S> {
     }
 
     /// The session `record` is, once its fake has recorded a run other than
-    /// the ones with a pid in `seen`.
-    pub async fn session_of(&self, record: SessionRecord, seen: &[u32]) -> Session {
+    /// those in `seen`.
+    pub async fn session_of(&self, record: SessionRecord, seen: &[&Run]) -> Session {
         let first = S::first_prompt(&record);
         self.session_in(|| self.subject.runs(), record, seen, first)
             .await
     }
 
     /// The session `record` is, once the fake whose runs `runs` reads has
-    /// recorded a run other than the ones with a pid in `seen`.
+    /// recorded a run other than those in `seen`.
     async fn session_in(
         &self,
         runs: impl Fn() -> Vec<Run>,
         mut record: SessionRecord,
-        seen: &[u32],
+        seen: &[&Run],
         first_prompt: Option<&str>,
     ) -> Session {
+        let is_new = |run: &Run| seen.iter().all(|before| before.id != run.id);
         // An agent that picks its own conversation names it once it starts,
         // through its hook; the row learns it then. One that starts only at
         // its first prompt is given that prompt first.
@@ -376,7 +377,7 @@ impl<S: Subject> World<S> {
                             .into_iter()
                             .find(|run| {
                                 run.listening
-                                    && !seen.contains(&run.pid)
+                                    && is_new(run)
                                     && run.launch_dir.as_deref().is_some_and(|folder| {
                                         record.argv.iter().any(|arg| Path::new(arg) == folder)
                                     })
@@ -397,9 +398,10 @@ impl<S: Subject> World<S> {
         // An agent records its run as it starts and what it reads as it reads
         // it. It listens once it has read everything.
         let run = eventually("the agent to have read what it starts with", || {
-            runs().into_iter().rev().find(|run| {
-                run.listening && run.conversation == conversation && !seen.contains(&run.pid)
-            })
+            runs()
+                .into_iter()
+                .rev()
+                .find(|run| run.listening && run.conversation == conversation && is_new(run))
         })
         .await;
         Session { record, run }
@@ -471,9 +473,9 @@ impl<S: Subject> World<S> {
     }
 
     /// The newest child `parent` started under `name`, once its fake has
-    /// recorded a run other than the ones with a pid in `seen`: a resume adds
+    /// recorded a run other than those in `seen`: a resume adds
     /// a row under the same name.
-    pub async fn child_of(&self, parent: &Session, name: &str, seen: &[u32]) -> Session {
+    pub async fn child_of(&self, parent: &Session, name: &str, seen: &[&Run]) -> Session {
         let id: i64 = self
             .db()
             .query_row(

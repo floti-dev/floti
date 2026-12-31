@@ -5,9 +5,10 @@
 //! that is given none here finds none.
 
 use std::ffi::OsString;
-use std::io::{Read as _, Write as _};
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use floti_host::agent::AgentBackend;
@@ -133,17 +134,48 @@ async fn address_of(client: &mut TestClient, id: u64, port: u16) -> String {
         .expect("a shared page has an address")
 }
 
-/// What the fake lists as shared, through its own command.
-fn listed(dirs: &TestDirs) -> Value {
+/// The fake, to be run with `args` as its own command.
+fn fake(dirs: &TestDirs, args: &[&str]) -> Command {
     let script =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test/fake-tailscale/tailscale.mjs");
-    let mut command = std::process::Command::new(floti_host::testkit::node());
+    let mut command = Command::new(floti_host::testkit::node());
     command
         .arg(script)
-        .args(["serve", "status", "--json"])
+        .args(args)
         .env("FAKE_TAILSCALE_DIR", tailnet(dirs));
-    let output = command.output().expect("run the fake");
+    command
+}
+
+/// What the fake lists as shared, through its own command.
+fn listed(dirs: &TestDirs) -> Value {
+    let output = fake(dirs, &["serve", "status", "--json"])
+        .output()
+        .expect("run the fake");
     serde_json::from_slice(&output.stdout).expect("what is shared")
+}
+
+#[test]
+fn a_share_that_ended_is_not_listed_once_another_process_has_its_pid() {
+    let dirs = TestDirs::new();
+    let mut share = fake(&dirs, &["serve", "--https=7440", "http://127.0.0.1:1"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("run the fake");
+    let said = BufReader::new(share.stdout.take().unwrap());
+    let is_up = said
+        .lines()
+        .map_while(Result::ok)
+        .any(|line| line.starts_with("Press Ctrl+C"));
+    let shared = listed(&dirs);
+    share.kill().unwrap();
+    share.wait().unwrap();
+    assert!(is_up);
+    assert_eq!(shared["Foreground"].as_object().unwrap().len(), 1);
+
+    // This test's own pid stands for the one the OS gave out again.
+    let file = |pid: u32| tailnet(&dirs).join(format!("{pid}.fg"));
+    std::fs::rename(file(share.id()), file(std::process::id())).unwrap();
+    assert_eq!(listed(&dirs), json!({}));
 }
 
 #[tokio::test(flavor = "multi_thread")]

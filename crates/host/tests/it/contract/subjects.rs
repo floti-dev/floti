@@ -162,6 +162,7 @@ fn claude_run(log: &Value) -> Run {
         })
         .unwrap_or_default();
     Run {
+        id: log["runId"].as_str().expect("a run's id").to_owned(),
         pid: u32::try_from(log["pid"].as_u64().expect("a pid")).expect("a pid"),
         conversation: log["sessionId"].as_str().unwrap_or_default().to_owned(),
         cwd: PathBuf::from(log["cwd"].as_str().unwrap_or_default()),
@@ -368,6 +369,7 @@ fn codex_run(log: &Value) -> Run {
         })
         .unwrap_or_default();
     Run {
+        id: log["runId"].as_str().expect("a run's id").to_owned(),
         pid: u32::try_from(log["pid"].as_u64().expect("a pid")).expect("a pid"),
         conversation: log["conversation"].as_str().unwrap_or_default().to_owned(),
         cwd: PathBuf::from(log["cwd"].as_str().unwrap_or_default()),
@@ -820,6 +822,7 @@ fn other_run(record: &OtherAgentRecord) -> Run {
     let instructions = record.instructions.clone().unwrap_or_default();
     let skills = index_skills(&instructions);
     Run {
+        id: record.run_id.clone(),
         pid: record.pid,
         conversation: record.conversation.clone(),
         cwd: PathBuf::from(&record.cwd),
