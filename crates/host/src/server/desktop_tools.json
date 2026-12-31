@@ -53,6 +53,7 @@
               "permissions",
               "programs",
               "pi",
+              "local-models",
               "workspace",
               "plugins",
               "secrets",

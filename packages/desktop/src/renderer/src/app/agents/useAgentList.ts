@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { LaunchAgents } from '@floti/core/types'
 import { bridgeFor } from '../bridge'
 import { readable } from '../errors'
+import { useAgentsChanged } from '../useAgentsChanged'
 
 export interface AgentListState {
   /** The host's agents as it lists them now; null until the first answer. */
@@ -45,12 +46,10 @@ export function useAgentList(host: string, enabled: boolean): AgentListState {
       })
   }, [desktop, host])
 
+  useAgentsChanged(enabled ? [host] : [], reload)
   useEffect(() => {
-    if (!enabled) return
-    const off = desktop.on('agents:changed', reload)
-    reload()
-    return off
-  }, [desktop, enabled, reload])
+    if (enabled) reload()
+  }, [enabled, reload])
 
   const addShipped = useCallback(
     (name: string) => {

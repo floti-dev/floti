@@ -6,9 +6,9 @@ import type {
   Profile,
   Welcome
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import { HOST } from '../runtime/testkit'
+import { HOST, settle } from '../runtime/testkit'
 import { type HostRuntime, type HostSession, type HostState, RequestFailed } from '../runtime/types'
-import { type Choices, lookForFolders, readChoices, placeOf, searchFolders, shortPath } from './choices'
+import { type Choices, followChoices, lookForFolders, readChoices, placeOf, searchFolders, shortPath } from './choices'
 import { choose, chooseOfProgram, type Draft, gridFor, hostToStartOn, planOf, requestOf, shellOf, terminalRequestOf } from './draft'
 import { endingOf, listed } from './ending'
 import { whyAway, whyFailed, whyNotStarted } from './reasons'
@@ -119,6 +119,38 @@ test('a host that lists no programs offers those of its welcome, and does withou
 
 test('a host that will not say what it has fails with its own words', async () => {
   await expect(readChoices(answering({}), welcome([]))).rejects.toMatchObject({ message: 'no agents:list' })
+})
+
+test('what a host offers is read again when it says its agents changed, until it is left', async () => {
+  const answers: Record<string, unknown> = { 'agents:list': LISTING, 'profile:list': [], 'discovery:cached': [] }
+  let changed = () => {}
+  let followed = false
+  const subscribe = ((channel: string, _key: null, listener: { event: () => void }) => {
+    expect(channel).toBe('agents:changed')
+    changed = listener.event
+    followed = true
+    return { unsubscribe: () => (followed = false) }
+  }) as HostRuntime['subscribe']
+  const told: (readonly string[])[] = []
+  const stop = followChoices(
+    { ...answering(answers), subscribe },
+    welcome([]),
+    (choices) => told.push(choices.programs.flatMap(({ models }) => models)),
+    () => expect.unreachable()
+  )
+  await settle()
+  expect(told).toEqual([['opus', 'haiku']])
+
+  answers['agents:list'] = { ...LISTING, installed: [backend('claude-code', { models: ['read/later'] })] }
+  changed()
+  await settle()
+  expect(told.at(-1)).toEqual(['read/later'])
+
+  stop()
+  changed()
+  await settle()
+  expect(followed).toBe(false)
+  expect(told).toHaveLength(2)
 })
 
 test('a search finds names before paths, and offers a whole path that is no project', () => {

@@ -4,6 +4,7 @@ import type { LaunchedSession, LaunchSessionRequest } from '../../../shared/ipc'
 import { bridgeFor } from './bridge'
 import { readable } from './errors'
 import { estimateGrid } from './terminals'
+import { useAgentsChanged } from './useAgentsChanged'
 
 /**
  * The new-session launcher's state: whether it is open, what it reads, and the
@@ -118,15 +119,10 @@ export function useNewSession(): NewSessionState {
   }, [])
 
   // Once a launcher has read them, the host's agents are read again whenever
-  // they change: an agent file, or a read behind an opening that found a
-  // program installed or removed, so an open launcher shows it.
-  const hasRead = agentsRead !== null
-  useEffect(() => {
-    if (!hasRead) return undefined
-    return bridgeFor(host).on('agents:changed', () => {
-      if (hostRef.current === host) readAgents(host, opening.current)
-    })
-  }, [host, hasRead, readAgents])
+  // they change, so an open launcher shows it.
+  useAgentsChanged(agentsRead === null ? [] : [host], (changed) => {
+    if (hostRef.current === changed) readAgents(changed, opening.current)
+  })
 
   const prepare = useCallback((on?: string) => {
     if (on !== undefined) {
