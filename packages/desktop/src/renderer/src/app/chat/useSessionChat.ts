@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { contextFacts, hostTakesPictures, modelName, offersStop, readCommands, stateOf, type Command, type Published, type Store } from '@floti/core/chat'
-import { LOCAL_HOST_KEY, sessionLabel, stoppedText, waitsOnLine, type SessionActivityState, type SessionRecord } from '@floti/core/types'
+import { LOCAL_HOST_KEY, localModelName, sessionLabel, stoppedText, waitsOnLine, type SessionActivityState, type SessionRecord } from '@floti/core/types'
 import { useOwnWindow, type ChatActions, type ChatProps } from '@floti/ui'
 import { desktop, hostChats } from '../bridge'
+import { useLocalModelsFor } from '../HostLocalModels'
 import { SessionChats, type SessionChat } from './sessionChat'
 
 /** Every session's chat in this window. */
@@ -51,6 +52,7 @@ export function useSessionChat({ host, session, agent, project, activity, since,
   const outbox = useStore(chat.outbox.view)
   const standing = useStore(chat.stop.standing)
   const using = useStore(chat.conversation.using)
+  const localModels = useLocalModelsFor(host, using?.model)
   const lastAnswered = useStore(chat.answering.last)
   const commands = useCommands(chat, folder, backend, live && outbox.draft.startsWith('/'))
   const does = running ? (activity?.activity ?? null) : null
@@ -121,7 +123,7 @@ export function useSessionChat({ host, session, agent, project, activity, since,
     outbox,
     commands,
     takesPictures: takes && backend !== PLAIN,
-    facts: { model: using?.model === undefined ? null : modelName(using.model), project, branch: session.branch ?? null, context: contextFacts(using) },
+    facts: { model: using?.model === undefined ? null : modelName(localModelName(using.model, localModels)), project, branch: session.branch ?? null, context: contextFacts(using) },
     status:
       does === 'busy'
         ? { state: 'working', since, ...(activity?.doing === undefined ? {} : { doing: activity.doing, progress: activity.progress }) }

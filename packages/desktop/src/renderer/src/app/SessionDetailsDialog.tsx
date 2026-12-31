@@ -1,11 +1,12 @@
 import { useEffect, type JSX } from 'react'
 import { LOCAL_HOST_KEY } from '@floti/core/types'
 import { SessionDetails, type SessionDetailsProps } from '@floti/ui'
+import { useLocalModelsFor } from './HostLocalModels'
 import type { RemoteHostView } from './host/remoteHosts'
 import type { ForwardedPorts } from './useForwardedPorts'
 import type { LiveSessionsState } from './useLiveSessions'
 
-export interface SessionDetailsDialogProps extends Omit<SessionDetailsProps, 'resources' | 'forwards'> {
+export interface SessionDetailsDialogProps extends Omit<SessionDetailsProps, 'resources' | 'forwards' | 'localModels'> {
   /** The host the session is on. */
   host: string
   here: Pick<LiveSessionsState, 'resources'>
@@ -30,10 +31,12 @@ export function SessionDetailsDialog({ host, here, onLook, there, ports, ...deta
     return () => onLook(host, false)
   }, [isWatching, host, onLook])
 
+  const localModels = useLocalModelsFor(host, details.record?.launchedAs?.model)
   const key = `${host}:${String(id)}`
   return (
     <SessionDetails
       {...details}
+      localModels={localModels}
       resources={id === null ? null : ((isLocal ? here : there)?.resources.get(id) ?? null)}
       forwards={
         isLocal || id === null

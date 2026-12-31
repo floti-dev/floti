@@ -163,10 +163,20 @@ function withoutProvider(id: string, provider: string | null): string {
   return prefix !== null && prefix.toLowerCase() === provider?.toLowerCase() ? id.slice(prefix.length + 1) : id
 }
 
+/**
+ * A model's id as it is said: a local one by the name its host has for it, or
+ * without `LOCAL_MODEL_PREFIX` where the host has it no longer. Any other is as given.
+ */
+export function localModelName(model: string, models: readonly { readonly id: string; readonly name: string }[] = []): string {
+  if (!model.startsWith(LOCAL_MODEL_PREFIX)) return model
+  const id = model.slice(LOCAL_MODEL_PREFIX.length)
+  return models.find((each) => each.id === id)?.name ?? id
+}
+
 /** What a picker shows for `model` once it is closed. */
 export function modelName({ groups }: ModelList, model: string | null): string {
   if (model === null) return DEFAULT.name
-  return groups.flatMap(({ choices }) => choices).find((choice) => choice.model === model)?.name ?? model
+  return groups.flatMap(({ choices }) => choices).find((choice) => choice.model === model)?.name ?? localModelName(model)
 }
 
 /**

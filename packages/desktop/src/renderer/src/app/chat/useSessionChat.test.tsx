@@ -7,7 +7,7 @@ import { HostRequestError } from '../../../../shared/host/client'
 import { createChatsAdapter, type ChatsAdapter } from '../host/chats'
 
 const { invoke, hosts } = vi.hoisted(() => ({ invoke: vi.fn(), hosts: new Map<string, unknown>() }))
-vi.mock('../bridge', () => ({ desktop: { invoke }, hostChats: (host: string) => hosts.get(host) }))
+vi.mock('../bridge', () => ({ desktop: { invoke }, hostChats: (host: string) => hosts.get(host), bridgeFor: vi.fn() }))
 const { sessionChats, useSessionChat } = await import('./useSessionChat')
 
 const session = (more: Partial<SessionRecord> = {}): SessionRecord =>

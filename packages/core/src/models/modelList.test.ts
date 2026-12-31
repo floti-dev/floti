@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type ListedModels, type ModelGroup, modelList, modelName, modelRows, rowToStartOn } from './modelList'
+import { type ListedModels, type ModelGroup, localModelName, modelList, modelName, modelRows, rowToStartOn } from './modelList'
 
 const SEVERAL: ListedModels = {
   models: ['anthropic/opus', 'openai/gpt', 'anthropic/haiku', 'ollama/qwen2.5-coder:7b', 'router/openai/gpt']
@@ -72,6 +72,16 @@ describe('modelName', () => {
     expect(modelName(modelList({ models: ['openai/gpt'] }), 'openai/gpt')).toBe('openai/gpt')
     expect(modelName(modelList(SEVERAL), 'my/own:1b')).toBe('my/own:1b')
     expect(modelName(modelList(SEVERAL), null)).toBe('Default')
+  })
+})
+
+describe('localModelName', () => {
+  it('names a local model, says the id of one that is gone, and leaves any other', () => {
+    const models = [{ id: 'finch', name: 'Finch Code 8B' }]
+    expect(localModelName('local/finch', models)).toBe('Finch Code 8B')
+    expect(localModelName('local/oriole', models)).toBe('oriole')
+    expect(localModelName('openai/finch', models)).toBe('openai/finch')
+    expect(modelName(modelList(SEVERAL), 'local/oriole')).toBe('oriole')
   })
 })
 

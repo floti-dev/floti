@@ -8,7 +8,7 @@ import type {
   SessionRecord,
   SessionResources,
 } from "@floti/core";
-import { sessionLabel } from "@floti/core/types";
+import { localModelName, sessionLabel, type LocalModel } from "@floti/core/types";
 import { cn } from "../lib/cn";
 import { showInFileManager } from "../lib/platform";
 import { SESSION_STATE_LABEL, type SessionState } from "../lib/sessionstate";
@@ -57,6 +57,8 @@ export interface SessionDetailsProps {
   profileNames?: ReadonlyMap<number, string> | undefined;
   /** What it is holding, or null where that could not be read. */
   resources: SessionResources | null;
+  /** The local models of its computer, for the name of the one it was launched with. */
+  localModels?: readonly LocalModel[] | undefined;
   forwards?: SessionPortForwards | undefined;
   /** Shows a background session in a panel. Rejects with a sentence. */
   onOpenBackground?: ((session: LiveSession) => Promise<void>) | undefined;
@@ -83,7 +85,7 @@ function roleOf(record: SessionRecord | null): string | undefined {
 
 /** A session's details, over the window. */
 export function SessionDetails(props: SessionDetailsProps): JSX.Element {
-  const { record, live, state, status = null, computer = null, profileNames, resources, forwards } = props;
+  const { record, live, state, status = null, computer = null, profileNames, resources, forwards, localModels } = props;
   const { onOpenBackground, onStopBackground, onReveal, onDismiss } = props;
   const name = record !== null ? sessionLabel(record) : live === null ? "Session" : nameOf(live);
   const role = roleOf(record);
@@ -175,7 +177,7 @@ export function SessionDetails(props: SessionDetailsProps): JSX.Element {
         </FactGrid>
         {record?.launchedAs !== undefined && (
           <Group label="Launch">
-            <LaunchedAsList record={record} launched={record.launchedAs} profileNames={profileNames} />
+            <LaunchedAsList record={record} launched={record.launchedAs} profileNames={profileNames} localModels={localModels} />
           </Group>
         )}
         {record?.status === "running" && (
@@ -293,10 +295,12 @@ function LaunchedAsList({
   record,
   launched,
   profileNames,
+  localModels,
 }: {
   record: SessionRecord;
   launched: LaunchedAs;
   profileNames: ReadonlyMap<number, string> | undefined;
+  localModels: readonly LocalModel[] | undefined;
 }): JSX.Element {
   const agent = roleOf(record);
   const startedAt = Date.parse(record.startedAt);
@@ -330,7 +334,7 @@ function LaunchedAsList({
       false,
     ],
     ["Profile", profile, false],
-    ["Model", launched.model ?? "default", true],
+    ["Model", launched.model === null ? "default" : localModelName(launched.model, localModels), true],
     ["Effort", launched.effort ?? "default", true],
     [
       "Permissions",

@@ -1,4 +1,5 @@
 import { useMemo, type JSX, type ReactNode } from 'react'
+import { LOCAL_MODEL_PREFIX, type LocalModel } from '@floti/core/types'
 import { LocalModelsContext } from '@floti/ui'
 import type { DesktopBridge } from '../../../shared/ipc'
 import { bridgeFor } from './bridge'
@@ -10,6 +11,16 @@ export interface HostLocalModelsProps {
   onSetUp: (() => void) | null
   children: ReactNode
   bridges?: (host: string) => DesktopBridge
+}
+
+/**
+ * The local models of a session's host, for the name of its `model`. The host
+ * is asked only for a local one, as asking has it look at its disk.
+ */
+export function useLocalModelsFor(host: string, model: string | null | undefined, bridges: (host: string) => DesktopBridge = bridgeFor): readonly LocalModel[] | undefined {
+  const isLocal = model?.startsWith(LOCAL_MODEL_PREFIX) === true
+  const hosts = useMemo(() => (isLocal ? [host] : []), [host, isLocal])
+  return useHostStates('localModels:status', hosts, bridges).get(host)?.models
 }
 
 /**

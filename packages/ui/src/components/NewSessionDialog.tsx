@@ -6,11 +6,8 @@ import {
   DEFAULT_SETTINGS,
   historyTitle,
   isProjectPinned,
-  listedLocalModels,
   liveSessionsIn,
-  LOCAL_MODEL_PREFIX,
-  modelList,
-  modelName,
+  localModelName,
   type EffortLevel,
   type HistorySession,
   type InstalledBackend,
@@ -411,10 +408,7 @@ export function NewSessionDialog({
 
   // A local model's id says little, so the sentence has its name.
   const local = useContext(LocalModelsContext)
-  const saidModel =
-    local === null || model?.startsWith(LOCAL_MODEL_PREFIX) !== true
-      ? model
-      : modelName(modelList(launch.descriptor, listedLocalModels(local.state)), model)
+  const saidModel = model === null ? null : localModelName(model, local?.state.models)
 
   const sentence =
     selected === null || refused !== null
