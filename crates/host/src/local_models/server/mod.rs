@@ -273,18 +273,19 @@ impl Server {
         }
     }
 
-    /// Takes model `id` out of memory.
+    /// Takes model `id` out of memory. A session whose turn goes on has it
+    /// loaded again by its next request.
     ///
     /// # Errors
     ///
-    /// While the turn of a session on it goes on, a sentence.
+    /// While it answers a request, a sentence.
     pub fn unload(&self, id: &str) -> Result<(), String> {
         {
             let state = lock(&self.0.state);
             if state.turns.model() != Some(id) {
                 return Ok(());
             }
-            if state.turns.is_held(Instant::now()) {
+            if state.turns.is_running() {
                 return Err("A session is using this model now.".to_owned());
             }
         }
@@ -418,13 +419,12 @@ impl Inner {
         }));
     }
 
-    /// Ends the server, and `model` with it, unless a session's turn goes on.
+    /// Ends the server, and `model` with it, unless a request is being
+    /// answered.
     fn put_away(&self, model: &str) {
         let router = {
             let mut state = lock(&self.state);
-            if state.turns.is_held(Instant::now())
-                || state.turns.model().unwrap_or_default() != model
-            {
+            if state.turns.is_running() || state.turns.model().unwrap_or_default() != model {
                 return;
             }
             state.turns.unloaded();
