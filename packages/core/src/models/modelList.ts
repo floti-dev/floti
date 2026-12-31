@@ -6,6 +6,8 @@
 
 /** What a program's descriptor says of its models. */
 export interface ListedModels {
+  /** The program's id, where a picker asks something of the host by it. */
+  readonly id?: string
   /** The ids a launch can name, in the program's order. */
   readonly models: readonly string[]
   /** Who provides each model. Absent from a host before protocol 4.39, and for a program that does not say. */
@@ -14,6 +16,8 @@ export interface ListedModels {
   readonly favoriteModels?: readonly string[]
   /** Whether it runs on the models of the host's computer, which a picker then lists under Local. */
   readonly localModels?: boolean
+  /** Whether a provider of models is connected in its own program, which a desktop picker then offers. */
+  readonly connectsProviders?: boolean
 }
 
 /** One model of the host's computer, as a picker lists it. */
@@ -233,3 +237,39 @@ export function rowToStartOn(rows: readonly ModelGroup[], chosen: string | null,
 }
 
 const same = (a: string | null, b: string): boolean => a?.toLowerCase() === b.toLowerCase()
+
+/** A group as a picker draws it. */
+export interface FoldedGroup extends ModelGroup {
+  /**
+   * For a provider's group that folds, whether it is open. Its `choices` are
+   * all of it either way. Absent from a group that never folds.
+   */
+  readonly open?: boolean
+}
+
+/** Whether a group is a provider's: Local's is one, and the favorites and the rows with no heading are not. */
+const isProvider = ({ name }: ModelGroup): boolean => name !== null && name !== FAVORITES
+
+/**
+ * `rows` of a picker of `list`, with its providers folded where it has two or
+ * more. A provider starts open when it has no more models than a short list, or
+ * one of those `chosen` as the picker opened; `toggled` holds what the user has
+ * opened and closed since. While something is typed nothing folds, so what is
+ * found shows.
+ */
+export function foldGroups(
+  list: ModelList,
+  rows: readonly ModelGroup[],
+  typed: string,
+  chosen: readonly string[],
+  toggled: ReadonlyMap<string, boolean>
+): readonly FoldedGroup[] {
+  if (typed.trim() !== '' || list.groups.filter(isProvider).length < 2) return rows
+  return rows.map((group) => {
+    if (group.name === null || !isProvider(group)) return group
+    const open =
+      toggled.get(group.name) ??
+      (group.choices.length <= SHORT || group.choices.some(({ model }) => model !== null && chosen.includes(model)))
+    return { ...group, open }
+  })
+}

@@ -1381,6 +1381,8 @@ export interface InstalledBackend {
   modelProviders?: Record<string, string>
   /** The user's favorites among the models, in their order. Absent as `modelProviders` is. */
   favoriteModels?: string[]
+  /** Whether a provider of models can be connected in it, in its own program's sign-in. Absent from a host before protocol 4.49. */
+  connectsProviders?: boolean
   /** The effort levels it takes, lowest first; empty offers Default alone. */
   efforts: EffortLevel[]
   /**

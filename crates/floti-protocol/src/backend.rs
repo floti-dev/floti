@@ -162,6 +162,12 @@ pub struct BackendDescriptor {
     /// 4.48 sends none, which reads as no.
     #[serde(default)]
     pub local_models: bool,
+    /// Whether its own program has a sign-in for a provider of models, which
+    /// `agents:connectProvider` opens in a plain terminal. Left out where it
+    /// has none, as by a host before protocol 4.49.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub connects_providers: bool,
 }
 
 impl BackendDescriptor {
@@ -188,6 +194,7 @@ impl BackendDescriptor {
             sandbox_runs_workspace_actions: false,
             resume_command: None,
             local_models: false,
+            connects_providers: false,
         }
     }
 
@@ -255,6 +262,12 @@ impl BackendDescriptor {
     /// The same backend, saying whether it runs on the computer's models.
     pub fn with_local_models(mut self, runs: bool) -> Self {
         self.local_models = runs;
+        self
+    }
+
+    /// The same backend, saying whether a provider can be connected in it.
+    pub fn with_connects_providers(mut self, connects: bool) -> Self {
+        self.connects_providers = connects;
         self
     }
 

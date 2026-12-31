@@ -1,6 +1,6 @@
 import { useMemo, type JSX, type ReactNode } from 'react'
 import { LOCAL_MODEL_PREFIX, type LocalModel } from '@floti/core/types'
-import { LocalModelsContext } from '@floti/ui'
+import { LocalModelsContext, ModelProvidersContext } from '@floti/ui'
 import type { DesktopBridge } from '../../../shared/ipc'
 import { bridgeFor } from './bridge'
 import { useHostStates } from './useHostStates'
@@ -9,6 +9,8 @@ export interface HostLocalModelsProps {
   host: string
   /** Opens that host's Local models page; null where leaving would lose what is being edited. */
   onSetUp: (() => void) | null
+  /** Opens a program's sign-in on that host; left out where leaving would lose what is being edited. */
+  onConnect?: (program: string) => void
   children: ReactNode
   bridges?: (host: string) => DesktopBridge
 }
@@ -24,13 +26,25 @@ export function useLocalModelsFor(host: string, model: string | null | undefined
 }
 
 /**
- * The local models of one host for the model pickers inside. A host that says
- * nothing of them, an older one say, leaves the pickers without a Local section.
+ * What the model pickers inside are given of one host: its local models, and
+ * its programs' providers. A host that says nothing of local models, an older
+ * one say, leaves the pickers without a Local section.
  */
-export function HostLocalModels({ host, onSetUp, children, bridges = bridgeFor }: HostLocalModelsProps): JSX.Element {
+export function HostLocalModels({ host, onSetUp, onConnect, children, bridges = bridgeFor }: HostLocalModelsProps): JSX.Element {
   const hosts = useMemo(() => [host], [host])
   const state = useHostStates('localModels:status', hosts, bridges).get(host)
+  const providers = useMemo(
+    () => ({
+      // The host reads a program's list again where something changed, and
+      // says so by `agents:changed`, which the list's owner hears.
+      onOpen: () => void bridges(host).invoke('agents:list').catch(() => undefined),
+      onConnect: onConnect ?? null
+    }),
+    [host, onConnect, bridges]
+  )
   return (
-    <LocalModelsContext.Provider value={state === undefined ? null : { state, onSetUp }}>{children}</LocalModelsContext.Provider>
+    <LocalModelsContext.Provider value={state === undefined ? null : { state, onSetUp }}>
+      <ModelProvidersContext.Provider value={providers}>{children}</ModelProvidersContext.Provider>
+    </LocalModelsContext.Provider>
   )
 }

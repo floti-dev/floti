@@ -1955,9 +1955,21 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     `--standalone` or `--stdio`: without one, OpenCode's shared service stays behind with
     Floti's config, and the user's own OpenCode works in it. Any run of version 2 but `--version`
     converts version 1's conversations, so where there is a database neither
-    is run before version 2 has: a session of Floti's, or its service's file.
-    The one list with each model's efforts carries the user's keys, so Floti
-    offers the usual ones, and the plugin leaves a model its own.
+    is run before version 2 has: a session of Floti's, its service's file, the
+    `latest` folder its screen keeps in its state folder, or the sign-in opened
+    from Floti. The one list with each model's efforts carries the user's keys,
+    so Floti offers the usual ones, and the plugin leaves a model its own.
+  - Nothing tells of a provider connected or removed, so a look at the models
+    (`agents:list`, which a client also sends as a model picker opens) compares
+    the times and sizes of the database and its `-wal`, and the times of its
+    config files, with those there once the last read had ended, as the run
+    itself writes there. Where they differ, or the last read failed, the list is
+    read again, one read at a time, the old one given meanwhile. The database is
+    never opened.
+  - `agents:connectProvider` runs `opencode auth login` as the user's own, in a
+    plain terminal of the host (`ProviderSignIn`), and reads the models again
+    once it ends. A backend that has one says `connectsProviders`, and the
+    desktop's model picker then ends with **Connect a provider**.
   - A turn is typed as a bracketed paste, a 250 ms pause and Enter, during a
     turn too, which takes it in at its next step. The path of a picture, pasted
     by itself, attaches it. Enter allows what its dialog asks, once, and

@@ -61,6 +61,7 @@ export function installedBackends(
       auto: backend.auto,
       sandboxRunsWorkspaceActions: backend.sandboxRunsWorkspaceActions,
       ...(backend.localModels ? { localModels: true } : {}),
+      ...(backend.connectsProviders === true ? { connectsProviders: true } : {}),
       ...(backend.resumeCommand === null ? {} : { resumeCommand: backend.resumeCommand })
     }))
 }

@@ -30,7 +30,9 @@
 //! The first start of version 2 converts version 1's conversations. Floti asks
 //! a program nothing but its version until there is nothing left to convert
 //! ([`OpenCodeBackend::may_ask`]), and its models ([`models`]) not before a
-//! client looks at them.
+//! client looks at them. They are read again at a look after a sign-in or a
+//! config may have changed, and once OpenCode's own sign-in, opened for the
+//! user in a terminal, has ended.
 //!
 //! Its conversations are in its database, which Floti does not open: a running
 //! session's is in a file the plugin writes in the launch folder, and a past
@@ -50,6 +52,7 @@ mod shim;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 use std::time::Duration;
 
@@ -72,9 +75,10 @@ use super::workspace::{self, PortableLayer, launch_instructions};
 use super::{
     AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, ConfigSource, Conversation,
     Delivery, ExecutableFixes, ExecutableSetup, HistorySource, HookBinding, Launch, LaunchFolder,
-    LaunchRequest, LaunchSpec, Permissions, PictureInput, PortableDelivery, PromptKeys, Readiness,
-    Registration, ResumeRequest, Resumer, SignIn, SignInCheck, StatusOrigin, TestedVersions,
-    TooOld, ToolRule, ToolSupport, Transcript, Version, WhereaboutsRead,
+    LaunchRequest, LaunchSpec, Permissions, PictureInput, PortableDelivery, PromptKeys,
+    ProviderSignIn, Readiness, Registration, ResumeRequest, Resumer, SignIn, SignInCheck,
+    SignInCommand, StatusOrigin, TestedVersions, TooOld, ToolRule, ToolSupport, Transcript,
+    Version, WhereaboutsRead,
 };
 use crate::agent_cli::TOKEN_VAR;
 use crate::agent_config::EffectiveInput;
@@ -252,6 +256,12 @@ impl OpenCodeSettings {
         Self::with_env(home, program, Self::moved_to(dir), Vec::new(), None)
     }
 
+    /// Where its database is, which is never opened.
+    fn database_file(&self) -> PathBuf {
+        let own = || self.data_dir.join("opencode.db");
+        self.database.clone().unwrap_or_else(own)
+    }
+
     /// The variables that have OpenCode keep its state under `dir`.
     pub fn moved_to(dir: &Path) -> Vec<(OsString, OsString)> {
         [
@@ -285,20 +295,33 @@ pub struct OpenCodeBackend {
     version: KeptVersion,
     catalogs: Arc<Catalogs<models::Catalog>>,
     /// Beside what its models were last read.
-    listed: Mutex<Option<models::Stamp>>,
+    listed: Arc<Mutex<Option<models::Stamp>>>,
+    /// Whether the user has opened its sign-in from here, which ran it.
+    signed_in_here: AtomicBool,
     whereabouts: OnceLock<Arc<WhereaboutsRead>>,
     past: history::Past,
 }
 
 impl OpenCodeBackend {
     pub fn new(settings: OpenCodeSettings) -> Self {
+        let catalogs = Catalogs::new(settings.ask_within, catalogs::RETRY_AFTER);
+        let listed = Arc::new(Mutex::new(None));
+        // A run of OpenCode writes in its database itself, so what a list was
+        // read beside is what is there once the run has ended.
+        let (read, config_dir) = (Arc::clone(&listed), settings.config_dir.clone());
+        let database = settings.database_file();
+        catalogs.after_each_read(Arc::new(move || {
+            let now = models::Stamp::now(&config_dir, &database);
+            *read.lock().unwrap_or_else(PoisonError::into_inner) = Some(now);
+        }));
         Self {
             id: BackendId::new(ID),
-            catalogs: Catalogs::new(settings.ask_within, catalogs::RETRY_AFTER),
+            catalogs,
             settings,
             chosen: RwLock::new(None),
             version: KeptVersion::new(),
-            listed: Mutex::new(None),
+            listed,
+            signed_in_here: AtomicBool::new(false),
             whereabouts: OnceLock::new(),
             past: history::Past::default(),
         }
@@ -306,20 +329,17 @@ impl OpenCodeBackend {
 
     /// Whether OpenCode may be asked more than its version: a run of version 2
     /// converts what version 1 left. So where there is a database, only once
-    /// version 2 has run there, in Floti or as its background service.
+    /// version 2 has run there: in Floti, as its background service, or with
+    /// its screen, which keeps a `latest` folder in its state folder.
     fn may_ask(&self) -> bool {
-        matches!(self.database().try_exists(), Ok(false))
+        matches!(self.settings.database_file().try_exists(), Ok(false))
             || self.settings.config_dir.join("service.json").is_file()
+            || self.settings.state_dir.join("latest").is_dir()
+            || self.signed_in_here.load(Ordering::Relaxed)
             || self
                 .whereabouts
                 .get()
                 .is_some_and(|read| read().is_ok_and(|known| known.ran))
-    }
-
-    /// Where its database is, which is never opened.
-    fn database(&self) -> PathBuf {
-        let own = || self.settings.data_dir.join("opencode.db");
-        self.settings.database.clone().unwrap_or_else(own)
     }
 
     /// How its past conversations are asked for, where they may be.
@@ -331,7 +351,7 @@ impl OpenCodeBackend {
         Some(history::Source {
             program: self.asked_program()?,
             env: self.settings.env.clone(),
-            database: self.database(),
+            database: self.settings.database_file(),
             within: self.settings.look_within,
         })
     }
@@ -816,9 +836,10 @@ impl AgentBackend for OpenCodeBackend {
         let Some(program) = self.asked_program().filter(|_| self.may_ask()) else {
             return;
         };
-        let now = models::Stamp::now(&self.settings.config_dir);
+        let now = models::Stamp::now(&self.settings.config_dir, &self.settings.database_file());
         let mut listed = self.listed.lock().unwrap_or_else(PoisonError::into_inner);
-        let old = listed.as_ref().is_none_or(|read| read.is_old(&now));
+        // A read that failed is made again at the next look.
+        let old = listed.as_ref() != Some(&now) || self.catalogs.printed_none(&program);
         if old && self.catalogs.outdate(&program) {
             *listed = Some(now);
         }
@@ -840,6 +861,10 @@ impl AgentBackend for OpenCodeBackend {
         if let Some(program) = self.asked_program() {
             self.catalogs.wait(&program, within);
         }
+    }
+
+    fn provider_sign_in(&self) -> Option<&dyn ProviderSignIn> {
+        Some(self)
     }
 
     fn use_whereabouts(&self, read: Arc<WhereaboutsRead>) {
@@ -992,6 +1017,34 @@ impl SignInCheck for OpenCodeBackend {
 
     fn sign_in_command(&self) -> &str {
         "opencode auth login"
+    }
+}
+
+/// By `opencode auth login` as the user's own run of it, with none of what
+/// Floti gives a session or a question.
+impl ProviderSignIn for OpenCodeBackend {
+    fn command(&self) -> Result<SignInCommand> {
+        let executable = self.runnable()?;
+        let args = models::SIGN_IN_ARGS.map(OsString::from);
+        let program = launcher::Native.resolve(executable.as_os_str(), &args);
+        let mut env = self.settings.env.clone();
+        env.extend(program.env);
+        Ok(SignInCommand {
+            program: program.program,
+            args: program.args,
+            env,
+            folder: self.settings.home.clone(),
+        })
+    }
+
+    fn ended(&self) {
+        self.signed_in_here.store(true, Ordering::Relaxed);
+        if let Some(program) = self.asked_program() {
+            // A read begun before the sign-in was saved is not the last one.
+            self.catalogs.wait(&program, 2 * self.settings.ask_within);
+        }
+        *self.listed.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        self.read_choices_ahead();
     }
 }
 

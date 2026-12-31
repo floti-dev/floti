@@ -1854,6 +1854,10 @@
           "description": "Whether it has Auto: a mode of its own in which the agent's own judge\ndecides each action no rule names. Auto is offered only for a backend\nthat has it. A host before protocol 4.4 sends none, which reads as no.",
           "type": "boolean"
         },
+        "connectsProviders": {
+          "description": "Whether its own program has a sign-in for a provider of models, which\n`agents:connectProvider` opens in a plain terminal. Left out where it\nhas none, as by a host before protocol 4.49.",
+          "type": "boolean"
+        },
         "efforts": {
           "default": [],
           "description": "The effort levels it takes, its own words, lowest first. Empty is an\nagent with no effort setting, or a host before protocol 4.4, and a\nlaunch that names one is refused.",
@@ -3365,6 +3369,32 @@
         "delete"
       ],
       "type": "string"
+    },
+    "ConnectProviderRequest": {
+      "properties": {
+        "backend": {
+          "$ref": "#/$defs/BackendId"
+        },
+        "cols": {
+          "description": "The size of the terminal it runs in.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rows": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "backend",
+        "cols",
+        "rows"
+      ],
+      "type": "object"
     },
     "ContentChip": {
       "description": "One frontmatter `key: value`, as a chip.",
@@ -12388,6 +12418,18 @@
       ],
       "type": "object"
     },
+    "ProviderConnect": {
+      "properties": {
+        "terminal": {
+          "$ref": "#/$defs/PiTerminal",
+          "description": "The plain terminal the sign-in runs in."
+        }
+      },
+      "required": [
+        "terminal"
+      ],
+      "type": "object"
+    },
     "PtermCheckShellRequest": {
       "properties": {
         "path": {
@@ -17566,6 +17608,17 @@
       "kind": "event",
       "name": "agents:changed",
       "snapshot": null
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "agents:connectProvider",
+      "request": {
+        "$ref": "#/$defs/ConnectProviderRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/ProviderConnect"
+      }
     },
     {
       "capability": null,

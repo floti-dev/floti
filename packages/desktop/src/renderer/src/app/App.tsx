@@ -3111,6 +3111,33 @@ export function App(): JSX.Element {
   );
   /** Why the last choice in a panel's menu was not done. */
   const [menuError, setMenuError] = useState<string | null>(null);
+  /**
+   * Opens `program`'s own sign-in on `host` in a terminal panel, once the host
+   * has started it: `leave` then takes away what would cover it.
+   */
+  const connectProvider = useCallback(
+    (host: string, program: string, leave?: () => void) => {
+      void connectionTo(host)
+        .then((connection) =>
+          connection.request("agents:connectProvider", {
+            backend: program,
+            cols: 100,
+            rows: 30,
+          }),
+        )
+        .then(
+          ({ terminal }) => {
+            leave?.();
+            openTerminal(terminal.folder, host, terminal);
+          },
+          (error: unknown) => {
+            leave?.();
+            setMenuError(readable(error));
+          },
+        );
+    },
+    [openTerminal],
+  );
   /** The group a session stands for itself in, by the key of its arrangement, or null. */
   const groupIn = (
     key: string | null | undefined,
@@ -4902,6 +4929,7 @@ export function App(): JSX.Element {
         }}
         onStartSession={(name) => showLauncher(null, on, name)}
         onSetUpLocalModels={() => openSettings("local-models", on)}
+        onConnectProvider={(program) => connectProvider(on, program)}
       />
     );
   };
@@ -8176,7 +8204,13 @@ change(closePage)
           />
         )}
         {newSession.open && (
-          <HostLocalModels host={newSession.host} onSetUp={setUpLocalModelsFromLauncher}>
+          <HostLocalModels
+            host={newSession.host}
+            onSetUp={setUpLocalModelsFromLauncher}
+            onConnect={(program) =>
+              connectProvider(newSession.host, program, newSession.hide)
+            }
+          >
             <NewSessionDialog
               // A host switched to is a new list of folders and profiles.
               key={newSession.host}

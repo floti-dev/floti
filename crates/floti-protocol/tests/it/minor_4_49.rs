@@ -1,6 +1,9 @@
-//! Protocol 4.49 lets a user locate a llama.cpp of their own: the setting
-//! `localModelProgram`, and what the program's state says of it.
+//! Protocol 4.49 lets a user locate a llama.cpp of their own (the setting
+//! `localModelProgram`, and what the program's state says of it), and brings
+//! `agents:connectProvider`, the sign-in of an agent's own program opened in a
+//! plain terminal, with which backends have one.
 
+use floti_protocol::backend::{BackendDescriptor, BackendId};
 use floti_protocol::channels::local_models::LocalModelProgram;
 use floti_protocol::channels::workspace::HostSettingsPatch;
 use floti_protocol::record::{Change, differences, records, records_dir};
@@ -31,7 +34,15 @@ fn protocol_4_49_only_adds_to_what_4_48_had() {
     changed.sort_unstable();
     assert_eq!(
         changed,
-        ["HostSettings", "HostSettingsPatch", "LocalModelProgram"]
+        [
+            "BackendDescriptor",
+            "ConnectProviderRequest",
+            "HostSettings",
+            "HostSettingsPatch",
+            "LocalModelProgram",
+            "ProviderConnect",
+            "agents:connectProvider",
+        ]
     );
 }
 
@@ -51,4 +62,15 @@ fn an_older_host_has_located_nothing_and_a_located_program_can_be_cleared() {
     let patch: HostSettingsPatch =
         serde_json::from_value(json!({ "localModelProgram": null })).unwrap();
     assert_eq!(patch.local_model_program, Some(None));
+}
+
+#[test]
+fn a_backend_says_it_connects_providers_only_where_it_does() {
+    let descriptor = BackendDescriptor::new(BackendId::new("opencode"), "OpenCode", []);
+    let without = serde_json::to_value(&descriptor).unwrap();
+    assert_eq!(without.get("connectsProviders"), None);
+    let older: BackendDescriptor = serde_json::from_value(without).unwrap();
+    assert!(!older.connects_providers);
+    let with = serde_json::to_value(descriptor.with_connects_providers(true)).unwrap();
+    assert_eq!(with["connectsProviders"], true);
 }

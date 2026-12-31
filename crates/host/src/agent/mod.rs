@@ -481,6 +481,11 @@ pub trait AgentBackend: Send + Sync {
         false
     }
 
+    /// How a provider of models is connected in it, where it can be.
+    fn provider_sign_in(&self) -> Option<&dyn ProviderSignIn> {
+        None
+    }
+
     /// Whether a conversation can go from a local model to one of the agent's
     /// own and back. The default is yes; it matters only where
     /// [`Self::local_models`] is.
@@ -596,6 +601,7 @@ pub trait AgentBackend: Send + Sync {
         .with_sandbox_runs_workspace_actions(self.sandbox_runs_workspace_actions())
         .with_resume_command(self.resumer().map(Resumer::command))
         .with_local_models(self.local_models())
+        .with_connects_providers(self.provider_sign_in().is_some())
     }
 }
 
@@ -1034,6 +1040,31 @@ pub trait SignInCheck: Send + Sync {
 
     /// The line a person runs to sign the agent in, such as `codex login`.
     fn sign_in_command(&self) -> &str;
+}
+
+/// Connecting a provider of models in the program's own prompt.
+pub trait ProviderSignIn: Send + Sync {
+    /// The program's sign-in as the user runs it, to start in a terminal.
+    ///
+    /// # Errors
+    ///
+    /// The sentence saying why the program is not run.
+    fn command(&self) -> crate::Result<SignInCommand>;
+
+    /// The terminal it ran in has ended: what the program offers is read
+    /// again. Blocks for as long as a read in flight and the start of another
+    /// take.
+    fn ended(&self);
+}
+
+/// A program to start in a terminal, and what it is given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignInCommand {
+    pub program: OsString,
+    pub args: Vec<OsString>,
+    pub env: Vec<(OsString, OsString)>,
+    /// The folder it starts in.
+    pub folder: PathBuf,
 }
 
 /// The agent's executable, for setup.

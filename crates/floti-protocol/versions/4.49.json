@@ -90,6 +90,16 @@
       "kind": "event",
       "snapshot": null
     },
+    "agents:connectProvider": {
+      "capability": null,
+      "kind": "request",
+      "request": {
+        "$ref": "#/$defs/ConnectProviderRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/ProviderConnect"
+      }
+    },
     "agents:delete": {
       "capability": null,
       "kind": "request",
@@ -4255,6 +4265,9 @@
           "default": false,
           "type": "boolean"
         },
+        "connectsProviders": {
+          "type": "boolean"
+        },
         "efforts": {
           "default": [],
           "items": {
@@ -5612,6 +5625,31 @@
         "delete"
       ],
       "type": "string"
+    },
+    "ConnectProviderRequest": {
+      "properties": {
+        "backend": {
+          "$ref": "#/$defs/BackendId"
+        },
+        "cols": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rows": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "backend",
+        "cols",
+        "rows"
+      ],
+      "type": "object"
     },
     "ContentChip": {
       "properties": {
@@ -13891,6 +13929,17 @@
       "required": [
         "major",
         "minor"
+      ],
+      "type": "object"
+    },
+    "ProviderConnect": {
+      "properties": {
+        "terminal": {
+          "$ref": "#/$defs/PiTerminal"
+        }
+      },
+      "required": [
+        "terminal"
       ],
       "type": "object"
     },
