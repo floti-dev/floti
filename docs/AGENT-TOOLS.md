@@ -1014,7 +1014,8 @@ The queue below also carries the peer messages of `sessions_send`
   through the backend's adapter the way read-only tools are (for Claude Code
   `mcp__floti-agents__agents_start` and `Bash(floti agent start:*)`, for
   Codex each tool's `approval_mode = "approve"`, for Antigravity
-  `mcp(floti-agents/agents_start)` in `permissions.allow`); every tool and
+  `mcp(floti-agents/agents_start)` in `permissions.allow`, for OpenCode a
+  `tool(floti-agents/agents_start)` rule its hook reads); every tool and
   subcommand of the family is allowed, `agents_run` and `floti agent run`
   among them, never through a `floti agent:*` wildcard, and a user's deny
   rule still wins: Codex gets no `approval_mode = "approve"` for a tool a

@@ -32,7 +32,8 @@ together. The agent tools listener's token and origin rules are in
   (`~/.gemini/antigravity-cli`, listed in `credential_paths`), and its
   sign-in in the OS's credential store; neither is opened. A plugin of agy's
   may keep an `auth.json` of its own under `~/.gemini`; Floti's reading of
-  agy's config skips every such file. Never open those, `hosts.yml`, an
+  agy's config skips every such file. For OpenCode it is `opencode auth list`
+  (`agent/opencode/models.rs`), which names providers and no key. Never open those, `hosts.yml`, an
   agent's or GitHub's keyring entry or `GH_TOKEN`, and never run a command
   that prints a credential. The user opens any other file of theirs in Floti,
   wherever it is: `workspace/reading.rs` refuses these paths, `hosts.yml` and
@@ -51,7 +52,7 @@ together. The agent tools listener's token and origin rules are in
   as the user wrote them. The remedy for "not signed
   in" is a sentence naming the agent's login command (`claude` for Claude
   Code, `codex login` for Codex, `agy login` for Antigravity, `pi` and then
-  `/login` for Pi). Pi has no status command: it is signed in where
+  `/login` for Pi, `opencode auth login` for OpenCode). Pi has no status command: it is signed in where
   `pi --offline --list-models` lists a model or a provider is, and Unknown
   otherwise. Its credentials are `auth.json`
   and `mcp-auth.json` in its folder (`~/.pi/agent`), never opened; only the
@@ -67,7 +68,9 @@ together. The agent tools listener's token and origin rules are in
   sign-ins, is never run. The server that is asked for past conversations
   would answer with every key and sign-in too: Floti asks it for sessions and
   their messages alone, and its password is random, made for that run, in its
-  environment only and never logged.
+  environment only and never logged. Its config files can hold a provider's
+  key and a server's headers, so what Floti shows of one is chosen as it is
+  parsed, and none is copied into a template (`agent/opencode/config.rs`).
 - A launch never writes under `~/.pi/agent`. An action of the user or of an
   agent of theirs may write Pi's `models.json` and `settings.json` and run
   Pi's own commands (`agent/pi/setup`). `models.json` may hold a key: Floti

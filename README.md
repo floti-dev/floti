@@ -18,8 +18,8 @@
 </p>
 
 Floti is a desktop app for coding-agent sessions, such as
-[Claude Code](https://claude.com/claude-code), Codex, Antigravity and Pi. It runs each program's
-own terminal in a panel, keeps your sessions running when the app closes, and
+[Claude Code](https://claude.com/claude-code), Codex, Antigravity, Pi and OpenCode. It runs each
+program's own terminal in a panel, keeps your sessions running when the app closes, and
 shows the ones on your servers and WSL distros beside the ones on this PC.
 
 Floti is Old Norse for a fleet, said FLOH-tee.
