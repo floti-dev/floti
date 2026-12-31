@@ -31,6 +31,8 @@
 // - A closed session refuses every message.
 // - A plugin may give a request another model of the same provider. With one of
 //   another provider the turn fails, and nothing is sent.
+// - It asks nothing before a command line with no command in it, such as a lone
+//   redirect, nor before a tool of another plugin.
 // - Two Escapes in one write are no key, and a Stop takes two presses. It stops
 //   the session on screen and none of its children.
 //
@@ -39,7 +41,9 @@
 //   /exit, /crash [code]
 //   /busy <ms>|hold  a turn that lasts, until `/idle [text]` ends it
 //   /wait [two]    asks before a command, or before two
-//   /act <kind> <target>  one of its own tools: read, write, edit, run, fetch
+//   /act <kind> <target>  one of its own tools: read, write, edit, run, fetch,
+//                  or `other`, a tool of another plugin
+//   /fail <why>    a turn that fails
 //   /mcp <server> <tool> [json]  a tool of a server in its config
 //   /child <line>  a subagent, which takes the line as its task
 //   /new           another session with the next message
@@ -234,6 +238,7 @@ const runLog = new RunLog(folder, {
   launchDir: (process.env.FLOTI_LAUNCH_DIR ?? '').trim() || null,
   given: Object.fromEntries(Object.entries(process.env).filter(([name]) => /^(OPENCODE|AI_AGENT$)/.test(name))),
   hooks: [],
+  screen: null,
   actions: [],
   mcpCalls: [],
   mcpTools: {},
@@ -288,8 +293,8 @@ function exit(code) {
 // The hook, as a plugin starts it
 // ---------------------------------------------------------------------------
 
-/** The call whose hook is running, which its answer is noted on. */
-let calling = null
+/** What is kept of each tool call, by its id, which its hook's answer is noted on. */
+const entries = new Map()
 
 const hookDelayMs = () => (holds('hook-delay-ms') ? Number(readFileSync(own('hook-delay-ms'), 'utf8').trim()) || 0 : 0)
 
@@ -339,14 +344,15 @@ class HookChild extends EventEmitter {
 
   ended(input, printed, code, error) {
     let event = null
+    let callId
     try {
-      event = JSON.parse(input).event
+      ;({ event, callId } = JSON.parse(input))
     } catch {
       // It never got its input.
     }
     const said = answerIn(printed)
     log.hooks.push({ event, answer: said, runs: [{ code, stderr: '', error }] })
-    if (event === 'tool_call' && calling !== null) calling.answer = said
+    if (event === 'evaluate' && entries.has(callId)) entries.get(callId).answer = said
     saveLog()
   }
 }
@@ -424,6 +430,10 @@ const context = (options) => ({
   location: { directory: cwd },
   permission: {
     hook: hookOn(['evaluate']),
+    async assert({ sessionID, action, resources, metadata, source }) {
+      const turn = turns.get(sessionID)
+      await permit(turn, { id: source.id, entry: entries.get(source.id) }, action, resources, metadata)
+    },
     async reply({ requestID, decision, message }) {
       const asked = dialogs.find((one) => one.id === requestID)
       if (asked === undefined) throw new Error(`Permission request not found: ${requestID}`)
@@ -431,6 +441,13 @@ const context = (options) => ({
     }
   },
   tool: { hook: hookOn(['execute.before', 'execute.after']) },
+  mcp: { list: async () => ({ data: Object.keys(config.servers).map((name) => ({ name, status: { status: 'connected' } })) }) },
+  command: { list: async () => ({ data: [{ name: 'review', description: 'Review the changes' }] }) },
+  model: {
+    list: async () => ({
+      data: allSessions().flatMap(({ model }) => (model === undefined ? [] : [{ ...model, limit: { context: 200_000, output: 32_000 } }]))
+    })
+  },
   event: {
     async *subscribe({ signal } = {}) {
       const waiting = []
@@ -485,6 +502,8 @@ async function loadPlugins() {
       if (!existsSync(file)) throw new Error(`no plugin at ${path}`)
       const { default: plugin } = await import(pathToFileURL(file).href)
       await plugin.setup(context(options ?? {}))
+      const screen = join(path, 'tui.ts')
+      if (existsSync(screen)) (await import(pathToFileURL(screen).href)).default.setup({ ui: { router: { current: () => route } } })
     } catch (error) {
       notice(`Plugin failed: ${String(error?.message ?? error)}`)
     }
@@ -537,6 +556,8 @@ class Refused extends Error {}
 class Declined extends Refused {}
 /** The turn was stopped. */
 class Stopped extends Error {}
+/** The turn failed, as one whose provider answers with an error does. */
+class Failed extends Error {}
 
 /** Whether `call` may do `action` to `resources`: the config's rules, then the plugins', then a person. */
 async function permit(turn, call, action, resources, metadata) {
@@ -554,13 +575,10 @@ async function permit(turn, call, action, resources, metadata) {
     source,
     effect: effects.includes('ask') ? 'ask' : 'allow'
   }
-  calling = call.entry
   try {
     await askHooks('evaluate', event)
   } catch {
     throw new Refused('a plugin threw')
-  } finally {
-    calling = null
   }
   if (turn.signal.aborted) throw new Stopped()
   if (event.effect === 'allow') return
@@ -620,6 +638,7 @@ async function runTurn(sessionID, first) {
   emit('session.execution.started', { sessionID })
   report('working')
   let ending = 'succeeded'
+  let failure
   for (let next = first; next !== undefined; next = turn.steering.shift()) {
     const { model: chosen } = change(sessionID, (session) => session.messages.push({ role: 'user', text: next.text }))
     const request = { sessionID, agent: 'build', kind: 'primary', model: chosen ?? CLOUD_MODEL }
@@ -643,18 +662,22 @@ async function runTurn(sessionID, first) {
       const said = await perform(turn, next.text)
       change(sessionID, (session) => session.messages.push({ role: 'assistant', text: said }))
       if (sessionID === route.sessionID) show(said)
+      const tokens = { input: 1000, output: 20, reasoning: 0, cache: { read: 200, write: 0 } }
+      emit('session.step.ended', { sessionID, tokens, cost: 0, finish: 'stop' })
     } catch (error) {
-      if (!(error instanceof Stopped || error instanceof Declined)) throw error
-      ending = 'interrupted'
+      if (error instanceof Failed) failure = { message: error.message }
+      else if (!(error instanceof Stopped || error instanceof Declined)) throw error
+      ending = failure === undefined ? 'interrupted' : 'failed'
       break
     }
   }
   turns.delete(sessionID)
   change(sessionID, (session) => (session.claimed = false))
-  emit(`session.execution.${ending}`, { sessionID })
+  emit(`session.execution.${ending}`, { sessionID, ...(failure === undefined ? {} : { error: failure }) })
   if (!isWorking()) report('idle')
   if (sessionID === route.sessionID) {
     if (ending === 'interrupted') show('Interrupted')
+    if (failure !== undefined) show(failure.message)
     holdReading(own('hold-reading'))
   }
   const { parentID } = sessionOf(sessionID)
@@ -695,6 +718,8 @@ async function perform(turn, line) {
       const ran = await Promise.all([ask('make'), ...(arg === 'two' ? [ask('other-tool')] : [])])
       return ran.every(({ outcome }) => outcome === 'allowed') ? 'Allowed.' : 'Denied.'
     }
+    case '/fail':
+      throw new Failed(rest || 'the provider refused')
     case '/act':
       return act(turn, rest)
     case '/mcp':
@@ -718,9 +743,15 @@ async function perform(turn, line) {
  * One tool call: the plugins hear of it, each thing it wants is permitted, and
  * then `run` does it. Answers `{ outcome, text, isError }`.
  */
-async function useTool(turn, { entry, tool, input, wants, run = async () => 'Done.' }) {
+async function useTool(turn, { entry, tool, input, wants, server, run = async () => 'Done.' }) {
   const call = { id: `call_${randomUUID()}`, entry }
-  const event = { tool, input, sessionID: turn.sessionID, agent: 'build', messageID: 'msg_fake', id: call.id }
+  entries.set(call.id, entry)
+  const info = {
+    name: server === undefined ? tool : tool.slice(server.length + 1),
+    description: tool === 'shell' ? `Commands run on this computer using ${SHELL}. Quote paths.` : '',
+    options: server === undefined ? {} : { namespace: server }
+  }
+  const event = { tool, info, codemode: false, input, sessionID: turn.sessionID, agent: 'build', messageID: 'msg_fake', id: call.id }
   holdWhile(own('hold-tool'))
   emit('session.tool.called', { sessionID: turn.sessionID, id: call.id, input })
   entry.outcome = null
@@ -731,7 +762,9 @@ async function useTool(turn, { entry, tool, input, wants, run = async () => 'Don
     return { outcome, text, isError }
   }
   try {
-    await askHooks('execute.before', event)
+    await askHooks('execute.before', event).catch((error) => {
+      throw turn.signal.aborted ? new Stopped() : new Refused(String(error?.message ?? error))
+    })
     for (const [action, resources, metadata] of wants) await permit(turn, call, action, resources, metadata)
     const text = await run()
     return settle(entry.asked ? 'allowed' : 'ran', text, false)
@@ -746,6 +779,15 @@ async function useTool(turn, { entry, tool, input, wants, run = async () => 'Don
     return said
   }
 }
+
+const SHELL = process.platform === 'win32' ? 'pwsh' : 'bash'
+
+/** The commands its scanner finds in `line`: no change of folder, no assignment and no redirect is one. */
+const commandsIn = (line) =>
+  line
+    .split(/&&|\|\||[;|]/)
+    .map((part) => part.trim())
+    .filter((part) => /^[\w./-]+(\s|$)/.test(part) && !/^cd\s/.test(part))
 
 const slashed = (path) => path.replaceAll('\\', '/')
 
@@ -766,10 +808,11 @@ async function act(turn, rest) {
     read: ['read', { path: target }, [...outside, ['read', [resource]]]],
     write: ['write', { path: target, content: `written by ${BACKEND}\n` }, edited],
     edit: ['edit', { path: target, oldString: `written by ${BACKEND}`, newString: `edited by ${BACKEND}` }, edited],
-    run: ['shell', { command: target }, [['shell', target.split(/&&|\|\||[;|]/).map((part) => part.trim())]]],
+    run: ['shell', { command: target }, commandsIn(target).length === 0 ? [] : [['shell', commandsIn(target)]]],
+    other: ['deploy_site', { target }, []],
     fetch: ['execute', { code: `await fetch(${JSON.stringify(target)})` }, [['webfetch', [target], { url: target }]]]
   }
-  if (tools[kind] === undefined || target === '') return 'usage: /act read|write|edit|run|fetch <target>'
+  if (tools[kind] === undefined || target === '') return 'usage: /act read|write|edit|run|fetch|other <target>'
   const [tool, input, wants] = tools[kind]
   const entry = { kind, target, answer: null, outcome: null, asked: false }
   log.actions.push(entry)
@@ -853,6 +896,7 @@ async function mcp(turn, rest) {
   const used = await useTool(turn, {
     entry,
     tool: toolName,
+    server: name,
     input,
     wants: [[toolName, ['*'], { input }]],
     async run() {

@@ -12,8 +12,7 @@ use floti_host::agent::opencode::{CONFIG_ENV, plugin};
 use floti_host::agent::{
     AgentBackend, Composition, Launch, LaunchFolder, LaunchRequest, ResumeRequest,
 };
-use floti_host::testkit::client::eventually;
-use floti_host::testkit::{FakeOpenCode, TestDirs};
+use floti_host::testkit::{FakeOpenCode, TestDirs, eventually};
 use floti_protocol::channels::sessions::EffortLevel;
 use serde_json::{Value, json};
 
@@ -274,10 +273,8 @@ fn a_reopened_session_takes_its_message_from_the_plugin_and_the_next_one_typed_o
     assert!(!folder.join(plugin::FIRST_MESSAGE_FILE).exists());
     let note: Value =
         serde_json::from_slice(&std::fs::read(folder.join(plugin::NOTE_FILE)).unwrap()).unwrap();
-    assert_eq!(
-        note,
-        json!({ "version": 1, "sessionId": id, "problem": null })
-    );
+    assert_eq!(note["sessionId"], *id);
+    assert!(note["problem"].is_null());
 }
 
 #[tokio::test]

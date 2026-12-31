@@ -27,6 +27,9 @@
 //! The first start of version 2 converts version 1's conversations. Floti asks
 //! a program nothing but its version until a person starts a session on it.
 
+mod commands;
+pub mod hook;
+mod note;
 pub mod plugin;
 mod shim;
 
@@ -36,16 +39,20 @@ use std::sync::{PoisonError, RwLock};
 use std::time::Duration;
 
 use floti_protocol::BackendId;
+use floti_protocol::channels::common::PermissionMode;
 use serde_json::json;
 
 use super::ask;
 use super::availability;
+use super::commands::AgentCommands;
+use super::hook::{EventFormat, HookCommand};
 use super::kept_version::KeptVersion;
+use super::rules::Rule;
 use super::workspace::{self, PortableLayer};
 use super::{
-    AgentBackend, AgentInput, Composition, ExecutableFixes, ExecutableSetup, Launch, LaunchFolder,
-    LaunchRequest, LaunchSpec, ResumeRequest, Resumer, StatusOrigin, TestedVersions, TooOld,
-    Version,
+    AgentBackend, AgentInput, Composition, ExecutableFixes, ExecutableSetup, HookBinding, Launch,
+    LaunchFolder, LaunchRequest, LaunchSpec, Permissions, Registration, ResumeRequest, Resumer,
+    StatusOrigin, TestedVersions, TooOld, ToolRule, Version,
 };
 use crate::platform::command_shell::{self, CommandShell, ShellFamily};
 use crate::platform::folders::UserEnv;
@@ -475,6 +482,18 @@ impl AgentBackend for OpenCodeBackend {
         )
     }
 
+    fn hook(&self) -> Option<&dyn HookBinding> {
+        Some(self)
+    }
+
+    fn permissions(&self) -> Option<&dyn Permissions> {
+        Some(self)
+    }
+
+    fn commands(&self) -> Option<&dyn AgentCommands> {
+        Some(self)
+    }
+
     /// Its own OSC 7501 reports, which it writes unasked.
     fn status_origin(&self) -> StatusOrigin {
         StatusOrigin::OwnReports
@@ -533,6 +552,42 @@ impl AgentBackend for OpenCodeBackend {
             INPUT_PAUSE,
             TURN_SHOWS_WITHIN,
         ))
+    }
+}
+
+/// `floti hook opencode`, which the plugin runs: its program is named in the
+/// environment, and nothing is added to the command line.
+impl HookBinding for OpenCodeBackend {
+    fn format(&self) -> &'static dyn EventFormat {
+        &hook::OpenCodeFormat
+    }
+
+    fn give(&self, hook: &HookCommand, _folder: &LaunchFolder) -> Result<Registration> {
+        Ok(Registration {
+            args: Vec::new(),
+            env: vec![(
+                plugin::HOOK_ENV.into(),
+                hook.program.clone().into_os_string(),
+            )],
+        })
+    }
+}
+
+impl Permissions for OpenCodeBackend {
+    /// None: its modes are Floti's, and the hook answers by them.
+    fn arguments(&self, _mode: PermissionMode) -> Vec<OsString> {
+        Vec::new()
+    }
+
+    /// Every mode but Auto, which OpenCode has nothing to judge by, and every
+    /// rule Floti's grammar reads.
+    fn can_enforce(&self, rule: &ToolRule) -> bool {
+        match rule {
+            ToolRule::PermissionMode(mode) => *mode != PermissionMode::Auto,
+            ToolRule::AllowedTool(tool) | ToolRule::DisallowedTool(tool) => {
+                Rule::parse(tool).is_ok()
+            }
+        }
     }
 }
 

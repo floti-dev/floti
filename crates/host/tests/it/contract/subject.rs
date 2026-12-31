@@ -19,6 +19,9 @@ pub trait Subject: Send + Sync + Sized + 'static {
     /// it is given a turn.
     const STARTS_AT_FIRST_PROMPT: bool = false;
 
+    /// The key that declines what it asks.
+    const DECLINES: &'static str = "n";
+
     /// Whether its agent puts what its own walk finds and what the launch
     /// folder gives it in an order of its own, which Floti does not set:
     /// only the order within Floti's composed text is then Floti's.

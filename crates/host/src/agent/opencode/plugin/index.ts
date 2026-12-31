@@ -16,18 +16,45 @@
  * should its turn begin all the same, each request of it is given a model there
  * is none of, which OpenCode ends the turn on before it sends anything.
  *
- * It is told everything by its options, and uses nothing but Node's own
- * modules. OpenCode runs it as it is, so it holds only TypeScript that erases
+ * Every action OpenCode would ask its permissions for is put to `floti hook
+ * opencode`, which answers by the launch's rules and mode, for the session and
+ * its subagents alike. A hook that is missing, fails, is late or says something
+ * else is a refusal. Two things OpenCode runs without asking are put to it
+ * before they run: a command line it finds no command in, such as one that only
+ * writes to a file, and a tool of another plugin.
+ *
+ * What only OpenCode knows, how full the context is and its commands, it keeps
+ * in the launch folder for the host.
+ *
+ * It is told of the launch by its options and of the hook by its environment,
+ * and uses nothing but Node's own modules. OpenCode runs it as it is, so it holds only TypeScript that erases
  * to JavaScript.
  */
+import { spawn, type ChildProcessByStdio } from 'node:child_process'
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { Readable, Writable } from 'node:stream'
 
 /** What the host reads of this plugin, in the launch folder. */
 const NOTE_FILE = 'opencode.json'
 
 /** The launch's first message, in the launch folder until it is sent. */
 const FIRST_MESSAGE_FILE = 'first-message.txt'
+
+/** The session on screen, which the plugin's other part (`tui.ts`) keeps in the launch folder. */
+const SCREEN_FILE = 'screen.json'
+
+/** How often that is looked at. */
+const SCREEN_EVERY_MS = 250
+
+/** How long the hook may take over one event before it counts as failed. */
+const HOOK_DEADLINE_MS = 30_000
+
+/** More than any answer of the hook's. */
+const ANSWER_LIMIT = 64 * 1024
+
+/** How many tool calls are remembered, of which only the running ones are asked about. */
+const CALLS_KEPT = 500
 
 /** How often a marked session is looked at, in case the service closed it. */
 const LOOK_EVERY_MS = 1_000
@@ -40,6 +67,16 @@ const FROM_FLOTI = { floti: true }
 
 /** A model of no provider: a request that is given it is not made. */
 const NO_MODEL: Model = { providerID: 'floti', id: 'stopped' }
+
+/** OpenCode's tools that ask for a folder outside the project, and then for what they do there. */
+const ASK_AGAIN = new Set(['shell', 'read', 'write', 'edit', 'patch', 'glob', 'grep'])
+
+/** OpenCode's other tools, which ask for themselves or act on nothing outside the session. */
+const BUILT_IN = new Set([...ASK_AGAIN, 'webfetch', 'websearch', 'question', 'todowrite', 'skill', 'subagent', 'execute'])
+
+/** What begins a part of a command line that may run no command: a change of folder, a keyword, a declaration. */
+const NO_COMMAND =
+  /^(?:cd|chdir|popd|pushd|push-location|pop-location|set-location|if|then|else|elif|fi|for|foreach|while|until|do|done|case|esac|function|time|export|declare|local|readonly|typeset|unset|alias|set)$/i
 
 // What is used of OpenCode's plugin API (its `@opencode/plugin/promise`).
 
@@ -61,8 +98,26 @@ export interface Evaluation {
   sessionID: string
   action: string
   resources: readonly string[]
+  metadata?: Record<string, unknown>
+  source?: { id?: string; messageID?: string }
   effect: 'allow' | 'ask' | 'deny'
   message?: string
+}
+
+/** A tool call about to run. */
+export interface Calling {
+  tool: string
+  info?: { name?: string; description?: string; options?: { namespace?: string } }
+  sessionID: string
+  agent?: string
+  messageID?: string
+  id: string
+  input: unknown
+}
+
+export interface Happened {
+  type: string
+  data?: Record<string, unknown>
 }
 
 export interface Prompted {
@@ -80,7 +135,23 @@ export interface Resolving {
 export interface OpenCode {
   options: unknown
   location: { directory: string }
-  permission: { hook(name: 'evaluate', run: (event: Evaluation) => Promise<void> | void): Promise<unknown> }
+  permission: {
+    hook(name: 'evaluate', run: (event: Evaluation) => Promise<void> | void): Promise<unknown>
+    /** Asks as a tool of OpenCode's own does. It rejects where the answer is no. */
+    assert(input: {
+      sessionID: string
+      agent?: string | undefined
+      action: string
+      resources: string[]
+      metadata?: Record<string, unknown>
+      source: { type: 'tool'; messageID?: string | undefined; id: string }
+    }): Promise<unknown>
+  }
+  tool: { hook(name: 'execute.before', run: (event: Calling) => Promise<void>): Promise<unknown> }
+  mcp: { list(): Promise<{ data: readonly { name: string }[] }> }
+  command: { list(): Promise<{ data: readonly { name: string; description?: string }[] }> }
+  model: { list(): Promise<{ data: readonly { providerID: string; id: string; limit?: { context?: number } }[] }> }
+  event: { subscribe(options: { signal: AbortSignal }): AsyncIterable<Happened> }
   session: {
     hook(name: 'prompt', run: (event: Prompted) => Promise<void> | void): Promise<unknown>
     hook(name: 'experimental.model.resolve', run: (event: Resolving) => void): Promise<unknown>
@@ -107,6 +178,24 @@ interface Launch {
   effort?: string | undefined
 }
 
+/** What becomes of an action. */
+export type Verdict = { answer: 'run' } | { answer: 'ask' } | { answer: 'refuse'; reason: string }
+
+/** A tool call, from before it runs. */
+interface Call {
+  tool: string
+  input: unknown
+  /** The server or plugin it is a tool of, and its name there. */
+  server?: string | undefined
+  name?: string | undefined
+  /** What runs its command. */
+  shell?: string | undefined
+  /** What becomes of it, where that is settled before it runs. */
+  verdict?: Promise<Verdict>
+  /** Whether a person has allowed it already. */
+  allowed: boolean
+}
+
 /** What outlives a reload. */
 interface Kept {
   /** Whether a message of this launch has had its model set. */
@@ -131,15 +220,101 @@ export default {
     const marked = new Set<string>()
     /** Why a session may not go on, by its id: its last message could not be made ready. */
     const held = new Map<string, string>()
+    /** The session on screen, whose state and conversation are the host's. */
+    let shown = launch?.sessionID
+    /** The sessions with a turn that runs. */
+    const running = new Set<string>()
 
-    await ctx.permission.hook('evaluate', (event) => {
+    const program = process.env.FLOTI_OPENCODE_HOOK ?? ''
+    let hooks: Promise<unknown> = Promise.resolve()
+    /** Runs the hook on `event`, after every run before it, so the last status written is the latest. */
+    const hook = (event: string, more: Record<string, unknown> = {}): Promise<Ran> => {
+      const ran = hooks.then(() =>
+        runHook(program, { event, pid: process.pid, cwd: ctx.location.directory, sessionId: shown, ...more })
+      )
+      hooks = ran
+      return ran
+    }
+    const tellSession = (): void => void hook('session', { running: shown !== undefined && running.has(shown) })
+
+    const calls = new Map<string, Call>()
+    const decide = async (action: string, resources: readonly string[], call?: Call, more: object = {}): Promise<Verdict> =>
+      verdictOf(
+        await hook('evaluate', {
+          action,
+          resources,
+          ...(call && {
+            call: { tool: call.tool, input: call.input, server: call.server, name: call.name },
+            shell: call.shell
+          }),
+          ...more
+        })
+      )
+
+    /** What becomes of an action OpenCode asks its permissions for. */
+    const judge = async (event: Evaluation): Promise<Verdict> => {
+      const callId = event.source?.id
+      const call = callId === undefined ? undefined : calls.get(callId)
+      if (call?.allowed) return { answer: 'run' }
+      const decided = await call?.verdict
+      if (event.action === call?.tool && decided !== undefined) return decided
+      if (event.action === 'external_directory' && call !== undefined && ASK_AGAIN.has(call.tool)) {
+        // What it does in that folder is asked for next, and decided then.
+        return decided?.answer === 'refuse' ? decided : { answer: 'run' }
+      }
+      return decide(event.action, event.resources, call, { metadata: event.metadata, callId })
+    }
+
+    await ctx.permission.hook('evaluate', async (event) => {
       const why = problem ?? held.get(event.sessionID)
       if (why !== undefined) {
         event.effect = 'deny'
         event.message = refusal(why)
-      } else if (event.effect === 'allow') {
-        event.effect = 'ask'
+        return
       }
+      if (event.effect === 'deny') return
+      const verdict = await judge(event)
+      if (verdict.answer === 'refuse') {
+        event.effect = 'deny'
+        event.message = verdict.reason
+      } else {
+        event.effect = verdict.answer === 'run' ? 'allow' : 'ask'
+      }
+    })
+
+    await ctx.tool.hook('execute.before', async (event) => {
+      const why = problem ?? held.get(event.sessionID)
+      if (why !== undefined) throw new Error(refusal(why))
+      const call: Call = { tool: event.tool, input: event.input, allowed: false }
+      const space = event.info?.options?.namespace
+      if (!BUILT_IN.has(event.tool) && space !== undefined) {
+        call.server = space
+        call.name = event.info?.name ?? event.tool
+      }
+      calls.set(event.id, call)
+      for (const [oldest] of calls) {
+        if (calls.size <= CALLS_KEPT) break
+        calls.delete(oldest)
+      }
+
+      const isCommand = event.tool === 'shell'
+      if (!isCommand && (BUILT_IN.has(event.tool) || (await isServer(ctx, space)))) return
+      const line = isCommand ? String(record(event.input)?.command ?? '') : ''
+      const resources = isCommand ? [line] : ['*']
+      if (isCommand) call.shell = shellOf(event)
+      call.verdict = decide(event.tool, resources, call, { callId: event.id })
+      const verdict = await call.verdict
+      if (verdict.answer === 'refuse') throw new Error(verdict.reason)
+      if (verdict.answer === 'run' || (isCommand && namesCommand(line))) return
+      await ctx.permission.assert({
+        sessionID: event.sessionID,
+        agent: event.agent,
+        action: event.tool,
+        resources,
+        metadata: { input: event.input },
+        source: { type: 'tool', messageID: event.messageID, id: event.id }
+      })
+      call.allowed = true
     })
 
     await ctx.session.hook('prompt', async (event) => {
@@ -179,6 +354,11 @@ export default {
       return () => undefined
     }
     const own = launch.sessionID
+    const stop = new AbortController()
+    const told: Told = { commands: [] }
+    /** Why the first message did not go, which stops nothing else. */
+    let unsent: string | undefined
+    const keepNote = (): void => note(launch, problem ?? unsent, told)
 
     try {
       const session = await ctx.session.create({
@@ -196,8 +376,52 @@ export default {
     } catch (error) {
       problem = `the session could not be made (${messageOf(error)})`
     }
-    note(launch, problem)
+    keepNote()
     if (problem !== undefined) return () => undefined
+    tellSession()
+
+    /** One thing that happened in this process, in any session of it, the subagents' too. */
+    const seen = async ({ type, data }: Happened): Promise<void> => {
+      const sessionID = typeof data?.sessionID === 'string' ? data.sessionID : undefined
+      if (sessionID === undefined) return
+      if (type === 'session.execution.started') running.add(sessionID)
+      const ended = /^session\.execution\.(?:succeeded|failed|interrupted)$/.test(type)
+      if (ended) running.delete(sessionID)
+      if (sessionID !== shown) return
+      if (type === 'session.execution.failed') void hook('failed', { message: messageIn(data?.error) })
+      else if (ended || type === 'session.execution.started') tellSession()
+      if (type === 'session.step.ended') {
+        told.contextTokens = tokensIn(data?.tokens)
+        const { model } = await ctx.session.get({ sessionID })
+        const { data: models } = await ctx.model.list()
+        told.contextWindow = models.find((one) => one.providerID === model?.providerID && one.id === model.id)?.limit?.context
+        keepNote()
+      } else if (type === 'session.compaction.ended') {
+        // Not known until the next answer.
+        told.contextTokens = undefined
+        keepNote()
+      }
+    }
+    const listen = async (): Promise<void> => {
+      for await (const event of ctx.event.subscribe({ signal: stop.signal })) {
+        await seen(event).catch(() => undefined)
+      }
+    }
+    void listen().catch(() => undefined)
+
+    const learnCommands = async (): Promise<void> => {
+      const { data } = await ctx.command.list()
+      told.commands = data.map(({ name, description }) => ({ name, description }))
+      keepNote()
+    }
+
+    const look = setInterval(() => {
+      const now = screenIn(launch.folder)
+      if (now === undefined || now === shown) return
+      shown = now
+      told.contextTokens = undefined
+      tellSession()
+    }, SCREEN_EVERY_MS)
 
     let looking = false
     const watch = setInterval(() => {
@@ -217,11 +441,20 @@ export default {
           await ctx.session.prompt({ sessionID: own, text: readFileSync(file, 'utf8'), metadata: FROM_FLOTI })
           rmSync(file, { force: true })
         }
-        send().catch((error: unknown) => note(launch, `the first message was not sent (${messageOf(error)})`))
+        send().catch((error: unknown) => {
+          unsent = `the first message was not sent (${messageOf(error)})`
+          keepNote()
+        })
       }, 0)
     }
+    // After setup too: the commands come from plugins as well.
+    setTimeout(() => void learnCommands().catch(() => undefined), 0)
 
-    return () => clearInterval(watch)
+    return () => {
+      stop.abort()
+      clearInterval(look)
+      clearInterval(watch)
+    }
   }
 }
 
@@ -268,12 +501,139 @@ function withEffort(model: Model, effort: string | undefined): Model {
   return { providerID: model.providerID, id: model.id, ...(effort !== undefined && { variant: effort }) }
 }
 
+/** Whether `space` is a tool server's, whose tools OpenCode asks for itself. */
+async function isServer(ctx: OpenCode, space: string | undefined): Promise<boolean> {
+  if (space === undefined) return false
+  try {
+    const { data } = await ctx.mcp.list()
+    return data.some(({ name }) => name.replace(/[^A-Za-z0-9_-]/g, '_') === space)
+  } catch {
+    // Asked for here, then: that it is asked for again is settled by its call.
+    return false
+  }
+}
+
+/** The shell a command goes to, which OpenCode names in what it tells the model of the tool. */
+function shellOf(event: Calling): string {
+  const named = /Commands run on \S+ using (\S+)\./.exec(event.info?.description ?? '')?.[1]
+  return named ?? (process.platform === 'win32' ? 'powershell' : 'sh')
+}
+
+/** Whether OpenCode is sure to find a command in `line`, and so to ask for it. */
+export function namesCommand(line: string): boolean {
+  return line.split(/&&|\|\||[;|\n]/).some((part) => {
+    const first = /^\s*([A-Za-z][\w.-]*)(?=\s|$)/.exec(part)?.[1]
+    return first !== undefined && !NO_COMMAND.test(first)
+  })
+}
+
+/** How one run of the hook ended: what it printed and its code, or why there is neither. */
+type Ran = { code: number | null; out: string } | { problem: string }
+
+/** Runs `floti hook opencode` with `event` on its input. It never rejects. */
+function runHook(program: string, event: Record<string, unknown>): Promise<Ran> {
+  return new Promise((resolve) => {
+    if (program === '') {
+      resolve({ problem: 'its hook is not set' })
+      return
+    }
+    let input: string
+    let child: ChildProcessByStdio<Writable, Readable, null>
+    try {
+      input = JSON.stringify(event)
+      child = spawn(program, ['hook', 'opencode'], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })
+    } catch {
+      resolve({ problem: 'its hook could not run' })
+      return
+    }
+    let out = ''
+    const end = (ran: Ran): void => {
+      clearTimeout(deadline)
+      resolve(ran)
+    }
+    const stop = (problem: string): void => {
+      child.kill()
+      end({ problem })
+    }
+    const deadline = setTimeout(() => stop('its hook did not answer in time'), HOOK_DEADLINE_MS)
+    child.on('error', () => end({ problem: 'its hook could not run' }))
+    child.on('close', (code) => end({ code, out }))
+    // One that ended before it read its input: its code says how.
+    child.stdin.on('error', () => undefined)
+    child.stdout.setEncoding('utf8')
+    child.stdout.on('data', (text: string) => {
+      out += text
+      if (out.length > ANSWER_LIMIT) stop('its hook gave no answer')
+    })
+    child.stdin.end(input)
+  })
+}
+
+/** What becomes of an action the hook ended on as `ran` says: only an answer it knows lets it go on. */
+function verdictOf(ran: Ran): Verdict {
+  const refuse = (problem: string): Verdict => ({
+    answer: 'refuse',
+    reason: `Floti refused it: Floti could not check it, as ${problem}.`
+  })
+  if ('problem' in ran) return refuse(ran.problem)
+  if (ran.code !== 0) return refuse('its hook failed')
+  const said = record(parsed(ran.out))
+  switch (said?.answer) {
+    case 'allow':
+    case 'none':
+      return { answer: 'run' }
+    case 'ask':
+      return { answer: 'ask' }
+    case 'deny':
+      return { answer: 'refuse', reason: typeof said.reason === 'string' ? said.reason : 'Floti refused it.' }
+    default:
+      return refuse('its hook gave no answer')
+  }
+}
+
+/** What only OpenCode knows of the session on screen. */
+interface Told {
+  contextTokens?: number | undefined
+  contextWindow?: number | undefined
+  commands: { name: string; description?: string | undefined }[]
+}
+
+/** The tokens in the context after a request that used `tokens`. */
+function tokensIn(tokens: unknown): number | undefined {
+  const used = record(tokens)
+  if (used === undefined) return undefined
+  const cache = record(used.cache)
+  const counts = [used.input, used.output, used.reasoning, cache?.read, cache?.write]
+  return counts.reduce<number>((sum, count) => sum + (typeof count === 'number' ? count : 0), 0)
+}
+
+/** The session the plugin's other part last saw on screen. */
+function screenIn(folder: string): string | undefined {
+  try {
+    const sessionID = record(parsed(readFileSync(join(folder, SCREEN_FILE), 'utf8')))?.sessionID
+    return typeof sessionID === 'string' ? sessionID : undefined
+  } catch {
+    // It has not said yet.
+    return undefined
+  }
+}
+
 /** Keeps in the launch folder what the host is told, whole or not at all. */
-function note(launch: Launch, problem: string | undefined): void {
+function note(launch: Launch, problem: string | undefined, told: Told): void {
   const file = join(launch.folder, NOTE_FILE)
   const temporary = `${file}.${process.pid}.tmp`
   try {
-    writeFileSync(temporary, JSON.stringify({ version: 1, sessionId: launch.sessionID, problem: problem ?? null }))
+    writeFileSync(
+      temporary,
+      JSON.stringify({
+        version: 1,
+        sessionId: launch.sessionID,
+        problem: problem ?? null,
+        contextTokens: told.contextTokens ?? null,
+        contextWindow: told.contextWindow ?? null,
+        commands: told.commands
+      })
+    )
     renameSync(temporary, file)
   } catch {
     // The host says it does not know.
@@ -305,6 +665,21 @@ function keptHere(): Kept {
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/** What an error of OpenCode's, as an event carries it, says. */
+function messageIn(error: unknown): string | undefined {
+  const { message, data } = record(error) ?? {}
+  const said = message ?? record(data)?.message
+  return typeof said === 'string' ? said : undefined
+}
+
+function parsed(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {

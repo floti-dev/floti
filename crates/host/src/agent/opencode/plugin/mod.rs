@@ -7,7 +7,11 @@
 //! turns, and has its messages go to the model chosen in Floti. It keeps
 //! [`NOTE_FILE`] in the launch folder, written whole and renamed: `version`
 //! (1), `sessionId` and `problem`, which is `null` once the session is ready
-//! and a reason while nothing can run.
+//! and a reason while nothing can run; and what only OpenCode knows of the
+//! session on screen, its context and its commands.
+//!
+//! It puts what OpenCode asks its permissions for to `floti hook opencode`
+//! ([`super::hook`]), whose program it finds in [`HOOK_ENV`].
 
 use std::path::{Path, PathBuf};
 
@@ -18,11 +22,15 @@ use crate::{Error, Result};
 /// The plugin's folder in a launch folder.
 const FOLDER: &str = "opencode-plugin";
 
-/// Its file there, which OpenCode loads for a plugin named by its folder.
-const FILE: &str = "index.ts";
-
-/// Its source.
+/// Its source, which OpenCode loads as `index.ts` of a plugin named by its
+/// folder.
 pub const PLUGIN: &str = include_str!("index.ts");
+
+/// The source of its part in the screen, loaded as `tui.ts` of the same folder.
+const SCREEN: &str = include_str!("tui.ts");
+
+/// The variable that names the floti whose `hook` the plugin runs.
+pub const HOOK_ENV: &str = "FLOTI_OPENCODE_HOOK";
 
 /// What the plugin keeps in the launch folder.
 pub const NOTE_FILE: &str = "opencode.json";
@@ -74,8 +82,10 @@ pub struct Options<'a> {
 pub fn write(folder: &Path) -> Result<PathBuf> {
     let own = folder.join(FOLDER);
     std::fs::create_dir(&own).map_err(|source| Error::path("create", &own, source))?;
-    let file = own.join(FILE);
-    std::fs::write(&file, PLUGIN).map_err(|source| Error::path("write", &file, source))?;
+    for (name, source) in [("index.ts", PLUGIN), ("tui.ts", SCREEN)] {
+        let file = own.join(name);
+        std::fs::write(&file, source).map_err(|source| Error::path("write", &file, source))?;
+    }
     Ok(own)
 }
 
@@ -92,6 +102,13 @@ mod tests {
             let line = format!("const {name} = '{file}'");
             assert!(PLUGIN.contains(&line), "{line}");
         }
+    }
+
+    #[test]
+    fn the_two_parts_agree_on_the_file_between_them_and_on_the_hooks_variable() {
+        let line = "const SCREEN_FILE = 'screen.json'";
+        assert!(PLUGIN.contains(line) && SCREEN.contains(line));
+        assert!(PLUGIN.contains(&format!("process.env.{HOOK_ENV}")));
     }
 
     #[test]

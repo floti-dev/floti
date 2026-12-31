@@ -682,6 +682,8 @@ pub struct OpenCode {
 impl Subject for OpenCode {
     const ID: &'static str = "opencode";
 
+    const DECLINES: &'static str = "\u{1b}";
+
     const BEGINS_ANOTHER: Option<&'static str> = Some("/new");
 
     /// Its to-do tool is off unless the user turns it on.
@@ -735,7 +737,13 @@ impl Subject for OpenCode {
 /// A run of the fake `opencode`: the run log Codex's fake writes, with the
 /// events Floti's plugin runs the hook at.
 fn opencode_run(log: &Value) -> Run {
-    run_as_named(log, |event| (event == "tool_call").then_some("tool"))
+    run_as_named(log, |event| {
+        Some(match event {
+            "session" => "start",
+            "evaluate" => "tool",
+            _ => return None,
+        })
+    })
 }
 
 // ---------------------------------------------------------------------------

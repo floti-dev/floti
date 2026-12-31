@@ -55,7 +55,7 @@ use floti_protocol::channels::common::PermissionMode;
 
 use super::launch_folder::{ContextTold, HookState, HookStatus, write_context, write_status};
 use super::rules::{Action, Cause, Decision, LaunchRules, RULES_FILE, Reason, Rule, Verdict};
-use super::{ToolRule, antigravity, claude_code, codex, pi};
+use super::{ToolRule, antigravity, claude_code, codex, opencode, pi};
 use crate::session::{BlockedKind, LAUNCH_DIR_ENV};
 
 pub use floti::FlotiFormat;
@@ -253,12 +253,13 @@ pub trait EventFormat: Send + Sync {
 
 /// The format `floti hook <name>` reads, or `None` for a name no format has.
 pub fn format(name: &str) -> Option<&'static dyn EventFormat> {
-    let formats: [&'static dyn EventFormat; 5] = [
+    let formats: [&'static dyn EventFormat; 6] = [
         &FlotiFormat,
         &claude_code::hook::ClaudeCodeFormat,
         &codex::hook::CodexFormat,
         &antigravity::hook::AntigravityFormat,
         &pi::hook::PiFormat,
+        &opencode::hook::OpenCodeFormat,
     ];
     formats.into_iter().find(|format| format.name() == name)
 }

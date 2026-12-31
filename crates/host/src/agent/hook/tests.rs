@@ -287,6 +287,7 @@ fn a_format_is_found_by_its_name() {
     assert_eq!(format("claude-code").unwrap().name(), "claude-code");
     assert_eq!(format("codex").unwrap().name(), "codex");
     assert_eq!(format("pi").unwrap().name(), "pi");
+    assert_eq!(format("opencode").unwrap().name(), "opencode");
     assert!(format("gemini").is_none());
     assert!(format("").is_none());
 }
@@ -928,6 +929,7 @@ fn an_answer_that_cannot_be_written_whole_is_the_agents_own_exit_code_for_a_refu
         ("claude-code", 2),
         ("codex", 2),
         ("pi", 2),
+        ("opencode", 2),
         // It takes none, so this is only a failed hook to it.
         ("antigravity", 1),
     ] {
@@ -957,14 +959,18 @@ fn an_answer_that_cannot_be_written_whole_is_the_agents_own_exit_code_for_a_refu
         let mut written = Vec::new();
         assert_eq!(hand_over(format, &deny, &mut written, &mut Vec::new()), 0);
         assert_eq!(written, deny.stdout);
-        // No answer has nothing to write, and stays none. Pi's is written, so
-        // that a hook that said nothing is never one that let a call through.
+        // No answer has nothing to write, and stays none. Pi's and OpenCode's
+        // are written, so that a hook that said nothing is never one that let a call through.
         let none = format.reply(Answer::None, Some(&tool));
         let mut stdout = Broken {
             room: 0,
             at_flush: true,
         };
-        let lost = if name == "pi" { refusal } else { 0 };
+        let lost = if ["pi", "opencode"].contains(&name) {
+            refusal
+        } else {
+            0
+        };
         assert_eq!(
             hand_over(format, &none, &mut stdout, &mut Vec::new()),
             lost,

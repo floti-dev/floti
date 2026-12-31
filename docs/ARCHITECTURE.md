@@ -1805,6 +1805,18 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   terminal or nothing in `.pi` starts a program, else it is Pi's to ask. What
   only an extension can learn, the context's tokens and window and Pi's
   commands, it keeps in the launch folder's `pi.json`.
+- OpenCode has no hooks file either, and Floti's plugin runs `floti hook
+  opencode` (`agent/opencode/plugin/index.ts`) for each action OpenCode would
+  ask its permissions for, in the session and its subagents alike. It answers
+  after the user's own plugins, so Floti's word is the last but for a refusal
+  of OpenCode's own rules, which stands. A command is decided once, by its whole
+  line. OpenCode runs two things without asking, and the plugin asks for them
+  before they run: a command line it finds no command in, such as one that only
+  writes to a file, and a tool of another plugin. A hook that is missing, fails,
+  answers nothing it knows or takes 30 s is a refusal. The plugin's other part
+  (`plugin/tui.ts`) runs in OpenCode's screen and says which session is on it,
+  whose state and conversation are the session's. The context's tokens and
+  window and OpenCode's commands are in the launch folder's `opencode.json`.
 - How Pi binds to the rest of the contract (`agent/pi`):
   - A launch is `pi --session-id <id> -e <launch>/floti.ts`, with the id
     Floti picked, then `--append-system-prompt`, `--skill`, `--model

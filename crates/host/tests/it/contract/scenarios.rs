@@ -318,7 +318,7 @@ async fn act<S: Subject>(
         )
         .await;
     if asked {
-        world.press(session, "n").await;
+        world.press(session, S::DECLINES).await;
     }
     let outcome = world
         .until(&format!("{kind} {target} to be settled"), session, |run| {
