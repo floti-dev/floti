@@ -18,9 +18,14 @@
 //   <pid>.fg     a foreground command and what it shares
 //
 // A share is its process's, as the real one's is: one whose process was ended
-// hard is listed no more. A command left alone ends once its folder is gone.
+// hard is listed no more. Its pid cannot say so, as the OS gives it to a later
+// process, a `serve status` too: each command answers a word of its own at a
+// port of its own, and is listed while it does. A command left alone ends once
+// its folder is gone.
 
+import { randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { connect, createServer } from 'node:net'
 import { join } from 'node:path'
 
 const NAME = 'computer.example.ts.net'
@@ -33,13 +38,16 @@ const stateFile = join(dir, 'state.json')
 const state = existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, 'utf8')) : {}
 const print = (value) => process.stdout.write(`${typeof value === 'string' ? value : JSON.stringify(value)}\n`)
 
-function alive(pid) {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
+/** Whether the command that wrote a share still runs: it answers its `word` at its port, `door`. */
+function runs({ door, word }) {
+  return new Promise((resolve) => {
+    let said = ''
+    connect(door, '127.0.0.1')
+      .setEncoding('utf8')
+      .on('data', (part) => (said += part))
+      .on('error', () => resolve(false))
+      .on('close', () => resolve(said === word))
+  })
 }
 
 const funnel = state.funnel !== false
@@ -61,10 +69,9 @@ if (args[0] === 'status') {
   const foreground = {}
   for (const file of readdirSync(dir)) {
     const pid = /^(\d+)\.fg$/.exec(file)?.[1]
-    if (pid !== undefined && alive(Number(pid))) {
-      const { port, target, open } = JSON.parse(readFileSync(join(dir, file), 'utf8'))
-      foreground[pid] = served(port, target, open)
-    }
+    if (pid === undefined) continue
+    const share = JSON.parse(readFileSync(join(dir, file), 'utf8'))
+    if (await runs(share)) foreground[pid] = served(share.port, share.target, share.open)
   }
   print({ ...(state.serve ?? {}), ...(Object.keys(foreground).length === 0 ? {} : { Foreground: foreground }) })
 } else if (
@@ -80,9 +87,14 @@ if (args[0] === 'status') {
     process.stderr.write(`${state.refuses.says}\n`)
     if (state.refuses.code !== undefined) process.exit(state.refuses.code)
   } else {
-    writeFileSync(join(dir, `${process.pid}.fg`), JSON.stringify({ port, target, open }))
-    const to = open ? 'on the internet' : 'within your tailnet'
-    print(`Available ${to}:\n\nhttps://${NAME}:${port}/\n|-- proxy ${target}\n\nPress Ctrl+C to exit.`)
+    const word = randomUUID()
+    const door = createServer((asker) => asker.on('error', () => {}).end(word))
+    door.listen(0, '127.0.0.1', () => {
+      const share = { port, target, open, door: door.address().port, word }
+      writeFileSync(join(dir, `${process.pid}.fg`), JSON.stringify(share))
+      const to = open ? 'on the internet' : 'within your tailnet'
+      print(`Available ${to}:\n\nhttps://${NAME}:${port}/\n|-- proxy ${target}\n\nPress Ctrl+C to exit.`)
+    })
   }
   setInterval(() => {
     if (!existsSync(dir)) process.exit(0)

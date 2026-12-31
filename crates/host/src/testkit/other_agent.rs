@@ -189,6 +189,8 @@ pub struct McpCalled {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OtherAgentRecord {
+    /// This run's alone, where a later run can have its pid.
+    pub run_id: String,
     pub pid: u32,
     /// Its arguments, without the program.
     pub argv: Vec<String>,

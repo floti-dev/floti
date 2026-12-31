@@ -9,6 +9,7 @@
 // the host's Rust tests and the desktop's TypeScript tests read one format.
 
 import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join } from 'node:path'
 
@@ -352,6 +353,8 @@ export class PastedPictures {
  * Every fake fills the same fields:
  *
  * - `backend`: the backend id the fake stands in for.
+ * - `runId`: this run's alone. A pid is not: the OS gives an ended run's to a
+ *   later one, whose log then takes the ended one's place.
  * - `pid`, `argv` (without the program), `cwd`.
  * - `settings`: each settings source it loaded, in load order, as
  *   `{ source, path, value }`; `path` is null for settings given inline.
@@ -390,6 +393,7 @@ export class RunLog {
     this.file = join(configDir, 'fake-agent', `${String(process.pid)}.json`)
     this.data = {
       backend: fields.backend,
+      runId: randomUUID(),
       pid: process.pid,
       argv: fields.argv,
       cwd: process.cwd(),
