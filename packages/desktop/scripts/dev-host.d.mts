@@ -15,7 +15,6 @@ export interface BuildDecision {
   reason: string
 }
 
-export const BUILD_JOBS: number
 export const DEV_FEATURES: string
 export const BUILD_ARGS: readonly string[]
 export function featuresPath(path: string): string
@@ -39,7 +38,6 @@ export function moveAside(options: {
   stamp: number
 }): string[]
 export function sweepAsides(options: { path: string; list: (folder: string) => string[]; remove: (path: string) => void }): number
-export function buildEnv(env: Record<string, string | undefined>): Record<string, string | undefined>
 export function ensureDevHost(options: {
   repoRoot: string
   env: Record<string, string | undefined>

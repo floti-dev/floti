@@ -39,6 +39,10 @@ build` builds.
 - While building, run only the tests for what changed, once each. Nobody runs
   `pnpm check`, `pnpm test` or a whole crate's tests locally unless the owner
   asks. End-to-end tests run only before a stable release.
+- Tests that start a host, a session or an agent program run on GitHub (`gh
+  workflow run host.yml --ref <branch>`); locally, only the compile check and
+  the change's unit tests.
+- No real agent program is run unless the owner asks.
 - A Rust run names its binary: `--lib`, or `--test it_core`, `it_agents`,
   `it_plugins` or `it_remote` with `-E 'test(<module>::)'`.
 - A branch merges on its own tests and a review that reads their results.

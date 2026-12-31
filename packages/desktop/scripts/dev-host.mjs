@@ -19,9 +19,6 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 
-/** The most jobs a build here may use (`CLAUDE.local.md`: builds are kept small on this machine). */
-export const BUILD_JOBS = 4
-
 /** The cargo features the dev host is built with, as `--features` takes them. */
 export const DEV_FEATURES = 'testkit'
 
@@ -183,13 +180,6 @@ export function sweepAsides({ path, list, remove }) {
   return removed
 }
 
-/** The environment a host build runs with: at most `BUILD_JOBS` jobs, fewer when the caller asked for fewer. */
-export function buildEnv(env) {
-  const asked = Number(env.CARGO_BUILD_JOBS)
-  const jobs = Number.isInteger(asked) && asked > 0 ? Math.min(asked, BUILD_JOBS) : BUILD_JOBS
-  return { ...env, CARGO_BUILD_JOBS: String(jobs) }
-}
-
 /**
  * Builds the host when `decideBuild` says so. Answers `{ built, reason }`;
  * throws with the build's own failure when it fails, so nothing opens a window
@@ -225,10 +215,10 @@ export function ensureDevHost({ repoRoot, env, platform, read, exists, version, 
     say(`host ${path}: ${decision.reason}`)
     return { built: false, reason: decision.reason }
   }
-  say(`host ${path}: ${decision.reason}; building it (cargo ${BUILD_ARGS.join(' ')}, ${buildEnv(env).CARGO_BUILD_JOBS} jobs)`)
+  say(`host ${path}: ${decision.reason}; building it (cargo ${BUILD_ARGS.join(' ')})`)
   const moved = moveAside({ path, exists, rename, stamp: now() })
   if (moved.length > 0) say(`a running host keeps running from ${String(moved.length)} renamed cop${moved.length === 1 ? 'y' : 'ies'} (.old-*); they are deleted once nothing runs them`)
-  const status = build(buildEnv(env))
+  const status = build(env)
   if (status !== 0) {
     throw new Error(`the host build failed (cargo exited ${String(status)}), so there is no host for the window to connect to`)
   }
