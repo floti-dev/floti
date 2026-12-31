@@ -1971,18 +1971,24 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     that leave no time for it: a crash, and the host's own stop.
   - Its conversations are in its database, which Floti never opens. A running
     session's chat is written by the plugin as it happens, a line for each
-    thing, under the launch folder's `kept` (`record.rs` says the shape). It
-    begins with what was there before, holds no picture and no text over 1 MB,
-    and is replaced by its later half at 32 MB. What a launch folder has under
-    `kept` moves to the same place in the data folder as the folder is removed.
+    thing, under the launch folder's `conversations` (`record.rs` says the
+    shape). It begins with what was there before, what is undone among it marked
+    as such, holds no picture and no text over 1 MB, and is replaced by its later
+    half at 32 MB. As the launch folder is removed, the file of the conversation
+    the session was in is read as a plain file, through no link, and becomes the
+    copy if it is the whole conversation and goes on past the copy there is. A
+    conversation Floti did not start is marked as its first message goes in.
   - Past ones are asked of its own server (`server.rs`), `opencode serve
     --stdio` on loopback in two empty folders, with a password in its
     environment alone, nothing of the user's loaded and no automation run. It
     is asked for sessions and their messages and nothing else, as it would
     answer with the user's keys too. `history.rs` keeps a copy of each in the
     same shape. The server is started when History is looked at or a session
-    ended, and the database's size or time changed, and ends with the look. One
-    that fails is an error, never an empty history.
+    ended, and the database's size or time changed, and ends with the look, in
+    10 s at most, or with the host. A look that fails is an error, never an empty
+    history, and a copy goes only by a list read to its end. Before a resume it
+    is asked for that conversation, whatever the copies say; where it cannot be
+    asked the launch finds out.
   - It reads `AGENTS.md`, or `CLAUDE.md` where a folder has none, from its
     folder up to the user's own, and the skills it finds there, which are not
     named again. What it does

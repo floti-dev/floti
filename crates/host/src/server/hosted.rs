@@ -268,7 +268,7 @@ impl Hosted {
         }
         let children = Children::new(&inherited_env);
         let inherited_names = inherited_env.iter().map(|(name, _)| name.clone()).collect();
-        let ledger = Arc::new(HostLedger::new(store));
+        let ledger = Arc::new(HostLedger::new(store).telling(backends.clone()));
         let session_ledger = Arc::clone(&ledger) as Arc<dyn crate::session::SessionLedger>;
         let (sessions, terminals) = match &keeper {
             Some(keeper) => (

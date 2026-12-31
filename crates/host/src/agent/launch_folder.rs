@@ -63,9 +63,6 @@ struct Owners {
     pids: Vec<u32>,
 }
 
-/// What a launch folder keeps, as it is to be under Floti's data folder.
-pub const KEPT_DIR: &str = "kept";
-
 /// One launch's folder, made fresh for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaunchFolder {
@@ -98,14 +95,10 @@ impl LaunchFolder {
         &self.path
     }
 
-    /// A folder in this one for what outlives the launch: when the launch
-    /// folder is removed its files go to `place` under Floti's data folder.
-    /// Here and there it is this user's alone.
-    pub fn keeping(&self, place: &Path) -> Result<PathBuf> {
-        let kept = self.path.join(KEPT_DIR);
-        PrivateNative.private_folder(&kept)?;
-        let path = kept.join(place);
-        std::fs::create_dir_all(&path).map_err(|source| Error::path("create", &path, source))?;
+    /// The folder `name` in this one, made for this user alone.
+    pub fn private_folder(&self, name: &str) -> Result<PathBuf> {
+        let path = self.path.join(name);
+        PrivateNative.private_folder(&path)?;
         Ok(path)
     }
 
@@ -367,40 +360,9 @@ pub fn read_report(folder: &Path) -> Option<ReportedStatus> {
 }
 
 /// Removes the launch folder at `path`, unlinking every link in it and never
-/// walking into one, once what it keeps ([`LaunchFolder::keeping`]) is in its
-/// place.
+/// walking into one.
 pub fn remove_launch_folder(path: &Path) -> Result<()> {
-    if let Some(data) = path.parent().and_then(Path::parent) {
-        for kept in std::fs::read_dir(path.join(KEPT_DIR)).into_iter().flatten() {
-            let Ok(kept) = kept else { continue };
-            let place = data.join(kept.file_name());
-            if PrivateNative.private_folder(&place).is_ok() {
-                move_files(&kept.path(), &place);
-            }
-        }
-    }
     links::remove_tree(&links::Native, path)
-}
-
-/// Moves the files under `from`, but for empty ones, to the same places under
-/// `to`. One that cannot be moved is left.
-fn move_files(from: &Path, to: &Path) {
-    let Ok(entries) = std::fs::read_dir(from) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let (path, place) = (entry.path(), to.join(entry.file_name()));
-        if links::is_link(&path) {
-            continue;
-        }
-        if path.is_dir() {
-            move_files(&path, &place);
-        } else if entry.metadata().is_ok_and(|meta| meta.len() > 0)
-            && std::fs::create_dir_all(to).is_ok()
-        {
-            let _ = std::fs::rename(&path, &place);
-        }
-    }
 }
 
 fn read_owners(folder: &Path) -> Option<Owners> {
@@ -409,8 +371,13 @@ fn read_owners(folder: &Path) -> Option<Owners> {
 }
 
 /// Removes the launch folders under `data` whose every owner is provably
-/// gone, and answers what it removed. Run at host start only.
-pub fn sweep_launch_folders(data: &Path, tree: &dyn ProcessTree) -> Vec<PathBuf> {
+/// gone, each once `over` has been told of it, and answers what it removed.
+/// Run at host start only.
+pub fn sweep_launch_folders(
+    data: &Path,
+    tree: &dyn ProcessTree,
+    over: &dyn Fn(&Path),
+) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(data.join(LAUNCHES_DIR)) else {
         return Vec::new();
     };
@@ -432,7 +399,11 @@ pub fn sweep_launch_folders(data: &Path, tree: &dyn ProcessTree) -> Vec<PathBuf>
                 .pids
                 .iter()
                 .all(|&pid| tree.is_alive(pid) == Knowable::Known(false));
-        if all_gone && remove_launch_folder(&path).is_ok() {
+        if !all_gone {
+            continue;
+        }
+        over(&path);
+        if remove_launch_folder(&path).is_ok() {
             removed.push(path);
         }
     }
@@ -650,32 +621,13 @@ mod tests {
             (30, Knowable::Known(true)),
             (40, Knowable::Unknown),
         ]));
-        let removed = sweep_launch_folders(&dirs.data, &machine);
+        let removed = sweep_launch_folders(&dirs.data, &machine, &|_| {});
 
         assert_eq!(removed, vec![gone.clone()]);
         assert!(!gone.exists());
         for kept in [&one_alive, &denied, &unknown, &unreadable, &not_ours] {
             assert!(kept.exists(), "{} was kept", kept.display());
         }
-    }
-
-    #[test]
-    fn what_a_launch_keeps_is_in_its_place_once_the_folder_is_gone() {
-        let dirs = TestDirs::new();
-        let folder = LaunchFolder::create(&dirs.data).unwrap();
-        let kept = folder.keeping(Path::new("agent/chats")).unwrap();
-        let place = dirs.data.join("agent");
-        PrivateNative.private_folder(&place).unwrap();
-        std::fs::create_dir(place.join("chats")).unwrap();
-        std::fs::write(place.join("chats/one"), "before").unwrap();
-        std::fs::write(kept.join("one"), "since").unwrap();
-        std::fs::write(kept.join("empty"), "").unwrap();
-        folder.remove().unwrap();
-
-        assert!(!folder.path().exists());
-        let read = |name: &str| std::fs::read_to_string(dirs.data.join("agent/chats").join(name));
-        assert_eq!(read("one").unwrap(), "since");
-        assert!(read("empty").is_err());
     }
 
     #[test]
@@ -690,7 +642,7 @@ mod tests {
             .link_folder(skills.parent().unwrap(), &overlay.join("skills"))
             .unwrap();
 
-        let removed = sweep_launch_folders(&dirs.data, &Machine(BTreeMap::new()));
+        let removed = sweep_launch_folders(&dirs.data, &Machine(BTreeMap::new()), &|_| {});
 
         assert_eq!(removed, vec![folder.clone()]);
         assert!(!folder.exists());

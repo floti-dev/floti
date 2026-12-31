@@ -547,6 +547,11 @@ pub trait AgentBackend: Send + Sync {
     /// keeps copies of. The default has no use for it.
     fn use_data_folder(&self, _data: &Path) {}
 
+    /// A launch is over, and its folder, `folder`, is about to be removed:
+    /// what the agent wrote there that outlives it is taken now. It may be a
+    /// launch of any backend's. The default takes nothing.
+    fn launch_over(&self, _folder: &Path) {}
+
     /// Why `launch` cannot start, its command line being past what the OS
     /// starts (`overrun`), and what the person launching can do. A backend
     /// that puts a session's own content on its command line says which part

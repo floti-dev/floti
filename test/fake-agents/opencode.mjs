@@ -270,12 +270,18 @@ const infoOf = ({ id, parentID, title, agent, model, metadata, directory, create
   ...(revert === undefined ? {} : { revert })
 })
 
+/** What is wrong with the lists of the server, by a word in `serve-fault`: `loops`, `cursor`, `row`, `page`, `silent` or `other`. */
+const fault = () => (holds('serve-fault') ? readFileSync(own('serve-fault'), 'utf8').trim() : '')
+
 /** One page of `items`: `limit` of them from the place a cursor names. */
 function pageOf(items, query) {
   const from = Number(Buffer.from(query.get('cursor') ?? '', 'base64').toString() || 0)
   const data = items.slice(from, from + Number(query.get('limit') ?? 50))
-  const next = data.length === 0 ? null : Buffer.from(String(from + data.length)).toString('base64')
-  return { data, cursor: { next } }
+  const cursorAt = (at) => Buffer.from(String(at)).toString('base64')
+  // One place leads to the other, and back.
+  if (fault() === 'loops') return { data: items.slice(0, 1), cursor: { next: cursorAt(from === 1 ? 2 : 1) } }
+  if (fault() === 'cursor') return { data, cursor: { next: 1 } }
+  return { data, cursor: { next: data.length === 0 ? null : cursorAt(from + data.length) } }
 }
 
 /** What the server answers at `url`: a status and what it says. */
@@ -283,11 +289,18 @@ function served(url) {
   const { pathname, searchParams: query } = new URL(url, 'http://localhost')
   if (query.has('cursor') && query.has('order')) return [400, { message: 'a cursor has its order' }]
   if (holds('serve-strange')) return [200, { sessions: [] }]
-  if (pathname === '/api/session') return [200, pageOf(allSessions().sort((a, b) => b.updated - a.updated).map(infoOf), query)]
+  if (pathname === '/api/session') {
+    const sessions = allSessions().sort((a, b) => b.updated - a.updated).map(infoOf)
+    // One that says nothing Floti knows, in place of the latest.
+    if (fault() === 'row') sessions[0] = { title: 'strange' }
+    return [200, pageOf(sessions, query)]
+  }
   const [, id, messages] = /^\/api\/session\/([^/]+)(\/message)?$/.exec(pathname) ?? []
   if (id === undefined) return [500, { message: 'the fake is asked for sessions alone' }]
   const session = stored(id)
   if (session === undefined) return [404, { message: 'Session not found' }]
+  if (fault() === 'other') return [200, { data: { ...infoOf(session), id: 'ses_other' } }]
+  if (fault() === 'page' && query.has('cursor')) return [500, { message: 'no more of it' }]
   return [200, messages === undefined ? { data: infoOf(session) } : pageOf(session.messages, query)]
 }
 
@@ -305,6 +318,7 @@ if (parsed.command === 'serve') {
   const sign = `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}`
   const server = http.createServer((request, response) => {
     appendFileSync(own('fake-asks.log'), `GET ${request.url}\n`)
+    if (fault() === 'silent') return
     const [status, said] = request.headers.authorization === sign ? served(request.url) : [401, {}]
     response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(said))
   })

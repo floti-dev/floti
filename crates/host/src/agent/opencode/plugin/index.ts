@@ -188,6 +188,10 @@ export interface Session {
   permissions?: readonly Rule[]
   metadata?: Record<string, unknown>
   location?: { directory: string }
+  title?: string
+  time?: { created?: unknown; updated?: unknown }
+  /** What is undone, from that message on. */
+  revert?: { messageID?: string }
 }
 
 export interface Evaluation {
@@ -288,6 +292,13 @@ export interface OpenCode {
     /** Puts a text in the session for the model, of which the user sees `description`. It begins a turn unless `resume` is false. */
     synthetic(input: { sessionID: string; text: string; description: string; resume: false }): Promise<unknown>
   }
+}
+
+/** The file of a conversation. */
+interface Chat {
+  file: string
+  /** Its first line, until something is said and the file begins. */
+  header?: string | undefined
 }
 
 /** What Floti says of the launch. */
@@ -765,8 +776,11 @@ export default {
             })
       if (!kept.made) kept.wanted = wantedOf(launch, session.model && plainly(session.model))
       kept.made = true
-      await mark(ctx, session)
-      marked.add(own)
+      // One that Floti did not start is marked as its first message goes into it.
+      if (!launch.reopened || record(session.metadata?.codemodeAgent) !== undefined) {
+        await mark(ctx, session)
+        marked.add(own)
+      }
       problem = undefined
       // OpenCode sets a plugin up once for each folder it works in. One that is not
       // the session's keeps the rules there, and leaves the session to the other.
@@ -779,16 +793,16 @@ export default {
     tellSession()
 
     /** The conversations whose files are kept, and the writing of them, one thing after another. */
-    const chats = new Map<string, string>()
+    const chats = new Map<string, Chat>()
     let written: Promise<unknown> = Promise.resolve()
     const write = (work: () => Promise<void> | void): void => {
       written = written.then(work).catch(() => undefined)
     }
     const beginChat = (sessionID: string): void => {
       if (launch.chats === undefined || chats.has(sessionID) || !/^[\w-]+$/.test(sessionID)) return
-      const file = join(launch.chats, `${sessionID}.jsonl`)
-      chats.set(sessionID, file)
-      write(() => startChat(ctx, launch, sessionID, file))
+      const chat: Chat = { file: join(launch.chats, `${sessionID}.jsonl`) }
+      chats.set(sessionID, chat)
+      write(() => startChat(ctx, launch, sessionID, chat))
     }
     beginChat(own)
 
@@ -853,12 +867,13 @@ export default {
       const now = screenIn(launch.folder)
       if (now === undefined || now === shown) return
       shown = now
-      if (!kept.children.has(now)) beginChat(now)
       told.contextTokens = undefined
       tellSession()
       // One the user opened there may be summed up before it has a message.
       const learn = async (): Promise<void> => {
-        const { model } = await sessionOf(ctx, now)
+        const { model, parentID } = await sessionOf(ctx, now)
+        // A subagent's is in the chat of the session that started it.
+        if (parentID === undefined) beginChat(now)
         if (model !== undefined && !kept.models.has(now)) kept.models.set(now, model)
       }
       void learn().catch(() => undefined)
@@ -1171,15 +1186,55 @@ function note(launch: Launch, problem: string | undefined, told: Told): void {
 }
 
 /** Begins the file of a conversation with what was there: the host's copy, and what OpenCode has since the last summary. */
-async function startChat(ctx: OpenCode, launch: Launch, sessionID: string, file: string): Promise<void> {
+async function startChat(ctx: OpenCode, launch: Launch, sessionID: string, chat: Chat): Promise<void> {
   // The plugin was loaded again.
-  if (existsSync(file)) return
-  const messages = await ctx.session.context({ sessionID }).catch(() => [])
-  const given = Array.isArray(messages) ? messages : record(messages)?.data
-  const now = (Array.isArray(given) ? given : []).map((message: unknown) => lineOf({ message: lean(message) }))
-  const before = `${copyOf(launch, sessionID)}${now.join('')}`
+  if (existsSync(chat.file)) return
+  const session = await sessionOf(ctx, sessionID).catch(() => undefined)
+  const context = await ctx.session.context({ sessionID }).then(messagesIn, () => undefined)
+  const copied = linesIn(copyOf(launch, sessionID))
+  const isHeader = (line: string): boolean => line.startsWith('{"session":')
+  // Without it the host does not take the file for the whole conversation.
+  if (context !== undefined) chat.header = copied.find(isHeader) ?? (session && headerOf(session))
+
+  const now = (context ?? []).map((message) => JSON.stringify({ message: lean(message) }))
+  const isNow = new Set(now.map(messageOfLine))
+  const isPast = (line: string): boolean => !isHeader(line) && !isNow.has(messageOfLine(line))
+  const shown = copied.filter((line) => !line.startsWith(UNDONE)).filter(isPast)
+  const hidden = copied.filter((line) => line.startsWith(UNDONE)).map(plainLine).filter(isPast)
+
+  // OpenCode gives nothing from before its last summary, which the copy may not reach.
+  const [first] = context ?? []
+  const summary = record(first)
+  const isGap = summary?.type === 'compaction' && !copied.some((line) => messageOfLine(plainLine(line)) === summary.id)
+  const gap = isGap ? [JSON.stringify({ earlier: millis(record(summary.time)?.created) ?? Date.now() })] : []
+
+  const there = [...shown, ...gap, ...now]
+  const from = session?.revert?.messageID
+  // What the copy has as undone is so still, or has gone for good.
+  const all = from !== undefined && [...there, ...hidden].some((line) => messageOfLine(line) === from) ? [...there, ...hidden] : there
   // One in which nothing was said yet has no file.
-  if (before !== '') await replace(file, before)
+  if (all.length === 0) return
+  const lines = linesIn(undone([...(chat.header === undefined ? [] : [chat.header]), ...all], from))
+  const whole = lines.map((line) => `${line}\n`).join('')
+  await replace(chat.file, Buffer.byteLength(whole) > CHAT_LIMIT ? laterHalf(lines) : whole)
+}
+
+function messagesIn(given: unknown): unknown[] {
+  const messages = Array.isArray(given) ? given : record(given)?.data
+  return Array.isArray(messages) ? messages : []
+}
+
+/** What the first line of a conversation's file says of it. */
+function headerOf({ id, title, location, time }: Session): string {
+  const updated = millis(time?.updated) ?? Date.now()
+  return JSON.stringify({ session: { id, title, directory: location?.directory, created: millis(time?.created), updated } })
+}
+
+/** A time as OpenCode gives one, a number or a date, in epoch milliseconds. */
+function millis(time: unknown): number | undefined {
+  const said = parsed(JSON.stringify(time) ?? '')
+  const at = typeof said === 'string' ? Date.parse(said) : said
+  return typeof at === 'number' && Number.isFinite(at) ? Math.max(0, Math.trunc(at)) : undefined
 }
 
 function copyOf({ conversations }: Launch, sessionID: string): string {
@@ -1192,7 +1247,7 @@ function copyOf({ conversations }: Launch, sessionID: string): string {
 }
 
 /** Adds what happened to the file of its conversation. */
-async function tellChat(file: string, kept: Kept, { id, type, created, data = {} }: Happened): Promise<void> {
+async function tellChat({ file, header }: Chat, kept: Kept, { id, type, created, data = {} }: Happened): Promise<void> {
   const call = callKey(String(data.assistantMessageID), String(data.id))
   let told = data
   switch (type) {
@@ -1223,21 +1278,27 @@ async function tellChat(file: string, kept: Kept, { id, type, created, data = {}
     }
   }
   if (!CHATTED.has(type)) return
-  appendFileSync(file, lineOf({ event: type, id, at: created ?? Date.now(), data: lean(told) }))
+  const begins = header === undefined || existsSync(file) ? '' : `${header}\n`
+  appendFileSync(file, `${begins}${JSON.stringify({ event: type, id, at: created ?? Date.now(), data: lean(told) })}\n`)
   if (statSync(file).size > CHAT_LIMIT) await replace(file, laterHalf(linesOf(file)))
 }
 
-function lineOf(value: unknown): string {
-  return `${JSON.stringify(value)}\n`
+function linesOf(file: string): string[] {
+  return linesIn(readFileSync(file, 'utf8'))
 }
 
-function linesOf(file: string): string[] {
-  return readFileSync(file, 'utf8').split('\n').filter((line) => line !== '')
+function linesIn(text: string): string[] {
+  return text.split('\n').filter((line) => line !== '')
+}
+
+/** `line` as it was before it was undone. */
+function plainLine(line: string): string {
+  return line.startsWith(UNDONE) ? line.slice(UNDONE.length, -1) : line
 }
 
 /** `lines` with those from the message `from` on as undone, and no other. */
 function undone(lines: string[], from: unknown): string {
-  const all = lines.map((line) => (line.startsWith(UNDONE) ? line.slice(UNDONE.length, -1) : line))
+  const all = lines.map(plainLine)
   const at = from === undefined ? -1 : all.findIndex((line) => messageOfLine(line) === from)
   return all.map((line, n) => `${at < 0 || n < at ? line : `${UNDONE}${line}}`}\n`).join('')
 }
@@ -1268,9 +1329,19 @@ export function laterHalf(lines: string[]): string {
   return [JSON.stringify({ earlier }), ...later].map((line) => `${line}\n`).join('')
 }
 
+/** The first `most` bytes of `text`, or fewer, so that no character is cut. */
+function cut(text: string, most: number): string {
+  if (text.length * 3 <= most) return text
+  const bytes = Buffer.from(text)
+  if (bytes.length <= most) return text
+  let end = most
+  while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end -= 1
+  return bytes.toString('utf8', 0, end)
+}
+
 /** `value` as a line keeps it: no picture, nothing of a provider's own, and no text longer than a chat shows. The host does the same for its copies. */
 export function lean(value: unknown, name = ''): unknown {
-  if (typeof value === 'string') return value.slice(0, name === 'text' || name === 'summary' ? SAID_LIMIT : TEXT_LIMIT)
+  if (typeof value === 'string') return cut(value, name === 'text' || name === 'summary' ? SAID_LIMIT : TEXT_LIMIT)
   if (Array.isArray(value)) return value.map((item) => lean(item))
   const fields = record(value)
   if (fields === undefined) return value

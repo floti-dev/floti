@@ -1815,18 +1815,18 @@ fn a_leftover_launch_folder_with_its_tool_file_goes_only_when_its_owner_is_prova
     // This process owns it too and is running.
     world.machine.set(std::process::id(), Knowable::Known(true));
     world.machine.set(4242, Knowable::Known(false));
-    assert!(sweep_launch_folders(&world.dirs.data, world.machine.as_ref()).is_empty());
+    assert!(sweep_launch_folders(&world.dirs.data, world.machine.as_ref(), &|_| {}).is_empty());
     // Access denied answers alive, and unknown means keep.
     world
         .machine
         .set(std::process::id(), Knowable::Known(false));
     world.machine.set(4242, Knowable::Unknown);
-    assert!(sweep_launch_folders(&world.dirs.data, world.machine.as_ref()).is_empty());
+    assert!(sweep_launch_folders(&world.dirs.data, world.machine.as_ref(), &|_| {}).is_empty());
     assert!(file.exists());
 
     world.machine.set(4242, Knowable::Known(false));
     assert_eq!(
-        sweep_launch_folders(&world.dirs.data, world.machine.as_ref()),
+        sweep_launch_folders(&world.dirs.data, world.machine.as_ref(), &|_| {}),
         vec![folder.path().to_path_buf()]
     );
     assert!(!file.exists());

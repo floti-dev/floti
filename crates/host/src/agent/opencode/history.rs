@@ -6,9 +6,14 @@
 //! which History, the archive, a search and a reopened session's chat read
 //! from then on. A copy has the time OpenCode last changed the conversation,
 //! so that one that is not older is not read again, and of a copy and the file
-//! a running session writes the later is the later. That file is the copy once
-//! the session has ended, until OpenCode is asked. The copies are readable by
-//! this user alone, and one goes once OpenCode no longer has its conversation.
+//! a running session writes the later is the later. Once the session has ended
+//! that file becomes the copy, where it is whole and says more than the copy
+//! ([`Past::take`]), until OpenCode is asked. The copies are readable by this
+//! user alone, and one goes once OpenCode no longer has its conversation.
+//!
+//! A look that cannot finish knows nothing of what it did not see: a copy goes
+//! only by a list read to its end, and stays as it was where its conversation
+//! could not be read whole.
 //!
 //! The server is some 290 MB for the second or two a look takes, so there is
 //! one only when it is worth it: History was looked at or a session ended
@@ -29,14 +34,16 @@ use floti_protocol::channels::sessions::{ArchiveMessage, ArchiveRole, BlockBody}
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::record::{Reader, message_line};
-use super::server::Server;
+use super::record::{Reader, message_line, moment, said_in};
+use super::server::{Page, Server, unread};
 use crate::agent::codex::lines::{self, Encoding};
-use crate::agent::launch_folder::{KEPT_DIR, LAUNCHES_DIR};
+use crate::agent::launch_folder::{LAUNCHES_DIR, read_status};
 use crate::agent::live::{BlockChange, RecordReader as _};
 use crate::agent::transcript::session_title_from;
 use crate::agent::{Conversation, Transcript};
+use crate::platform::links;
 use crate::platform::private_files::{Native as PrivateNative, PrivateFiles as _};
+use crate::platform::process_tree;
 use crate::{Error, Result};
 
 /// The folder of what Floti keeps for OpenCode, under its data folder, and in
@@ -44,8 +51,12 @@ use crate::{Error, Result};
 const FOLDER: &str = "opencode";
 const COPIES: &str = "conversations";
 
-/// How long one look may read conversations. The rest is for the next one.
-const LOOKS_FOR: Duration = Duration::from_secs(10);
+/// The folder of the files a running session's conversations are in, in its
+/// launch folder.
+pub(super) const LIVE_DIR: &str = "conversations";
+
+/// The most of such a file read: more than the plugin lets one grow to.
+const MAX_LIVE: u64 = 64 * 1024 * 1024;
 
 /// How often a look lists the sessions again, for what changed meanwhile.
 const LISTS: usize = 3;
@@ -61,24 +72,32 @@ pub(super) struct Source {
     pub program: OsString,
     pub env: Vec<(OsString, OsString)>,
     pub database: PathBuf,
+    /// How long one look, or one question, may take in all.
+    pub within: Duration,
 }
 
 /// The sizes and times of the database and of what is still to go in it.
 type Stamp = [Option<(u64, Option<SystemTime>)>; 2];
 
-/// Where the copies are under Floti's data folder, and a running session's
-/// under what its launch folder keeps.
-pub(super) fn place() -> PathBuf {
+/// Where the copies are under Floti's data folder.
+fn place() -> PathBuf {
     Path::new(FOLDER).join(COPIES)
 }
 
-fn stamp_of(database: &Path) -> Stamp {
+/// The database's sizes and times, those of a file that is not there as none.
+///
+/// # Errors
+///
+/// The OS would not say.
+fn stamp_of(database: &Path) -> Result<Stamp> {
     let mut beside = database.as_os_str().to_owned();
     beside.push("-wal");
-    [database.as_os_str().to_owned(), beside].map(|file| {
-        let meta = std::fs::metadata(file).ok()?;
-        Some((meta.len(), meta.modified().ok()))
-    })
+    let of = |file: &Path| match std::fs::metadata(file) {
+        Ok(meta) => Ok(Some((meta.len(), meta.modified().ok()))),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(source) => Err(Error::path("look at", file, source)),
+    };
+    Ok([of(database)?, of(Path::new(&beside))?])
 }
 
 /// What the first line of a copy says of its conversation.
@@ -91,7 +110,7 @@ struct Header {
     updated: u64,
     /// The first thing the user said: none where nothing was.
     prompt: Option<String>,
-    /// The first message undone, from which on none is in the copy.
+    /// The first message undone. From it on the copy's lines are undone ones.
     undone: Option<String>,
 }
 
@@ -103,22 +122,27 @@ struct FirstLine {
 impl Header {
     /// What OpenCode's server says of a session, but for its first prompt:
     /// `None` for a subagent's, and for one Floti cannot name a file for.
-    fn of(session: &Value) -> Option<Self> {
+    ///
+    /// # Errors
+    ///
+    /// It is not a session as Floti knows one.
+    fn of(session: &Value) -> Result<Option<Self>> {
         let text = |pointer: &str| session.pointer(pointer)?.as_str().map(str::to_owned);
         let time = |pointer: &str| session.pointer(pointer)?.as_u64();
-        let id = text("/id").filter(|id| is_name(id))?;
-        if text("/parentID").is_some() {
-            return None;
+        let strange = || unread("it has a session Floti cannot read");
+        let id = text("/id").ok_or_else(strange)?;
+        if text("/parentID").is_some() || !is_name(&id) {
+            return Ok(None);
         }
-        Some(Self {
+        Ok(Some(Self {
             id,
             title: text("/title"),
             directory: text("/location/directory"),
             created: time("/time/created"),
-            updated: time("/time/updated")?,
+            updated: time("/time/updated").ok_or_else(strange)?,
             prompt: None,
             undone: text("/revert/messageID"),
-        })
+        }))
     }
 
     /// Whether a copy with this first line is one of `now`.
@@ -220,11 +244,10 @@ impl Past {
             return Ok(Vec::new());
         }
         let copy = file_of(&copies, id);
-        let live = Path::new(KEPT_DIR).join(place());
         let mut files: Vec<PathBuf> = match std::fs::read_dir(&launches) {
             Ok(folders) => folders
                 .flatten()
-                .map(|folder| file_of(&folder.path().join(&live), id))
+                .map(|folder| file_of(&folder.path().join(LIVE_DIR), id))
                 .collect(),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Vec::new(),
             Err(_) if copy.is_file() => Vec::new(),
@@ -248,12 +271,12 @@ impl Past {
         let mut looked = self.looked();
         if let Some(source) = source
             && self.asked.swap(false, Ordering::SeqCst)
-            && looked.stamp != Some(stamp_of(&source.database))
+            && looked.stamp != Some(stamp_of(&source.database)?)
         {
             looked.stamp = None;
             let held = &mut *looked;
             match apart(|| self.look(source, &folder, held)) {
-                Ok(true) => looked.stamp = Some(stamp_of(&source.database)),
+                Ok(true) => looked.stamp = stamp_of(&source.database).ok(),
                 Ok(false) => self.ask(),
                 // What was read before stays indexed.
                 Err(err) => return Err(err),
@@ -268,36 +291,47 @@ impl Past {
         Ok(found)
     }
 
-    /// Reads every session that changed: whether all of them were.
+    /// Reads every session that changed: whether all there is was read.
+    ///
+    /// # Errors
+    ///
+    /// The list of them could not be read to its end. No copy has gone.
     fn look(&self, source: &Source, folder: &Path, looked: &mut Looked) -> Result<bool> {
-        let until = Instant::now() + LOOKS_FOR;
+        let until = Instant::now() + source.within;
         // Starting it where there is none would make one.
-        if !source.database.is_file() {
-            looked.known(folder)?.clear();
-            leave_only(folder, &HashSet::new());
+        if stamp_of(&source.database)?[0].is_none() {
             return Ok(true);
         }
-        let server = self.server(source)?;
+        let server = self.server(source, until)?;
+        let mut is_whole = true;
         for _ in 0..LISTS {
             let mut there = HashSet::new();
             let mut changed = Vec::new();
-            let mut cursor = None;
-            loop {
-                let page = server.sessions(cursor.as_deref())?;
-                for now in page.items.iter().filter_map(Header::of) {
+            let mut can_read_each = true;
+            each_page(
+                |cursor| server.sessions(cursor).map(Some),
+                |session| {
+                    let now = match Header::of(&session) {
+                        Ok(Some(now)) => now,
+                        Ok(None) => return Ok(()),
+                        Err(_) => {
+                            can_read_each = false;
+                            return Ok(());
+                        }
+                    };
                     let known = looked.known(folder)?.get(&now.id);
                     if there.insert(now.id.clone()) && !known.is_some_and(|known| known.is(&now)) {
                         changed.push(now);
                     }
-                }
-                if page.next.is_none() || page.next == cursor {
-                    break;
-                }
-                cursor = page.next;
-            }
+                    Ok(())
+                },
+            )?;
             let copies = looked.known(folder)?;
-            copies.retain(|id, _| there.contains(id));
-            leave_only(folder, &there);
+            if can_read_each {
+                copies.retain(|id, _| there.contains(id));
+                leave_only(folder, &there);
+            }
+            is_whole &= can_read_each;
             if changed.is_empty() {
                 break;
             }
@@ -305,49 +339,123 @@ impl Past {
                 if Instant::now() >= until {
                     return Ok(false);
                 }
-                if let Some(header) = copy(&server, folder, now)? {
-                    copies.insert(header.id.clone(), header);
+                match copy(&server, folder, now) {
+                    Ok(Some(header)) => drop(copies.insert(header.id.clone(), header)),
+                    Ok(None) => {}
+                    // The others may be read all the same.
+                    Err(_) => is_whole = false,
                 }
             }
         }
-        Ok(true)
+        Ok(is_whole)
     }
 
-    fn server(&self, source: &Source) -> Result<Server> {
+    fn server(&self, source: &Source, until: Instant) -> Result<Server> {
+        let folder = self.private_folder()?;
+        let tree = &process_tree::Native;
+        Server::start(&source.program, &source.env, &folder, until, tree)
+    }
+
+    /// The folder of what Floti keeps for OpenCode, there and this user's alone.
+    fn private_folder(&self) -> Result<PathBuf> {
         let data = self.data.get().map(|data| data.join(FOLDER));
         let folder = data.ok_or_else(|| Error::Refused("Floti has no folder yet.".into()))?;
         PrivateNative.private_folder(&folder)?;
-        Server::start(&source.program, &source.env, &folder)
+        Ok(folder)
     }
 
-    /// Whether OpenCode has conversation `id` now, whose copy is then brought
-    /// up to date.
+    /// Whether OpenCode has conversation `id`, by what it says now: true as
+    /// well where it cannot be asked, as a launch that reopens one finds out.
+    /// Its copy is brought up to date.
+    ///
+    /// # Errors
+    ///
+    /// OpenCode answered with something else.
     pub fn holds(&self, id: &str, source: Option<&Source>) -> Result<bool> {
-        let (Some(folder), Some(source)) = (self.copies(), source) else {
-            return Ok(self.records(id)?.iter().any(|file| file.is_file()));
-        };
-        if !is_name(id) || !source.database.is_file() {
+        if !is_name(id) {
             return Ok(false);
         }
-        let mut looked = self.looked();
-        if looked.stamp == Some(stamp_of(&source.database)) {
-            return Ok(looked.known(&folder)?.contains_key(id));
+        let (Some(folder), Some(source)) = (self.copies(), source) else {
+            return Ok(true);
+        };
+        match stamp_of(&source.database) {
+            Ok([None, _]) => return Ok(false),
+            Ok(_) => {}
+            Err(_) => return Ok(true),
         }
-        let held = &mut *looked;
+        let until = Instant::now() + source.within;
         apart(|| {
-            let server = self.server(source)?;
-            let Some(session) = server.session(id)? else {
-                return Ok(false);
+            let Ok(server) = self.server(source, until) else {
+                return Ok(true);
             };
-            let copies = held.known(&folder)?;
-            if let Some(now) = Header::of(&session)
+            let session = match server.session(id) {
+                Ok(Some(session)) => session,
+                Ok(None) => return Ok(false),
+                Err(_) => return Ok(true),
+            };
+            if session.get("id").and_then(Value::as_str) != Some(id) {
+                return Err(unread("it answered with another one"));
+            }
+            // A look under way brings the copy up to date itself.
+            if let Ok(mut looked) = self.looked.try_lock()
+                && let Ok(copies) = looked.known(&folder)
+                && let Ok(Some(now)) = Header::of(&session)
                 && !copies.get(id).is_some_and(|known| known.is(&now))
-                && let Some(header) = copy(&server, &folder, now)?
+                && let Ok(Some(header)) = copy(&server, &folder, now)
             {
                 copies.insert(header.id.clone(), header);
             }
             Ok(true)
         })
+    }
+
+    /// The launch whose folder is `launch` is over: the file of the
+    /// conversation it was in last becomes the copy, where it is the whole
+    /// conversation and goes on past the copy there is.
+    pub fn take(&self, launch: &Path) {
+        // Most launches are another agent's.
+        let live = launch.join(LIVE_DIR);
+        if !live.is_dir() {
+            return;
+        }
+        let Some(id) = read_status(launch).and_then(|status| status.conversation_id) else {
+            return;
+        };
+        let Some(folder) = self.copies().filter(|_| is_name(&id)) else {
+            return;
+        };
+        let mut looked = self.looked();
+        let Some((header, text)) = live_in(launch, &id) else {
+            return;
+        };
+        let Ok(copies) = looked.known(&folder) else {
+            return;
+        };
+        if copies
+            .get(&id)
+            .is_some_and(|known| known.updated >= header.updated)
+        {
+            return;
+        }
+        let file = file_of(&folder, &id);
+        let written = self.private_folder().and_then(|_| {
+            std::fs::create_dir_all(&folder)
+                .map_err(|source| Error::path("create", &folder, source))?;
+            PrivateNative.write(&file, text.as_bytes())
+        });
+        match written {
+            Ok(()) => {
+                let _ = File::options()
+                    .write(true)
+                    .open(&file)
+                    .and_then(|copy| copy.set_modified(time_of(&header)));
+                copies.insert(id, header);
+                // It is OpenCode that has the conversation as it is.
+                looked.stamp = None;
+                self.ask();
+            }
+            Err(err) => log_line!("floti host: {err}"),
+        }
     }
 
     /// The messages of the copy of conversation `id`.
@@ -397,6 +505,92 @@ fn apart<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     })
 }
 
+/// Gives `each` item of the list `page` answers from a cursor on, to its end:
+/// whether there is such a list.
+///
+/// # Errors
+///
+/// A page could not be read, or the list comes back to where it was.
+fn each_page(
+    page: impl Fn(Option<&str>) -> Result<Option<Page>>,
+    mut each: impl FnMut(Value) -> Result<()>,
+) -> Result<bool> {
+    let mut seen = HashSet::new();
+    let mut cursor = None;
+    loop {
+        let Some(Page { items, next }) = page(cursor.as_deref())? else {
+            return Ok(false);
+        };
+        for item in items {
+            each(item)?;
+        }
+        let Some(next) = next else { return Ok(true) };
+        if !seen.insert(next.clone()) {
+            return Err(unread("its list has no end"));
+        }
+        cursor = Some(next);
+    }
+}
+
+/// When OpenCode last changed the conversation of `header`.
+fn time_of(header: &Header) -> SystemTime {
+    UNIX_EPOCH + Duration::from_millis(header.updated)
+}
+
+/// The file of conversation `id` in the launch folder `launch` as a copy of it,
+/// with its first line as that is now. `None` for one that is not the whole
+/// conversation, has nothing said in it, or is reached through a link.
+fn live_in(launch: &Path, id: &str) -> Option<(Header, String)> {
+    let folder = launch.join(LIVE_DIR);
+    let file = file_of(&folder, id);
+    if [launch, &folder, &file].into_iter().any(links::is_link) {
+        return None;
+    }
+    let meta = std::fs::symlink_metadata(&file).ok()?;
+    if !meta.is_file() || meta.len() > MAX_LIVE {
+        return None;
+    }
+    let text = std::fs::read_to_string(&file).ok()?;
+    // What was being written as the program ended is half a line.
+    let text = &text[..=text.rfind('\n')?];
+    let (first, rest) = text.split_once('\n')?;
+    let FirstLine { session } = serde_json::from_str(first).ok()?;
+    if session.id != id {
+        return None;
+    }
+    let (mut prompt, mut undone, mut updated) = (None, None, 0);
+    for line in rest.lines() {
+        let line: Value = serde_json::from_str(line).ok()?;
+        // The rest is where OpenCode has it.
+        if line.get("earlier").is_some() {
+            return None;
+        }
+        if let Some(line) = line.get("undone") {
+            let id = line.pointer("/message/id").and_then(Value::as_str);
+            undone = undone.or(id.map(str::to_owned));
+        } else if prompt.is_none() {
+            prompt = said_in(&line).map(prompt_of);
+        }
+        let times = ["/at", "/message/time/created", "/message/time/completed"];
+        let last = times.iter().filter_map(|at| moment(line.pointer(at))).max();
+        updated = updated.max(last.unwrap_or_default());
+    }
+    let header = Header {
+        prompt: Some(prompt?),
+        undone,
+        updated,
+        ..session
+    };
+    let text = format!("{}\n{rest}", json!({ "session": header }));
+    Some((header, text))
+}
+
+/// As much of the first thing `said` as a title is made of.
+fn prompt_of(said: &str) -> String {
+    let said = said.trim();
+    said[..said.floor_char_boundary(PROMPT_BYTES)].to_owned()
+}
+
 /// Removes every file in `folder` that is not the copy of one of `ids`.
 fn leave_only(folder: &Path, ids: &HashSet<String>) {
     for file in std::fs::read_dir(folder).into_iter().flatten().flatten() {
@@ -427,43 +621,75 @@ fn header_in(file: &Path) -> Option<Header> {
 
 /// Copies the messages of `session`, whole or not at all, and answers the
 /// copy's first line. `None` where the session has gone meanwhile.
-fn copy(server: &Server, folder: &Path, mut session: Header) -> Result<Option<Header>> {
-    let Some(mut page) = server.messages(&session.id, None)? else {
-        return Ok(None);
-    };
-    session.prompt = page.items.iter().find_map(|message| {
-        let said = message.get("text")?.as_str()?.trim();
-        let is_users = message.get("type").and_then(Value::as_str) == Some("user");
-        // A picture alone is something said.
-        is_users.then(|| said[..said.floor_char_boundary(PROMPT_BYTES)].to_owned())
-    });
+///
+/// # Errors
+///
+/// One of its pages could not be read, or the copy not written. The copy there
+/// was stays.
+fn copy(server: &Server, folder: &Path, session: Header) -> Result<Option<Header>> {
     let file = file_of(folder, &session.id);
     let temporary = file.with_extension("jsonl.tmp");
-    let failed = |source| Error::path("write", &file, source);
-    std::fs::create_dir_all(folder).map_err(failed)?;
-    let mut out = BufWriter::new(File::create(&temporary).map_err(failed)?);
-    writeln!(out, "{}", json!({ "session": session })).map_err(failed)?;
-    'pages: loop {
-        for message in page.items {
-            let id = message.get("id").and_then(Value::as_str);
-            if id.is_some() && id == session.undone.as_deref() {
-                break 'pages;
+    let copied = copy_to(&temporary, server, session).and_then(|copied| {
+        if copied.is_some() {
+            std::fs::rename(&temporary, &file)
+                .map_err(|source| Error::path("write", &file, source))?;
+        }
+        Ok(copied)
+    });
+    if !matches!(copied, Ok(Some(_))) {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    copied
+}
+
+fn copy_to(file: &Path, server: &Server, mut session: Header) -> Result<Option<Header>> {
+    let failed = |source| Error::path("write", file, source);
+    if let Some(folder) = file.parent() {
+        std::fs::create_dir_all(folder).map_err(failed)?;
+    }
+    let mut out = BufWriter::new(File::create(file).map_err(failed)?);
+    // The first line has the first prompt, so what comes before that waits.
+    let mut waiting = Some(String::new());
+    let mut is_undone = false;
+    let id = session.id.clone();
+    let is_there = each_page(
+        |cursor| server.messages(&id, cursor),
+        |message| {
+            let of = message.get("id").and_then(Value::as_str);
+            is_undone |= of.is_some() && of == session.undone.as_deref();
+            let line = message_line(message);
+            if is_undone {
+                let line = format!("{{\"undone\":{line}}}\n");
+                return match &mut waiting {
+                    Some(waiting) => {
+                        waiting.push_str(&line);
+                        Ok(())
+                    }
+                    None => out.write_all(line.as_bytes()).map_err(failed),
+                };
             }
-            writeln!(out, "{}", message_line(message)).map_err(failed)?;
-        }
-        let Some(cursor) = page.next else { break };
-        match server.messages(&session.id, Some(&cursor))? {
-            // One that gives the same place again would never end.
-            Some(next) if next.next.as_ref() != Some(&cursor) => page = next,
-            Some(_) => break,
-            None => return Ok(None),
-        }
+            let Some(lines) = &mut waiting else {
+                return writeln!(out, "{line}").map_err(failed);
+            };
+            lines.push_str(&line);
+            lines.push('\n');
+            let said: Option<Value> = serde_json::from_str(&line).ok();
+            session.prompt = said.as_ref().and_then(said_in).map(prompt_of);
+            if session.prompt.is_some() {
+                write!(out, "{}\n{lines}", json!({ "session": session })).map_err(failed)?;
+                waiting = None;
+            }
+            Ok(())
+        },
+    )?;
+    if !is_there {
+        return Ok(None);
+    }
+    if let Some(lines) = waiting {
+        write!(out, "{}\n{lines}", json!({ "session": session })).map_err(failed)?;
     }
     let out = out.into_inner().map_err(|err| failed(err.into_error()))?;
-    out.set_modified(UNIX_EPOCH + Duration::from_millis(session.updated))
-        .map_err(failed)?;
-    drop(out);
-    std::fs::rename(&temporary, &file).map_err(failed)?;
+    out.set_modified(time_of(&session)).map_err(failed)?;
     Ok(Some(session))
 }
 

@@ -866,11 +866,12 @@ describe('what the host is told', () => {
   })
 
   /** A launch whose chats go to a folder with the copy of an earlier conversation. */
-  async function chatting(context: object[] = []) {
+  async function chatting(context: object[] = [], options: { copy?: string; there?: Partial<Session>; others?: Session[] } = {}) {
     const chats = mkdtempSync(join(tmpdir(), 'floti chats-'))
     const conversations = mkdtempSync(join(tmpdir(), 'floti copies-'))
-    writeFileSync(join(conversations, `${OWN}.jsonl`), '{"session":{"id":"ses_own"}}\n')
-    const code = await load({ context, launch: { chats, conversations }, others: [structuredClone(CHILD)] })
+    writeFileSync(join(conversations, `${OWN}.jsonl`), options.copy ?? '{"session":{"id":"ses_own"}}\n')
+    const { there, others = [] } = options
+    const code = await load({ context, launch: { chats, conversations }, others: [structuredClone(CHILD), ...others], ...(there && { there }) })
     await code.start()
     await vi.advanceTimersByTimeAsync(0)
     const chat = (): Told[] => {
@@ -917,6 +918,64 @@ describe('what the host is told', () => {
     expect(kinds()).toEqual(['session', 'message'])
   })
 
+  it('marks a reopened session that Floti did not start only as its first message goes in', async () => {
+    const code = await load({ there: { model: CHOICE }, launch: { reopened: true } })
+    await code.start()
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(code.api.update).not.toHaveBeenCalled()
+    expect(code.note()).toMatchObject({ problem: null })
+    await code.says(undefined)
+    expect(code.session().metadata).toEqual(MARK)
+  })
+
+  it('brings back after a reopening what was undone before it', async () => {
+    const line = (message: object): string => JSON.stringify({ message })
+    const copy = [JSON.stringify({ session: { id: OWN } }), line(said('msg_1')), `{"undone":${line(said('msg_2'))}}`, ''].join('\n')
+    const texts = (chat: Told[]): string[] => chat.map((each) => JSON.stringify(each).replace(/^\{"(\w+)".*?"(msg_\d)".*$/, '$1 $2'))
+    const code = await chatting([said('msg_1')], { copy, there: { metadata: MARK, revert: { messageID: 'msg_2' } } })
+    expect(texts(code.chat()).slice(1)).toEqual(['message msg_1', 'undone msg_2'])
+    await code.tells('session.revert.cleared')
+    expect(texts(code.chat()).slice(1)).toEqual(['message msg_1', 'message msg_2'])
+  })
+
+  it('leaves out what the copy has as undone once that is final', async () => {
+    const undone = `{"undone":${JSON.stringify({ message: said('msg_2') })}}`
+    const code = await chatting([said('msg_1')], { copy: `{"session":{"id":"ses_own"}}\n${undone}\n`, there: { metadata: MARK } })
+    expect(code.chat()).toEqual([{ session: { id: OWN } }, { message: said('msg_1') }])
+  })
+
+  it('begins a chat with what it is called, and says where the copy does not reach', async () => {
+    const summary = { ...said('msg_9'), type: 'compaction' }
+    const code = await chatting([summary], { copy: '', there: { metadata: MARK, title: 'A', location: { directory: '/work' }, time: { created: 1, updated: 2 } } })
+    expect(code.chat()).toEqual([
+      { session: { id: OWN, title: 'A', directory: '/work', created: 1, updated: 2 } },
+      { earlier: 1 },
+      { message: summary }
+    ])
+  })
+
+  it('trims at once a reopened chat that is too large, by its bytes', async () => {
+    // Three bytes each, so half as many characters as the bound has bytes.
+    const text = '\u20ac'.repeat(300 * 1024)
+    const lines = Array.from({ length: 40 }, (_, n) => JSON.stringify({ message: { ...said(`msg_${n}`), text } }))
+    const code = await chatting([], { copy: ['{"session":{"id":"ses_own"}}', ...lines, ''].join('\n'), there: { metadata: MARK } })
+    const chat = code.chat()
+    expect(chat[0]).toEqual({ earlier: 1 })
+    expect(chat.length).toBeLessThan(25)
+  })
+
+  it('keeps no chat of a subagent opened on screen that began before this process', async () => {
+    const code = await chatting([], { others: [{ id: 'ses_older', parentID: 'ses_gone' }, { id: 'ses_other' }] })
+    const chats = async (sessionID: string): Promise<boolean> => {
+      writeFileSync(join(code.folder, 'screen.json'), JSON.stringify({ sessionID }))
+      await vi.advanceTimersByTimeAsync(1_000)
+      await code.tells('session.text.ended', { sessionID, assistantMessageID: 'msg_4', text: 'x' })
+      return existsSync(join(code.chats, `${sessionID}.jsonl`))
+    }
+    expect(await chats('ses_older')).toBe(false)
+    expect(await chats('ses_other')).toBe(true)
+  })
+
   it('keeps the later half of a chat that is too large, from a message on', () => {
     const long = 'x'.repeat(1024 * 1024)
     const line = (n: number): string[] => [
@@ -933,6 +992,9 @@ describe('what the host is told', () => {
     const file = { data: 'AAAA', source: { uri: 'data:image/png;base64,AAAA' }, name: 'a.png' }
     const given = { native: { key: 1 }, credentialID: 'cred', files: [file], text: 'y'.repeat(100_000), command: 'y'.repeat(100_000), data: { kept: 1 } }
     expect(lean(given)).toEqual({ files: [{ source: {}, name: 'a.png' }], text: given.text, command: 'y'.repeat(64 * 1024), data: { kept: 1 } })
+    // By bytes, as the host counts, and no character in two.
+    expect(lean('\u20ac'.repeat(30_000))).toBe('\u20ac'.repeat(21_845))
+    expect(lean({ text: '\u{1f600}'.repeat(300_000) })).toEqual({ text: '\u{1f600}'.repeat(262_144) })
   })
 
   it('has the model shown the tools the launch names, and no other', async () => {

@@ -30,7 +30,7 @@ use serde_json::Value;
 
 use super::CONFIG_ENV;
 use crate::platform::launcher::{self, ProgramLauncher};
-use crate::platform::process_tree::{self, Ending, ProcessTree};
+use crate::platform::process_tree::{Ending, ProcessTree};
 use crate::{Error, Result};
 
 /// The arguments it is started with.
@@ -39,14 +39,8 @@ pub(super) const ARGS: [&str; 4] = ["serve", "--stdio", "--port", "0"];
 /// Who asks, by OpenCode's name for the one user its server knows.
 const USER: &str = "opencode";
 
-/// How long it may take to say where it listens. The first start of a home
-/// takes seconds.
-const READY_WITHIN: Duration = Duration::from_secs(20);
-
-/// How long one answer may take.
-const ANSWERS_WITHIN: Duration = Duration::from_secs(20);
-
-/// How long it is given to end by itself, and how often it is looked at.
+/// How long it is given to end by itself, where that much is left of its
+/// time, and how often it is looked at.
 const ENDS_WITHIN: Duration = Duration::from_secs(4);
 const POLL: Duration = Duration::from_millis(20);
 
@@ -69,9 +63,14 @@ pub(super) struct Server {
     /// The header that says who asks, with the password in it.
     sign_in: String,
     runtime: tokio::runtime::Runtime,
+    /// When it is to be over: no answer is waited for past that.
+    until: Instant,
+    /// What ends it, and has it end with the host.
+    tree: &'static dyn ProcessTree,
 }
 
-fn unread(why: &str) -> Error {
+/// An error that says `why` the past conversations could not be read.
+pub(super) fn unread(why: &str) -> Error {
     Error::Refused(format!(
         "OpenCode's conversations could not be read: {why}."
     ))
@@ -79,13 +78,20 @@ fn unread(why: &str) -> Error {
 
 impl Server {
     /// Starts `program` with `env` and what keeps it to itself, in two empty
-    /// folders of Floti's own under `folder`. It is not for a thread that runs
-    /// async work.
+    /// folders of Floti's own under `folder`, until `until` at most. It ends
+    /// with this process by `tree`. It is not for a thread that runs async
+    /// work.
     ///
     /// # Errors
     ///
     /// It does not start, or does not say in time where it listens.
-    pub fn start(program: &OsString, env: &[(OsString, OsString)], folder: &Path) -> Result<Self> {
+    pub fn start(
+        program: &OsString,
+        env: &[(OsString, OsString)],
+        folder: &Path,
+        until: Instant,
+        tree: &'static dyn ProcessTree,
+    ) -> Result<Self> {
         let (works_in, config) = (folder.join("empty"), folder.join("empty-config"));
         for folder in [&works_in, &config] {
             std::fs::create_dir_all(folder)
@@ -120,8 +126,9 @@ impl Server {
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         launcher::Native.windowless(&mut command);
-        process_tree::Native.prepare_root(&mut command);
+        tree.prepare_root(&mut command);
         let mut child = command.spawn().map_err(|_| unread("it did not start"))?;
+        tree.tie_tree(child.id());
         let input = child.stdin.take();
         let output = child.stdout.take();
         let mut server = Self {
@@ -133,6 +140,8 @@ impl Server {
                 BASE64_STANDARD.encode(format!("{USER}:{password}"))
             ),
             runtime,
+            until,
+            tree,
         };
         // Read to its end, so that nothing it prints later holds it up.
         let (said, heard) = mpsc::channel();
@@ -150,7 +159,7 @@ impl Server {
         });
         // One that failed is ended as it is dropped.
         server.address = heard
-            .recv_timeout(READY_WITHIN)
+            .recv_timeout(until.saturating_duration_since(Instant::now()))
             .map_err(|_| unread("it did not say where it listens"))?;
         Ok(server)
     }
@@ -189,9 +198,13 @@ impl Server {
         let Some(Value::Array(items)) = answer.get_mut("data").map(Value::take) else {
             return Err(unread("it answered in a way Floti does not know"));
         };
-        let next = answer.pointer("/cursor/next").and_then(Value::as_str);
-        // An empty page is the end, whatever comes after it.
-        let next = next.filter(|_| !items.is_empty()).map(str::to_owned);
+        let next = match answer.get("cursor").map(|cursor| cursor.get("next")) {
+            // An empty page is the end, whatever comes after it.
+            _ if items.is_empty() => None,
+            Some(None | Some(Value::Null)) => None,
+            Some(Some(Value::String(next))) => Some(next.clone()),
+            _ => return Err(unread("it did not say where its list goes on")),
+        };
         Ok(Some(Page { items, next }))
     }
 
@@ -222,7 +235,7 @@ impl Server {
                 _ = connection => answer.await,
             }
         };
-        let asked = async { tokio::time::timeout(ANSWERS_WITHIN, asked).await };
+        let asked = async { tokio::time::timeout_at(self.until.into(), asked).await };
         match self.runtime.block_on(asked).ok().flatten() {
             Some((StatusCode::NOT_FOUND, _)) => Ok(None),
             Some((status, body)) if status.is_success() => serde_json::from_slice(&body)
@@ -237,16 +250,19 @@ impl Server {
 impl Drop for Server {
     fn drop(&mut self) {
         drop(self.input.take());
-        let until = Instant::now() + ENDS_WITHIN;
-        while Instant::now() < until {
+        let until = self.until.min(Instant::now() + ENDS_WITHIN);
+        let has_ended = loop {
             match self.child.try_wait() {
-                Ok(Some(_)) => return,
-                Ok(None) => std::thread::sleep(POLL),
-                Err(_) => break,
+                Ok(Some(_)) => break true,
+                Ok(None) if Instant::now() < until => std::thread::sleep(POLL),
+                Ok(None) | Err(_) => break false,
             }
+        };
+        if !has_ended {
+            let _ = self.tree.end_tree(self.child.id(), Ending::Forced);
+            let _ = self.child.wait();
         }
-        let _ = process_tree::Native.end_tree(self.child.id(), Ending::Forced);
-        let _ = self.child.wait();
+        self.tree.untie_tree(self.child.id());
     }
 }
 
@@ -271,7 +287,57 @@ fn encoded(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
+    use floti_protocol::Knowable;
+
     use super::*;
+    use crate::platform::process_tree;
+    use crate::testkit::{FakeOpenCode, PATIENCE, TestDirs};
+
+    /// This computer's processes, and what was said of which end with it.
+    #[derive(Default)]
+    struct Ties(Mutex<Vec<(&'static str, u32)>>);
+
+    impl ProcessTree for Ties {
+        fn end_tree(&self, pid: u32, how: Ending) -> Result<()> {
+            process_tree::Native.end_tree(pid, how)
+        }
+
+        fn is_alive(&self, pid: u32) -> Knowable<bool> {
+            process_tree::Native.is_alive(pid)
+        }
+
+        fn end_tree_with_this_process(&self) -> Knowable<bool> {
+            Knowable::Unknown
+        }
+
+        fn tie_tree(&self, pid: u32) {
+            self.0.lock().unwrap().push(("tied", pid));
+        }
+
+        fn untie_tree(&self, pid: u32) {
+            self.0.lock().unwrap().push(("untied", pid));
+        }
+
+        fn prepare_root(&self, command: &mut Command) {
+            process_tree::Native.prepare_root(command);
+        }
+    }
+
+    #[test]
+    fn it_ends_with_the_host_for_as_long_as_it_runs() {
+        let dirs = TestDirs::new();
+        let settings = FakeOpenCode::install(&dirs).settings();
+        let ties: &'static Ties = Box::leak(Box::default());
+        let until = Instant::now() + PATIENCE;
+        let server =
+            Server::start(&settings.program, &settings.env, &dirs.data, until, ties).unwrap();
+        let pid = server.child.id();
+        assert_eq!(*ties.0.lock().unwrap(), [("tied", pid)]);
+        drop(server);
+        assert_eq!(*ties.0.lock().unwrap(), [("tied", pid), ("untied", pid)]);
+    }
 
     #[test]
     fn it_is_asked_on_this_computer_alone() {

@@ -1711,10 +1711,13 @@ impl Session {
             self.ended.notify_all();
         }
         // The launch's files, the agent tool token among them, go with it.
-        if let Some(folder) = &self.launch_folder
-            && let Err(err) = remove_launch_folder(folder)
-        {
-            log_line!("floti host: {err}");
+        if let Some(folder) = &self.launch_folder {
+            if let Some(shared) = self.host.upgrade() {
+                shared.ledger.launch_over(folder);
+            }
+            if let Err(err) = remove_launch_folder(folder) {
+                log_line!("floti host: {err}");
+            }
         }
     }
 

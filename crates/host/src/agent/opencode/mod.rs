@@ -176,7 +176,13 @@ pub struct OpenCodeSettings {
     pub path: Option<OsString>,
     /// How long one question put to OpenCode may take: [`ask::ASK_WITHIN`].
     pub ask_within: Duration,
+    /// How long one look at its past conversations may take, from the start of
+    /// its server on: [`LOOKS_WITHIN`].
+    pub look_within: Duration,
 }
+
+/// How long one look at the past conversations may take.
+const LOOKS_WITHIN: Duration = Duration::from_secs(10);
 
 impl OpenCodeSettings {
     /// `opencode` in the user's program folders or on `PATH`, with the folders
@@ -233,6 +239,7 @@ impl OpenCodeSettings {
             search_first,
             path,
             ask_within: ask::ASK_WITHIN,
+            look_within: LOOKS_WITHIN,
         }
     }
 
@@ -322,6 +329,7 @@ impl OpenCodeBackend {
             program: self.asked_program()?,
             env: self.settings.env.clone(),
             database: self.database(),
+            within: self.settings.look_within,
         })
     }
 
@@ -490,7 +498,7 @@ impl OpenCodeBackend {
         let copies = self.past.copies();
         let chats = copies
             .is_some()
-            .then(|| folder.keeping(&history::place()))
+            .then(|| folder.private_folder(history::LIVE_DIR))
             .transpose()?;
         let options = plugin::Options {
             folder: folder.path(),
@@ -725,6 +733,10 @@ impl AgentBackend for OpenCodeBackend {
 
     fn use_data_folder(&self, data: &Path) {
         self.past.use_data_folder(data);
+    }
+
+    fn launch_over(&self, folder: &Path) {
+        self.past.take(folder);
     }
 
     /// Its own OSC 7501 reports, which it writes unasked.

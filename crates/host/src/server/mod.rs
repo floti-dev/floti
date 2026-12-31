@@ -638,7 +638,14 @@ impl Host {
         let deadline = handshake_deadline(&folders.data);
         let hello_deadline = hello_deadline(&folders.data);
         // Launch folders a crashed run left, once their owners are gone.
-        sweep_launch_folders(&folders.data, &process_tree::Native);
+        for backend in &backends {
+            backend.use_data_folder(&folders.data);
+        }
+        sweep_launch_folders(&folders.data, &process_tree::Native, &|folder| {
+            for backend in &backends {
+                backend.launch_over(folder);
+            }
+        });
         let listener = socket::Native.bind(&endpoint)?;
         let relay = socket::Native.bind(&endpoint.relay())?;
         let store = Store::open(&folders.data)?;
@@ -656,7 +663,6 @@ impl Host {
             }
             let (file, id) = (store.file().to_owned(), backend.id().clone());
             backend.use_whereabouts(Arc::new(move || crate::history::whereabouts(&file, &id)));
-            backend.use_data_folder(&folders.data);
         }
         let identity = Arc::new(Identity {
             protocol: host_protocol(&folders.data),
@@ -1282,7 +1288,7 @@ mod registry_tests {
 
     use super::*;
     use crate::agent::claude_code::{MODELS, efforts as claude_efforts};
-    use crate::testkit::TestDirs;
+    use crate::testkit::{FakeOpenCode, TestDirs};
 
     fn ids(backends: &[Arc<dyn AgentBackend>]) -> Vec<String> {
         backends
@@ -1446,9 +1452,22 @@ mod registry_tests {
         const MARKER: &str = "MARKER-credential-registry-41c9";
         let dirs = TestDirs::new();
         let env = dirs.user_env();
-        let agents = agent_backends(&env);
-        assert!(!agents.is_empty());
+        let mut agents = agent_backends(&env);
+        // OpenCode's reader is its own server, so there has to be one to ask.
+        let fake = FakeOpenCode::install(&dirs);
+        fake.write("config/opencode/service.json", "{}");
+        fake.keep_session(&serde_json::json!({
+            "id": "ses_a", "title": "Read by its reader", "directory": "/w", "created": 1, "updated": 2,
+            "messages": [{ "id": "msg_1", "type": "user", "text": "hello", "time": { "created": 1 } }],
+        }));
+        let opencode: Arc<dyn AgentBackend> = Arc::new(fake.backend());
+        let own = agents
+            .iter_mut()
+            .find(|agent| agent.id() == opencode.id())
+            .expect("the host has OpenCode");
+        *own = opencode;
         for backend in &agents {
+            backend.use_data_folder(&dirs.data);
             let name = backend.name();
             let executable = backend
                 .executable()
@@ -1469,13 +1488,24 @@ mod registry_tests {
             let answers = format!(
                 "{:?}{:?}{:?}{:?}",
                 backend.registry(),
-                backend.history().map(|history| history.conversations()),
+                backend.history().map(|history| {
+                    history.look();
+                    let found = history.conversations().unwrap();
+                    let said: Vec<_> = found
+                        .iter()
+                        .map(|each| history.transcript(&each.id))
+                        .collect();
+                    (found, said)
+                }),
                 backend
                     .config()
                     .map(|config| config.config_files(Some(&project))),
                 backend.sign_in().map(|check| check.signed_in()),
             );
             assert!(!answers.contains(MARKER), "{name} carried a credential");
+            if backend.id().as_str() == "opencode" {
+                assert!(answers.contains("Read by its reader"), "{answers}");
+            }
         }
     }
 }

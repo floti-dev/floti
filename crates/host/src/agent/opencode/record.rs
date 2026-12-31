@@ -97,12 +97,25 @@ pub(super) fn message_line(message: Value) -> String {
     json!({ "message": kept(message) }).to_string()
 }
 
+/// What the user said in `line`, a message or the event of one: a picture
+/// alone is something said, without words.
+pub(super) fn said_in(line: &Value) -> Option<&str> {
+    let (of, said) = match line.get("message") {
+        Some(message) => (message, message),
+        None => {
+            let item = line.pointer("/data/item")?;
+            (item, item.get("payload")?)
+        }
+    };
+    (text(of, "type") == Some("user")).then(|| text(said, "text").unwrap_or_default())
+}
+
 fn text<'v>(value: &'v Value, key: &str) -> Option<&'v str> {
     value.get(key)?.as_str()
 }
 
 /// A time as OpenCode gives one: epoch milliseconds, or a date.
-fn moment(value: Option<&Value>) -> Option<u64> {
+pub(super) fn moment(value: Option<&Value>) -> Option<u64> {
     let value = value?;
     value
         .as_u64()
