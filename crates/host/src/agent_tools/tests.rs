@@ -13,6 +13,7 @@ use super::front::MAX_BODY_BYTES;
 use super::*;
 use crate::testkit::PATIENCE;
 
+mod direct_route;
 mod task_answers;
 
 const MCP_ACCEPT: &str = "application/json, text/event-stream";

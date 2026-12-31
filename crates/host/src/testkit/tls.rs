@@ -1,4 +1,5 @@
-//! A certificate for the TLS servers tests run on loopback.
+//! A certificate for the TLS servers tests run on loopback, and what asks a
+//! server there.
 
 use std::sync::Arc;
 
@@ -29,4 +30,12 @@ pub fn tls_config() -> Arc<rustls::ServerConfig> {
     .with_single_cert(vec![certificate], key)
     .unwrap();
     Arc::new(config)
+}
+
+/// What a test asks a server on loopback with, through no proxy.
+pub fn http_client() -> reqwest::Client {
+    // Every rustls client in the process uses ring; one installed stays.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let client = reqwest::Client::builder().no_proxy().build();
+    client.expect("a client")
 }

@@ -62,14 +62,15 @@ use floti_protocol::channels::sessions::{
     BackgroundSessionRequest, CloseSessionRequest, CloseSessionResult, HistoryResume,
     ProfileLaunch, PtermCheckShell, PtermClose, PtermExit, PtermExited, PtermGiveSize, PtermList,
     PtermOpen, PtermResize, PtermShells, PtermStreamOpen, PtermTakeSize, PtermTerminal,
-    RemovedSessions, RenameSessionRequest, SessionActivate, SessionActivityChanged,
-    SessionActivityState, SessionClose, SessionConfirm, SessionConfirmAnswer, SessionConfirmKind,
-    SessionConfirmRequest, SessionConfirmed, SessionCrashed, SessionEndings, SessionExit,
-    SessionFocus, SessionGiveSize, SessionLastLines, SessionLastLinesResult, SessionLaunch,
-    SessionList, SessionNotTaken, SessionNotify, SessionOpenBackground, SessionRemove,
-    SessionRename, SessionResize, SessionRestorable, SessionRestore, SessionSetNotify, SessionSize,
-    SessionSizeResult, SessionStart, SessionStopBackground, SessionStreamOpen, SessionTakeSize,
-    SessionTerminal, SessionsOverview, SessionsOverviewChanged, SetNotifyRequest, TerminalFollow,
+    RemovedSessions, RenameSessionRequest, SessionActivate, SessionActivity,
+    SessionActivityChanged, SessionActivityState, SessionClose, SessionConfirm,
+    SessionConfirmAnswer, SessionConfirmKind, SessionConfirmRequest, SessionConfirmed,
+    SessionCrashed, SessionEndings, SessionExit, SessionFocus, SessionGiveSize, SessionLastLines,
+    SessionLastLinesResult, SessionLaunch, SessionList, SessionNotTaken, SessionNotify,
+    SessionOpenBackground, SessionRemove, SessionRename, SessionResize, SessionRestorable,
+    SessionRestore, SessionSetNotify, SessionSize, SessionSizeResult, SessionStart,
+    SessionStopBackground, SessionStreamOpen, SessionTakeSize, SessionTerminal, SessionsOverview,
+    SessionsOverviewChanged, SetNotifyRequest, TerminalFollow,
 };
 use tokio::sync::broadcast::{self, error::RecvError};
 
@@ -732,6 +733,17 @@ fn read_activity(
         behind.over(&views, &pass.states, now)
     });
     hosted.show_prompts(&mut pass.states, &pass.overview);
+    // What one that works waits for of a local model, which its own agent
+    // cannot say.
+    for state in &mut pass.states {
+        if state.activity == Some(SessionActivity::Busy)
+            && let Ok(id) = i64::try_from(state.id)
+            && let Some((doing, far)) = hosted.local_model_doing(SessionId(id))
+        {
+            state.doing = Some(doing);
+            state.progress = far;
+        }
+    }
     // What each agent's child is doing is news for its parent.
     hosted.observe_activity(&views, &pass.states, &pass.overview);
     // And of any session, for the phones that are not here to see it.
@@ -807,6 +819,12 @@ pub(crate) struct SessionChanges {
 }
 
 impl SessionChanges {
+    /// The activity pass runs now: something it reads has just moved.
+    pub fn moved(&self) {
+        // A reader that has stopped is a host that is stopping.
+        let _ = self.nudge.send(());
+    }
+
     /// `change`, then the activity pass at once.
     fn change<T>(&self, change: impl FnOnce(&Hosted) -> Result<T, String>) -> Result<T, String> {
         let hosted = self

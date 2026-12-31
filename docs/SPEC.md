@@ -1161,7 +1161,9 @@ phone can read it. Speech dictation, which is off until you turn it on,
 downloads its speech model from Hugging Face and its engine from GitHub
 once, and then writes down what you say on that computer. Improved
 dictation, off until you turn it on too, downloads a language model and
-its engine from the same two places once, and runs on that computer.**
+its engine from the same two places once, and runs on that computer.
+llama.cpp, which runs local models, is downloaded from GitHub once, when you
+ask for it, and runs the models on that computer.**
 
 That replaced "the app's own process opens exactly one outbound connection"
 (decided 2026-08-15). The browser pane made the old claim false, and the answer
@@ -1228,6 +1230,12 @@ about the user's own `gh`: Floti no longer runs it.
   is asked. A download that broke off goes on when the host starts again. No
   sound and no text goes anywhere but between the client and the host
   ([SECURITY.md](SECURITY.md#speech-dictation)).
+- **GitHub** is contacted for llama.cpp, which runs local models, only when the
+  user presses Download for it: the publisher's own build for that computer, 17
+  to 850 MB, each file pinned by size and SHA-256. A computer with a llama.cpp
+  of the user's own on its `PATH` needs none. No model is ever downloaded, and
+  what is said to one goes nowhere but between the session and the host
+  ([SECURITY.md](SECURITY.md#local-models)).
 - **No Claude or GitHub credential is stored, read or handled.** Claude's sign-in is
   detected from the *existence* of an artefact, and nothing opens it. The one
   secret store Floti has is the plugins' (below), and it holds only what the user

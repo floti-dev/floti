@@ -27,6 +27,7 @@
 //!   executable.
 //! - [`PushRelay`]: a stand-in for the relay a host hands phones' messages to.
 //! - [`tls_config`]: how a TLS server of a test answers.
+//! - [`http_client`]: what a test asks a server on loopback with.
 //! - [`HostProcess`] and [`run_floti`]: the `floti` executable, pointed at a
 //!   [`TestDirs`] ([`TestDirs::floti_command`]), as a host the test stops and
 //!   as a command run to its end, such as `floti version`.
@@ -58,8 +59,8 @@ pub use codex::{FakeCodex, OutsideCodex};
 pub use gguf::gguf_model;
 pub use node::node;
 pub use other_agent::{
-    HookEnd, HookRun, OTHER_AGENT_HOME_VAR, OtherAgent, OtherAgentBackend, OtherAgentRecord,
-    OtherAgentServer, Pasted, ShellRun, launch_rules_in,
+    HookEnd, HookRun, LOCAL_MODELS_FILE, OTHER_AGENT_HOME_VAR, OtherAgent, OtherAgentBackend,
+    OtherAgentRecord, OtherAgentServer, Pasted, ShellRun, launch_rules_in,
 };
 pub use pi::FakePi;
 pub use process::{
@@ -67,7 +68,7 @@ pub use process::{
     read_until_closed, run_floti,
 };
 pub use push_relay::{Handed, PushRelay};
-pub use tls::tls_config;
+pub use tls::{http_client, tls_config};
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;

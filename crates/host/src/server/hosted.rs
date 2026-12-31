@@ -33,7 +33,7 @@ use floti_protocol::channels::sessions::{
     LaunchSessionRequest, LaunchedProfile, LaunchedSession, NotTakenRequest, Profile,
     PtermOpenRequest, PtermOpened, PtermTakeSizeRequest, RenameSessionRequest, RestorableSession,
     RestoreOffer, RestoreSessionsRequest, RestoreSessionsResult, RestoredSession,
-    ResumeSessionRequest, ResumedSession, SessionEnding, SessionResizeRequest,
+    ResumeSessionRequest, ResumedSession, SessionDoing, SessionEnding, SessionResizeRequest,
     SessionTakeSizeRequest, SessionToRestore, SetNotifyRequest, StartSessionRequest,
     TerminalOpener, UnrestoredSession,
 };
@@ -606,7 +606,8 @@ impl Hosted {
 
     /// A token and the families on for a launch on `backend`, when it takes
     /// agent tools and any family is on, without the families in `excluded`
-    /// (the ones the launch's profile turns off). A listener that cannot bind
+    /// (the ones the launch's profile turns off), and the way to the local
+    /// models where `scope` says so. A listener that cannot bind
     /// is a launch without tools and a warning saying so, not a launch
     /// refused.
     fn grant_agent_tools(
@@ -618,10 +619,17 @@ impl Hosted {
         let Some(tools) = self.agent_tools.get() else {
             return (None, None);
         };
-        if backend.agent_tools().is_none() {
-            return (None, None);
-        }
-        match tools.grant_scoped(excluded, scope) {
+        let all = match backend.agent_tools() {
+            Some(_) => Vec::new(),
+            None if scope.direct => tools.tool_families().on,
+            None => return (None, None),
+        };
+        let excluded: Vec<&str> = excluded
+            .iter()
+            .copied()
+            .chain(all.iter().map(String::as_str))
+            .collect();
+        match tools.grant_scoped(&excluded, scope) {
             Ok(grant) => (grant.map(|grant| (Arc::clone(tools), grant)), None),
             Err(err) => (
                 None,
@@ -630,6 +638,14 @@ impl Hosted {
                 )),
             ),
         }
+    }
+
+    /// What `session` waits for of a local model, and how far that is.
+    pub(crate) fn local_model_doing(
+        &self,
+        session: SessionId,
+    ) -> Option<(SessionDoing, Option<u8>)> {
+        self.agent_tools.get()?.local_model_doing(session)
     }
 
     pub fn sessions(&self) -> &SessionHost {
@@ -1419,12 +1435,27 @@ impl Hosted {
         excluded.extend(families_off);
         let scope = GrantScope {
             reports_to_parent: origin.parent.is_some(),
+            direct: backend.local_models(),
         };
         let (grant, tools_warning) = self.grant_agent_tools(&backend, &excluded, scope);
         composition.agent_tools = grant
             .as_ref()
             .map(|(_, grant)| grant.servers.clone())
             .unwrap_or_default();
+        composition.local_models = grant.as_ref().and_then(|(_, grant)| grant.direct.clone());
+        // A session on a local model can say nothing without the way to it.
+        if composition.local_models.is_none()
+            && composition
+                .model
+                .as_deref()
+                .and_then(local_model_id)
+                .is_some()
+        {
+            if let Some((tools, grant)) = &grant {
+                tools.failed(grant.id);
+            }
+            return Err("The way to local models could not be opened. Try again.".to_owned());
+        }
         // A session given the agents family is told how to use `floti agent`,
         // whatever started it.
         composition.agent_guide = composition
@@ -2466,6 +2497,7 @@ fn composition_of(profile: Option<&Profile>, backend: &BackendId) -> Composition
         model: choices::entry(&profile.models, backend).cloned(),
         effort: choices::entry(&profile.efforts, backend).cloned(),
         pi: profile.pi.clone().unwrap_or_default(),
+        local_models: None,
         permission_mode: profile.permission_mode,
         agent: profile.agent.clone(),
         // Granted per launch, in `run`: a profile names no token.

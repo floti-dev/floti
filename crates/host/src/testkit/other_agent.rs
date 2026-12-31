@@ -106,6 +106,10 @@ const DRIVE_FAVORITES: [&str; 3] = [
 /// `--hooks-config` takes it.
 pub const HOOKS_FILE: &str = "hooks.json";
 
+/// The file in a launch folder with the way to the local models, as `url` and
+/// `token`. The fake asks them nothing; a test does.
+pub const LOCAL_MODELS_FILE: &str = "local-models.json";
+
 /// One server the fake loaded from its tools config.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct OtherAgentServer {
@@ -520,6 +524,10 @@ impl OtherAgentBackend {
         if let Some(text) = launch_instructions(self, &layer, composition) {
             let file = folder.write("instructions.md", text)?;
             args.extend(["--instructions-file".into(), file.into_os_string()]);
+        }
+        if let Some(access) = &composition.local_models {
+            let access = serde_json::json!({ "url": access.url, "token": access.token });
+            folder.write(LOCAL_MODELS_FILE, access.to_string())?;
         }
         let tools = self.register(&composition.agent_tools, folder)?;
         args.extend(tools.args);

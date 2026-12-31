@@ -52,7 +52,7 @@ pub fn problem(options: &LocalModelOptions) -> Option<String> {
     if extra.iter().any(|word| word.chars().any(char::is_control)) {
         return Some("A further option has a line break or another control character.".to_owned());
     }
-    None
+    super::server::preset::extra(extra).err()
 }
 
 /// The file they are in.

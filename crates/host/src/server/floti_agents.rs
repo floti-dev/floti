@@ -1514,6 +1514,7 @@ mod tests {
         let family = FlotiAgents::new();
         let child = family.allowed_tools_in(GrantScope {
             reports_to_parent: true,
+            direct: false,
         });
         let plain = family.allowed_tools_in(GrantScope::default());
         assert!(child.iter().any(|name| name == "agents_report"));

@@ -25,6 +25,10 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
 - A tool family switched off has no route (404), no entry in `--mcp-config` and
   no tool. With no session holding a token and nothing a launch could be
   given, the host holds no port.
+- One route of it is no tool family: `/local-models`, for the sessions of
+  backends that run on local models (`agent_tools/direct.rs`,
+  [ARCHITECTURE.md](ARCHITECTURE.md#local-models)). It is behind the same checks,
+  takes GET too, and is granted and taken back by name as a family is.
 - `floti-browser`, `floti-desktop`, `floti-sessions`, `floti-artifacts` and
   `floti-agents` take name, route, instructions and tools from
   `crates/host/src/server/browser_tools.json`, `desktop_tools.json`,

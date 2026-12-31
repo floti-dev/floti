@@ -478,6 +478,33 @@ of theirs turns it on, writes down what is said to a client
   own connection to the computer of the session on show and nowhere else. It is in the
   phone's memory until it is sent, and never in a file, a log or an error.
 
+## Local models
+
+A session on a model of the host's own computer reaches it through the host
+(`crates/host/src/local_models`).
+
+- **The way in is the agent tools' listener**, on `127.0.0.1`, with its checks in
+  their order: the origin, the session's token, whether that token's grant names
+  the route, the method and the size, and only then the body, of 64 MB at most.
+  A session of a backend that runs on no local model is not granted it. Three
+  paths are answered and no other; none of them changes a model, an option or a
+  file.
+- **llama.cpp's own server is reached by the host alone.** It listens on
+  `127.0.0.1` and answers only to a key made for that run, which no session is
+  given. The host asks it directly, through no proxy, and follows no redirect.
+- **Its options are Floti's.** It is started with a fixed command line, with every
+  `LLAMA_` variable taken out of its environment. The further options a user
+  sets for a model go into its file one to a line, after a check: one that would
+  open the server to others, have it fetch something, run tools or write a log is
+  refused (`server/preset.rs`).
+- **What is downloaded is checked**, as for Speech dictation. Each file of an
+  archive is unpacked by its name alone into a folder of Floti's, so none can
+  lead out of it, and a link in one that names another folder is left out.
+- **Nothing said is kept or logged.** What a session asks and is answered is in
+  memory on its way through. What the server prints can hold it, and is read for
+  the few words that tell why a model did not load, and thrown away. No log has a
+  model's name, a path of one or a key.
+
 ## Artifacts
 
 A page an agent publishes (`server/features/artifacts`) is untrusted: an agent

@@ -1849,7 +1849,9 @@ phone can read it. Speech dictation, which is off until you turn it on,
 downloads its speech model from Hugging Face and its engine from GitHub
 once, and then writes down what you say on that computer. Improved
 dictation, off until you turn it on too, downloads a language model and
-its engine from the same two places once, and runs on that computer.**
+its engine from the same two places once, and runs on that computer.
+llama.cpp, which runs local models, is downloaded from GitHub once, when you
+ask for it, and runs the models on that computer.**
 
 There is no telemetry, no crash reporting, no fonts and no CDN. With
 `updateCheck`, `reachAnywhere`, `sharePages` and `speech` off and no phone's notifications on, nothing
@@ -1858,23 +1860,24 @@ asks anything by itself; the one remaining route is a person pressing Check now 
 
 **Floti listens only on this machine.** Its windows reach the local host over
 the host's local socket, which only your OS account can open. The local host
-listens on `127.0.0.1` for its sessions' agent tools, behind a token minted for
-each session and revoked when it ends, and holds no port for them while no tool
-family is on. Floti's own process listens on `127.0.0.1` only for a port you
-forwarded from a session on another computer, and closes it when that session
-ends. With Allow phone access from any network on, the host also has a UDP port
-other computers can send to, so that your phone can connect directly: it leads
-to this computer's own SSH server, only for a phone that has the address the
-host gave it, and to the host itself, only for a phone you added with a code
-the host showed. With Share web pages on, which it is not until you turn it on,
-the Tailscale on that computer opens the web pages your sessions serve there,
-and any other server of theirs and any artifact that you or an agent shares, to
-everyone on your tailnet, and the computer's name becomes public in certificate
-records. While an artifact is shared, the host also listens on `127.0.0.1` to
-serve the shared artifacts and nothing else. Nothing is public by itself: a
-public link is made only when you or an agent asks for one, and anyone on the
-internet who has it can open that server until it ends, or that artifact until
-the link is stopped.
+listens on `127.0.0.1` for its sessions' agent tools and local models, behind a
+token minted for each session and revoked when it ends, and holds no port for
+them while no session can use either. llama.cpp's server listens there too
+while a model is in use, and answers the host alone. Floti's own process
+listens on `127.0.0.1` only for a port you forwarded from a session on another
+computer, and closes it when that session ends. With Allow phone access from
+any network on, the host also has a UDP port other computers can send to, so
+that your phone can connect directly: it leads to this computer's own SSH
+server, only for a phone that has the address the host gave it, and to the host
+itself, only for a phone you added with a code the host showed. With Share web
+pages on, which it is not until you turn it on, the Tailscale on that computer
+opens the web pages your sessions serve there, and any other server of theirs
+and any artifact that you or an agent shares, to everyone on your tailnet, and
+the computer's name becomes public in certificate records. While an artifact is
+shared, the host also listens on `127.0.0.1` to serve the shared artifacts and
+nothing else. Nothing is public by itself: a public link is made only when you
+or an agent asks for one, and anyone on the internet who has it can open that
+server until it ends, or that artifact until the link is stopped.
 
 The tools are the browser pane's (`floti-browser`), the session-awareness tools
 (`floti-sessions`), the child-session tools (`floti-agents`) and each
@@ -2021,7 +2024,7 @@ plain text, each distinct text once after the list of packages it covers.
 |---|---|
 | `floti-<version>-THIRD-PARTY-NOTICES.txt`, a release file | Every Rust crate floti links for a target the release carries floti for: `floti-host`'s normal dependencies, as `cargo metadata --filter-platform` resolves them for each target; and the glibc in the programs for Linux (`third-party/glibc-<version>.txt`); and the word list `crates/speech-text` holds, with SCOWL's copyright file (`third-party/scowl.txt`), and the speech model floti downloads when Speech dictation is turned on, with NVIDIA's credit (`third-party/parakeet.txt`), and the libraries in the speech engine it downloads then too (`third-party/sherpa-onnx-<version>.txt`). Written by `floti.yml` after the SHA-256 list, so `sums` still sees the five builds alone, and signed like every release file. |
 | `floti-speech-engine-<version>-THIRD-PARTY-NOTICES.txt`, in the speech engine's own release | Every Rust crate that program links, and the libraries of sherpa-onnx, and for Linux GCC's C++ library and libgcc (`third-party/gcc-runtime.txt`). Written by `speech-engine.yml`. |
-| `floti-cleanup-engine-<version>-THIRD-PARTY-NOTICES.txt`, in the cleanup engine's own release | Every Rust crate that program links, llama.cpp and the code by others in it (`third-party/llama.cpp-<version>.txt`, written from the crate by `third-party-notices.mjs vendor-llama`), and for Linux GCC's C++ library and libgcc. Written by `cleanup-engine.yml`. floti's own notices have llama.cpp and the language model (`third-party/gemma.txt`) too, as it downloads both. |
+| `floti-cleanup-engine-<version>-THIRD-PARTY-NOTICES.txt`, in the cleanup engine's own release | Every Rust crate that program links, llama.cpp and the code by others in it (`third-party/llama.cpp-<version>.txt`, written from the crate by `third-party-notices.mjs vendor-llama`), and for Linux GCC's C++ library and libgcc. Written by `cleanup-engine.yml`. floti's own notices have llama.cpp and the language model (`third-party/gemma.txt`) too, as it downloads both; it is the llama.cpp that runs local models as well. |
 | `THIRD-PARTY-NOTICES.txt` in the desktop app's resources | Every npm package the app carries or bundles (the production dependencies of `packages/desktop`, through the workspace packages it bundles), then floti's notices whole, since the app carries floti. `stage-floti.mjs` writes it for every build; a release build must be handed the release's floti notices (`FLOTI_NOTICES`), and each desktop job checks the packaged copy holds them (`third-party-notices.mjs check`). |
 | `LICENSE.electron.txt`, `LICENSES.chromium.html` | Electron's license and Chromium's. On Windows and Linux electron-builder leaves them beside the app; on macOS it deletes them, so `scripts/after-extract.mjs` copies them into the bundle's `Contents/Resources` first. |
 | `node/LICENSE` beside floti | Node's, staged with the pinned Node runtime (`node-runtime.mjs`). |

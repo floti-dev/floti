@@ -22,7 +22,8 @@
 //!   token, and no tool takes a session id.
 //! - **Off is off.** A family switched off has no route (404 to a caller
 //!   holding a token), no entry in a launch's servers and no tool. With every
-//!   family off nothing binds and no token is minted.
+//!   family off, and no launch that is given the route below, nothing binds
+//!   and no token is minted.
 //! - **A token reaches what its launch was given.** Each grant records the
 //!   families it names, and a family the launch was not given answers its
 //!   token 404 exactly as one switched off, even once it could be given to
@@ -32,9 +33,9 @@
 //!   is refused 403 before its token is even compared.
 //!
 //! The checks are this module's own ([`front`]), in that order: Origin, token,
-//! route, method (POST only: a session is never pushed to, so there is no
-//! stream to GET), body size. Only a request that passed every one reaches
-//! `rmcp`, which speaks the MCP protocol for each family over stateless
+//! route, method (POST only for a family: a session is never pushed to, so
+//! there is no stream to GET), body size. Only a request that passed every one
+//! reaches `rmcp`, which speaks the MCP protocol for each family over stateless
 //! streamable HTTP.
 //!
 //! **A reply is JSON, except a call that holds.** A family says a call holds
@@ -87,10 +88,18 @@
 //! as the plugins' tool servers: one that leaves the source
 //! answers 404 at once, and one that joins it reaches the launches after.
 //!
+//! **One route is no family.** A listener can have a [`DirectRoute`] beside its
+//! families, whose requests are not MCP and whose answers go out as they come:
+//! the local models. It is behind the same checks in the same order, takes GET
+//! as well as POST, has a limit of its own for a body, and is reached only by a
+//! grant that names it ([`GrantScope::direct`]), which a host after this one
+//! takes back with the rest.
+//!
 //! **Read-only is allowed.** A tool a family lists with `readOnlyHint` is
 //! named in its launch entry's allowed tools, which the agent is given as one
 //! allow rule in Floti's grammar (`tool(<family>/<tool>)`), fixed at launch.
 
+mod direct;
 mod front;
 mod mcp;
 mod tasks;
@@ -116,6 +125,8 @@ use crate::session::SessionId;
 use crate::{Error, Result};
 
 use front::Router;
+
+pub use direct::{Answer, AnswerFuture, DirectAccess, DirectRequest, DirectRoute, StreamBody};
 
 /// What a tool call answers, as a future a family can box.
 pub type ToolFuture<'a> = Pin<Box<dyn Future<Output = CallToolResult> + Send + 'a>>;
@@ -293,6 +304,8 @@ impl std::fmt::Debug for Delivery {
 pub struct GrantScope {
     /// The launch is a child of another session, which it reports to.
     pub reports_to_parent: bool,
+    /// The launch is given the listener's [`DirectRoute`].
+    pub direct: bool,
 }
 
 /// Families that come and go, read on every request and every grant.
@@ -346,9 +359,11 @@ pub const SHELL_HEADER: &str = "x-floti-shell";
 pub struct Grant {
     pub id: GrantId,
     /// The families on and grantable at launch, each at its `127.0.0.1`
-    /// address and with the session's token. Never empty: with no family to
-    /// give there is no grant.
+    /// address and with the session's token. Empty only for a grant of the
+    /// [`DirectRoute`] alone: with neither to give there is no grant.
     pub servers: Vec<AgentToolServer>,
+    /// The way to the [`DirectRoute`], for a launch given it.
+    pub direct: Option<DirectAccess>,
 }
 
 /// What the host keeps of a launch's grant in its session's row, so that a
@@ -400,6 +415,19 @@ impl AgentToolsListener {
         families: Vec<Arc<dyn ToolFamily>>,
         source: Option<Arc<dyn FamilySource>>,
     ) -> Self {
+        Self::with_route(families, source, None)
+    }
+
+    /// As [`Self::with_source`], with a route that is no family.
+    ///
+    /// # Panics
+    ///
+    /// As [`Self::new`].
+    pub fn with_route(
+        families: Vec<Arc<dyn ToolFamily>>,
+        source: Option<Arc<dyn FamilySource>>,
+        direct: Option<Arc<dyn DirectRoute>>,
+    ) -> Self {
         for (index, family) in families.iter().enumerate() {
             assert!(
                 family.route().starts_with('/'),
@@ -416,7 +444,7 @@ impl AgentToolsListener {
             }
         }
         Self {
-            router: Arc::new(Router::new(families, source)),
+            router: Arc::new(Router::new(families, source, direct)),
             socket: Mutex::new(None),
             runtime: Handle::current(),
         }
@@ -499,14 +527,17 @@ impl AgentToolsListener {
             .filter(|family| family.grantable())
             .filter(|family| !excluded.contains(&family.name()))
             .collect();
-        if on.is_empty() {
+        let direct = self.router.direct().filter(|_| scope.direct);
+        if on.is_empty() && direct.is_none() {
             return Ok(None);
         }
         if socket.is_none() {
             *socket = Some(self.bind(0)?);
         }
         let port = socket.as_ref().map_or(0, |bound| bound.address.port());
-        let names = on.iter().map(|family| family.name().to_owned()).collect();
+        let names = on.iter().map(|family| family.name());
+        let names = names.chain(direct.map(|route| route.name()));
+        let names = names.map(str::to_owned).collect();
         let (id, token) = self.router.tokens().mint(names);
         let servers = on
             .into_iter()
@@ -519,7 +550,15 @@ impl AgentToolsListener {
                 allowed_commands: family.allowed_commands(),
             })
             .collect();
-        Ok(Some(Grant { id, servers }))
+        let direct = direct.map(|route| DirectAccess {
+            url: format!("http://127.0.0.1:{port}{}", route.prefix()),
+            token,
+        });
+        Ok(Some(Grant {
+            id,
+            servers,
+            direct,
+        }))
     }
 
     /// What to keep of `grant` for a host after this one, while its token is
@@ -576,6 +615,9 @@ impl AgentToolsListener {
             tokens.is_empty()
         };
         self.router.abandon_grant(grant);
+        if let Some(route) = self.router.direct() {
+            route.left(grant);
+        }
         if no_token_left && !self.grantable_on() {
             release(&mut socket);
         }
@@ -587,6 +629,9 @@ impl AgentToolsListener {
     pub async fn stop(&self) {
         self.router.tokens().revoke_all();
         self.router.abandon_all();
+        if let Some(route) = self.router.direct() {
+            route.close();
+        }
         let bound = self.socket().take();
         if let Some(bound) = bound {
             let _ = bound.stop.send(());

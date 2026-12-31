@@ -1,0 +1,336 @@
+//! `floti-fake-llama`: llama.cpp's server as a router, which has no model. It
+//! is given the same words and the same preset file, and answers what the
+//! local models tests' host asks as the real one does.
+//!
+//! What a model of it does is said by further options in its section of the
+//! preset file, which a test sets as a user would:
+//!
+//! - `fake-loads-at FILE`, `fake-reads-at FILE`, `fake-answers-at FILE`: it is
+//!   half done with that, and does the rest once FILE is there.
+//! - `fake-load room`: it does not fit.
+//! - `fake-dies loading` or `answering`: the whole program ends there.
+//! - `fake-cuts true`: its answer ends in the middle.
+//!
+//! It answers with its model's id, how many loads this run made, its process
+//! id and whether it was asked how far it read.
+
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+type Section = BTreeMap<String, String>;
+
+#[derive(Default)]
+struct State {
+    sections: BTreeMap<String, Section>,
+    loaded: Option<String>,
+    loads: usize,
+    /// Answers being given.
+    answering: usize,
+    followers: Vec<Sender<String>>,
+}
+
+struct Fake {
+    preset: PathBuf,
+    key: String,
+    state: Mutex<State>,
+    changed: Condvar,
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let after = |name: &str| {
+        let at = args.iter().position(|arg| arg == name)?;
+        args.get(at + 1).cloned()
+    };
+    if args.iter().any(|arg| arg == "--version") {
+        eprintln!("version: 1.2.0 (build 13368, commit fake)");
+        return;
+    }
+    if args.iter().any(|arg| arg == "--list-devices") {
+        // A build for CUDA that lacks something of the driver.
+        let place = std::env::current_exe().expect("its own path");
+        if place.to_string_lossy().contains("-cuda-") {
+            println!("Available devices:\n  (none)");
+            return;
+        }
+        println!("Available devices:\n  CUDA0: A Card (12287 MiB, 11000 MiB free)");
+        return;
+    }
+    // Floti takes the user's own variables for it away.
+    let named = |name: &std::ffi::OsStr| name.to_string_lossy().to_uppercase();
+    assert!(!std::env::vars_os().any(|(name, _)| named(&name).starts_with("LLAMA_")));
+    assert_eq!(after("--host").as_deref(), Some("127.0.0.1"));
+    assert_eq!(after("--models-max").as_deref(), Some("1"));
+    let port: u16 = after("--port").expect("a port").parse().expect("a number");
+    let fake = Arc::new(Fake {
+        preset: after("--models-preset").expect("a preset").into(),
+        key: after("--api-key").expect("a key"),
+        state: Mutex::default(),
+        changed: Condvar::new(),
+    });
+    fake.read_preset();
+    let listener = TcpListener::bind(("127.0.0.1", port)).expect("its port");
+    for stream in listener.incoming().flatten() {
+        let fake = Arc::clone(&fake);
+        std::thread::spawn(move || fake.serve(stream));
+    }
+}
+
+fn wait_for(file: &str) {
+    while !Path::new(file).exists() {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// One piece of a chunked body. Whether somebody still reads.
+fn piece(stream: &mut TcpStream, text: &str) -> bool {
+    write!(stream, "{:x}\r\n{text}\r\n", text.len()).is_ok()
+}
+
+fn begin(stream: &mut TcpStream) {
+    let _ = write!(
+        stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+    );
+}
+
+fn whole(stream: &mut TcpStream, status: u16, body: &Value) {
+    let body = body.to_string();
+    let _ = write!(
+        stream,
+        "HTTP/1.1 {status} Said\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+}
+
+fn error(message: &str) -> Value {
+    json!({ "error": { "code": 500, "message": message, "type": "server_error" } })
+}
+
+impl Fake {
+    fn read_preset(&self) {
+        let text = std::fs::read_to_string(&self.preset).expect("read the preset");
+        let mut sections: BTreeMap<String, Section> = BTreeMap::new();
+        let mut name = String::new();
+        for line in text.lines() {
+            if let Some(section) = line
+                .strip_prefix('[')
+                .and_then(|line| line.strip_suffix(']'))
+            {
+                name = section.to_owned();
+                sections.entry(name.clone()).or_default();
+            } else if let Some((key, value)) = line.split_once(" = ") {
+                let section = sections.entry(name.clone()).or_default();
+                section.insert(key.to_owned(), value.to_owned());
+            }
+        }
+        let mut state = self.state.lock().unwrap();
+        if let Some(loaded) = state.loaded.clone()
+            && state.sections.get(&loaded) != sections.get(&loaded)
+        {
+            state.loaded = None;
+            tell(&mut state, &loaded, &json!({ "status": "unloaded" }));
+        }
+        state.sections = sections;
+    }
+
+    fn serve(&self, mut stream: TcpStream) {
+        let mut reader = BufReader::new(stream.try_clone().expect("its other half"));
+        let mut head = Vec::new();
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                return;
+            }
+            if line.trim().is_empty() {
+                break;
+            }
+            head.push(line.trim().to_owned());
+        }
+        let header = |name: &str| {
+            head.iter().skip(1).find_map(|line| {
+                let (key, value) = line.split_once(':')?;
+                key.eq_ignore_ascii_case(name)
+                    .then(|| value.trim().to_owned())
+            })
+        };
+        let length = header("content-length").and_then(|length| length.parse().ok());
+        let mut body = vec![0; length.unwrap_or(0)];
+        if reader.read_exact(&mut body).is_err() {
+            return;
+        }
+        let asked: Vec<&str> = head[0].split(' ').collect();
+        if asked[1] == "/health" {
+            return whole(&mut stream, 200, &json!({ "status": "ok" }));
+        }
+        if header("authorization") != Some(format!("Bearer {}", self.key)) {
+            return whole(&mut stream, 401, &error("Invalid API Key"));
+        }
+        match (asked[0], asked[1]) {
+            ("GET", "/models/sse") => {
+                let (send, events) = channel();
+                self.state.lock().unwrap().followers.push(send);
+                begin(&mut stream);
+                for event in events {
+                    if !piece(&mut stream, &event) {
+                        return;
+                    }
+                }
+            }
+            ("GET", "/models?reload=1") => {
+                self.read_preset();
+                whole(&mut stream, 200, &json!({ "data": [] }));
+            }
+            ("POST", path @ ("/v1/chat/completions" | "/v1/responses")) => {
+                let body = serde_json::from_slice(&body).expect("a request is JSON");
+                self.answer(&mut stream, &body, path == "/v1/responses");
+            }
+            _ => whole(&mut stream, 404, &error("File Not Found")),
+        }
+    }
+
+    /// Loads `model`, as the request that asks for it waits.
+    fn load(&self, model: &str) -> Result<(Section, usize), String> {
+        let mut state = self.state.lock().unwrap();
+        let section = state.sections.get(model).cloned();
+        let section = section.ok_or_else(|| format!("model '{model}' not found"))?;
+        if state.loaded.as_deref() != Some(model) {
+            if state.answering > 0 {
+                return Err("a model was taken from an answer".to_owned());
+            }
+            if let Some(before) = state.loaded.take() {
+                tell(&mut state, &before, &json!({ "status": "unloaded" }));
+            }
+            let far = |value: f64| {
+                json!({ "status": "loading", "progress": {
+                    "stages": ["text_model"], "current": "text_model", "value": value,
+                } })
+            };
+            tell(&mut state, model, &far(0.0));
+            if section
+                .get("fake-dies")
+                .is_some_and(|when| when == "loading")
+            {
+                std::process::exit(3);
+            }
+            if let Some(why) = section.get("fake-load") {
+                assert_eq!(why, "room");
+                eprintln!("alloc_buffer: failed to allocate CUDA0 buffer of size 1");
+                tell(&mut state, model, &json!({ "status": "failed" }));
+                return Err(format!("model name={model} failed to load"));
+            }
+            tell(&mut state, model, &far(0.5));
+            if let Some(file) = section.get("fake-loads-at") {
+                // Only the state is let go: another request waits for the same.
+                state.answering += 1;
+                drop(state);
+                wait_for(file);
+                state = self.state.lock().unwrap();
+                state.answering -= 1;
+            }
+            state.loads += 1;
+            state.loaded = Some(model.to_owned());
+            tell(
+                &mut state,
+                model,
+                &json!({ "status": "loaded", "info": {} }),
+            );
+            self.changed.notify_all();
+        }
+        state.answering += 1;
+        Ok((section, state.loads))
+    }
+
+    fn answer(&self, stream: &mut TcpStream, body: &Value, responses: bool) {
+        let model = body["model"].as_str().expect("a model");
+        let (section, loads) = match self.load(model) {
+            Ok(loaded) => loaded,
+            Err(why) => {
+                let status = if why.contains("not found") { 400 } else { 500 };
+                return whole(stream, status, &error(&why));
+            }
+        };
+        let progress = body["return_progress"] == true;
+        let said = format!(
+            "{model} load {loads} pid {} progress {progress}",
+            std::process::id()
+        );
+        if body["stream"] == true {
+            self.stream(stream, &section, &said, responses);
+        } else {
+            let message = json!({ "choices": [{ "message": { "content": said } }] });
+            whole(stream, 200, &message);
+        }
+        self.state.lock().unwrap().answering -= 1;
+    }
+
+    fn stream(&self, stream: &mut TcpStream, section: &Section, said: &str, responses: bool) {
+        begin(stream);
+        let event = |json: &Value| match json["type"].as_str() {
+            Some(name) => format!("event: {name}\ndata: {json}\n\n"),
+            None => format!("data: {json}\n\n"),
+        };
+        let read = |processed: u64| {
+            let far = json!({ "total": 4000, "cache": 0, "processed": processed, "time_ms": 1 });
+            if responses {
+                json!({ "type": "response.in_progress", "response": {}, "prompt_progress": far })
+            } else {
+                json!({ "choices": [], "prompt_progress": far })
+            }
+        };
+        let word = |text: &str| {
+            if responses {
+                json!({ "type": "response.output_text.delta", "delta": text })
+            } else {
+                json!({ "choices": [{ "delta": { "content": text } }] })
+            }
+        };
+        piece(stream, &event(&read(1000)));
+        if let Some(file) = section.get("fake-reads-at") {
+            wait_for(file);
+        }
+        piece(stream, &event(&read(4000)));
+        // Cut where no event ends, as a network cuts.
+        let first = event(&word(said));
+        let (before, after) = first.split_at(first.len() / 2);
+        piece(stream, before);
+        piece(stream, after);
+        if let Some(file) = section.get("fake-answers-at") {
+            wait_for(file);
+        }
+        if section
+            .get("fake-dies")
+            .is_some_and(|when| when == "answering")
+        {
+            std::process::exit(3);
+        }
+        if section.contains_key("fake-cuts") {
+            return;
+        }
+        if responses {
+            piece(
+                stream,
+                &event(&json!({ "type": "response.completed", "response": {} })),
+            );
+        } else {
+            piece(stream, "data: [DONE]\n\n");
+        }
+        let _ = write!(stream, "0\r\n\r\n");
+    }
+}
+
+/// Tells those that follow what `model` does.
+fn tell(state: &mut State, model: &str, data: &Value) {
+    let event = json!({ "model": model, "event": "status_change", "data": data });
+    let event = format!("data: {event}\n\n");
+    state
+        .followers
+        .retain(|follower| follower.send(event.clone()).is_ok());
+}

@@ -50,6 +50,7 @@ struct World {
     told: Arc<Mutex<Vec<LocalModelsState>>>,
     folder: PathBuf,
     dirs: TestDirs,
+    runtime: tokio::runtime::Runtime,
 }
 
 impl World {
@@ -63,17 +64,20 @@ impl World {
             ..defaults()
         };
         let told = Arc::new(Mutex::new(Vec::new()));
-        let models = Self::models(&dirs, &settings, &told);
+        let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+        let models = Self::models(&runtime, &dirs, &settings, &told);
         Self {
             models,
             settings,
             told,
             folder,
             dirs,
+            runtime,
         }
     }
 
     fn models(
+        runtime: &tokio::runtime::Runtime,
         dirs: &TestDirs,
         settings: &HostSettings,
         told: &Arc<Mutex<Vec<LocalModelsState>>>,
@@ -82,13 +86,16 @@ impl World {
         let given = Given {
             env: UserEnv::default(),
             hardware: hardware(Some(cards), Some(32 * GB)),
+            program: ProgramFrom::Nowhere,
         };
+        let _inside = runtime.enter();
         let told = Arc::clone(told);
         LocalModels::new(
             LocalModelsFrom::Given(Box::new(given)),
             None,
             &dirs.data,
             settings.clone(),
+            Works::of_the_host(Box::new(|| ())),
             Box::new(move |state| lock(&told).push(state.clone())),
         )
     }
@@ -190,7 +197,7 @@ fn a_models_options_are_kept_and_change_whether_it_fits() {
         .unwrap();
     assert_eq!(world.last_told().models[0].options, Some(options.clone()));
 
-    let again = World::models(&world.dirs, &world.settings, &world.told);
+    let again = World::models(&world.runtime, &world.dirs, &world.settings, &world.told);
     again.look();
     assert_eq!(again.state().models[0].options, Some(options));
     // All automatic is none.

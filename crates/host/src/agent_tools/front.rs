@@ -14,8 +14,9 @@
 //!    a family the token's launch was not given. After the token, so each is
 //!    a clean 404 to a session that holds one.
 //! 4. **Method** (405, `Allow: POST`): nothing here pushes to a session, so
-//!    there is no SSE stream to GET.
-//! 5. **Body size** (413), read at most once and only now.
+//!    there is no SSE stream to GET. The [`DirectRoute`] takes GET too.
+//! 5. **Body size** (413), read at most once and only now. What the
+//!    [`DirectRoute`] is asked is handed to it then, and is its own to answer.
 //! 6. **JSON-RPC** (200 with an error): not JSON, a batch, or a method no
 //!    family has, answered as today's listener answers them.
 //!
@@ -52,7 +53,10 @@ use rmcp::model::{ProtocolVersion, TASKS_EXTENSION_ID};
 use super::mcp::{self, Abandoned, FamilyService};
 use super::tasks::{AsTask, Tasks};
 use super::tokens::Tokens;
-use super::{Caller, Delivery, FamilySource, GrantId, Hook, JsonObject, SHELL_HEADER, ToolFamily};
+use super::{
+    Answer, Caller, Delivery, DirectRequest, DirectRoute, FamilySource, GrantId, Hook, JsonObject,
+    SHELL_HEADER, ToolFamily,
+};
 
 /// The largest request body read: far past any tool call's arguments.
 pub(super) const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
@@ -63,14 +67,13 @@ const HEADER_PATIENCE: Duration = Duration::from_secs(10);
 /// How long the body of a refused request is waited for, to be thrown away.
 const DISCARD_PATIENCE: Duration = Duration::from_secs(5);
 
-type Answer = Response<BoxBody<Bytes, Infallible>>;
-
 /// The families and the tokens, shared by every connection.
 pub(super) struct Router {
     /// The families this listener always has, in order.
     families: Vec<Arc<Family>>,
     /// The families that come and go, read on every request and grant.
     source: Option<Arc<dyn FamilySource>>,
+    direct: Option<Arc<dyn DirectRoute>>,
     tokens: Mutex<Tokens>,
     /// The tool calls each grant has waiting, by JSON-RPC id, so a session's
     /// `notifications/cancelled` and its token's revocation reach them.
@@ -99,14 +102,20 @@ impl Router {
     pub(super) fn new(
         families: Vec<Arc<dyn ToolFamily>>,
         source: Option<Arc<dyn FamilySource>>,
+        direct: Option<Arc<dyn DirectRoute>>,
     ) -> Self {
         Self {
             families: families.into_iter().map(Family::new).collect(),
             source,
+            direct,
             tokens: Mutex::new(Tokens::default()),
             in_flight: Mutex::new(HashMap::new()),
             tasks: Arc::default(),
         }
+    }
+
+    pub(super) fn direct(&self) -> Option<&dyn DirectRoute> {
+        self.direct.as_deref()
     }
 
     /// Every family now: the fixed ones, then each from the source whose
@@ -175,7 +184,22 @@ impl Router {
     async fn answer(self: &Arc<Self>, request: Request<Incoming>) -> Answer {
         let (mut parts, body) = request.into_parts();
         let (family, mut caller) = match self.admit(&parts) {
-            Ok(admitted) => admitted,
+            Ok((Admitted::Family(family), caller)) => (family, caller),
+            Ok((Admitted::Direct(route, path), caller)) => {
+                let method = parts.method;
+                return match read(body, route.max_body()).await {
+                    Ok(body) => {
+                        let request = DirectRequest {
+                            caller,
+                            method,
+                            path,
+                            body,
+                        };
+                        route.answer(request).await
+                    }
+                    Err(refused) => *refused,
+                };
+            }
             Err(refused) => {
                 discard(body);
                 return *refused;
@@ -189,15 +213,9 @@ impl Router {
             .get(SHELL_HEADER)
             .is_some_and(|value| value.as_bytes() == b"1");
 
-        let body = match Limited::new(body, MAX_BODY_BYTES).collect().await {
-            Ok(collected) => collected.to_bytes(),
-            Err(err) if err.is::<LengthLimitError>() => {
-                return refusal(
-                    StatusCode::PAYLOAD_TOO_LARGE,
-                    "That request was too large for a tool call.",
-                );
-            }
-            Err(_) => return refusal(StatusCode::BAD_REQUEST, "The request's body was cut short."),
+        let body = match read(body, MAX_BODY_BYTES).await {
+            Ok(body) => body,
+            Err(refused) => return *refused,
         };
 
         if let Some(refused) = jsonrpc_refusal(&body, family.def.name()) {
@@ -283,9 +301,9 @@ impl Router {
         }
     }
 
-    /// The first four checks, made on the head alone: the family a request
-    /// is for and who is calling, or the refusal it gets.
-    fn admit(&self, parts: &Parts) -> Result<(Arc<Family>, Caller), Box<Answer>> {
+    /// The first four checks, made on the head alone: what a request is for
+    /// and who is calling, or the refusal it gets.
+    fn admit(&self, parts: &Parts) -> Result<(Admitted, Caller), Box<Answer>> {
         if !origin_allowed(&parts.headers) {
             return Err(Box::new(refusal(
                 StatusCode::FORBIDDEN,
@@ -307,6 +325,20 @@ impl Router {
         };
 
         let path = parts.uri.path();
+        if let Some(route) = &self.direct
+            && let Some(below) = path.strip_prefix(route.prefix())
+            && below.starts_with('/')
+            && holder.holds(route.name())
+        {
+            if !matches!(parts.method, Method::GET | Method::POST) {
+                return Err(Box::new(not_that_method(
+                    "Local models take GET and POST only.",
+                    "GET, POST",
+                )));
+            }
+            let admitted = Admitted::Direct(Arc::clone(route), below.to_owned());
+            return Ok((admitted, holder.caller));
+        }
         let admits = |def: &Arc<dyn ToolFamily>| {
             def.route() == path && def.is_on() && holder.holds(def.name())
         };
@@ -324,17 +356,43 @@ impl Router {
         };
 
         if parts.method != Method::POST {
-            let mut answer = refusal(
-                StatusCode::METHOD_NOT_ALLOWED,
+            return Err(Box::new(not_that_method(
                 "Floti's agent tools take POST only.",
-            );
-            answer
-                .headers_mut()
-                .insert(ALLOW, HeaderValue::from_static("POST"));
-            return Err(Box::new(answer));
+                "POST",
+            )));
         }
 
-        Ok((family, holder.caller))
+        Ok((Admitted::Family(family), holder.caller))
+    }
+}
+
+/// What an admitted request is for.
+enum Admitted {
+    Family(Arc<Family>),
+    /// With the path below the route's own.
+    Direct(Arc<dyn DirectRoute>, String),
+}
+
+fn not_that_method(why: &'static str, allowed: &'static str) -> Answer {
+    let mut answer = refusal(StatusCode::METHOD_NOT_ALLOWED, why);
+    answer
+        .headers_mut()
+        .insert(ALLOW, HeaderValue::from_static(allowed));
+    answer
+}
+
+/// The body of an admitted request, of `most` bytes at most, or the refusal.
+async fn read(body: Incoming, most: usize) -> Result<Bytes, Box<Answer>> {
+    match Limited::new(body, most).collect().await {
+        Ok(collected) => Ok(collected.to_bytes()),
+        Err(err) if err.is::<LengthLimitError>() => Err(Box::new(refusal(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "That request was too large.",
+        ))),
+        Err(_) => Err(Box::new(refusal(
+            StatusCode::BAD_REQUEST,
+            "The request's body was cut short.",
+        ))),
     }
 }
 

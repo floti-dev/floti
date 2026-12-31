@@ -1058,6 +1058,14 @@ pub struct Composition {
     pub agent: Option<String>,
     /// Floti's agent tool families switched on, for this session alone.
     pub agent_tools: Vec<AgentToolServer>,
+    /// Where this session's program reaches the local models, and with what
+    /// token, on a backend that runs on them ([`AgentBackend::local_models`]).
+    /// Below the address are `/v1/models`, `/v1/chat/completions` and
+    /// `/v1/responses`, which take the token as a bearer and name a model by
+    /// its id alone. It holds for as long as the session does, a restart of the
+    /// host included. The token goes where the agent tools' does, never on a
+    /// command line.
+    pub local_models: Option<crate::agent_tools::DirectAccess>,
     /// An agent's allowed tools, as [`ToolRules`] spells them. A backend whose
     /// agent cannot enforce one fails the launch rather than dropping it.
     pub allowed_tools: Vec<String>,

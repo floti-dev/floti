@@ -1861,6 +1861,7 @@ dependencies = [
  "serde_yaml_ng",
  "subtle",
  "syntect",
+ "tar",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -1872,6 +1873,7 @@ dependencies = [
  "windows",
  "windows-sys 0.61.2",
  "zeroize",
+ "zip",
 ]
 
 [[package]]

@@ -17,7 +17,7 @@ use floti_protocol::channels::local_models::{
 use super::blocking::{BlockingRoutes, Ordered};
 use super::{Caller, ClientChannels, Events, Feature, FeatureContext};
 use crate::local_models::LocalModelsFrom;
-use crate::local_models::service::LocalModels;
+use crate::local_models::service::{LocalModels, Works};
 use crate::session::ClientId;
 
 pub(crate) struct LocalModelsFeature {
@@ -27,12 +27,14 @@ pub(crate) struct LocalModelsFeature {
 }
 
 impl LocalModelsFeature {
-    /// `home` is the user's, and `data` the host's data folder.
+    /// `home` is the user's, and `data` the host's data folder. `stirred` is
+    /// called when what a session waits for of a model may have changed.
     pub fn new(
         context: &FeatureContext,
         from: LocalModelsFrom,
         home: Option<PathBuf>,
         data: &Path,
+        stirred: Box<dyn Fn() + Send + Sync>,
     ) -> crate::Result<Self> {
         let settings = &context.workspace.settings;
         let events: Weak<Events> = Arc::downgrade(&context.events);
@@ -44,7 +46,10 @@ impl LocalModelsFeature {
                 log_line!("floti host: how local models stand could not be told: {err}");
             }
         });
-        let models = Arc::new(LocalModels::new(from, home, data, settings.read()?, tell));
+        let works = Works::of_the_host(stirred);
+        let settings_now = settings.read()?;
+        let models = LocalModels::new(from, home, data, settings_now, works, tell);
+        let models = Arc::new(models);
         context
             .events
             .serve_state::<LocalModelsStatus, _>(&models.state())?;
@@ -58,6 +63,13 @@ impl LocalModelsFeature {
             models,
             changes: Ordered::default(),
         })
+    }
+}
+
+impl LocalModelsFeature {
+    /// The models themselves, for the sessions that run on them.
+    pub fn models(&self) -> &Arc<LocalModels> {
+        &self.models
     }
 }
 
