@@ -295,6 +295,15 @@ it is short, and what it says is where the agent sees it.
   be set. Signing in is the user's, on the page, which `desktop_open` opens.
   Each change is a toast, whose Undo is `piSetup:undo`, kept while the host
   runs.
+- `desktop_local_models` lists the models of the caller's host, each by the
+  name a start takes (`local/<id>`) with its size, where it fits and whether it
+  is loaded, and says whether llama.cpp is there
+  (`desktop_tools/local_models.rs`). It looks through the folders for each
+  list. It unloads one, sets its options (what is left out stays), adds or
+  removes a folder, and downloads llama.cpp or deletes it, one thing a call,
+  through what the page's requests call. The options an agent may add are those
+  the page takes. Each change is a toast, with an Undo for options, folders and
+  a download that began.
 - `desktop_restart` restarts Floti as `floti restart` does, which it runs
   (`restart.rs`, `for_agent`; [PACKAGING.md](PACKAGING.md#floti-restart)). It
   asks first what would end. Where sessions would, it answers with their names
@@ -365,6 +374,7 @@ it is short, and what it says is where the agent sees it.
   `floti desktop plugin add <folder>|remove <plugin>`,
   `floti desktop pi [<what> <value>]` (JSON, or `-` for it on standard input,
   where the tool takes an object),
+  `floti desktop local-models [<what> <value>]`,
   `floti desktop panels [--session <n> | --group <id>]` and
   `floti desktop arrange <steps>` (their JSON list, or `-` for one on standard
   input), each with `--json`. A value is read as JSON where it is JSON and as text
@@ -376,12 +386,13 @@ it is short, and what it says is where the agent sees it.
   named on its own (`mcp__floti-desktop__desktop_open`, `..._desktop_settings`,
   `..._desktop_set`, `..._desktop_status`, `..._desktop_log`,
   `..._desktop_panels`, `..._desktop_arrange`, `..._desktop_retry`, `..._desktop_plugin`,
-  `..._desktop_pi`, `..._desktop_restart`,
+  `..._desktop_pi`, `..._desktop_local_models`, `..._desktop_restart`,
   `Bash(floti desktop open:*)`, `Bash(floti desktop settings:*)`,
   `Bash(floti desktop set:*)`, `Bash(floti desktop status:*)`,
   `Bash(floti desktop log:*)`, `Bash(floti desktop panels:*)`,
   `Bash(floti desktop arrange:*)`, `Bash(floti desktop retry:*)`,
-  `Bash(floti desktop plugin:*)`, `Bash(floti desktop pi:*)`, `Bash(floti restart:*)`); `desktop_settings`, `desktop_status`,
+  `Bash(floti desktop plugin:*)`, `Bash(floti desktop pi:*)`,
+  `Bash(floti desktop local-models:*)`, `Bash(floti restart:*)`); `desktop_settings`, `desktop_status`,
   `desktop_log` and `desktop_panels` are marked `readOnlyHint`, and a user's deny rule still wins.
 
 ## floti-sessions

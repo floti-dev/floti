@@ -4,10 +4,12 @@
 //! A file is somebody else's bytes. Every length and count it gives is
 //! checked against what is left of the file and against a limit before
 //! anything is allocated or read for it, and what is not wanted (the
-//! tokenizer's lists, the chat template) is skipped, not read.
+//! tokenizer's lists) is skipped, not read.
 
 use std::io::{self, BufReader, Read, Seek};
 use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::agent::local::Thinking;
 
 /// The most bytes of one file read or skipped as its header. A large
 /// tokenizer's header is some tens of megabytes.
@@ -22,6 +24,8 @@ const MAX_ELEMENTS: u64 = 1 << 24;
 const MAX_KEY: u64 = 65_535;
 /// The longest text kept. A longer one is skipped as if it were not there.
 const MAX_TEXT: u64 = 1024;
+/// The longest chat template looked into.
+const MAX_TEMPLATE: u64 = 1024 * 1024;
 /// How deep an array may hold arrays.
 const MAX_NESTING: u32 = 4;
 /// The most dimensions of one tensor.
@@ -50,6 +54,8 @@ pub struct Header {
     /// It names the classes it sorts into, as a reranker does.
     pub classifies: bool,
     pub chat_template: bool,
+    /// What its chat template reads of a request about thinking.
+    pub thinking: Thinking,
     /// Which part of a model in several files this is, from 0.
     pub split_no: Option<u64>,
     pub split_count: Option<u64>,
@@ -142,7 +148,7 @@ impl<R: Read + Seek> Cursor<'_, R> {
                 "split.count" => header.split_count = self.number(kind)?,
                 "tokenizer.chat_template" => {
                     header.chat_template = true;
-                    self.skip_value(kind, 0)?;
+                    header.thinking = self.thinking(kind)?;
                 }
                 _ if key.ends_with(".context_length")
                     || key.ends_with(".block_count")
@@ -278,6 +284,21 @@ impl<R: Read + Seek> Cursor<'_, R> {
             .trim()
             .to_owned();
         Ok(Some(text).filter(|text| !text.is_empty()))
+    }
+
+    /// What the chat template, a value that should be text, reads of a request
+    /// about thinking.
+    fn thinking(&mut self, kind: u32) -> Result<Thinking, Fault> {
+        if kind != STRING {
+            self.skip_value(kind, 0)?;
+            return Ok(Thinking::default());
+        }
+        let length = self.u64()?;
+        if length > MAX_TEMPLATE {
+            self.skip(length)?;
+            return Ok(Thinking::default());
+        }
+        Ok(Thinking::read_by(&self.take(length)?))
     }
 
     /// A value that should be a whole number of zero or more: `None` when it

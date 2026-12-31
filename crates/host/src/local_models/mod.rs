@@ -36,6 +36,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
+use crate::agent::local::Thinking;
 use crate::platform::folders::UserEnv;
 
 pub use places::{ModelFolder, folders};
@@ -94,6 +95,8 @@ pub struct Model {
     /// Whether it is a mixture of experts.
     pub experts: bool,
     pub chat_template: bool,
+    /// What of its thinking a request sets.
+    pub thinking: Thinking,
     /// The file beside it that lets it read pictures.
     pub projector: Option<PathBuf>,
 }

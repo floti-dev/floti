@@ -6,6 +6,8 @@
  * fails closed: a hook that is missing, fails, or answers something else is a
  * question to the person, or a refusal in Don't ask.
  *
+ * It gives Pi the models of this computer, as a provider of this launch alone.
+ *
  * What Pi says only here, how full its context is and its commands, it keeps
  * in `pi.json` in the launch folder for the host to read.
  *
@@ -75,6 +77,7 @@ interface PiContext {
   getContextUsage?(): { tokens: number | null; contextWindow: number } | undefined
   hasUI?: boolean
   signal?: AbortSignal | undefined
+  model?: { provider: string } | undefined
   sessionManager?: { getSessionId(): string; getSessionFile(): string | undefined }
   ui: {
     confirm(title: string, message: string, options?: { signal?: AbortSignal }): Promise<boolean>
@@ -91,8 +94,11 @@ interface PiTool {
 interface McpServer {
   url: string
   headers: Record<string, string>
-  /** `deferred`: the model finds the tools with Pi's own search. */
-  exposure: 'direct' | 'deferred'
+  /**
+   * `deferred`: the model finds the tools with Pi's own search. `codemode`: it
+   * calls them from the scripts it gives Pi's tool of that name, which lists them.
+   */
+  exposure: 'direct' | 'deferred' | 'codemode'
   /** The tools whose exposure is not the server's. */
   toolExposure?: Record<string, 'direct'>
   /** What the server is for: a line of the model's, and what the search ranks its tools by. */
@@ -103,6 +109,7 @@ interface McpServer {
 export interface PiApi {
   on(event: string, handler: (event: PiEvent, ctx: PiContext) => unknown): void
   registerMcpServer(name: string, config: McpServer): void
+  registerProvider(name: string, provider: Record<string, unknown>): void
   getCommands(): PiCommand[]
   /** Pi refuses it while its extensions load. */
   getAllTools(): PiTool[]
@@ -111,6 +118,9 @@ export interface PiApi {
 /** How one run of the hook ended: what it printed and its code, or why there is neither. */
 type Ran = { code: number | null; out: string } | { problem: string }
 
+/** The provider of the local models. */
+const LOCAL = 'local'
+
 type Verdict = { answer: 'run' } | { answer: 'ask'; problem?: string } | { answer: 'refuse'; reason: string }
 
 export default function floti(pi: PiApi): Promise<void> {
@@ -118,7 +128,17 @@ export default function floti(pi: PiApi): Promise<void> {
   const dontAsk = process.env.FLOTI_PI_DONT_ASK === '1'
   const unattended = process.env.FLOTI_PI_UNATTENDED === '1'
   const families = process.env.FLOTI_PI_FAMILIES
-  let missing = registerFamilies(pi, families, 'deferred')
+  let exposure: McpServer['exposure'] = 'deferred'
+  let missing = registerFamilies(pi, families, exposure)
+  const isLocal = registerLocal(pi, process.env.FLOTI_PI_LOCAL)
+
+  /** Has Pi's model given the families the way it can use. */
+  const suit = (ctx: PiContext): void => {
+    const wanted = exposureFor(pi, isLocal && ctx.model?.provider === LOCAL)
+    if (wanted === exposure) return
+    exposure = wanted
+    missing = registerFamilies(pi, families, exposure)
+  }
 
   const note = noteKeeper(pi, process.env.FLOTI_LAUNCH_DIR)
 
@@ -166,9 +186,8 @@ export default function floti(pi: PiApi): Promise<void> {
   pi.on('session_start', (event, ctx) => {
     void hook(event, ctx)
     note(ctx)
-    // Pi takes a deferred server with its search off, and the model could then
-    // reach none of its tools. Pi connects the servers after this.
-    if (!searches(pi)) missing = registerFamilies(pi, families, 'direct')
+    // Pi connects the servers after this.
+    suit(ctx)
     if (missing.length > 0 && ctx.hasUI) {
       ctx.ui.notify(`Pi did not take these Floti tools: ${missing.join(', ')}`, 'warning')
     }
@@ -181,6 +200,12 @@ export default function floti(pi: PiApi): Promise<void> {
     running = false
     void hook(event, ctx)
     note(ctx)
+    suit(ctx)
+  })
+  // A turn keeps the tools it began with.
+  pi.on('model_select', (_event, ctx) => {
+    note(ctx)
+    if (!running) suit(ctx)
   })
   pi.on('ui_prompt_start', (event, ctx) => void hook(event, ctx, { kind: event.kind }))
   pi.on('ui_prompt_end', (event, ctx) => void hook(event, ctx, { running }))
@@ -191,7 +216,7 @@ export default function floti(pi: PiApi): Promise<void> {
 
   // Where a message has joined the conversation, or what counts of it has
   // changed. Pi has not added one yet at its own `message_end`.
-  for (const event of ['turn_end', 'session_compact', 'session_tree', 'model_select']) {
+  for (const event of ['turn_end', 'session_compact', 'session_tree']) {
     pi.on(event, (_event, ctx) => note(ctx))
   }
 
@@ -253,11 +278,36 @@ export async function keepMouse(
   }
 }
 
+/** Gives Pi the local models, and says whether it took them. */
+function registerLocal(pi: PiApi, given: string | undefined): boolean {
+  const provider = record(parsed(given ?? ''))
+  if (provider === undefined) return false
+  try {
+    pi.registerProvider(LOCAL, { ...provider, apiKey: process.env.FLOTI_LOCAL_KEY })
+    return true
+  } catch {
+    // Pi then says itself that it has no such model.
+    return false
+  }
+}
+
+/**
+ * How the model can be given the families. Pi takes a deferred server with its
+ * search off, and the model could then reach none of its tools. What the search
+ * finds changes the tools of a conversation under way, which has a local model
+ * read all of it again: one is given them from the start, by `codemode`, whose
+ * description is short where theirs are long.
+ */
+function exposureFor(pi: PiApi, isLocal: boolean): McpServer['exposure'] {
+  if (isLocal) return reaches(pi, 'codemode') ? 'codemode' : 'direct'
+  return reaches(pi, 'tool_search') ? 'deferred' : 'direct'
+}
+
 /**
  * Registers each family in `families`, and answers the names Pi did not take.
- * The model finds a family's tools by searching, but for the ones the family
- * names as `direct`. With an `exposure` of `direct`, or a Pi that refuses to
- * defer them, it is given them all at once. Registering a family again replaces
+ * The model reaches a family's tools as `exposure` says, but for the ones the
+ * family names as `direct`. With an `exposure` of `direct`, or a Pi that refuses
+ * another, it is given them all at once. Registering a family again replaces
  * it.
  */
 function registerFamilies(pi: PiApi, families: string | undefined, exposure: McpServer['exposure']): string[] {
@@ -272,21 +322,21 @@ function registerFamilies(pi: PiApi, families: string | undefined, exposure: Mcp
       timeout: TOOL_TIMEOUT_SECS
     }
     const direct = Array.isArray(family.direct) ? family.direct.map(String) : []
-    const deferred: McpServer = {
+    const indirect: McpServer = {
       ...server,
-      exposure: 'deferred',
+      exposure,
       toolExposure: Object.fromEntries(direct.map((tool) => [tool, 'direct' as const])),
       description: String(family.description ?? '')
     }
-    if (exposure === 'deferred' && takes(pi, name, deferred)) continue
+    if (exposure !== 'direct' && takes(pi, name, indirect)) continue
     if (!takes(pi, name, { ...server, exposure: 'direct' })) missing.push(name)
   }
   return missing
 }
 
-/** Whether Pi has a search that can load the deferred tools: the user can turn it off, or leave it out. */
-function searches(pi: PiApi): boolean {
-  return pi.getAllTools().some((tool) => tool.name === 'tool_search' && tool.reachesTools !== undefined)
+/** Whether Pi has its own `tool` that reaches others: the user can turn it off, or leave it out. */
+function reaches(pi: PiApi, tool: string): boolean {
+  return pi.getAllTools().some(({ name, reachesTools }) => name === tool && reachesTools !== undefined)
 }
 
 /** Whether Pi took `server` as `name`. */

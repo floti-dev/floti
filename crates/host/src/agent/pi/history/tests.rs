@@ -61,6 +61,39 @@ fn texts(transcript: &Transcript) -> Vec<(&str, ArchiveRole)> {
 }
 
 #[test]
+fn the_last_model_is_the_one_chosen_or_the_one_that_answered_on_the_way_it_took() {
+    let dirs = TestDirs::new();
+    let fake = FakePi::install(&dirs);
+    let file = fake
+        .agent_dir()
+        .join("sessions/--C--work--")
+        .join(named(ID));
+    let answer = |provider: &str, model: &str| {
+        json!({ "type": "message", "message": { "role": "assistant", "content": [],
+                "provider": provider, "model": model } })
+    };
+    let last = || sessions(&fake).last_model(ID);
+    let is = |provider: &str, model: &str| Some((provider.to_owned(), model.to_owned()));
+    assert_eq!(last(), None);
+    let mut entries = Entries::of(ID, "/work");
+    entries.message("u1", "user", json!("hello")).write(&file);
+    assert_eq!(last(), None);
+    entries.add("a1", answer("openai", "gpt")).write(&file);
+    assert_eq!(last(), is("openai", "gpt"));
+    entries
+        .add(
+            "m1",
+            json!({ "type": "model_change", "provider": "local", "modelId": "a/b" }),
+        )
+        .write(&file);
+    assert_eq!(last(), is("local", "a/b"));
+    // Back before that, and on another way.
+    entries.last = Some("a1".to_owned());
+    entries.message("u2", "user", json!("again")).write(&file);
+    assert_eq!(last(), is("openai", "gpt"));
+}
+
+#[test]
 fn what_was_said_is_read_and_what_no_one_said_is_not() {
     let dirs = TestDirs::new();
     let fake = FakePi::install(&dirs);

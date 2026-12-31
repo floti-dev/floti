@@ -67,6 +67,7 @@ impl Hosted {
                 name,
                 prompt: None,
                 composition: Composition::default(),
+                model_asked: false,
                 resume: None,
                 families_off: Vec::new(),
                 origin: SessionOrigin {

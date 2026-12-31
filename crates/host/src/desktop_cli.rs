@@ -18,7 +18,8 @@
 //! retry --plugin <id>|--host <id>` has one tried again, as `desktop_retry`
 //! does, and `floti desktop plugin add <folder>` and `remove <plugin>` add and
 //! remove a plugin, as `desktop_plugin` does. `floti desktop pi` says how Pi is
-//! set up, and with what follows changes it, as `desktop_pi` does. Each
+//! set up, and with what follows changes it, as `desktop_pi` does, and `floti desktop
+//! local-models` the models of this computer, as `desktop_local_models` does. Each
 //! subcommand is one tool of the family, called over the same endpoint the
 //! session's agent tools use, so the host answers
 //! one way whoever asks and the same folder rule applies. The session is
@@ -47,7 +48,7 @@ use crate::agent_cli::{Family, Outcome, TOKEN_VAR, address_and_token, call, prin
 pub const DESKTOP_URL_VAR: &str = "FLOTI_AGENT_DESKTOP_URL";
 
 /// What `floti desktop` accepts.
-pub const USAGE: &str = "usage: floti desktop open file <path> [--line <n>] [--changes] [--json]\n       floti desktop open folder <path> [--json]\n       floti desktop open project <path> [--json]\n       floti desktop open history [<search>...] [--past <handle>] [--json]\n       floti desktop open plugin <link>... [--json]\n       floti desktop open settings [<section>] [--json]\n       floti desktop settings [--json]\n       floti desktop set <name> <value> [<name> <value>...] [--host <id>] [--json]\n       floti desktop status [--json]\n       floti desktop log [<word>] [--lines <n>] [--plugin <id>] [--json]\n       floti desktop panels [--session <n> | --group <id>] [--json]\n       floti desktop arrange <steps as JSON, or - for standard input> [--json]\n       floti desktop retry --plugin <id>|--host <id> [--json]\n       floti desktop plugin add <folder>|remove <plugin> [--json]\n       floti desktop pi [install|remove <package>] [update packages|models] [removeServer <id>] [findModels|saveServer|set <JSON, or - for standard input>] [--json]";
+pub const USAGE: &str = "usage: floti desktop open file <path> [--line <n>] [--changes] [--json]\n       floti desktop open folder <path> [--json]\n       floti desktop open project <path> [--json]\n       floti desktop open history [<search>...] [--past <handle>] [--json]\n       floti desktop open plugin <link>... [--json]\n       floti desktop open settings [<section>] [--json]\n       floti desktop settings [--json]\n       floti desktop set <name> <value> [<name> <value>...] [--host <id>] [--json]\n       floti desktop status [--json]\n       floti desktop log [<word>] [--lines <n>] [--plugin <id>] [--json]\n       floti desktop panels [--session <n> | --group <id>] [--json]\n       floti desktop arrange <steps as JSON, or - for standard input> [--json]\n       floti desktop retry --plugin <id>|--host <id> [--json]\n       floti desktop plugin add <folder>|remove <plugin> [--json]\n       floti desktop pi [install|remove <package>] [update packages|models] [removeServer <id>] [findModels|saveServer|set <JSON, or - for standard input>] [--json]\n       floti desktop local-models [unload <model>] [addFolder|removeFolder <folder>] [llamaCpp download|stop|remove] [setOptions <JSON, or - for standard input>] [--json]";
 
 const DESKTOP: Family = Family {
     url_var: DESKTOP_URL_VAR,
@@ -74,6 +75,8 @@ const RETRY_TOOL: &str = "desktop_retry";
 const PLUGIN_TOOL: &str = "desktop_plugin";
 /// The tool `floti desktop pi` calls.
 const PI_TOOL: &str = "desktop_pi";
+/// The tool `floti desktop local-models` calls.
+const LOCAL_MODELS_TOOL: &str = "desktop_local_models";
 
 /// A subcommand, as parsed: the tool it calls and the arguments it passes.
 #[derive(Debug, Clone, PartialEq)]
@@ -92,7 +95,7 @@ pub struct Command {
 pub fn parse(args: &[String], here: &Path) -> Result<Command, String> {
     let Some((subcommand, rest)) = args.split_first() else {
         return Err(
-            "Say what to do: open, settings, set, status, log, panels, arrange, retry, plugin or pi."
+            "Say what to do: open, settings, set, status, log, panels, arrange, retry, plugin, pi or local-models."
                 .to_owned(),
         );
     };
@@ -107,6 +110,7 @@ pub fn parse(args: &[String], here: &Path) -> Result<Command, String> {
         "retry" => parse_retry(rest),
         "plugin" => parse_plugin(rest, here),
         "pi" => parse_pi(rest, here, || piped("choices")),
+        "local-models" => parse_local_models(rest, here, || piped("options")),
         other => Err(format!("`{other}` is not a floti desktop command.")),
     }
 }
@@ -315,6 +319,47 @@ fn parse_pi(
     };
     Ok(Command {
         tool: PI_TOOL,
+        arguments,
+        json,
+    })
+}
+
+/// `local-models`, or `local-models <what> <value>`: a text, or the JSON object
+/// `setOptions` takes. A folder is made absolute against `here`.
+fn parse_local_models(
+    args: &[String],
+    here: &Path,
+    piped: impl FnOnce() -> Result<String, String>,
+) -> Result<Command, String> {
+    let json = args.iter().any(|arg| arg == "--json");
+    let words: Vec<&str> = args
+        .iter()
+        .map(String::as_str)
+        .filter(|arg| *arg != "--json")
+        .collect();
+    let arguments = match words.as_slice() {
+        [] => json!({}),
+        [what @ ("addFolder" | "removeFolder"), folder] => json!({ *what: absolute(folder, here) }),
+        [what @ ("unload" | "llamaCpp"), value] => json!({ *what: value }),
+        ["setOptions", given] => {
+            let text = if *given == "-" {
+                piped()?
+            } else {
+                (*given).to_owned()
+            };
+            let value: Map<String, Value> = serde_json::from_str(&text)
+                .map_err(|err| format!("`setOptions` takes a JSON object: {err}."))?;
+            json!({ "setOptions": value })
+        }
+        _ => {
+            return Err(
+                "Say nothing, or one of unload, addFolder, removeFolder, llamaCpp and setOptions with what it takes."
+                    .to_owned(),
+            );
+        }
+    };
+    Ok(Command {
+        tool: LOCAL_MODELS_TOOL,
         arguments,
         json,
     })
@@ -871,6 +916,32 @@ mod tests {
             &["plugin", "p"],
         ] {
             assert!(parse(&args(bad), &here()).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn local_models_takes_nothing_or_one_thing() {
+        let options = || Ok("{\"id\":\"one\",\"contextSize\":null}".to_owned());
+        for (words, arguments) in [
+            (&[][..], json!({})),
+            (&["unload", "one"], json!({ "unload": "one" })),
+            (
+                &["addFolder", "models"],
+                json!({ "addFolder": absolute("models", &here()) }),
+            ),
+            (
+                &["setOptions", "-"],
+                json!({ "setOptions": { "id": "one", "contextSize": null } }),
+            ),
+        ] {
+            let parsed = parse_local_models(&args(words), &here(), options).unwrap();
+            assert_eq!(
+                (parsed.tool, parsed.arguments),
+                (LOCAL_MODELS_TOOL, arguments)
+            );
+        }
+        for bad in [&["unload"][..], &["setOptions", "one"], &["load", "one"]] {
+            assert!(parse_local_models(&args(bad), &here(), options).is_err());
         }
     }
 

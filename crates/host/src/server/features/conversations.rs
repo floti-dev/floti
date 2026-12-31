@@ -543,6 +543,16 @@ impl Followee {
     }
 }
 
+impl Records {
+    /// Has `using` name a local model as people do, where its agent recorded
+    /// the id.
+    fn name(&self, using: &mut Option<ModelUse>) {
+        if let Some(model) = using.as_mut().and_then(|using| using.model.as_mut()) {
+            *model = self.0.model_shown(std::mem::take(model));
+        }
+    }
+}
+
 impl Followed for Records {
     type Channel = SessionConversation;
     type Topic = Followee;
@@ -553,11 +563,21 @@ impl Followed for Records {
     }
 
     fn look(&self, topic: &mut Followee) -> Result<Vec<ConversationEvent>, String> {
-        Ok(topic.look(source(&self.0, topic.session)))
+        let mut events = topic.look(source(&self.0, topic.session));
+        for event in &mut events {
+            match event {
+                ConversationEvent::Reset { snapshot } => self.name(&mut snapshot.using),
+                ConversationEvent::Append { using, .. } => self.name(using),
+                _ => {}
+            }
+        }
+        Ok(events)
     }
 
     fn snapshot(&self, topic: &Followee) -> ConversationSnapshot {
-        topic.snapshot()
+        let mut snapshot = topic.snapshot();
+        self.name(&mut snapshot.using);
+        snapshot
     }
 }
 

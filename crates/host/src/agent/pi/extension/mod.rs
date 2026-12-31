@@ -8,6 +8,9 @@
 //! for the session and, on Windows, keeps Pi's mouse modes reaching the
 //! terminal.
 //!
+//! It gives Pi the local models too, as a provider of this launch alone
+//! ([`local_env`]), so that `/model` changes among them and Pi's own.
+//!
 //! It also keeps [`NOTE_FILE`] in the launch folder, written whole and
 //! renamed: `version` (1), `sessionId`, `contextTokens` and `contextWindow`
 //! (each `null` where Pi does not know), and `commands`, each with its
@@ -22,9 +25,12 @@ use std::path::{Path, PathBuf};
 
 use floti_protocol::channels::common::PermissionMode;
 
+use super::models;
 use crate::agent::AgentToolServer;
 use crate::agent::hook::HookCommand;
+use crate::agent::local::{LOCAL_KEY_ENV, LocalModelGiven, Thinking};
 use crate::agent_cli::TOKEN_VAR;
+use crate::agent_tools::DirectAccess;
 use crate::{Error, Result};
 
 pub mod llama;
@@ -50,6 +56,76 @@ pub const UNATTENDED_ENV: &str = "FLOTI_PI_UNATTENDED";
 
 /// The tool families as a JSON object, each one's name with its address.
 pub const FAMILIES_ENV: &str = "FLOTI_PI_FAMILIES";
+
+/// The provider of the local models as a JSON object, in Pi's own shape but for
+/// the token, which is in [`LOCAL_KEY_ENV`].
+pub const LOCAL_ENV: &str = "FLOTI_PI_LOCAL";
+
+/// The most tokens of one answer of a local model.
+const MOST_ANSWERED: u64 = 16 * 1024;
+
+/// What of `model`'s thinking Pi can set: on and off where its template takes
+/// that, and otherwise its levels. Pi speaks one of the two to a model.
+pub fn thinking_of(model: &LocalModelGiven) -> Thinking {
+    Thinking {
+        levels: model.thinking.levels && !model.thinking.switch,
+        ..model.thinking
+    }
+}
+
+/// Tells the extension of the local models `models`, reached at `access`.
+pub fn local_env(access: &DirectAccess, models: &[LocalModelGiven]) -> [(OsString, OsString); 2] {
+    let models: Vec<serde_json::Value> = models.iter().map(local_model).collect();
+    let provider = serde_json::json!({
+        "name": "Local",
+        "baseUrl": format!("{}/v1", access.url),
+        "api": "openai-completions",
+        "models": models,
+    });
+    [
+        (LOCAL_ENV.into(), provider.to_string().into()),
+        (LOCAL_KEY_ENV.into(), access.token.clone().into()),
+    ]
+}
+
+fn local_model(model: &LocalModelGiven) -> serde_json::Value {
+    let thinking = thinking_of(model);
+    let takes = thinking.efforts("off");
+    // A level Pi has that is not named here is shown; `null` hides it.
+    let levels: serde_json::Map<String, serde_json::Value> = models::LEVELS
+        .into_iter()
+        .map(|level| {
+            let taken = takes.contains(&level).then_some(level);
+            (level.to_owned(), taken.into())
+        })
+        .collect();
+    let mut compat = serde_json::json!({
+        "supportsStore": false,
+        "supportsUsageInStreaming": true,
+        "supportsStrictMode": false,
+        "maxTokensField": "max_tokens",
+        "supportsReasoningEffort": thinking.levels,
+    });
+    if thinking.switch {
+        compat["thinkingFormat"] = "qwen-chat-template".into();
+    }
+    let input: &[&str] = if model.pictures {
+        &["text", "image"]
+    } else {
+        &["text"]
+    };
+    serde_json::json!({
+        "id": model.id,
+        "name": model.name,
+        "reasoning": !takes.is_empty(),
+        "thinkingLevelMap": levels,
+        "input": input,
+        "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+        "contextWindow": model.context,
+        "maxTokens": MOST_ANSWERED.min(model.context / 2),
+        "compat": compat,
+    })
+}
 
 /// Writes the extension into the launch folder `folder`, and answers its path.
 ///
@@ -231,6 +307,8 @@ mod tests {
             UNATTENDED_ENV,
             FAMILIES_ENV,
             TOKEN_VAR,
+            LOCAL_ENV,
+            LOCAL_KEY_ENV,
         ] {
             assert!(EXTENSION.contains(name), "{name}");
         }

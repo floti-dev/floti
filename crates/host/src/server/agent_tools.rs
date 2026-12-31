@@ -48,6 +48,7 @@ use super::plugin_tools::{HostPluginFamilies, HostPluginTools};
 use super::records::ExitNotice;
 use super::session_tools::{SessionTools, SessionsWorld};
 use crate::Result;
+use crate::agent::local::LocalModelGiven;
 use crate::agent_tools::{
     AgentToolsListener, DirectRoute, FamilySource, Grant, GrantId, GrantScope, KeptGrant,
     ToolFamily,
@@ -211,6 +212,17 @@ impl HostAgentTools {
         let models = self.models.as_ref()?;
         let grant = *self.held().by_session.get(&session)?;
         models.doing(grant)
+    }
+
+    /// The local models as a launch is told of them, `None` where they were
+    /// not looked for yet, unless it is to `wait` for that. Blocking then.
+    pub fn local_models_given(&self, wait: bool) -> Option<Vec<LocalModelGiven>> {
+        self.models.as_ref()?.given(wait)
+    }
+
+    /// What local model `id` is called.
+    pub fn local_model_name(&self, id: &str) -> Option<String> {
+        self.models.as_ref()?.name_of(id)
     }
 
     /// What to keep of `grant` in its session's row.

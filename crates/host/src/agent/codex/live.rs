@@ -26,12 +26,13 @@
 //! with a cell's id. It ended once a `wait` for that cell answers anything
 //! else, or the turn was interrupted.
 //!
-//! **The model** is in each turn's `turn_context`, and **the context** in the
+//! **The model** is in each turn's `turn_context`, a local one by its id alone, and **the context** in the
 //! `token_count` after each answer, with the window Codex gives the model.
 //! After a compaction nothing is known of it until the next one.
 
 use std::collections::HashMap;
 
+use floti_protocol::channels::local_models::LOCAL_MODEL_PREFIX;
 use floti_protocol::channels::sessions::{
     ArchiveRole, BackgroundTaskKind, BlockBody, ContextUse, ConversationBlock, EditChange,
     FileEdit, ModelUse, TodoItem,
@@ -39,6 +40,7 @@ use floti_protocol::channels::sessions::{
 use serde_json::{Value, json};
 
 use super::history::{item, kind, shown_prompt};
+use super::local::PROVIDER;
 use crate::agent::edits;
 use crate::agent::live::{
     Background, BackgroundLog, BlockChange, Called, LineAt, RecordReader, block, joined_texts,
@@ -76,6 +78,8 @@ pub(super) struct Reader {
     answered: HashMap<String, ConversationBlock>,
     background: BackgroundLog,
     using: ModelUse,
+    /// The conversation runs on this computer's models.
+    is_local: bool,
 }
 
 /// A call with no output yet.
@@ -108,6 +112,7 @@ impl Reader {
             answered: HashMap::new(),
             background: BackgroundLog::default(),
             using: ModelUse::default(),
+            is_local: false,
         }
     }
 
@@ -118,9 +123,18 @@ impl Reader {
         };
         let event = payload.get("type").and_then(Value::as_str);
         match (kind(line), event) {
+            (Some("session_meta"), _) => {
+                let provider = payload.get("model_provider").and_then(Value::as_str);
+                self.is_local = provider == Some(PROVIDER);
+            }
             (Some("turn_context"), _) => {
                 if let Some(model) = payload.get("model").and_then(Value::as_str) {
-                    self.using.model = Some(model.to_owned());
+                    let prefix = if self.is_local {
+                        LOCAL_MODEL_PREFIX
+                    } else {
+                        ""
+                    };
+                    self.using.model = Some(format!("{prefix}{model}"));
                 }
             }
             (Some("compacted"), _) => self.using.context = None,

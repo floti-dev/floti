@@ -67,6 +67,7 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
 use floti_protocol::channels::common::PermissionMode;
+use floti_protocol::channels::local_models::local_model_id;
 use floti_protocol::channels::sessions::{EffortLevel, ModelUse, PiOptions, SessionCommand};
 use floti_protocol::channels::workspace::{ConfigFile, EffectiveEntry};
 use floti_protocol::{BackendId, Knowable, WorkspacePart, WorkspaceSupport};
@@ -76,6 +77,7 @@ use super::availability;
 use super::catalogs::{self, Catalogs};
 use super::commands::{AgentCommands, BuiltIn, FromFile};
 use super::live::{LaunchedWith, LiveConversations, RecordReader};
+use super::local::{LocalModelGiven, RecordedModel};
 use super::rules::Rule;
 use super::shipped_skills;
 use super::workspace::{PortableLayer, launch_instructions};
@@ -88,6 +90,7 @@ use super::{
     WhereaboutsRead,
 };
 use crate::agent_config::EffectiveInput;
+use crate::agent_tools::DirectAccess;
 use crate::platform::command_shell::ShellFamily;
 use crate::platform::folders::UserEnv;
 use crate::platform::launcher::{self, FileIdentity, Program, ProgramLauncher, batch};
@@ -429,6 +432,22 @@ impl PiBackend {
         .collect()
     }
 
+    /// The local models a launch of `model` gives Pi, and the way to them, or
+    /// `None` where it gives none: Pi has none of its own by that provider's
+    /// name but where the user added it, which stays theirs.
+    fn local_models_given<'a>(
+        &self,
+        composition: &'a Composition,
+        model: Option<&str>,
+    ) -> Option<(&'a DirectAccess, &'a [LocalModelGiven])> {
+        let access = composition.local_models.as_ref()?;
+        let list = composition.local_model_list.as_deref()?;
+        let is_theirs = |name: &String| local_model_id(name).is_some();
+        let is_on_one = model.is_some_and(|model| local_model_id(model).is_some());
+        (!list.is_empty() && (is_on_one || !self.models().iter().any(is_theirs)))
+            .then_some((access, list))
+    }
+
     /// Composes one launch in `cwd`, of the conversation `reopened` or of a
     /// new one.
     fn compose(
@@ -445,11 +464,21 @@ impl PiBackend {
             .as_deref()
             .map(str::trim)
             .filter(|model| !model.is_empty());
-        if let Some(effort) = &composition.effort
-            && let Some(refused) = self.effort_refused(model, effort)
-        {
-            return Err(Error::Refused(refused));
-        }
+        let local = self.local_models_given(composition, model);
+        let on_local = model.and_then(local_model_id).and_then(|id| {
+            let (_, list) = local?;
+            list.iter().find(|given| given.id == id)
+        });
+        let effort = match (&composition.effort, on_local) {
+            (Some(asked), Some(given)) => extension::thinking_of(given).nearest(asked, "off"),
+            (Some(asked), None) => {
+                if let Some(refused) = self.effort_refused(model, asked) {
+                    return Err(Error::Refused(refused));
+                }
+                Some(asked.clone())
+            }
+            (None, _) => None,
+        };
         self.check_rules(&composition.tool_lists())?;
         let overlays = existing(&composition.overlays, |path| {
             warnings.push(format!(
@@ -501,7 +530,7 @@ impl PiBackend {
             appended: &self.appended(cwd, written),
             skills: &skills,
             model,
-            effort: composition.effort.as_ref(),
+            effort: effort.as_ref(),
             prompt,
         });
         let program = self.program(&args)?;
@@ -512,6 +541,9 @@ impl PiBackend {
             composition.unattended,
             &composition.agent_tools,
         ));
+        if let Some((access, models)) = local {
+            env.extend(extension::local_env(access, models));
+        }
         env.extend(program.env);
         Ok(Launch {
             spec: LaunchSpec {
@@ -766,6 +798,19 @@ impl AgentBackend for PiBackend {
         self.choices_known()
             .map(|choices| choices.model_efforts())
             .unwrap_or_default()
+    }
+
+    fn local_models(&self) -> bool {
+        true
+    }
+
+    fn recorded_model(&self, conversation_id: &str) -> Option<RecordedModel> {
+        let (provider, model) = self.sessions.last_model(conversation_id)?;
+        let name = format!("{provider}/{model}");
+        Some(match local_model_id(&name) {
+            Some(id) if !self.models().contains(&name) => RecordedModel::Local(id.to_owned()),
+            _ => RecordedModel::Own,
+        })
     }
 
     /// The model's own levels, waiting for the list to be read; every level

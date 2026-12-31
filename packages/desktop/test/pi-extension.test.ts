@@ -58,7 +58,14 @@ function load(env: Record<string, string> = {}, registerMcpServer: PiApi['regist
   const handlers = new Map<string, Handler>()
   const getCommands = vi.fn<PiApi['getCommands']>(() => [])
   const getAllTools = vi.fn<PiApi['getAllTools']>(() => [{ name: 'read' }, { name: 'tool_search', reachesTools: () => 'all' }])
-  floti({ on: (event, handler) => void handlers.set(event, handler), registerMcpServer, getCommands, getAllTools })
+  const registerProvider = vi.fn<PiApi['registerProvider']>()
+  floti({
+    on: (event, handler) => void handlers.set(event, handler),
+    registerMcpServer,
+    registerProvider,
+    getCommands,
+    getAllTools
+  })
   const confirm = vi.fn<Context['ui']['confirm']>(async () => true)
   const notify = vi.fn()
   const ctx: Context = {
@@ -69,7 +76,7 @@ function load(env: Record<string, string> = {}, registerMcpServer: PiApi['regist
   }
   const fire = (type: string, more: object = {}, context: Partial<Context> = {}): Promise<unknown> =>
     Promise.resolve(handlers.get(type)!({ type, ...more }, { ...ctx, ...context }))
-  return { fire, confirm, notify, getCommands, getAllTools }
+  return { fire, confirm, notify, getCommands, getAllTools, registerProvider }
 }
 
 /** The hook's `n`th run, once it has started. */
@@ -458,6 +465,61 @@ describe('the tool families', () => {
     expect(register).toHaveBeenLastCalledWith('floti-browser', expect.objectContaining({ exposure: 'deferred' }))
     void pi.fire('session_start')
     expect(pi.notify).toHaveBeenCalledWith('Pi did not take these Floti tools: floti-agents', 'warning')
+  })
+
+  describe('on a local model', () => {
+    const SCRIPTS = { name: 'codemode', reachesTools: () => [] }
+    const SEARCH = { name: 'tool_search', reachesTools: () => 'all' }
+    const provider = { name: 'Local', baseUrl: 'http://127.0.0.1:9/local/v1', models: [] }
+    const env = { FLOTI_PI_FAMILIES: FAMILIES, FLOTI_PI_LOCAL: JSON.stringify(provider), FLOTI_LOCAL_KEY: 'a-key' }
+    const on = (name: string): Partial<Context> => ({ model: { provider: name } })
+
+    function given(tools = [SEARCH, SCRIPTS]) {
+      const register = vi.fn<PiApi['registerMcpServer']>()
+      const pi = load(env, register)
+      pi.getAllTools.mockReturnValue(tools)
+      register.mockClear()
+      const taken = (): (string | undefined)[] => register.mock.calls.splice(0).map(([, server]) => server.exposure)
+      return { ...pi, register, taken }
+    }
+
+    it('are reached from scripts, but for those shown from the start', () => {
+      const pi = given()
+      expect(pi.registerProvider.mock.calls).toEqual([['local', { ...provider, apiKey: 'a-key' }]])
+      void pi.fire('session_start', {}, on('local'))
+      expect(pi.register.mock.calls[0]).toEqual([
+        'floti-agents',
+        expect.objectContaining({ exposure: 'codemode', toolExposure: { agents_report: 'direct' } })
+      ])
+      expect(pi.taken()).toEqual(['codemode', 'codemode'])
+    })
+
+    it('are given all at once where Pi has no scripts', () => {
+      const pi = given([SEARCH])
+      void pi.fire('session_start', {}, on('local'))
+      expect(pi.taken()).toEqual(['direct', 'direct'])
+    })
+
+    it('change with the model, once the turn it is changed in is over', () => {
+      const pi = given()
+      void pi.fire('session_start', {}, on('openai'))
+      expect(pi.taken()).toEqual([])
+      void pi.fire('model_select', {}, on('local'))
+      expect(pi.taken()).toEqual(['codemode', 'codemode'])
+      void pi.fire('agent_start', {}, on('local'))
+      void pi.fire('model_select', {}, on('openai'))
+      expect(pi.taken()).toEqual([])
+      void pi.fire('agent_settled', {}, on('openai'))
+      expect(pi.taken()).toEqual(['deferred', 'deferred'])
+    })
+
+    it("stay with Pi's search for a provider of that name which is the user's", () => {
+      const register = vi.fn<PiApi['registerMcpServer']>()
+      const pi = load({ FLOTI_PI_FAMILIES: FAMILIES }, register)
+      void pi.fire('session_start', {}, on('local'))
+      expect(pi.registerProvider).not.toHaveBeenCalled()
+      expect(register).toHaveBeenCalledTimes(2)
+    })
   })
 
   it('are none where the launch has none', () => {

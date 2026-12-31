@@ -1,4 +1,5 @@
 import { NOTIFY_LEVEL_LABELS, NOTIFY_LEVELS, type NotifyLevel, type Profile, type ProfileDraft } from '@floti/core/types'
+import type { HostConnection } from '../../../shared/host/client'
 import type * as P from '../../../shared/host/protocol'
 import { profileFromHost } from '../../../shared/host/records'
 import type { DesktopBridge } from '../../../shared/ipc'
@@ -7,7 +8,7 @@ import type { DesktopCall, DesktopToolResult } from './host/desktopTools'
 
 /**
  * What a session's agent did for the user, to a session, a profile, a plugin,
- * a workspace, an artifact, Pi's configuration or Floti itself. The host did it and says so here (`agent_did`,
+ * a workspace, an artifact, Pi's configuration, the local models or Floti itself. The host did it and says so here (`agent_did`,
  * hosted/children/own.rs), at once or when the next window opens, and the
  * window shows a toast that leads to it or undoes it. No tool of that name is
  * listed to an agent.
@@ -27,7 +28,14 @@ type AgentDid =
   | { did: 'workspaceMade'; path: string }
   | { did: 'artifactDeleted'; artifact: string; title: string }
   | { did: 'piChanged'; what: string; undo: number | null }
+  | { did: 'localModelsChanged'; what: string; undo: LocalModelsUndo | null }
   | { did: 'restarted' }
+
+/** What undoes a change of a host's local models (`LocalModelsUndo`, hosted/children/own.rs). */
+export type LocalModelsUndo =
+  | { do: 'options'; id: string; options: P.LocalModelOptions | null }
+  | { do: 'addFolder' | 'removeFolder'; path: string }
+  | { do: 'stopDownload' }
 
 export interface AgentDidWindow {
   /** What the window calls a session. */
@@ -59,6 +67,8 @@ export interface AgentDidWindow {
   restoreArtifact: (host: string, artifact: string) => Promise<string | null>
   /** Undoes a change of Pi's configuration by its number: null once it is, else why not. */
   undoPi: (host: string, undo: number) => Promise<string | null>
+  /** Undoes a change of a host's local models: null once it is, else why not. */
+  undoLocalModels: (host: string, undo: LocalModelsUndo) => Promise<string | null>
   /** Opens a project's page. */
   openProject: (host: string, path: string) => void
   raise: (
@@ -129,6 +139,15 @@ const textOrNull = (value: unknown): string | null => (typeof value === 'string'
 
 const levelOf = (value: unknown): NotifyLevel | null => NOTIFY_LEVELS.find((level) => level === value) ?? null
 
+function localModelsUndo(given: unknown): LocalModelsUndo | null {
+  if (!isRecord(given)) return null
+  if (given.do === 'options' && typeof given.id === 'string')
+    return { do: 'options', id: given.id, options: isRecord(given.options) ? (given.options as unknown as P.LocalModelOptions) : null }
+  if ((given.do === 'addFolder' || given.do === 'removeFolder') && typeof given.path === 'string')
+    return { do: given.do, path: given.path }
+  return given.do === 'stopDownload' ? { do: 'stopDownload' } : null
+}
+
 /** The call's own words, or null for what a later host may send. */
 function read(given: unknown): AgentDid | null {
   if (typeof given !== 'object' || given === null || !('did' in given)) return null
@@ -170,6 +189,8 @@ function read(given: unknown): AgentDid | null {
     return { did: 'artifactDeleted', artifact: told.artifact, title: told.title }
   if (told.did === 'piChanged' && typeof told.what === 'string')
     return { did: 'piChanged', what: told.what, undo: typeof told.undo === 'number' ? told.undo : null }
+  if (told.did === 'localModelsChanged' && typeof told.what === 'string')
+    return { did: 'localModelsChanged', what: told.what, undo: localModelsUndo(told.undo) }
   return null
 }
 
@@ -192,6 +213,24 @@ export async function restorePlugin(bridge: DesktopBridge, plugin: P.PluginInfo,
       }
     }
     if (enabled) await bridge.invoke('plugins:setEnabled', { path, enabled })
+    return null
+  } catch (error) {
+    return readable(error)
+  }
+}
+
+/** Undoes a change of the local models of `connection`'s host: null once it is, else why not. */
+export async function undoLocalModels(connection: Promise<HostConnection>, undo: LocalModelsUndo): Promise<string | null> {
+  try {
+    const host = await connection
+    if (undo.do === 'options') await host.request('localModels:setOptions', { id: undo.id, options: undo.options })
+    else if (undo.do === 'stopDownload') await host.request('localModels:stopDownload', null)
+    else {
+      // The list as it is now, so that what was changed since stays.
+      const { localModelFolders = [] } = await host.request('settings:read', null)
+      const others = localModelFolders.filter((folder) => folder !== undo.path)
+      await host.request('settings:write', { localModelFolders: undo.do === 'addFolder' ? [...others, undo.path] : others })
+    }
     return null
   } catch (error) {
     return readable(error)
@@ -270,6 +309,11 @@ export function showAgentDid(call: DesktopCall, window: AgentDidWindow): Promise
     case 'piChanged': {
       const { undo } = did
       window.raise(`${who} changed Pi`, did.what, undo === null ? null : () => window.undoPi(call.host, undo))
+      break
+    }
+    case 'localModelsChanged': {
+      const { undo } = did
+      window.raise(`${who} changed local models`, did.what, undo === null ? null : () => window.undoLocalModels(call.host, undo))
       break
     }
     case 'restarted':

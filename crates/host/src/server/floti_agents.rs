@@ -1167,6 +1167,15 @@ fn available_text(listed: &AgentsAvailable) -> String {
         out.push_str(&agent_text(agent));
         out.push('\n');
     }
+    if let Some(local) = &listed.local_models {
+        out.push_str(&format!(
+            "This computer's models, for `model`, on {}:\n",
+            local.backends.join(" or ")
+        ));
+        for (model, name) in &local.models {
+            out.push_str(&format!("{model}: {name}\n"));
+        }
+    }
     if !listed.bad.is_empty() {
         out.push_str("Agent files that cannot be used:\n");
         for bad in &listed.bad {
@@ -1239,6 +1248,13 @@ fn available_json(listed: &AgentsAvailable) -> Value {
                 "text": unused_line_text(&agent.name, line),
             })).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
+        "localModels": listed.local_models.as_ref().map(|local| json!({
+            "backends": local.backends,
+            "models": local.models.iter().map(|(model, name)| json!({
+                "model": model,
+                "name": name,
+            })).collect::<Vec<_>>(),
+        })),
         "bad": listed.bad.iter().map(|bad| json!({
             "file": bad.file,
             "problem": bad.problem,
@@ -1422,7 +1438,7 @@ pub(crate) mod allowances {
 mod tests {
     use super::*;
     use crate::agent_definitions::BadDefinition;
-    use crate::server::hosted::{BackendState, EventKind, Facts, News};
+    use crate::server::hosted::{BackendState, EventKind, Facts, LocalModelsAvailable, News};
 
     fn arguments(value: Value) -> JsonObject {
         value.as_object().expect("an object").clone()
@@ -1859,6 +1875,7 @@ mod tests {
                     unused_lines: vec!["class".into()],
                 },
             ],
+            local_models: None,
             bad: vec![BadDefinition::new(
                 "typo.md",
                 vec![crate::agent_definitions::DefinitionProblem::whole(
@@ -1919,6 +1936,7 @@ mod tests {
                         }],
                     },
                 ],
+                "localModels": null,
                 "bad": [
                     { "file": "typo.md", "problem": "the key disalowed_tools is not an agent field" },
                 ],
@@ -1931,6 +1949,18 @@ mod tests {
         let mut listed = listed_agents();
         listed.bad.clear();
         assert!(!available_text(&listed).contains("cannot be used"));
+        listed.local_models = Some(LocalModelsAvailable {
+            backends: vec!["codex".into(), "pi".into()],
+            models: vec![("local/one".into(), "One".into())],
+        });
+        assert!(
+            available_text(&listed)
+                .ends_with("This computer's models, for `model`, on codex or pi:\nlocal/one: One")
+        );
+        assert_eq!(
+            available_json(&listed)["localModels"]["models"][0]["model"],
+            "local/one"
+        );
         assert_eq!(available_json(&listed)["bad"], json!([]));
     }
 

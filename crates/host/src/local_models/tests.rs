@@ -91,7 +91,10 @@ fn talking(name: &str) -> Gguf {
         .number("qwen3moe.block_count", 48)
         .number("qwen3moe.expert_count", 128)
         .strings("tokenizer.ggml.tokens", &["a", "bb", ""])
-        .string("tokenizer.chat_template", "{{ messages }}")
+        .string(
+            "tokenizer.chat_template",
+            "{{ messages }}{{ enable_thinking }}",
+        )
         .tensors(&[0, 64])
 }
 
@@ -206,6 +209,7 @@ fn a_model_is_found_in_each_usual_folder_and_in_one_of_the_users() {
     assert_eq!(model.context_length, Some(40960));
     assert_eq!(model.layers, Some(48));
     assert!(model.experts && model.chat_template);
+    assert!(model.thinking.switch && !model.thinking.levels);
     assert_eq!(model.projector, None);
 }
 

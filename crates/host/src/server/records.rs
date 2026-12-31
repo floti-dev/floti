@@ -17,7 +17,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use floti_protocol::BackendId;
 use floti_protocol::channels::common::{
-    EndedBy, NotifyLevel, PermissionMode, SessionNotifyLevel, SessionRecord, SessionStatus,
+    EndedBy, LaunchedAs, NotifyLevel, PermissionMode, SessionNotifyLevel, SessionRecord,
+    SessionStatus,
 };
 use floti_protocol::channels::sessions::{HistorySession, Profile};
 use rusqlite::{OptionalExtension, Row, params};
@@ -352,6 +353,8 @@ pub(crate) struct LostRow {
     /// The conversation it was last in: the one it moved to after a clear,
     /// or the one it started in.
     pub conversation_id: Option<String>,
+    /// The model it was launched on, where one was named.
+    pub model: Option<String>,
     /// The permission mode it was launched with, which it reopens in.
     pub permission_mode: Option<PermissionMode>,
     /// The backend it ran on, which reopens it ([`recorded_backend`]).
@@ -383,7 +386,7 @@ impl LostRow {
 const LOST_COLUMNS: &str = "id, name, label, cwd, branch, profile_id, \
      coalesce(last_claude_session_id, claude_session_id), backend, project_path, permission_mode, \
      agent, remote_control_name, parent_session_id, parent_conversation_id, child_name, command, \
-     outlive, can_start, child_worktree, extra_starts";
+     outlive, can_start, child_worktree, extra_starts, launched_as";
 
 /// The row of session `id`, which has ended, however it did: what it is brought
 /// back from. `None` while it runs, for a command and for no such row.
@@ -510,7 +513,14 @@ fn lost_row(row: &Row<'_>) -> rusqlite::Result<LostRow> {
             .filter(|name| !name.trim().is_empty()),
         parent: lost_link(row)?,
         extra_starts: row.get(19)?,
+        model: launched_as(row.get(20)?).and_then(|launched| launched.model),
     })
+}
+
+/// What a row says its session was launched as. A value this host cannot read
+/// is not known, as an older row's is.
+fn launched_as(json: Option<String>) -> Option<LaunchedAs> {
+    serde_json::from_str(&json?).ok()
 }
 
 /// The link in a [`LOST_COLUMNS`] row to the session that started it.
@@ -1202,10 +1212,7 @@ fn record_from(row: &Row<'_>) -> rusqlite::Result<SessionRecord> {
         // Only a child that has exited is drawn as a stopped row; a running
         // or a lost one is drawn as what it is.
         kept: status == "exited" && row.get::<_, bool>(24)?,
-        // A value this host cannot read is not known, as an older row's is.
-        launched_as: row
-            .get::<_, Option<String>>(25)?
-            .and_then(|json| serde_json::from_str(&json).ok()),
+        launched_as: launched_as(row.get(25)?),
         command,
         notify,
         thread: row.get(28)?,

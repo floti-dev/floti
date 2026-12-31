@@ -23,9 +23,9 @@
 // - A flag Pi does not have is refused: `Error: Unknown option: <it>`, exit 1.
 //
 // It loads each `-e` extension as Pi does, the TypeScript as it is, and gives
-// it Pi's API: `on`, `registerMcpServer`, `getCommands` and `getAllTools` (its
-// search alone, and not while the extensions load), and of its editor and its
-// providers what `llama.ts` uses. So Floti's own
+// it Pi's API: `on`, `registerMcpServer`, `registerProvider`, `getCommands` and
+// `getAllTools` (its search and its scripts, and not while the extensions load),
+// and of its editor and its providers what `llama.ts` uses. So Floti's own
 // extension runs here, and through it the real `floti hook pi`. Every run of
 // that hook is logged in `hooks` as `{ event, answer, runs }`, read from the
 // process the extension starts. A `hook-delay-ms` file makes each run take
@@ -36,6 +36,11 @@
 // folder from the top of the drive down to the working one (the first there of
 // CONTEXT_FILES), and the skills: `--skill`, its own folder's and, once the
 // project is trusted, the project's.
+//
+// A prompt to a model of a provider an extension registered is put to that
+// provider's address, with the tools its model is given. A call it answers with
+// is carried out as any other, one of `codemode` as the call its input names:
+// `{ tool, arguments }`. Each is logged in `asked` as `{ model, tools, said }`.
 //
 // A project with something of its own (`.pi`, or `.agents/skills` at or above
 // it) has to be trusted: the extensions are asked, then the person.
@@ -75,6 +80,7 @@
 //   /shell <cmd>, /report <state> [text], /reload
 //   /login llama.cpp  asks for the server's address, then a key; an address with
 //                `missing` in it is a server that does not answer
+//   /model <provider/id>  goes on with another model
 //   /new         begins another conversation in the same process
 //   /compact     puts a summary in place of what was said, or fails with nothing said
 //   /tree        goes back to before the last prompt: what is said next is on
@@ -476,6 +482,17 @@ process.chdir(session.cwd)
 const cwd = process.cwd()
 
 let leaf = session.entries.at(-1)?.id ?? null
+
+/** The model it is on: the one named, else the one the session was on last. */
+const model = (() => {
+  const last = session.entries
+    .map(({ type, provider, modelId, message }) =>
+      type === 'model_change' ? [provider, modelId] : message?.role === 'assistant' ? [message.provider, message.model] : null
+    )
+    .findLast((named) => named !== null)
+  const [provider, ...id] = (opts.model ?? last?.join('/') ?? 'openai-codex/gpt-6-luna').split('/')
+  return { provider, id: id.join('/') }
+})()
 /** What waits for the first message to be written with. */
 const held = []
 
@@ -497,14 +514,13 @@ const recordUser = (text) =>
 
 /** A model's answer: `content`, and why it stopped. */
 function recordAnswer(content, stopReason) {
-  const [provider, ...model] = (opts.model ?? 'openai-codex/gpt-6-luna').split('/')
   record('message', {
     message: {
       role: 'assistant',
       content,
       api: 'fake',
-      provider,
-      model: model.join('/'),
+      provider: model.provider,
+      model: model.id,
       usage: { input: 1000, output: 10, cacheRead: 0, cacheWrite: 0, totalTokens: 1010 },
       stopReason,
       timestamp: Date.now()
@@ -575,6 +591,9 @@ const runLog = new RunLog(agentDir, {
   hooks: [],
   actions: [],
   mcpCalls: [],
+  mcpExposure: {},
+  providers: {},
+  asked: [],
   mcpTools: {},
   codemodeOnly: [],
   notices: []
@@ -717,6 +736,9 @@ async function hooksEnded() {
 
 let handlers = []
 let servers = {}
+/** The tools each server listed. */
+const toolsOf = {}
+let providers = {}
 /** The deferred tools its search has found. */
 let found = new Set()
 /** Whether its extensions are loading, when they may not ask for its tools. */
@@ -730,6 +752,9 @@ const ctx = {
   hasUI: !opts.print,
   get signal() {
     return aborting.signal
+  },
+  get model() {
+    return { ...model }
   },
   sessionManager: { getSessionId: () => session.id, getSessionFile: () => session.file },
   getContextUsage: () => ({ tokens: compacted ? null : 1000 * log.prompts.length, contextWindow: 272000, percent: null }),
@@ -784,6 +809,7 @@ let loads = 0
 async function loadExtensions() {
   handlers = []
   servers = {}
+  providers = {}
   found = new Set()
   loading = true
   loads += 1
@@ -811,11 +837,22 @@ async function loadExtensions() {
           exposure: config.exposure,
           toolExposure: config.toolExposure ?? {}
         }
+        log.mcpExposure[name] = config.exposure
+        saveLog()
+      },
+      registerProvider(name, config) {
+        for (const field of ['baseUrl', 'apiKey', 'api', 'models']) {
+          if (!config[field]) throw new Error(`Provider ${name}: "${field}" is required`)
+        }
+        providers[name] = config
+        log.providers[name] = config.models
+        saveLog()
       },
       getCommands: commands,
       getAllTools() {
         if (loading) throw new Error('Action methods cannot be called during extension loading')
-        return searches() ? [{ name: 'tool_search', reachesTools: () => 'all' }] : []
+        const scripts = { name: 'codemode', reachesTools: () => [] }
+        return searches() ? [{ name: 'tool_search', reachesTools: () => 'all' }, scripts] : [scripts]
       }
     })
   }
@@ -1220,6 +1257,7 @@ async function listTools() {
         problems.push(`${name}: failed: ${String(error?.message ?? error)}`)
         return
       }
+      toolsOf[name] = tools
       const direct = (tool) => (server.toolExposure[tool.name] ?? server.exposure) === 'direct'
       const demoted = tools.filter((tool) => direct(tool) && !isDeclarable(tool.inputSchema))
       log.mcpTools[name] = tools.filter((tool) => !demoted.includes(tool)).map((tool) => toolNameOf(name, tool.name))
@@ -1283,6 +1321,89 @@ function mcp(line, rest) {
       entry.text = text
     }
   })
+}
+
+// ---------------------------------------------------------------------------
+// A model that an extension's provider answers for
+// ---------------------------------------------------------------------------
+
+/** Each tool of a server, with how its model reaches it. */
+const serverTools = () =>
+  Object.entries(servers).flatMap(([name, server]) =>
+    (toolsOf[name] ?? []).map((tool) => ({
+      name,
+      tool: tool.name,
+      toolName: toolNameOf(name, tool.name),
+      schema: tool.inputSchema,
+      exposure: server.toolExposure[tool.name] ?? server.exposure
+    }))
+  )
+
+/** The words and the calls a streamed answer ends as. */
+async function readAnswer(response) {
+  const answered = { text: '', calls: [] }
+  for (const line of (await response.text()).split('\n')) {
+    if (!line.startsWith('data:') || line.includes('[DONE]')) continue
+    const delta = JSON.parse(line.slice('data:'.length)).choices?.[0]?.delta
+    answered.text += delta?.content ?? ''
+    for (const { index, id, function: called } of delta?.tool_calls ?? []) {
+      answered.calls[index] ??= { id, name: called.name, arguments: '' }
+      answered.calls[index].arguments += called.arguments ?? ''
+    }
+  }
+  return answered
+}
+
+/** Carries out one call of the model's, which the extensions are asked about, and answers what came of it. */
+async function carryOut({ id, name, arguments: given }) {
+  const input = JSON.parse(given)
+  recordAnswer([{ type: 'toolCall', id, name, arguments: input }], 'toolUse')
+  const blocked = (await emit('tool_call', { toolCallId: id, toolName: name, input })).find((said) => said?.block === true)
+  const reached = serverTools().find(({ toolName }) => toolName === name)
+  let text
+  if (blocked !== undefined) text = blocked.reason
+  else if (name === 'codemode') text = await carryOut({ id: `${id}.1`, name: input.tool, arguments: JSON.stringify(input.arguments) })
+  else if (reached === undefined) text = `Tool ${name} not found`
+  else {
+    const result = await askServer(servers[reached.name], 'tools/call', { name: reached.tool, arguments: input }, aborting.signal)
+    text = (result.content ?? []).map((block) => block.text ?? '').join('\n')
+  }
+  recordResult(id, name, text, blocked !== undefined)
+  return text
+}
+
+/** Puts `line` to the model, and what its calls answered, until it only says something. */
+async function askModel(provider, line) {
+  const messages = [
+    { role: 'system', content: log.instructions },
+    { role: 'user', content: line }
+  ]
+  for (;;) {
+    const all = serverTools()
+    const given = all.filter(({ exposure }) => exposure === 'direct')
+    if (all.some(({ exposure }) => exposure === 'codemode')) given.push({ toolName: 'codemode', schema: { type: 'object' } })
+    const response = await fetch(`${provider.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${provider.apiKey}` },
+      body: JSON.stringify({
+        model: model.id,
+        stream: true,
+        messages,
+        tools: given.map(({ toolName, schema }) => ({ type: 'function', function: { name: toolName, parameters: schema } }))
+      })
+    })
+    if (!response.ok) return `Error: ${String(response.status)} ${await response.text()}`
+    const { text, calls } = await readAnswer(response)
+    log.asked.push({ model: model.id, tools: given.map(({ toolName }) => toolName), said: text || calls.map(({ name }) => name).join() })
+    saveLog()
+    if (calls.length === 0) return text
+    messages.push({
+      role: 'assistant',
+      content: null,
+      tool_calls: calls.map((call) => ({ id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments } }))
+    })
+    for (const call of calls) messages.push({ role: 'tool', tool_call_id: call.id, content: await carryOut(call) })
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1372,6 +1493,13 @@ async function run(line) {
       recordText('Done.')
       return turnEnded()
     }
+    case '/model': {
+      const [provider, ...id] = rest.split('/')
+      Object.assign(model, { provider, id: id.join('/') })
+      record('model_change', { provider, modelId: model.id })
+      await emit('model_select', { source: 'set' })
+      return done(`Model: ${rest}`)
+    }
     case '/act':
       return act(line, rest)
     case '/mcp':
@@ -1396,15 +1524,18 @@ async function run(line) {
         out(`flood ${String(n).padStart(6, '0')} ${'.'.repeat(50)}\r\n`)
       }
       return answer('flood done')
-    default:
+    default: {
       log.prompts.push(line)
       saveLog()
       await turnBegan(line)
       await readPictures(line)
-      recordText(`Noted: ${line}`)
+      const provider = providers[model.provider]
+      const said = provider === undefined ? `Noted: ${line}` : await askModel(provider, line)
+      recordText(said)
       compacted = false
-      answer(`Noted: ${line}`)
+      answer(said)
       return turnEnded()
+    }
   }
 }
 
@@ -1494,6 +1625,9 @@ if (!opts.print) {
 out(`pi ${VERSION} (fake)\r\n  ${cwd}\r\n\r\n`)
 out(ENABLE_BRACKETED_PASTE)
 await loadExtensions()
+if (opts.model?.startsWith('local/') && !providers.local?.models.some(({ id }) => id === model.id)) {
+  fail(`Error: Model "${opts.model}" not found. Use --list-models to see available models.`)
+}
 log.trusted = await decideTrust()
 loadAll()
 for (const { message } of session.entries) {

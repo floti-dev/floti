@@ -79,7 +79,7 @@ use inbox::StoppedBy;
 #[cfg(test)]
 pub(crate) use inbox::{EventKind, Facts, News};
 use notices::StartLimit;
-pub(crate) use own::{AgentDid, OwnResumed};
+pub(crate) use own::{AgentDid, LocalModelsUndo, OwnResumed};
 pub(crate) use own_profiles::{ProfileWish, judged};
 pub(crate) use peer::{PeerSent, PeerState, SendPeer, WaitCut};
 #[cfg(test)]
@@ -99,11 +99,12 @@ use std::time::Duration;
 
 use floti_protocol::BackendId;
 use floti_protocol::channels::common::{LaunchedAs, PermissionMode};
+use floti_protocol::channels::local_models::LOCAL_MODEL_PREFIX;
 use floti_protocol::channels::sessions::{EffortLevel, Profile};
 use tokio::sync::broadcast::{self, error::RecvError};
 
 use super::{Hosted, Plan, lock, signals_of};
-use crate::agent::availability::{Availability, Looking};
+use crate::agent::availability::{Availability, Looking, presence};
 use crate::agent::guidance::ChildInstructions;
 use crate::agent::{AgentBackend, AgentToolServer, Composition};
 use crate::agent_cli::{SESSIONS_URL_VAR, TOKEN_VAR, URL_VAR};
@@ -353,7 +354,19 @@ pub(crate) struct BackendState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AgentsAvailable {
     pub agents: Vec<AgentEntry>,
+    /// The models of this computer, where one of the programs that run them is
+    /// here.
+    pub local_models: Option<LocalModelsAvailable>,
     pub bad: Vec<BadDefinition>,
+}
+
+/// The local models a child can be started on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LocalModelsAvailable {
+    /// The programs that run them.
+    pub backends: Vec<String>,
+    /// Each as a start names it, and what it is called.
+    pub models: Vec<(String, String)>,
 }
 
 /// What is left of the limits a session starts children under.
@@ -666,6 +679,7 @@ impl Hosted {
                 name: name.clone(),
                 prompt: Some(request.task),
                 composition,
+                model_asked: request.model.is_some(),
                 resume: None,
                 families_off: Vec::new(),
                 origin: SessionOrigin {
@@ -1070,6 +1084,7 @@ impl Hosted {
                 name: name.clone(),
                 prompt: Some(request.task),
                 composition,
+                model_asked: request.model.is_some(),
                 resume: Some(conversation_id),
                 families_off: Vec::new(),
                 origin: SessionOrigin {
@@ -1797,6 +1812,7 @@ impl Hosted {
                 // start without an agent is refused naming it.
                 return Ok(AgentsAvailable {
                     agents: agents.iter().map(entry).collect(),
+                    local_models: self.local_models_available(),
                     bad: found.bad,
                 });
             }
@@ -1806,7 +1822,35 @@ impl Hosted {
         entries.extend(agents.iter().map(entry));
         Ok(AgentsAvailable {
             agents: entries,
+            local_models: self.local_models_available(),
             bad: found.bad,
+        })
+    }
+
+    /// `None` too while they were not looked for yet, which this begins.
+    fn local_models_available(&self) -> Option<LocalModelsAvailable> {
+        let settings = self.settings_now();
+        let is_here = |backend: &&Arc<dyn AgentBackend>| {
+            let chosen = settings.backend_paths.get(backend.id());
+            let presence = || presence(&***backend, chosen.map(String::as_str));
+            backend.local_models() && presence() != Availability::Missing
+        };
+        let backends: Vec<String> = self
+            .backends
+            .iter()
+            .filter(is_here)
+            .map(|backend| backend.id().to_string())
+            .collect();
+        if backends.is_empty() {
+            return None;
+        }
+        let models = self.agent_tools.get()?.local_models_given(false)?;
+        (!models.is_empty()).then(|| LocalModelsAvailable {
+            backends,
+            models: models
+                .into_iter()
+                .map(|model| (format!("{LOCAL_MODEL_PREFIX}{}", model.id), model.name))
+                .collect(),
         })
     }
 

@@ -12,6 +12,7 @@ use floti_protocol::channels::common::PermissionMode;
 use serde_json::Value;
 
 use super::*;
+use crate::agent::local::{LOCAL_KEY_ENV, Thinking};
 use crate::agent::{AgentInstructions, first_message};
 use crate::session::StatusReport;
 use crate::testkit::{FakePi, TestDirs, eventually};
@@ -658,4 +659,80 @@ fn enter_during_a_turn_steers_it() {
     let input = FakePi::install(&dirs).backend().input().unwrap();
     let keys = input.during_turn.expect("it takes a text then");
     assert_eq!((keys.enter, keys.read_now), (b"\r".to_vec(), None));
+}
+
+#[test]
+fn a_launch_tells_pi_of_the_local_models_and_keeps_the_key_in_its_own_variable() {
+    let dirs = TestDirs::new();
+    let fake = FakePi::install(&dirs);
+    let cwd = dirs.folder("a project");
+    let model = |id: &str, thinking: Thinking| LocalModelGiven {
+        id: id.into(),
+        name: format!("Model {id}"),
+        context: 20_000,
+        pictures: id == "one",
+        thinking,
+    };
+    let (switch, levels) = (
+        Thinking {
+            switch: true,
+            levels: true,
+        },
+        Thinking {
+            switch: false,
+            levels: true,
+        },
+    );
+    let composition = |on: Option<&str>, effort: Option<&str>| Composition {
+        model: on.map(str::to_owned),
+        effort: effort.map(EffortLevel::new),
+        local_models: Some(DirectAccess {
+            url: "http://127.0.0.1:9/local".into(),
+            token: "a-key".into(),
+        }),
+        local_model_list: Some(vec![
+            model("one", switch),
+            model("two", levels),
+            model("three", Thinking::default()),
+        ]),
+        ..Composition::default()
+    };
+    let launch = |composition| launch_with(&fake, &dirs, &cwd, None, composition).unwrap();
+    let on_one = launch(composition(Some("local/one"), Some("max")));
+    assert_eq!(given(&on_one, "--model"), ["local/one"]);
+    assert_eq!(given(&on_one, "--thinking"), ["medium"]);
+    let holding: Vec<_> = on_one
+        .spec
+        .env
+        .iter()
+        .filter(|(_, value)| value.to_string_lossy().contains("a-key"))
+        .map(|(name, _)| name.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(holding, [LOCAL_KEY_ENV]);
+    let told: serde_json::Value =
+        serde_json::from_str(&env_of(&on_one, extension::LOCAL_ENV).unwrap()).unwrap();
+    assert_eq!(told["baseUrl"], "http://127.0.0.1:9/local/v1");
+    let one = &told["models"][0];
+    assert_eq!(one["input"], serde_json::json!(["text", "image"]));
+    assert_eq!(one["contextWindow"], 20_000);
+    assert_eq!(one["maxTokens"], 10_000);
+    assert_eq!(one["compat"]["thinkingFormat"], "qwen-chat-template");
+    assert_eq!(one["thinkingLevelMap"]["medium"], "medium");
+    assert_eq!(one["thinkingLevelMap"]["high"], serde_json::Value::Null);
+    let two = &told["models"][1];
+    assert_eq!(two["compat"]["supportsReasoningEffort"], true);
+    assert_eq!(two["compat"].get("thinkingFormat"), None);
+    assert_eq!(two["thinkingLevelMap"]["off"], serde_json::Value::Null);
+    assert_eq!(told["models"][2]["reasoning"], false);
+
+    let on_three = launch(composition(Some("local/three"), Some("high")));
+    assert!(given(&on_three, "--thinking").is_empty());
+    // Pi's own model, with these to change to.
+    let own = launch(composition(None, None));
+    assert!(env_of(&own, extension::LOCAL_ENV).is_some());
+    let none = launch(Composition {
+        local_model_list: Some(Vec::new()),
+        ..composition(None, None)
+    });
+    assert_eq!(env_of(&none, LOCAL_KEY_ENV), None);
 }

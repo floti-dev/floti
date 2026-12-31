@@ -22,6 +22,7 @@ use std::sync::{Arc, Weak};
 use floti_protocol::BackendId;
 use floti_protocol::channel::to_payload;
 use floti_protocol::channels::common::{LaunchedAs, NotifyLevel, PermissionMode};
+use floti_protocol::channels::local_models::LocalModelOptions;
 use floti_protocol::channels::plugins::PluginInfo;
 use floti_protocol::channels::sessions::Profile;
 use serde::Serialize;
@@ -137,9 +138,33 @@ pub(crate) enum AgentDid {
     /// It changed Pi's own configuration, `what` of it saying how, undone by
     /// `piSetup:undo` with `undo` where it can be.
     PiChanged { what: String, undo: Option<u64> },
+    /// It changed something of the local models, `what` saying it, with what
+    /// undoes it.
+    LocalModelsChanged {
+        what: String,
+        undo: Option<LocalModelsUndo>,
+    },
     /// It restarted Floti: the host before this one, and the desktop app where
     /// it was open.
     Restarted,
+}
+
+/// What the window asks of the host to undo a change of the local models.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "do", rename_all = "camelCase")]
+pub(crate) enum LocalModelsUndo {
+    /// Set model `id`'s options back to `options`.
+    Options {
+        id: String,
+        options: Option<LocalModelOptions>,
+    },
+    AddFolder {
+        path: String,
+    },
+    RemoveFolder {
+        path: String,
+    },
+    StopDownload,
 }
 
 /// The mode a session an agent starts for its user runs in: `wanted` (its
@@ -285,6 +310,7 @@ impl Hosted {
                 name,
                 prompt: Some(peer_message(&caller, me, &request.task)),
                 composition,
+                model_asked: request.model.is_some(),
                 resume: None,
                 families_off,
                 origin: SessionOrigin {

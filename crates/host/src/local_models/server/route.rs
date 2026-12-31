@@ -32,6 +32,7 @@ use serde_json::json;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Interval;
 
+use super::codex::Codex;
 use super::events::{Events, data};
 use super::router::Router;
 use super::{Asked, Does, ENDED, NOT_HERE, Server, hundredths, lock, media};
@@ -79,7 +80,8 @@ pub trait AnswerTranslator: Send {
 /// What is changed for the programs that speak `dialect`.
 fn translator(dialect: Dialect) -> Option<&'static dyn Translator> {
     match dialect {
-        Dialect::Chat | Dialect::Responses => None,
+        Dialect::Chat => None,
+        Dialect::Responses => Some(&Codex),
     }
 }
 

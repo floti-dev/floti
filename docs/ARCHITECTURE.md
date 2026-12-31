@@ -787,6 +787,10 @@ computer for its sessions, with llama.cpp's server. Clients are told of them on
   give up after minutes of silence and a model can take longer to load. So a
   failure after that is an event of the stream. What one program needs changed
   on the way is done by its `Translator`, in that file.
+- Codex's translator (`server/codex.rs`) makes a plain function of each tool an
+  MCP server has, `<server>__<tool>`, and names a call of it back in the
+  answer. It leaves out what llama.cpp cannot read: the tools a provider runs
+  itself, encrypted reasoning and Codex's own notes. Pi needs none.
 - `server/turns.rs` decides whose request goes to the model. A session's turn
   lasts until it has asked nothing for 15 seconds, so a tool between two
   requests costs no load. Until it is over the model is not unloaded, nor
@@ -801,6 +805,14 @@ computer for its sessions, with llama.cpp's server. Clients are told of them on
 - A model that stands still is given up: 15 minutes without loading further or
   reading, or 10 without a part of an answer (`Patience` in `server/mod.rs`).
   How long a load or an answer takes in all has no limit.
+- A launch is told of every model (`Composition::local_model_list`), so the
+  agent's own model picker lists them (`agent/local.rs`). A session of Pi on any
+  model gets them. A conversation of Codex is of the account or of this computer
+  for good, as Codex reopens none with another provider: Floti refuses that
+  before it starts Codex. A conversation is reopened on the local model its own
+  record says it was on last, and one with no record yet on the one it was
+  launched on. A model that is gone is refused by its name. An effort level the
+  model has not becomes the nearest it has.
 - A model stays loaded while a session it answered is open, and for the minutes
   its options say after that. Then the server is ended whole, which frees the
   memory for certain.
@@ -1806,6 +1818,10 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     are the user's favorites. A list with a model in it is Pi signed in; with
     none, a provider `pi auth check` says is ready is, and otherwise it is
     Unknown.
+  - Local models: Floti's extension registers them as a provider of that launch,
+    with the address and the key from its environment. A model among them is
+    given its tools from the start or through `codemode`, never through
+    `tool_search`.
   - Version: `pi --version` against `TESTED_VERSIONS` (1.11.0 up to 1.13.0).
   - Status is its own OSC 7501 reports, which it writes because the launch
     sets `PI_PROGRAM_STATUS=1`. A `/compact` that Pi refuses or that fails
@@ -1894,7 +1910,10 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   without asking, so in Ask and Accept edits it asks only before leaving it,
   and in Don't ask refuses only what leaves it; its descriptor says so
   (`sandbox_runs_workspace_actions`) and the launchers say it under the
-  pickers. The tool families are `mcp_servers.floti_<family>`
+  pickers. On a local model it runs with the provider `floti_local` and the
+  profile `floti-local`, whose file beside the user's `config.toml` is where
+  Codex keeps what they pick in such a session, and with a catalog of the local
+  models in the launch folder (`codex/local.rs`). The tool families are `mcp_servers.floti_<family>`
   with the session's token in `FLOTI_AGENT_TOKEN` (`bearer_token_env_var`).
   It reads `AGENTS.md` and `.agents/skills` itself from its project root down
   to its folder; inside a workspace the root is the workspace

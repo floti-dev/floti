@@ -67,6 +67,15 @@
 //   positional argument, the first turn. Unset, `-a` is `on-request` and `-s`
 //   `workspace-write`. `--approve-for-me` with `-a` or `-s` is refused as
 //   0.177.3's argument parser refuses it (exit 2): it implies both.
+// - `--profile <name>`, once and before a subcommand, is logged. A
+//   `model_provider` other than its own needs `model_providers.<id>` with a
+//   `name`, a `base_url` and an `env_key` whose variable is set; the rollout
+//   says which provider a conversation is of, and a resume with another is
+//   refused. `model_catalog_json` names a file each of whose models has every
+//   field CATALOG_FIELDS lists, or it does not start. A prompt to such a model
+//   is put to its provider's `/responses` with the whole conversation and with
+//   each server's tools in a `namespace`, and a call it answers with is carried
+//   out; each request is logged in `asked` as `{ model, tools, said }`.
 // - Hooks given with `-c` run only with `--dangerously-bypass-hook-trust`;
 //   without it it logs `hooksUntrusted` and runs none. A hook command runs in
 //   Windows PowerShell on Windows (`powershell.exe -NoProfile -Command`) and
@@ -195,12 +204,15 @@ const OPTION_SPEC = (() => {
   add(['--add-dir'], 'addDir', 'repeat')
   add(['-m', '--model'], 'model', 'value')
   add(['-C', '--cd'], 'cd', 'value')
+  add(['--profile'], 'profile', 'value')
   return { options, commands: ['exec', 'resume', 'login', 'logout', 'mcp', 'debug', 'sandbox', 'apply', 'fork'] }
 })()
 
+// A profile stands before a subcommand, which is otherwise the first word.
+const profile = argv[0] === '--profile' ? (argv[1] ?? null) : null
 let parsed
 try {
-  parsed = parseArgv(argv, OPTION_SPEC)
+  parsed = parseArgv(profile === null ? argv : argv.slice(2), OPTION_SPEC)
 } catch (err) {
   if (!(err instanceof UsageError)) throw err
   process.stderr.write(`error: ${err.message}\n`)
@@ -224,6 +236,10 @@ if (parsed.command === 'resume') {
   }
 }
 const opts = parsed.options
+if (profile !== null && opts.profile !== undefined) {
+  process.stderr.write("error: the argument '--profile <CONFIG_PROFILE>' cannot be used multiple times\n")
+  process.exit(2)
+}
 if (opts.approveForMe === true) {
   const clash = opts.sandbox !== undefined
     ? '--sandbox <SANDBOX_MODE>'
@@ -535,6 +551,42 @@ if (config.approval_policy === 'untrusted') {
   process.exit(1)
 }
 
+const refuse = (why) => {
+  process.stderr.write(`Error: ${why}\n`)
+  process.exit(1)
+}
+
+/** Its own, which needs no definition. */
+const OWN_PROVIDER = 'openai'
+const providerId = config.model_provider ?? OWN_PROVIDER
+const provider = providerId === OWN_PROVIDER ? null : config.model_providers?.[providerId]
+if (provider === undefined) refuse(`Model provider \`${providerId}\` not found`)
+if (provider !== null) {
+  for (const field of ['name', 'base_url', 'env_key']) {
+    if (typeof provider[field] !== 'string') refuse(`model_providers.${providerId}: missing field \`${field}\``)
+  }
+  if (!process.env[provider.env_key]) refuse(`Missing environment variable: \`${provider.env_key}\`.`)
+}
+
+const CATALOG_FIELDS = [
+  'slug',
+  'display_name',
+  'base_instructions',
+  'supported_reasoning_levels',
+  'shell_type',
+  'visibility',
+  'supported_in_api',
+  'priority',
+  'support_verbosity',
+  'truncation_policy',
+  'experimental_supported_tools'
+]
+const catalog = config.model_catalog_json === undefined ? null : JSON.parse(readFileSync(config.model_catalog_json, 'utf8')).models
+for (const entry of catalog ?? []) {
+  const missing = CATALOG_FIELDS.find((field) => !(field in entry))
+  if (missing !== undefined) refuse(`failed to parse model_catalog_json: missing field \`${missing}\``)
+}
+
 const bypass = opts.bypass === true
 const approval = bypass ? 'never' : (opts.approval ?? config.approval_policy ?? 'on-request')
 const sandbox = bypass ? 'danger-full-access' : (opts.sandbox ?? config.sandbox_mode ?? 'workspace-write')
@@ -580,6 +632,12 @@ const resumedRollout = resumeId === null ? null : findRollout(resumeId)
 if (resumeId !== null && resumedRollout === null) {
   process.stderr.write(`Error: no rollout found for thread id ${resumeId}\n`)
   process.exit(1)
+}
+if (resumedRollout !== null) {
+  const was = JSON.parse(readFileSync(resumedRollout, 'utf8').split('\n')[0]).payload.model_provider ?? OWN_PROVIDER
+  if (was !== providerId) {
+    refuse(`Cannot change this thread's model provider from '${was}' to '${providerId}' on resume. (code -32600)`)
+  }
 }
 const conversation = resumeId === null ? randomUUID() : resumeId.toLowerCase()
 const started = new Date()
@@ -700,7 +758,7 @@ const appendRollout = (type, payload) => {
       originator: 'codex-tui',
       cli_version: VERSION,
       source: 'cli',
-      model_provider: 'openai'
+      model_provider: providerId
     }
     appendFileSync(rollout, `${JSON.stringify({ timestamp: new Date().toISOString(), type: 'session_meta', payload: meta })}\n`)
   }
@@ -727,6 +785,10 @@ const runLog = new RunLog(home, {
   conversation,
   resumed: resumeId !== null,
   model: opts.model ?? null,
+  profile: profile ?? opts.profile ?? null,
+  provider: providerId,
+  catalog,
+  asked: [],
   effort: typeof config.model_reasoning_effort === 'string' ? config.model_reasoning_effort : null,
   approval,
   sandbox,
@@ -1161,7 +1223,8 @@ function act(rest) {
   })
 }
 
-async function callTool(server, tool, args) {
+/** Puts one request to `server`: what it answered, or the status it answered nothing with. */
+async function askServer(server, method, params) {
   const response = await fetch(server.url, {
     method: 'POST',
     headers: {
@@ -1169,7 +1232,7 @@ async function callTool(server, tool, args) {
       accept: 'application/json, text/event-stream',
       authorization: `Bearer ${server.bearer}`
     },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: args } })
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
   })
   const body = await response.text()
   const messages = []
@@ -1192,11 +1255,73 @@ async function callTool(server, tool, args) {
   } else {
     take(body)
   }
-  const answered = messages.find((message) => message.id === 1)
-  if (answered === undefined) return { text: `The server answered ${String(response.status)}.`, isError: true }
+  return { answered: messages.find((message) => message.id === 1), status: response.status }
+}
+
+async function callTool(server, tool, args) {
+  const { answered, status } = await askServer(server, 'tools/call', { name: tool, arguments: args })
+  if (answered === undefined) return { text: `The server answered ${String(status)}.`, isError: true }
   if (answered.error !== undefined) return { text: String(answered.error.message), isError: true }
   const blocks = answered.result?.content ?? []
   return { text: blocks.map((block) => block.text ?? '').join('\n'), isError: answered.result?.isError === true }
+}
+
+/** The tools its model is given: its own, and each server's in a namespace. */
+async function toolsGiven() {
+  const own = [
+    { type: 'function', name: 'shell_command', strict: false, parameters: { type: 'object', properties: {} } },
+    { type: 'web_search', external_web_access: false }
+  ]
+  const theirs = Object.entries(servers).map(async ([key, server]) => {
+    const listed = (await askServer(server, 'tools/list', {})).answered?.result?.tools ?? []
+    const tools = listed.map((tool) => ({ type: 'function', name: tool.name, strict: false, parameters: tool.inputSchema }))
+    return { type: 'namespace', name: `mcp__${key}`, description: key, tools }
+  })
+  return [...own, ...(await Promise.all(theirs))]
+}
+
+/** The items an answer ends with, or the reason it failed. */
+async function readAnswered(response) {
+  if (!response.ok) return { failed: `${String(response.status)} ${await response.text()}` }
+  const items = []
+  for (const line of (await response.text()).split('\n')) {
+    if (!line.startsWith('data:')) continue
+    const event = JSON.parse(line.slice('data:'.length))
+    if (event.type === 'response.output_item.done') items.push(event.item)
+    if (event.type === 'response.failed') return { failed: event.response.error.message }
+    if (event.type === 'response.completed') return { items }
+  }
+  return { failed: 'stream closed before response.completed' }
+}
+
+/** Has the model of its provider answer the conversation as the rollout has it, calls and all. */
+async function askModel() {
+  const tools = await toolsGiven()
+  for (;;) {
+    const input = rolloutLines().flatMap(({ type, payload }) => (type === 'response_item' ? [payload] : []))
+    const response = await fetch(`${provider.base_url}/responses`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env[provider.env_key]}` },
+      body: JSON.stringify({ model: opts.model, instructions: log.instructions, input, tools, stream: true, store: false })
+    })
+    const { failed, items } = await readAnswered(response)
+    if (failed !== undefined) return `Error: ${failed}`
+    const call = items.find(({ type }) => type === 'function_call')
+    const said = items.flatMap(({ content }) => content ?? []).map(({ text }) => text).join('')
+    log.asked.push({ model: opts.model, tools: tools.length, said: call === undefined ? said : `${String(call.namespace)} ${call.name}` })
+    saveLog()
+    if (call === undefined) return said
+    appendRollout('response_item', call)
+    const key = Object.keys(servers).find((name) => `mcp__${name}` === call.namespace)
+    const toolInput = JSON.parse(call.arguments)
+    const denied = runHook('PreToolUse', { tool_name: `mcp__${key}__${call.name}`, tool_input: toolInput, tool_use_id: call.call_id }) === 'deny'
+    let output = `unsupported call: ${call.name}`
+    if (key !== undefined) {
+      const runs = !denied && (bypass || servers[key].approved.includes(call.name))
+      output = runs ? (await callTool(servers[key], call.name, toolInput)).text : 'Refused.'
+    }
+    appendRollout('response_item', { type: 'function_call_output', call_id: call.call_id, output })
+  }
 }
 
 /** `/mcp <server> <tool> [json]`: a call of a tool of a server its config named. */
@@ -1448,10 +1573,20 @@ function prompt(line) {
     summary: [{ type: 'summary_text', text: `Reading the prompt.` }],
     encrypted_content: 'fake'
   })
-  const said = `Noted: ${line}`
-  recordAnswer(said)
-  answer(said)
-  turnEnded()
+  const end = (said) => {
+    recordAnswer(said)
+    answer(said)
+    turnEnded()
+  }
+  if (provider === null) return end(`Noted: ${line}`)
+  toolTurn = true
+  void askModel()
+    .catch((error) => `Error: ${String(error?.message ?? error)}`)
+    .then((said) => {
+      toolTurn = false
+      end(said)
+      drainQueue()
+    })
 }
 
 /** On a resume, the earlier turns as the TUI redraws them. */

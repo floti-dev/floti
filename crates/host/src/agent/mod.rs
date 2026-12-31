@@ -57,6 +57,7 @@ pub mod input;
 pub mod kept_version;
 pub mod launch_folder;
 pub mod live;
+pub mod local;
 pub mod lock_registry;
 pub mod pi;
 pub mod pictures;
@@ -445,6 +446,20 @@ pub trait AgentBackend: Send + Sync {
     /// and its id) is refused elsewhere. The default is no.
     fn local_models(&self) -> bool {
         false
+    }
+
+    /// Whether a conversation can go from a local model to one of the agent's
+    /// own and back. The default is yes; it matters only where
+    /// [`Self::local_models`] is.
+    fn crosses_to_local_models(&self) -> bool {
+        true
+    }
+
+    /// The model conversation `conversation_id` was on last, by the agent's
+    /// own record of it; `None`, the default, where that does not say.
+    fn recorded_model(&self, conversation_id: &str) -> Option<local::RecordedModel> {
+        let _ = conversation_id;
+        None
     }
 
     /// Whether the agent has an effort setting a launch can pass, which is
@@ -1066,6 +1081,10 @@ pub struct Composition {
     /// host included. The token goes where the agent tools' does, never on a
     /// command line.
     pub local_models: Option<crate::agent_tools::DirectAccess>,
+    /// Every local model there is, for a program that is told of them at its
+    /// launch. `None` where they were not looked for yet, which a launch on one
+    /// of them never is.
+    pub local_model_list: Option<Vec<local::LocalModelGiven>>,
     /// An agent's allowed tools, as [`ToolRules`] spells them. A backend whose
     /// agent cannot enforce one fails the launch rather than dropping it.
     pub allowed_tools: Vec<String>,

@@ -59,6 +59,7 @@ use crate::agent_tools::{
     ToolFuture,
 };
 use crate::host_log::{LOG_FILE, TAIL_MOST, hide_secrets, tail};
+use crate::local_models::service::LocalModels;
 use crate::platform::folders::Folders;
 use crate::plugins::{Registry, WeakRegistry};
 use crate::restart::{self, RESTART_COMMAND};
@@ -70,8 +71,10 @@ use crate::workspace::roots::KnownRoots;
 use crate::workspace::settings::SettingsService;
 use crate::workspace::setup::setup_status;
 
+mod local_models;
 mod pi;
 
+use local_models::{ModelsAnswer, ModelsAsked};
 use pi::{PiAnswer, PiAsked};
 
 #[derive(Debug, Deserialize)]
@@ -111,6 +114,7 @@ const DESKTOP_ARRANGE: &str = "desktop_arrange";
 const DESKTOP_RETRY: &str = "desktop_retry";
 const DESKTOP_PLUGIN: &str = "desktop_plugin";
 const DESKTOP_PI: &str = "desktop_pi";
+const DESKTOP_LOCAL_MODELS: &str = "desktop_local_models";
 const DESKTOP_RESTART: &str = "desktop_restart";
 
 /// The command that runs `desktop_open` from a session's shell.
@@ -133,6 +137,8 @@ pub(crate) const RETRY_COMMAND: &str = "floti desktop retry";
 pub(crate) const PLUGIN_COMMAND: &str = "floti desktop plugin";
 /// The command that runs `desktop_pi` from a session's shell.
 pub(crate) const PI_COMMAND: &str = "floti desktop pi";
+/// The command that runs `desktop_local_models` from a session's shell.
+pub(crate) const LOCAL_MODELS_COMMAND: &str = "floti desktop local-models";
 
 /// The most steps one `desktop_arrange` call takes, as its schema says.
 const STEPS_MOST: usize = 30;
@@ -223,6 +229,11 @@ pub(crate) trait DesktopWorld: Send + Sync + 'static {
     /// Says how Pi is set up, or changes it as the Pi page does, for the agent
     /// of session `me`. Blocking: it runs Pi and may ask a server.
     fn pi(&self, me: u64, asked: PiAsked) -> Result<PiAnswer, String>;
+
+    /// Lists the models of this computer, or changes something of them as the
+    /// user's page does, for the agent of session `me`. Blocking: it may look
+    /// through the folders.
+    fn local_models(&self, me: u64, asked: ModelsAsked) -> Result<ModelsAnswer, String>;
 
     /// Restarts Floti as `floti restart` does, for the agent of session `me`,
     /// and answers before the host goes, or says why it does not: what would
@@ -537,6 +548,23 @@ impl DesktopTools {
             return problem(STILL_STARTING);
         };
         match tokio::task::spawn_blocking(move || world.pi(session, asked)).await {
+            Ok(Ok(answer)) => told(&hide_secrets(&answer.sentence), &hidden(answer.value)),
+            Ok(Err(refused)) => problem(&hide_secrets(&refused)),
+            Err(_) => problem(STILL_STARTING),
+        }
+    }
+
+    /// `desktop_local_models`: the models of this computer, or one change of
+    /// them.
+    async fn local_models(&self, session: u64, arguments: JsonObject) -> CallToolResult {
+        let asked = match local_models::asked(arguments) {
+            Ok(asked) => asked,
+            Err(refused) => return problem(&refused),
+        };
+        let Some(world) = self.world.get().cloned() else {
+            return problem(STILL_STARTING);
+        };
+        match tokio::task::spawn_blocking(move || world.local_models(session, asked)).await {
             Ok(Ok(answer)) => told(&hide_secrets(&answer.sentence), &hidden(answer.value)),
             Ok(Err(refused)) => problem(&hide_secrets(&refused)),
             Err(_) => problem(STILL_STARTING),
@@ -866,7 +894,8 @@ impl ToolFamily for DesktopTools {
     /// Every tool is allowed at launch, each named on its own: opening a view
     /// changes nothing but what the user's window shows, beside the
     /// caller; listing the settings, the status and the logs changes
-    /// nothing; a set, a change of Pi's configuration, and adding or removing
+    /// nothing; a set, a change of Pi's configuration or of the local
+    /// models, and adding or removing
     /// a plugin, does what the user's own Settings do and shows them a toast
     /// with Undo; arranging panels and groups ends nothing
     /// and shows the user a toast with Undo; a retry does again what Floti
@@ -884,6 +913,7 @@ impl ToolFamily for DesktopTools {
             DESKTOP_RETRY.to_owned(),
             DESKTOP_PLUGIN.to_owned(),
             DESKTOP_PI.to_owned(),
+            DESKTOP_LOCAL_MODELS.to_owned(),
             DESKTOP_RESTART.to_owned(),
         ]
     }
@@ -900,6 +930,7 @@ impl ToolFamily for DesktopTools {
             RETRY_COMMAND.to_owned(),
             PLUGIN_COMMAND.to_owned(),
             PI_COMMAND.to_owned(),
+            LOCAL_MODELS_COMMAND.to_owned(),
             RESTART_COMMAND.to_owned(),
         ]
     }
@@ -933,6 +964,7 @@ impl ToolFamily for DesktopTools {
                 DESKTOP_RETRY => self.retry(session, arguments).await,
                 DESKTOP_PLUGIN => self.plugin(session, arguments).await,
                 DESKTOP_PI => self.pi(session, arguments).await,
+                DESKTOP_LOCAL_MODELS => self.local_models(session, arguments).await,
                 DESKTOP_RESTART => self.restart(session, arguments, &delivery).await,
                 other => problem(&format!("{} has no tool named {other}.", TABLE.name)),
             }
@@ -1337,6 +1369,7 @@ pub(crate) struct HostDesktopWorld {
     pub plugins: WeakRegistry,
     pub past: HistoryHandle,
     pub pi: PiSetupHandle,
+    pub local_models: Weak<LocalModels>,
     pub links: Weak<LinkBook>,
     pub folders: Folders,
     /// The families on and the listener's address, while the host runs.
@@ -1520,6 +1553,17 @@ impl DesktopWorld for HostDesktopWorld {
         Ok(answer)
     }
 
+    fn local_models(&self, me: u64, asked: ModelsAsked) -> Result<ModelsAnswer, String> {
+        let (hosted, id, folder) = self.caller(me)?;
+        let models = self.local_models.upgrade().ok_or(STOPPING_STATUS)?;
+        let settings = self.settings.upgrade().ok_or(STOPPING_STATUS)?;
+        let answer = local_models::carry_out(&models, &settings, &folder, asked)?;
+        if let Some((what, undo)) = answer.did.clone() {
+            hosted.tell_user(id, AgentDid::LocalModelsChanged { what, undo });
+        }
+        Ok(answer)
+    }
+
     fn restart(&self, me: u64, end_sessions: bool) -> Result<Restarting, String> {
         let (hosted, id, _) = self.caller(me)?;
         let floti = hosted
@@ -1631,6 +1675,10 @@ mod tests {
         }
 
         fn pi(&self, _: u64, asked: PiAsked) -> Result<PiAnswer, String> {
+            Err(format!("{asked:?} from Bearer {TOKEN}"))
+        }
+
+        fn local_models(&self, _: u64, asked: ModelsAsked) -> Result<ModelsAnswer, String> {
             Err(format!("{asked:?} from Bearer {TOKEN}"))
         }
 
@@ -1752,6 +1800,7 @@ mod tests {
                 DESKTOP_RETRY,
                 DESKTOP_PLUGIN,
                 DESKTOP_PI,
+                DESKTOP_LOCAL_MODELS,
                 DESKTOP_RESTART
             ]
         );
@@ -2020,6 +2069,7 @@ mod tests {
                 DESKTOP_RETRY,
                 DESKTOP_PLUGIN,
                 DESKTOP_PI,
+                DESKTOP_LOCAL_MODELS,
                 DESKTOP_RESTART
             ]
         );
@@ -2036,6 +2086,7 @@ mod tests {
                 "floti desktop retry",
                 "floti desktop plugin",
                 "floti desktop pi",
+                "floti desktop local-models",
                 "floti restart"
             ]
         );

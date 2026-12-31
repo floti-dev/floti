@@ -180,6 +180,36 @@ impl Sessions {
         Ok(self.records(id)?.into_iter().max_by_key(written))
     }
 
+    /// The provider and the id of the model conversation `id` was on last, on
+    /// the way it took: the one chosen last or, with none chosen since, the
+    /// one that answered. `None` where its file says none or cannot be read.
+    pub fn last_model(&self, id: &str) -> Option<(String, String)> {
+        let file = self.record(id).ok()??;
+        let branch = Branch::read(&file).ok()?;
+        let mut last = None;
+        lines::for_each_line(&file, Encoding::Plain, |at, line| {
+            if branch.leaves_out(at) {
+                return;
+            }
+            let Some(entry) = parse_line(line) else {
+                return;
+            };
+            let named = match text(&entry, "type") {
+                Some("model_change") => text(&entry, "provider").zip(text(&entry, "modelId")),
+                Some("message") => entry
+                    .get("message")
+                    .filter(|message| text(message, "role") == Some("assistant"))
+                    .and_then(|message| text(message, "provider").zip(text(message, "model"))),
+                _ => None,
+            };
+            if let Some((provider, model)) = named {
+                last = Some((provider.to_owned(), model.to_owned()));
+            }
+        })
+        .ok()?;
+        last
+    }
+
     /// Every conversation, most recent first.
     ///
     /// # Errors

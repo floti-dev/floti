@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use floti_protocol::channels::local_models::{
@@ -22,12 +22,13 @@ use floti_protocol::channels::workspace::HostSettings;
 use tokio::runtime::Handle;
 
 use super::computer::{self, Hardware};
-use super::options::{self, OptionsFile};
+use super::options::{self, Contexts};
 use super::program::{self, Downloaded, Own, ProgramFrom};
 use super::server::route::{Ask, LookOnce};
 use super::server::router::{Ports, free_port};
 use super::server::{self, NOT_HERE, Patience, Plan, Planned, Server, preset};
 use super::{Finder, Found, Model, Source, folders};
+use crate::agent::local::LocalModelGiven;
 use crate::agent_tools::{AnswerFuture, DirectRequest, DirectRoute, GrantId};
 use crate::downloads::{self, Ended, Networks, PAUSES, Piece, STEPS};
 use crate::platform::downloads::Native as Disk;
@@ -42,6 +43,8 @@ pub const LOCAL_MODELS_FOLDER: &str = "local-models";
 /// Where llama.cpp goes in it, unless the user chose another folder.
 const PROGRAM_FOLDER: &str = "llama.cpp";
 const OPTIONS_FILE: &str = "options.json";
+/// What each model's context held when it was last loaded.
+const CONTEXTS_FILE: &str = "contexts.json";
 
 const NO_PROGRAM: &str = "llama.cpp cannot be downloaded for this computer.";
 const NOT_DOWNLOADED: &str = "llama.cpp is not on this computer. Download it in Settings.";
@@ -147,7 +150,9 @@ struct Inner {
     env: UserEnv,
     data: PathBuf,
     finder: Finder,
-    file: OptionsFile,
+    /// The files of the options and of the contexts.
+    options_file: PathBuf,
+    contexts_file: PathBuf,
     now: Mutex<Now>,
     looks: Mutex<Looks>,
     looked: Condvar,
@@ -173,6 +178,7 @@ struct Now {
     folders: Vec<LocalModelFolder>,
     looking: bool,
     options: options::ById,
+    contexts: Contexts,
     /// The models on a hard disk, by their ids.
     on_hard_disk: HashSet<String>,
     program: Program,
@@ -217,14 +223,16 @@ impl LocalModels {
         tell: Tell,
     ) -> Self {
         let data = data.join(LOCAL_MODELS_FOLDER);
-        let file = OptionsFile::new(data.join(OPTIONS_FILE));
+        let options_file = data.join(OPTIONS_FILE);
+        let contexts_file = data.join(CONTEXTS_FILE);
         let now = Now {
             settings,
             hardware: Hardware::default(),
             found: None,
             folders: Vec::new(),
             looking: true,
-            options: file.read(),
+            options: options::read(&options_file),
+            contexts: options::read_entries(&contexts_file),
             on_hard_disk: HashSet::new(),
             program: Program::default(),
             told: None,
@@ -236,7 +244,8 @@ impl LocalModels {
             from,
             data: data.clone(),
             finder: Finder::default(),
-            file,
+            options_file,
+            contexts_file,
             now: Mutex::new(now),
             looks: Mutex::default(),
             looked: Condvar::new(),
@@ -250,6 +259,7 @@ impl LocalModels {
             tell,
         });
         let (models, stirred) = (Arc::downgrade(&inner), works.stirred);
+        let loads = Weak::clone(&models);
         let means = server::Means {
             folder: data,
             runtime: works.runtime,
@@ -261,6 +271,11 @@ impl LocalModels {
                 stirred();
                 if let Some(models) = models.upgrade() {
                     models.told(&mut lock(&models.now));
+                }
+            }),
+            loaded: Box::new(move |id, context| {
+                if let Some(models) = loads.upgrade() {
+                    models.holds(id, context);
                 }
             }),
         };
@@ -339,16 +354,52 @@ impl LocalModels {
             Some(options) => all.insert(id.to_owned(), options),
             None => all.remove(id),
         };
-        self.0
-            .file
-            .write(&all)
+        options::write(&self.0.options_file, &all)
             .map_err(|err| format!("The options could not be saved: {err}."))?;
         now.options = all;
+        // What it held was with the options it had.
+        if now.contexts.remove(id).is_some() {
+            self.0.keep_contexts(&now);
+        }
         if let Some(server) = self.0.server.get() {
             server.forget_problem(id);
         }
         self.0.plan_changed(&mut now);
         Ok(())
+    }
+
+    /// Every model llama.cpp can open, as a launch is told of it, once they were looked for:
+    /// `wait` for that, or `None` where it was not done yet, and then it
+    /// begins.
+    pub fn given(&self, wait: bool) -> Option<Vec<LocalModelGiven>> {
+        if wait {
+            self.0.look_first();
+        } else if lock(&self.0.looks).done == 0 {
+            self.look_once();
+            return None;
+        }
+        let now = lock(&self.0.now);
+        now.found.as_ref()?;
+        let models = now.models().iter().zip(names(now.models()));
+        Some(
+            models
+                .filter(|(model, name)| problem_of(model, name).is_none())
+                .map(|(model, name)| LocalModelGiven {
+                    id: model.id.clone(),
+                    name,
+                    context: now.context_of(model),
+                    pictures: model.projector.is_some(),
+                    thinking: model.thinking,
+                })
+                .collect(),
+        )
+    }
+
+    /// What model `id` is called, or `None` for one that is not here.
+    pub fn name_of(&self, id: &str) -> Option<String> {
+        let now = lock(&self.0.now);
+        let at = now.models().iter().position(|model| model.id == id)?;
+        names(now.models()).into_iter().nth(at)
     }
 
     /// Begins to download llama.cpp, unless it is here or on its way.
@@ -554,6 +605,20 @@ impl Inner {
         self.told(&mut now);
     }
 
+    /// Model `id` was loaded with a context of so many tokens.
+    fn holds(&self, id: &str, context: u64) {
+        let mut now = lock(&self.now);
+        if now.contexts.insert(id.to_owned(), context) != Some(context) {
+            self.keep_contexts(&now);
+        }
+    }
+
+    fn keep_contexts(&self, now: &Now) {
+        if let Err(err) = options::write(&self.contexts_file, &now.contexts) {
+            log_line!("floti host: what the local models hold was not kept: {err}");
+        }
+    }
+
     /// The models on a hard disk, each folder looked at once.
     fn on_hard_disk(&self, found: &Found) -> HashSet<String> {
         let mut folders: HashMap<&Path, bool> = HashMap::new();
@@ -706,6 +771,16 @@ impl Now {
         let model = self.models().iter().find(|model| model.id == id);
         model.ok_or_else(|| NOT_HERE.to_owned())
     }
+
+    /// How many tokens `model`'s context holds: what the user set, else what
+    /// it held when it was last loaded, else the least it is loaded with.
+    fn context_of(&self, model: &Model) -> u64 {
+        let set = self.options.get(&model.id);
+        let set = set.and_then(|options| options.context_size).map(u64::from);
+        let held = set.or_else(|| self.contexts.get(&model.id).copied());
+        held.unwrap_or(preset::CONTEXT_FLOOR.into())
+            .min(model.context_length.unwrap_or(u64::MAX))
+    }
 }
 
 impl Program {
@@ -754,6 +829,11 @@ impl Program {
     }
 }
 
+/// Why `model`, called `name`, cannot be run, a sentence.
+fn problem_of(model: &Model, name: &str) -> Option<&'static str> {
+    preset::problem(name, &model.path, model.projector.as_deref())
+}
+
 /// What there is to run, for the server.
 fn plan(now: &Now) -> Plan {
     let program = match (&now.program.own, &now.program.server) {
@@ -776,12 +856,8 @@ fn plan(now: &Now) -> Plan {
                     on_hard_disk: now.on_hard_disk.contains(&model.id),
                     options: options.cloned(),
                 };
-                let problem = name
-                    .chars()
-                    .any(char::is_control)
-                    .then_some(preset::CONTROL);
                 Planned {
-                    problem: problem.or_else(|| entry.problem()),
+                    problem: problem_of(model, &name),
                     entry,
                     name,
                     fit: computer::fit(model.bytes, options, &now.hardware, &now.settings),
