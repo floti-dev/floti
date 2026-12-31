@@ -4273,26 +4273,24 @@ async fn a_launch_takes_the_profiles_model_and_effort_for_its_own_backend_in_bot
         .await
         .expect("it starts");
     assert_eq!(typed.run.model(), Some("large-preview"));
-    // Nor does any backend list a local model: one that runs on them is given
-    // it, and another refuses it rather than start on its own.
-    let local = |backend: &'static str| LaunchSessionRequest {
-        chosen: Some(LaunchChoices {
-            model: Some("local/a-model".into()),
-            effort: None,
-        }),
-        ..on(backend, both)
-    };
-    let given = world.launch(local(OTHER)).await.expect("it starts");
-    assert_eq!(given.run.model(), Some("local/a-model"));
-    let refused = world
-        .launch(local(CLAUDE))
-        .await
-        .map(drop)
-        .expect_err("it is refused");
-    assert!(
-        refused.contains("does not run on local models"),
-        "{refused}"
-    );
+    // Nor does any backend list a local model, which is never passed on as
+    // typed: one that runs on them refuses one that is not there, and another
+    // refuses them all.
+    for (backend, why) in [
+        (OTHER, "is not on this computer any more"),
+        (CLAUDE, "does not run on local models"),
+    ] {
+        let local = LaunchSessionRequest {
+            chosen: Some(LaunchChoices {
+                model: Some("local/a-model".into()),
+                effort: None,
+            }),
+            ..on(backend, both)
+        };
+        let refused = world.launch(local).await.map(drop);
+        let refused = refused.expect_err("it is refused");
+        assert!(refused.contains(why), "{refused}");
+    }
 
     // An agent that gives part: its effort on Claude Code, the profile's
     // model; on the other agent, the profile's model there and no effort.
