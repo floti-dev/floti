@@ -22,6 +22,7 @@ import type { HostSharing } from './SharingPage'
 import type { HostInstallActions, SettingsHost } from './HostInstall'
 import type { KeySetting, KeyValues, PanelKeySettingProps } from '../PanelKeySetting'
 import type { SpeechPageProps } from '../SpeechPage'
+import type { LocalModelsData } from './localModelsData'
 import type { SettingsSectionId } from '../SettingsSections'
 
 /** What Settings > Agents says of the computer's roles, and where they are. */
@@ -60,6 +61,8 @@ export interface SettingsPaneProps {
   onCopy: (text: string) => Promise<boolean>
   /** Speech dictation on this PC; absent where it does not run. */
   speech?: SpeechPageProps | undefined
+  /** The picked computer's local models; absent while its host says nothing of them. */
+  localModels?: LocalModelsData | undefined
   /** The picked computer's plugins, for the search; null or absent while they are not read. */
   plugins?: readonly PluginInfo[] | null | undefined
   /** What the host found of each of its agents, in its order. Null until the first read lands. */

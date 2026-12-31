@@ -11,6 +11,7 @@ import { THIS_PC, type SettingsPaneProps } from './data'
 import type { SettingsDevicesHost } from './devices'
 import { matchSettings } from './matching'
 import { settingRows } from './SettingsSearch'
+import { localModels } from './localModels.testkit'
 import { agent, BUILDBOX, BUILDBOX_AWAY, settingsData } from './settings.testkit'
 
 const READY = { standing: { kind: 'ready' }, bytes: 100, here: 100 } as const
@@ -71,16 +72,10 @@ const selected = (): string | null | undefined => document.querySelector('[data-
 const pageOnShow = (): string | null | undefined => document.querySelector('[data-settings-section]')?.getAttribute('data-settings-section')
 
 /** On no page and in no result. */
-const LEFT_OUT: readonly SettingKey[] = [
-  'pushRelay',
-  'localModelFolders',
-  'localModelCard',
-  'localModelMemoryLimit',
-  'localModelProgramFolder'
-]
+const LEFT_OUT: readonly SettingKey[] = ['pushRelay']
 
 it('has every setting of the table once, on the page the table names', () => {
-  const rows = settingRows(settingsData({ speech: speech() }))
+  const rows = settingRows(settingsData({ speech: speech(), localModels: localModels() }))
   const pages = new Map(rows.flatMap((row) => row.keys.map((key) => [key, row.page] as const)))
   for (const { key, section } of settingsTable()) {
     if (LEFT_OUT.includes(key)) expect(pages.has(key), key).toBe(false)
@@ -90,7 +85,7 @@ it('has every setting of the table once, on the page the table names', () => {
 })
 
 it('draws on each page the settings the search has of it', () => {
-  const data = settingsData({ speech: speech() })
+  const data = settingsData({ speech: speech(), localModels: localModels() })
   const { rerender } = render(<SettingsPane {...data} />)
   for (const row of settingRows(data)) {
     // Plugins' own pages are drawn from what plugins are, and the others are a button at a page's title.

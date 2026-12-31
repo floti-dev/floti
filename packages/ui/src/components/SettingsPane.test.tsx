@@ -22,8 +22,8 @@ describe('SettingsPane', () => {
       ['sharing', 'Web sharing', ['Web sharing']],
       ['updates', 'Updates', ['Updates']]
     ]
-    // These have pages of their own (SpeechPage, PiSettings, PluginSettings, SecretsSettings), each with its tests.
-    const elsewhere = new Set<SettingsSectionId>(['speech', 'pi', 'plugins', 'secrets'])
+    // These have pages of their own (SpeechPage, PiSettings, LocalModelsPage, PluginSettings, SecretsSettings), each with its tests.
+    const elsewhere = new Set<SettingsSectionId>(['speech', 'pi', 'local-models', 'plugins', 'secrets'])
     expect(pages.map(([id]) => id)).toEqual(SETTINGS_SECTIONS.map(({ id }) => id).filter((id) => !elsewhere.has(id)))
     for (const [section, title, groups] of pages) {
       rerender({ section })

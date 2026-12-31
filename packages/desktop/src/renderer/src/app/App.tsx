@@ -366,6 +366,7 @@ import { useLauncher } from "./useLauncher";
 import { useProfiles } from "./useProfiles";
 import { useInstalledBackends } from "./useInstalledBackends";
 import { undoPi, usePiSettings } from "./usePiSettings";
+import { useLocalModels } from "./useLocalModels";
 import { startOrder } from "./launchBackends";
 import { useLaunchBackends } from "./useLaunchBackends";
 import { useStartFailure } from "./useStartFailure";
@@ -4756,6 +4757,15 @@ export function App(): JSX.Element {
       ? settingsHost
       : null,
   );
+  /** Settings > Programs > Local models, followed while Settings is on screen. */
+  const settingsLocalModels = useLocalModels({
+    host: settingsOnScreen && settingsHostReached ? settingsHost : null,
+    settings: settingsHostValues,
+    write: (host, patch) =>
+      host === LOCAL_HOST_KEY
+        ? launcher.saveSettings(patch).then(() => null, readable)
+        : writeSettingsOn(host, patch),
+  });
   const settingsShells = useShells(
     settingsHostLocal || settingsHostReached ? settingsHost : null,
   );
@@ -5788,6 +5798,7 @@ export function App(): JSX.Element {
         onPickHost: (host) => showHostOn("settings", host),
         onCopy: copyCommand,
         speech: isSpeechAvailable ? speechSettings : undefined,
+        localModels: settingsLocalModels,
         plugins: shownPluginState.list,
         onShowSection: (section) => setSettingsSection(section),
         agentsOverview: {

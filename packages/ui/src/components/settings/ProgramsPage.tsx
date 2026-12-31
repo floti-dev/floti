@@ -8,6 +8,7 @@ import { Segmented } from '../Segmented'
 import { Fact, Group, Row, RowPlace, Select, UnknownValue } from '../SettingsKit'
 import { hostOf, isUnknown, type SettingsPaneProps } from './data'
 import { HostedPage } from './HostedPage'
+import { LOCAL_MODELS_ROWS } from './localModelsRows'
 import { labelOf, hintOf, drawerOf, type SettingRow } from './rows'
 import { TypedPathField } from './TypedPathField'
 
@@ -31,6 +32,7 @@ export const PROGRAMS_ROWS: readonly SettingRow[] = [
     opens: 'pi',
     shown: (data) => !isUnknown(data) && data.agents?.some(isPiThere) === true
   },
+  ...LOCAL_MODELS_ROWS,
   {
     id: 'terminalShell',
     keys: ['terminalShell'],
@@ -116,6 +118,11 @@ export function ProgramsPage({ data }: { data: SettingsPaneProps }): JSX.Element
         )}
       </Group>
       {shown !== null && <ProgramDetails agent={shown} remote={host.remote} name={host.name} onCopy={data.onCopy} />}
+      {data.localModels !== undefined && (
+        <Group name="local-models" title="Local models" untitled>
+          {draw('localModels')}
+        </Group>
+      )}
       <Group name="shell" title={labelOf('terminalShell')} untitled close>
         {draw('terminalShell')}
       </Group>

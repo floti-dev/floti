@@ -40,6 +40,8 @@ export type SettingsSectionId =
   | 'programs'
   /** Pi's own configuration, in Programs. */
   | 'pi'
+  /** The models a computer runs itself, in Programs. */
+  | 'local-models'
   | 'workspace'
   | 'plugins'
   /** What plugins sign in with, in Plugins. */
@@ -79,6 +81,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: 'permissions', label: 'Session permissions', names: ['Tools'], group: 'work', icon: SlidersIcon, under: 'agents', hosted: true },
   { id: 'programs', label: 'Programs', group: 'work', icon: CommandIcon, hosted: true },
   { id: 'pi', label: 'Pi settings', group: 'work', icon: CommandIcon, under: 'programs', hosted: true },
+  { id: 'local-models', label: 'Local models', group: 'work', icon: CommandIcon, under: 'programs', hosted: true },
   { id: 'workspace', label: 'Workspace', group: 'work', icon: WorkspaceIcon, hosted: true },
   { id: 'plugins', label: 'Plugins', group: 'work', icon: PlugIcon, hosted: true },
   { id: 'secrets', label: 'Secrets', group: 'work', icon: KeyIcon, under: 'plugins', hosted: true },

@@ -30,6 +30,7 @@ export { PluginIcon } from './components/PluginIcon'
 export { keysBeside } from './components/PanelKeySetting'
 export { SpeechPage, type SpeechPageProps, type SpeechPartOf, type SpeechStands } from './components/SpeechPage'
 export { PiPage, type PiPageProps } from './components/PiSettings'
+export type { LocalModelsData } from './components/settings/localModelsData'
 export {
   PluginPage,
   PluginsPage,

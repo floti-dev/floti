@@ -1175,7 +1175,7 @@ screen. What agents read is written for them and is not held to this.
   Terminal, Browser & files. **Work** is what each computer keeps and enforces for every
   session on it: Sessions, Agents, Programs, Workspace, Plugins. **System** is
   Computers & phones and Updates. What belongs to one of them is an inner page: Session
-  archive in Sessions, Session permissions in Agents, Pi settings in Programs, Secrets and each plugin in
+  archive in Sessions, Session permissions in Agents, Pi settings and Local models in Programs, Secrets and each plugin in
   Plugins, Web sharing in Computers & phones. An inner page has the way back to its parent over its title,
   and its parent is the lit row.
 
@@ -1198,6 +1198,14 @@ screen. What agents read is written for them and is not held to this.
   This PC beside their names while another computer is picked. What is too large for a row
   is its name and what it stands at, and opens its place. In the list, pages with results say how many and the rest
   are `text-off`. Going to a result opens its page with that row focused, on `chosen`.
+
+  **Local models** is the picked computer's. Until llama.cpp is there it starts with the download:
+  how far it is with Stop, or why it failed with Try again as the main button, and where it goes; a
+  computer with no download says so and has no button. Then the models found, each with its size and
+  whether it fits, and the folders. With llama.cpp there the card and the memory stand first, each
+  with Change, and each model has Options, the loaded one Unload too. A model's options take the
+  page's place: what is not set reads Automatic. Until the host's first look is done the page says
+  only that it is looking. A host that says nothing of local models has no page and no row for it.
 
   **The host switch** (`HostSwitch`) is the one control every surface that
   shows one host at a time uses: History, Files, Roles and Settings.
