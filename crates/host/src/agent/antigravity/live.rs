@@ -20,14 +20,16 @@
 //! **A command in the background** has a result that is `RUNNING` and gives
 //! its task's id and the file its output goes to. It ended once a
 //! `SYSTEM_MESSAGE` says that id finished, or `manage_task` was asked to kill
-//! it. **A subagent's** call has a result that gives its conversation's id,
+//! it, or a `manage_task` status answered that it is done. A one-shot timer
+//! (`schedule`) never says it finished: it ends with the message it sends when
+//! it goes off. **A subagent's** call has a result that gives its conversation's id,
 //! and it ended with the message it sends when it has completed.
 //!
 //! **The model and the context** are on each `PLANNER_RESPONSE`; how large the
 //! window is, no step says. `input_tokens` holds what was read from the cache,
 //! as Gemini counts it, unless a step read more from there than it holds.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
 use floti_protocol::channels::sessions::{
     BackgroundTaskKind, BlockBody, ContextUse, ConversationBlock, EditChange, FileEdit, ModelUse,
@@ -64,6 +66,8 @@ pub(super) struct Reader {
     /// The last answer's calls that have no result yet, in order.
     running: VecDeque<Call>,
     background: BackgroundLog,
+    /// The tasks among them that are one-shot timers.
+    timers: HashSet<String>,
     using: ModelUse,
     /// The steps count what was read from the cache apart.
     cached_apart: bool,
@@ -80,6 +84,10 @@ struct Call {
     called: Called,
     /// It starts a subagent.
     invokes: bool,
+    /// It sets a timer or a schedule.
+    schedules: bool,
+    /// It asks how a background task stands.
+    asks_status: bool,
     /// The background task it kills.
     kills: Option<String>,
 }
@@ -90,6 +98,7 @@ impl Reader {
             id: id.to_lowercase(),
             running: VecDeque::new(),
             background: BackgroundLog::default(),
+            timers: HashSet::new(),
             using: ModelUse::default(),
             cached_apart: false,
         }
@@ -170,6 +179,10 @@ impl RecordReader for Reader {
                     let name = tool_name(call).unwrap_or_else(|| "tool".to_owned());
                     let args = call.get("args").unwrap_or(&Value::Null);
                     let todos = args.get("steps").filter(|_| name == "update_steps");
+                    let action = args
+                        .get("Action")
+                        .filter(|_| name == "manage_task")
+                        .and_then(Value::as_str);
                     let block = with_edits(
                         tool_call(format!("{id}.{n}"), when, &name, &called_on(call)),
                         edited(&name, args).into_iter().collect(),
@@ -189,12 +202,11 @@ impl RecordReader for Reader {
                             Called::of(args, "toolSummary", "CommandLine")
                         },
                         invokes: name == INVOKES_SUBAGENT,
+                        schedules: name == "schedule",
+                        asks_status: action == Some("status"),
                         kills: args
                             .get("TaskId")
-                            .filter(|_| {
-                                name == "manage_task"
-                                    && args.get("Action").and_then(Value::as_str) == Some("kill")
-                            })
+                            .filter(|_| action == Some("kill"))
                             .and_then(|id| Some(id.as_str()?.to_owned())),
                     });
                     changes.push(BlockChange::New(block));
@@ -215,6 +227,9 @@ impl RecordReader for Reader {
                             None,
                             output.as_deref(),
                         );
+                        if call.schedules && is_timer(content) {
+                            self.timers.insert(task.to_owned());
+                        }
                     }
                     if call.invokes
                         && field("status") == Some("DONE")
@@ -226,6 +241,11 @@ impl RecordReader for Reader {
                     }
                     if field("status") == Some("DONE")
                         && let Some(task) = &call.kills
+                    {
+                        self.background.ended(task);
+                    }
+                    if call.asks_status
+                        && let Some(task) = done(past_times(content))
                     {
                         self.background.ended(task);
                     }
@@ -250,8 +270,12 @@ impl RecordReader for Reader {
                 for task in finished(content) {
                     self.background.ended(task);
                 }
-                // A command sends one while it runs, too.
+                // A command sends one while it runs, too; a timer only when
+                // it goes off.
                 if let Some(sender) = sender(content) {
+                    if self.timers.remove(sender) {
+                        self.background.ended(sender);
+                    }
                     self.background.agent_ended(sender);
                 }
             }
@@ -275,6 +299,23 @@ fn begun(output: &str) -> Option<&str> {
         .next()?
         .split_once("running as a background task with task id:")?;
     rest.split_whitespace().next()
+}
+
+/// Whether the result of a `schedule` call says it set a one-shot timer.
+fn is_timer(output: &str) -> bool {
+    output
+        .lines()
+        .any(|line| line.starts_with("Task Description: Timer:"))
+}
+
+/// The id of the task a status answer says is done. What the task wrote comes
+/// after the answer's own lines.
+fn done(answer: &str) -> Option<&str> {
+    let first = |key: &str| {
+        let mut lines = answer.lines();
+        lines.find_map(|line| Some(line.strip_prefix(key)?.trim()))
+    };
+    first("Task:").filter(|_| first("Status:") == Some("DONE"))
 }
 
 /// The file a result says the output of `task` goes to. The command's own text
@@ -841,6 +882,84 @@ mod tests {
                 &mut Vec::new(),
             );
         }
+    }
+
+    fn running_ids(reader: &Reader) -> Vec<String> {
+        let running = reader.background().unwrap().into_iter();
+        running.map(|each| each.task.id).collect()
+    }
+
+    /// The steps of the call `call` that went on as the task `id`.
+    fn went_on_as(call: Value, id: &str, description: &str) -> [Value; 2] {
+        let content = format!(
+            "Created At: 1\nTool is running as a background task with task id: {id}\nTask Description: {description}"
+        );
+        [
+            step("PLANNER_RESPONSE", json!({ "tool_calls": [call] })),
+            step(
+                "GENERIC",
+                json!({ "status": "RUNNING", "content": content }),
+            ),
+        ]
+    }
+
+    fn message_from(task: &str, says: &str) -> Value {
+        let content = format!(
+            "<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-31T10:00:00Z sender={task} priority=MESSAGE_PRIORITY_HIGH content={says}"
+        );
+        step("SYSTEM_MESSAGE", json!({ "content": content }))
+    }
+
+    #[test]
+    fn a_one_shot_timer_ends_with_the_message_it_sends() {
+        let timer =
+            json!({ "name": "schedule", "args": { "DurationSeconds": 30, "Prompt": "Look" } });
+        let cron = json!({ "name": "schedule", "args": { "CronExpression": "* * * * *", "Prompt": "Look" } });
+        let command = json!({ "name": "run_command", "args": { "CommandLine": "pnpm dev" } });
+        let mut reader = Reader::new("c");
+        takes(
+            &mut reader,
+            &went_on_as(timer, "c/task-1", "Timer: 30s, Prompt: Look"),
+        );
+        takes(
+            &mut reader,
+            &went_on_as(cron, "c/task-2", "Cron: * * * * *, Prompt: Look"),
+        );
+        takes(
+            &mut reader,
+            &went_on_as(command, "c/task-3", "Timer: 30s, Prompt: not one"),
+        );
+        assert_eq!(running_ids(&reader), ["c/task-1", "c/task-2", "c/task-3"]);
+        takes(
+            &mut reader,
+            &["c/task-1", "c/task-2", "c/task-3"].map(|task| message_from(task, "Look")),
+        );
+        assert_eq!(running_ids(&reader), ["c/task-2", "c/task-3"]);
+    }
+
+    #[test]
+    fn a_status_of_done_ends_the_task_it_names() {
+        let command =
+            |line: &str| json!({ "name": "run_command", "args": { "CommandLine": line } });
+        let asked = |status: &str| {
+            let content = format!(
+                "Created At: 1\nTask: c/task-1\nStatus: {status}\nLog output:\nStatus: DONE"
+            );
+            [
+                step(
+                    "PLANNER_RESPONSE",
+                    json!({ "tool_calls": [{ "name": "manage_task", "args": { "Action": "status", "TaskId": "c/task-1" } }] }),
+                ),
+                step("GENERIC", json!({ "content": content })),
+            ]
+        };
+        let mut reader = Reader::new("c");
+        takes(&mut reader, &went_on_as(command("one"), "c/task-1", "one"));
+        takes(&mut reader, &went_on_as(command("two"), "c/task-2", "two"));
+        takes(&mut reader, &asked("RUNNING"));
+        assert_eq!(running_ids(&reader), ["c/task-1", "c/task-2"]);
+        takes(&mut reader, &asked("DONE"));
+        assert_eq!(running_ids(&reader), ["c/task-2"]);
     }
 
     #[test]
