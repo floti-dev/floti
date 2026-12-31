@@ -6,12 +6,11 @@ import { AheadIcon, DocIcon, PictureIcon, SlashIcon, StopIcon } from '../icons'
 import { rowFill } from '../ListRow'
 import { TalkMic, TalkWave } from '../speech/Talk'
 import type { TalkView } from '../speech/types'
-import { UseOther } from '../speech/UseOther'
 import { useChatWorld } from './context'
 import { Attached } from './Pictures'
 import { Underlined } from './Underlined'
 
-export interface MessageBoxProps extends Pick<OutboxView, 'draft' | 'pictures' | 'trouble' | 'back' | 'improved'> {
+export interface MessageBoxProps extends Pick<OutboxView, 'draft' | 'pictures' | 'trouble' | 'back' | 'marks'> {
   /** The session it writes to, by its name. */
   to: string
   commands: readonly Command[]
@@ -25,7 +24,7 @@ export interface MessageBoxProps extends Pick<OutboxView, 'draft' | 'pictures' |
 }
 
 /** Where the user writes to the session. */
-export function MessageBox({ to, draft, pictures, trouble, back, improved, commands, takesPictures, live, stop, main, talk, boxRef: box }: MessageBoxProps): JSX.Element {
+export function MessageBox({ to, draft, pictures, trouble, back, marks, commands, takesPictures, live, stop, main, talk, boxRef: box }: MessageBoxProps): JSX.Element {
   const { actions } = useChatWorld()
   const listId = useId()
   const chooser = useRef<HTMLInputElement>(null)
@@ -94,7 +93,6 @@ export function MessageBox({ to, draft, pictures, trouble, back, improved, comma
           ))}
         </div>
       )}
-      {improved !== null && <UseOther shows={improved.shows} onSwap={actions.onSwap} className="self-start" />}
       <div className="field flex items-end rounded-sheet p-2" onMouseDown={(event) => event.target === event.currentTarget && (event.preventDefault(), focus())}>
         <IconButton
           label="Commands and skills"
@@ -152,7 +150,7 @@ export function MessageBox({ to, draft, pictures, trouble, back, improved, comma
             }}
             className="field-bare field-sizing-content max-h-[180px] min-h-8 flex-1 resize-none px-2 py-[5px] text-chat outline-none select-text"
           />
-          {improved !== null && <Underlined boxRef={box} text={draft} marks={improved.marks} />}
+          {marks !== null && <Underlined boxRef={box} text={draft} marks={marks} />}
         </div>
         {talk !== undefined && <TalkWave talk={talk} size="md" />}
         {stop !== null && (

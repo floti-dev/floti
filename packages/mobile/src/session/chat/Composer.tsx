@@ -30,7 +30,7 @@ import { type Strip, StripOver } from '../Strip'
 import { Answering, stateOf } from '../../../../core/src/chat/answering'
 import { type Command, commandIn, commandTyped, matching, readCommands } from '../../../../core/src/chat/commands'
 import type { Outbox } from '../../../../core/src/chat/outbox'
-import { type Stretch, USE_OTHER } from '../../../../core/src/speech/improved'
+import type { Stretch } from '../../../../core/src/speech/improved'
 import { Cursor } from './cursor'
 import { PromptCard } from './PromptCard'
 import { piecesOf } from './marked'
@@ -69,7 +69,7 @@ export function Composer({ host, sessionId, session, name, agent, outbox, takesP
   const styles = useStyles()
   const navigation = useAppNavigation()
   const to = name === null ? 'Message' : `Message ${name}`
-  const { draft, pictures, trouble, back, improved } = useStore(outbox.view)
+  const { draft, pictures, trouble, back, marks } = useStore(outbox.view)
   const input = useRef<TextInputInstance>(null)
   const typed = commandTyped(draft)
   // Any command, as what is sent decides whether its terminal is shown.
@@ -159,11 +159,6 @@ export function Composer({ host, sessionId, session, name, agent, outbox, takesP
             </Text>
           )}
           {talk?.trouble && <Trouble trouble={talk.trouble} onAgain={talk.turnOn} />}
-          {improved && !talks && (
-            <View style={styles.improved}>
-              <Button small label={USE_OTHER[improved.shows]} onPress={() => outbox.swap()} />
-            </View>
-          )}
           {pictures.length > 0 && <Attached pictures={pictures} onRemove={(key) => outbox.detach(key)} />}
           <View style={[styles.box, (writing || talks) && styles.writing, talks && styles.talking]}>
             {!talks && (
@@ -198,6 +193,9 @@ export function Composer({ host, sessionId, session, name, agent, outbox, takesP
             <View
               style={talks ? (draft === '' ? styles.unseen : styles.above) : styles.writes}
               pointerEvents={talks && draft === '' ? 'none' : 'auto'}
+              // A tap above or under the text, which the input takes itself anywhere else.
+              onStartShouldSetResponder={() => true}
+              onResponderRelease={startTyping}
             >
               {draft === '' && !talks && (
                 // The box's own would take a second line for a long name.
@@ -210,7 +208,7 @@ export function Composer({ host, sessionId, session, name, agent, outbox, takesP
                 multiline
                 autoFocus={onClose !== undefined}
                 // Text inside it takes the place of its value.
-                value={improved ? undefined : draft}
+                value={marks ? undefined : draft}
                 onChangeText={(text) => {
                   outbox.write(text)
                   cursor.typed(outbox)
@@ -228,7 +226,7 @@ export function Composer({ host, sessionId, session, name, agent, outbox, takesP
                 selectionColor={styles.selected.color}
                 style={[styles.input, (talks || (!onClose && draft !== '' && !takesPictures)) && styles.first]}
               >
-                {improved && <Marked draft={draft} marks={improved.marks} />}
+                {marks && <Marked draft={draft} marks={marks} />}
               </TextInput>
             </View>
             {talks && <TalkWave talk={talk} />}
@@ -418,6 +416,8 @@ function useCommands(host: HostRuntime, session: HostSession | null, wanted: boo
 
 /** How large Send is drawn. */
 const SEND = 40
+/** Above and under the text in the box. */
+const INSET = 13
 /** Under what stands in the box as high as `height`, so that it is in the middle of a box of one line. */
 const under = (height: number) => (control.field - height) / 2 - control.line
 
@@ -433,7 +433,6 @@ const useStyles = makeStyles(({ colors, fills }) => ({
     paddingBottom: space.sm
   },
   trouble: { marginHorizontal: space.xs },
-  improved: { flexDirection: 'row' },
   marked: { textDecorationLine: 'underline', textDecorationStyle: 'dotted', textDecorationColor: colors.fgMuted },
   talkTrouble: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginLeft: space.xs },
   talkTroubleText: { flex: 1, minWidth: 0 },
@@ -450,22 +449,33 @@ const useStyles = makeStyles(({ colors, fills }) => ({
   },
   writing: { borderColor: colors.accent },
   glyphs: { flexDirection: 'row', marginBottom: under(control.touch) },
-  writes: { flexGrow: 1, flexShrink: 1, flexBasis: 0, width: 'auto', minWidth: 0 },
+  writes: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 0,
+    width: 'auto',
+    minWidth: 0,
+    // The input is as high as its text: centred by the input itself, a line would leave its mark behind.
+    minHeight: control.field - 2 * control.line,
+    justifyContent: 'center'
+  },
   /** While the phone listens, a text has a row of its own over the wave. */
   talking: { flexWrap: 'wrap', alignContent: 'flex-end' },
   above: { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', width: '100%' },
   unseen: { position: 'absolute', left: 0, right: 0, opacity: 0 },
-  hint: { position: 'absolute', left: space.xs, right: 0, top: 13, includeFontPadding: false },
+  hint: { position: 'absolute', left: space.xs, right: 0, top: INSET, includeFontPadding: false },
   input: {
-    minHeight: control.field - 2 * control.line,
-    maxHeight: 134,
+    maxHeight: 134 - 2 * INSET,
     paddingHorizontal: space.xs,
-    paddingVertical: 13,
+    paddingVertical: 0,
+    marginVertical: INSET,
+    // Android draws the dotted marks over its own cut of the text. This cuts both at the field's edge,
+    // which has no padding above or below so that no mark shows under a word that is out of sight.
+    overflow: 'hidden',
     includeFontPadding: false,
     color: colors.fg,
     fontFamily: type.body.fontFamily,
-    fontSize: type.body.fontSize,
-    textAlignVertical: 'center'
+    fontSize: type.body.fontSize
   },
   // Nothing stands before the text.
   first: { paddingLeft: space.lg - control.line },

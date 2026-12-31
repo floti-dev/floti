@@ -168,21 +168,14 @@ it('sends with Enter and breaks a line with Shift+Enter, and sends nothing while
   expect(calls.onSend).toHaveBeenCalledTimes(1)
 })
 
-it('underlines what was improved in what was said, and swaps the two', async () => {
-  const outbox = { ...EMPTY, draft: 'Load them. Then stop.', improved: { shows: 'improved' as const, marks: [{ start: 0, end: 4 }, { start: 11, end: 15 }] } }
-  const { calls, props, rerender } = show({ outbox })
+it('underlines what was improved in what was said', () => {
+  const outbox = { ...EMPTY, draft: 'Load them. Then stop.', marks: [{ start: 0, end: 4 }, { start: 11, end: 15 }] }
+  const { props, rerender } = show({ outbox })
   const changed = (): (string | null)[] => [...document.querySelectorAll('[data-changed]')].map((each) => each.textContent)
   expect(changed()).toEqual(['Load', 'Then'])
-  box().focus()
-  await press('Use original')
-  expect(calls.onSwap).toHaveBeenCalledOnce()
-  expect(document.activeElement).toBe(box())
-  rerender(<Written {...props} outbox={{ ...outbox, improved: { ...outbox.improved, shows: 'original' } }} />)
-  screen.getByRole('button', { name: 'Use improved' })
   const same = box()
   rerender(<Written {...props} outbox={EMPTY} />)
   expect(changed()).toEqual([])
-  expect(screen.queryByRole('button', { name: /^Use / })).toBeNull()
   expect(box()).toBe(same)
 })
 

@@ -1,16 +1,8 @@
-import { withWords, type DraftPlace } from '../chat/spoken'
-
-/** Which of the two texts there are of what was said is on show. */
-export type Shows = 'improved' | 'original'
-
 /** Part of a text, from one letter up to another. */
 export interface Stretch {
   readonly start: number
   readonly end: number
 }
-
-/** What the button beside an improved text says, by the text that is on show. */
-export const USE_OTHER: Record<Shows, string> = { improved: 'Use original', original: 'Use improved' }
 
 interface Token extends Stretch {
   readonly text: string
@@ -34,26 +26,18 @@ const MOST_COMPARED = 9_000_000
 const tokensOf = (text: string): Token[] =>
   [...text.matchAll(TOKEN)].map(({ 0: token, index }) => ({ text: token, start: index, end: index + token.length, isWord: /^[\p{L}\p{N}]/u.test(token) }))
 
-/**
- * What differs between the two texts, as stretches of each to underline. Where
- * words only went, the one after them stands for them, so that a change can be
- * seen in both.
- */
-export function changesOf(original: string, improved: string): Readonly<Record<Shows, readonly Stretch[]>> {
+/** What differs in `improved` from `original`. Where words only went, the one beside them stands for them. */
+function changesOf(original: string, improved: string): Stretch[] {
   const [from, to] = [tokensOf(original), tokensOf(improved)]
-  const edits = joined(editsOf(from, to), from)
-  const marked = (tokens: readonly Token[], text: string, side: Shows): Stretch[] => {
-    const stretches: { start: number; end: number }[] = []
-    for (const edit of edits) {
-      const next = stretchOf(tokens, edit[side])
-      const last = stretches.at(-1)
-      if (next === null) continue
-      if (last !== undefined && (next.start <= last.end || text.slice(last.end, next.start).trim() === '')) last.end = Math.max(last.end, next.end)
-      else stretches.push({ ...next })
-    }
-    return stretches
+  const stretches: { start: number; end: number }[] = []
+  for (const edit of joined(editsOf(from, to), from)) {
+    const next = stretchOf(to, edit.improved)
+    const last = stretches.at(-1)
+    if (next === null) continue
+    if (last !== undefined && improved.slice(last.end, next.start).trim() === '') last.end = Math.max(last.end, next.end)
+    else stretches.push({ start: next.start, end: next.end })
   }
-  return { original: marked(from, original, 'original'), improved: marked(to, improved, 'improved') }
+  return stretches
 }
 
 function stretchOf(tokens: readonly Token[], { start, end }: Stretch): Stretch | null {
@@ -116,39 +100,10 @@ function joined(edits: readonly Edit[], from: readonly Token[]): Edit[] {
   return all
 }
 
-/** A draft with one of the two texts said into it. */
-export interface SaidDraft {
-  readonly draft: string
-  /** Where the text ends. */
-  readonly caret: number
-  /** What differs from the other text, as stretches of the draft. */
-  readonly marks: readonly Stretch[]
+/** What to underline of `improved`, said into a draft where it ends at `caret`. Both texts go in trimmed. */
+export function marksOf(original: string, improved: string, caret: number): Stretch[] {
+  const [from, to] = [original.trim(), improved.trim()]
+  if (from === '' || to === '') return []
+  const at = caret - to.length
+  return changesOf(from, to).map(({ start, end }) => ({ start: at + start, end: at + end }))
 }
-
-/** The draft `before` with either text at `place`, or null where the two are the same. */
-export function saidDrafts(before: string, place: DraftPlace, original: string, improved: string): Readonly<Record<Shows, SaidDraft>> | null {
-  const texts = { original: original.trim(), improved: improved.trim() }
-  if (texts.original === texts.improved || texts.original === '' || texts.improved === '') return null
-  const changes = changesOf(texts.original, texts.improved)
-  const drafted = (shows: Shows): SaidDraft => {
-    const { draft, caret } = withWords(before, place, texts[shows])
-    const from = caret - texts[shows].length
-    return { draft, caret, marks: changes[shows].map(({ start, end }) => ({ start: from + start, end: from + end })) }
-  }
-  return { original: drafted('original'), improved: drafted('improved') }
-}
-
-/** The most letters taken out of a terminal again: programs show a longer paste as one mark, which goes with one press. */
-const MOST_ERASED = 500
-/** Letters that one press of Backspace takes away in any program, on one line. */
-const PLAIN = /^[ -~\u00a0-\u00ac\u00ae-\u02ff\u0370-\u0482\u048a-\u052f\u1e00-\u1fff\u2010-\u2027\u20a0-\u20bf]+$/
-
-/** What takes `typed` out of a terminal it was just put in, or null where that cannot be told. */
-export const erasing = (typed: string): string | null => (typed.length <= MOST_ERASED && PLAIN.test(typed) ? '\x7f'.repeat(typed.length) : null)
-
-/** What a terminal answers by itself, and the pointer moving or its wheel turning. */
-// eslint-disable-next-line no-control-regex
-const REPORT = /^(?:\x1b\[[IO]|\x1b\[<(?:3[2-9]|[4-9]\d|1\d\d);\d+;\d+M|\x1b\[<\d+;\d+;\d+m|\x1b\[[?>=]?[\d;]*(?:[cnR]|\$y)|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\)+$/
-
-/** Whether `data`, which a terminal sends its program, can change what is typed there or where its cursor is. */
-export const isTyped = (data: string): boolean => !REPORT.test(data)
