@@ -28,8 +28,8 @@ use floti_protocol::channels::sessions::Profile;
 use serde::Serialize;
 
 use super::{
-    CHILD_SIZE, Refusal, StartChild, StartLimit, Starter, asked_agent, backend_id_text, choice,
-    depth_refusal, judge_start, rows, settings, starts_made, strictness,
+    CHILD_SIZE, ModelWish, Refusal, StartChild, StartLimit, Starter, asked_agent, available_on,
+    backend_id_text, choice, depth_refusal, judge_start, rows, settings, starts_made, strictness,
 };
 use crate::agent::availability::Looking;
 use crate::agent::launch_folder::read_status;
@@ -243,6 +243,10 @@ impl Hosted {
                 request.backend.as_deref(),
                 capped_mode(agent.permission, facts.permission_mode, |_| true),
                 Starter::Child,
+                ModelWish {
+                    asked: request.model.as_deref(),
+                    profile: profile.as_ref(),
+                },
             )?,
             None => {
                 let asked = request
@@ -253,7 +257,12 @@ impl Hosted {
                 let backend = self.backend(asked.as_ref(), profile.as_ref())?;
                 let settings = self.settings_now();
                 let looking = Looking::new(&settings.backend_paths);
-                choice::named(backend.as_ref(), &looking.of(backend.as_ref()))?;
+                let model = request.model.as_deref().or_else(|| {
+                    let models = &profile.as_ref()?.models;
+                    super::super::choices::entry(models, backend.id()).map(String::as_str)
+                });
+                let state = available_on(looking.of(backend.as_ref()), backend.as_ref(), model);
+                choice::named(backend.as_ref(), &state)?;
                 backend
             }
         };

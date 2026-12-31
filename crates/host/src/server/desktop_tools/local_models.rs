@@ -282,15 +282,35 @@ fn is_same(one: &str, other: &str) -> bool {
 /// The model `named` by its id, as a launch names it or alone, or by its name.
 fn model(models: &LocalModels, named: &str) -> Result<LocalModel, String> {
     models.given(true);
+    of_name(&models.state().models, named)
+}
+
+/// The one of `all` that is `named`. A name two have is neither's.
+fn of_name(all: &[LocalModel], named: &str) -> Result<LocalModel, String> {
     let id = local_model_id(named).unwrap_or(named);
-    let all = models.state().models;
-    let by_id = all.iter().find(|model| model.id == id);
-    by_id
-        .or_else(|| all.iter().find(|model| model.name.eq_ignore_ascii_case(id)))
-        .cloned()
-        .ok_or_else(|| {
-            format!("There is no local model {id}: call {DESKTOP_LOCAL_MODELS} with nothing to list them.")
-        })
+    if let Some(model) = all.iter().find(|model| model.id == id) {
+        return Ok(model.clone());
+    }
+    let mut called = all
+        .iter()
+        .filter(|model| model.name.eq_ignore_ascii_case(id));
+    match (called.next(), called.next()) {
+        (Some(model), None) => Ok(model.clone()),
+        (Some(one), Some(two)) => {
+            let ids: Vec<String> = [one, two]
+                .into_iter()
+                .chain(called)
+                .map(|model| format!("{LOCAL_MODEL_PREFIX}{}", model.id))
+                .collect();
+            Err(format!(
+                "More than one local model is called {id}. Name one of them: {}.",
+                ids.join(", ")
+            ))
+        }
+        (None, _) => Err(format!(
+            "There is no local model {id}: call {DESKTOP_LOCAL_MODELS} with nothing to list them."
+        )),
+    }
 }
 
 fn described(state: &LocalModelsState) -> String {
@@ -374,6 +394,8 @@ fn size(bytes: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::from_value;
+
     use super::*;
 
     fn read(value: Value) -> Result<ModelsAsked, String> {
@@ -404,6 +426,32 @@ mod tests {
         ] {
             assert!(read(bad.clone()).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_name_two_models_have_is_answered_with_their_ids() {
+        let model = |id: &str, name: &str| -> LocalModel {
+            from_value(json!({
+                "id": id, "name": name, "quantization": null, "bytes": 1, "fit": "card",
+                "standing": "unloaded", "contextMax": null, "options": null,
+            }))
+            .unwrap()
+        };
+        let all = [
+            model("a", "Finch"),
+            model("b", "finch"),
+            model("finch", "Wren"),
+        ];
+        let id = |named: &str| of_name(&all, named).map(|model| model.id);
+        assert_eq!(id("wren"), Ok("finch".into()));
+        assert_eq!(id("local/b"), Ok("b".into()));
+        assert_eq!(id("finch"), Ok("finch".into()));
+        let why = id("FINCH").unwrap_err();
+        assert!(
+            why.ends_with("Name one of them: local/a, local/b."),
+            "{why}"
+        );
+        assert!(id("robin").unwrap_err().contains("no local model robin"));
     }
 
     #[test]

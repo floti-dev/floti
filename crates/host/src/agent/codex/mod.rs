@@ -85,7 +85,6 @@ use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use floti_protocol::channels::common::PermissionMode;
-use floti_protocol::channels::local_models::local_model_id;
 use floti_protocol::channels::sessions::EffortLevel;
 use floti_protocol::channels::workspace::ConfigFile;
 use floti_protocol::{BackendId, Knowable, WorkspacePart, WorkspaceSupport};
@@ -358,16 +357,20 @@ impl CodexBackend {
         self.settings.config_dir.join("sessions")
     }
 
-    /// The way to the local models, all of them and the one a launch of
-    /// `composition` runs on, or `None` for a launch on the account.
+    /// The way to the local models and the one a launch of `composition` runs
+    /// on, or `None` for a launch on the account.
     fn on_local<'a>(
         &self,
         composition: &'a Composition,
-    ) -> Option<(&'a DirectAccess, &'a [LocalModelGiven], &'a LocalModelGiven)> {
-        let id = local_model_id(composition.model.as_deref()?)?;
-        let models = composition.local_model_list.as_deref()?;
-        let model = models.iter().find(|model| model.id == id)?;
-        Some((composition.local_models.as_ref()?, models, model))
+    ) -> Result<Option<(&'a DirectAccess, &'a LocalModelGiven)>> {
+        let on = composition
+            .local_models
+            .as_ref()
+            .zip(composition.local_model.as_ref());
+        match on.and_then(|_| local::taken_by_user(&self.settings.config_dir)) {
+            Some(why) => Err(Error::Refused(why)),
+            None => Ok(on),
+        }
     }
 
     /// Composes one launch: a new conversation, or `resume`, the one Codex
@@ -381,9 +384,9 @@ impl CodexBackend {
         folder: &LaunchFolder,
     ) -> Result<Launch> {
         let mut warnings = Vec::new();
-        let on_local = self.on_local(composition);
+        let on_local = self.on_local(composition)?;
         let effort = match (&composition.effort, on_local) {
-            (Some(asked), Some((_, _, model))) => model.thinking.nearest(asked, local::OFF),
+            (Some(asked), Some((_, model))) => model.thinking.nearest(asked, local::OFF),
             (Some(asked), None) => {
                 if let Some(refused) = self.effort_refused(composition.model.as_deref(), asked) {
                     return Err(Error::Refused(refused));
@@ -418,8 +421,8 @@ impl CodexBackend {
             .map(argv::permission_args)
             .unwrap_or_default();
         let given = on_local
-            .map(|(access, models, _)| {
-                let catalog = local::write_catalog(folder, models)?;
+            .map(|(access, _)| {
+                let catalog = local::write_catalog(folder, &composition.local_model_list)?;
                 Ok::<_, Error>((format!("{}/v1", access.url), catalog))
             })
             .transpose()?;
@@ -439,7 +442,7 @@ impl CodexBackend {
             tool_args: &registration.args,
             permission_args: &permission_args,
             model: match on_local {
-                Some((_, _, model)) => Some(&model.id),
+                Some((_, model)) => Some(&model.id),
                 None => composition.model.as_deref(),
             },
             effort: effort.as_ref().map(EffortLevel::as_str),
@@ -448,7 +451,7 @@ impl CodexBackend {
         let program = self.program(&args);
         let mut env = self.session_env();
         env.extend(registration.env);
-        if let Some((access, _, _)) = on_local {
+        if let Some((access, _)) = on_local {
             env.push((LOCAL_KEY_ENV.into(), access.token.clone().into()));
         }
         env.extend(program.env);

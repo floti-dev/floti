@@ -28,7 +28,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{DirEntry, ReadDir};
 use std::io;
-use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::SystemTime;
@@ -37,8 +36,7 @@ use floti_protocol::channels::sessions::{ArchiveMessage, ArchiveRole};
 use serde_json::Value;
 
 use super::lines::{self, Encoding};
-use super::local::PROVIDER;
-use crate::agent::live::{LineAt, parse_line};
+use crate::agent::live::parse_line;
 use crate::agent::transcript::{parse_instant, session_title_from};
 use crate::agent::{Conversation, Transcript};
 use crate::conversation::without_path;
@@ -118,8 +116,8 @@ pub(super) fn transcript(sessions_dir: &Path, id: &str) -> Result<Option<Transcr
     }))
 }
 
-/// Which provider conversation `id` is of, and for one that is not Codex's own
-/// the model it was on last; `None` where no rollout says.
+/// Which provider conversation `id` is of, and the model it was on last; `None`
+/// where no rollout says.
 pub(super) fn provider_and_model(
     sessions_dir: &Path,
     id: &str,
@@ -128,23 +126,19 @@ pub(super) fn provider_and_model(
     let (_, encoding) = rollout_id(file.file_name()?.to_str()?)?;
     let mut provider: Option<String> = None;
     let mut model = None;
-    lines::for_each_line_from(&file, encoding, LineAt::default(), |_, line| {
-        let Some(line) = parse_line(line) else {
-            return ControlFlow::Continue(());
+    // A rollout can be long, and few of its lines say either.
+    let holds = |line: &[u8], word: &[u8]| line.windows(word.len()).any(|at| at == word);
+    let says = |line: &[u8]| holds(line, b"\"turn_context\"") || holds(line, b"\"session_meta\"");
+    lines::for_each_line(&file, encoding, |_, line| {
+        let Some(line) = says(line).then(|| parse_line(line)).flatten() else {
+            return;
         };
         let said = |key: &str| Some(line.get("payload")?.get(key)?.as_str()?.to_owned());
         match kind(&line) {
-            Some("session_meta") if provider.is_none() => {
-                provider = said("model_provider");
-                // The account's is all there is to know of a long rollout.
-                if provider.as_deref() != Some(PROVIDER) {
-                    return ControlFlow::Break(());
-                }
-            }
+            Some("session_meta") if provider.is_none() => provider = said("model_provider"),
             Some("turn_context") => model = said("model").or(model.take()),
             _ => {}
         }
-        ControlFlow::Continue(())
     })
     .ok()?;
     Some((provider?, model))
@@ -515,6 +509,7 @@ fn is_context(text: &str) -> bool {
 mod tests {
     use serde_json::json;
 
+    use super::super::local::PROVIDER;
     use super::*;
 
     const ID: &str = "0190aaaa-0000-7000-8000-000000000001";
@@ -654,7 +649,7 @@ mod tests {
     }
 
     #[test]
-    fn a_rollout_says_its_provider_and_a_local_one_its_last_model() {
+    fn a_rollout_says_its_provider_and_its_last_model() {
         let dirs = crate::testkit::TestDirs::new();
         let (sessions, folder) = day(&dirs);
         let write = |id: &str, provider: &str, models: &[&str], zst: bool| {
@@ -679,7 +674,7 @@ mod tests {
         write(ACCOUNT, "openai", &["gpt"], false);
         write(LOCAL, PROVIDER, &["one", "two"], true);
         let said = |id: &str| provider_and_model(&sessions, id);
-        assert_eq!(said(ACCOUNT), Some(("openai".into(), None)));
+        assert_eq!(said(ACCOUNT), Some(("openai".into(), Some("gpt".into()))));
         assert_eq!(said(LOCAL), Some((PROVIDER.into(), Some("two".into()))));
         assert_eq!(said("0190aaaa-0000-7000-8000-0000000000a3"), None);
     }

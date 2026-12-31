@@ -24,6 +24,17 @@ pub const PROVIDER: &str = "floti_local";
 
 pub const PROFILE: &str = "floti-local";
 
+/// What a launch says of the provider, all of it with `-c`, which wins over
+/// every config file.
+pub const GIVEN: [&str; 6] = [
+    "name",
+    "base_url",
+    "env_key",
+    "wire_api",
+    "requires_openai_auth",
+    "supports_websockets",
+];
+
 /// The catalog's name in the launch folder.
 const CATALOG_FILE: &str = "local-models.json";
 
@@ -105,14 +116,63 @@ pub fn recorded_model(sessions_dir: &Path, id: &str) -> Option<RecordedModel> {
     if provider == PROVIDER {
         model.map(RecordedModel::Local)
     } else {
-        Some(RecordedModel::Own)
+        // Without one Codex takes the model its config names.
+        Some(model.map_or(RecordedModel::Own, RecordedModel::OwnNamed))
     }
+}
+
+/// Why a launch on a local model cannot be, a sentence: a config file in
+/// `config_dir` gives [`PROVIDER`] something of its own that no `-c` takes back,
+/// such as a table of headers, which Codex adds to what Floti gives. So nothing
+/// a user wrote under that name signs a local session in or sends it elsewhere.
+/// A file that cannot be read is Codex's to complain of.
+pub fn taken_by_user(config_dir: &Path) -> Option<String> {
+    let files = ["config.toml".to_owned(), format!("{PROFILE}.config.toml")];
+    files.into_iter().find_map(|file| {
+        let text = std::fs::read_to_string(config_dir.join(&file)).ok()?;
+        let config: toml::Table = text.parse().ok()?;
+        let theirs = config.get("model_providers")?.get(PROVIDER)?.as_table()?;
+        let key = theirs.keys().find(|key| !GIVEN.contains(&key.as_str()))?;
+        Some(format!(
+            "Your Codex {file} sets {key} for a provider called {PROVIDER}, which is Floti's name for local models. Rename yours to start on one."
+        ))
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::agent::local::Thinking;
+
+    #[test]
+    fn what_a_user_gave_the_providers_name_is_told_where_it_cannot_be_overridden() {
+        let dirs = crate::testkit::TestDirs::new();
+        let home = dirs.folder("codex home");
+        let says = |file: &str, text: &str| {
+            std::fs::write(home.join(file), text).unwrap();
+            taken_by_user(&home)
+        };
+        assert_eq!(taken_by_user(&home), None);
+        let ours = "[model_providers.floti_local]\nbase_url = 'http://x'\nrequires_openai_auth = true\n[model_providers.mine]\nhttp_headers = { A = 'b' }\n";
+        assert_eq!(says("config.toml", ours), None);
+        assert_eq!(says("config.toml", "not toml ["), None);
+        for theirs in [
+            "http_headers = { Authorization = 'a secret' }",
+            "experimental_bearer_token = 'a secret'",
+            "auth = { command = 'a secret' }",
+        ] {
+            let why = says(
+                "config.toml",
+                &format!("[model_providers.floti_local]\n{theirs}"),
+            );
+            let why = why.expect(theirs);
+            assert!(why.contains(theirs.split(' ').next().unwrap()), "{why}");
+            assert!(!why.contains("a secret"), "{why}");
+        }
+        says("config.toml", "");
+        let text = "model_providers.floti_local.query_params = { a = 'b' }";
+        assert!(says("floti-local.config.toml", text).is_some());
+    }
 
     #[test]
     fn the_catalog_has_each_model_as_it_is() {

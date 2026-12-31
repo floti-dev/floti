@@ -556,6 +556,14 @@ pub trait AgentBackend: Send + Sync {
     }
 }
 
+/// Whether `model` names one of this computer's own models for a session of
+/// `backend`. One it lists itself by such a name is the backend's.
+pub fn is_local_model_of(backend: &dyn AgentBackend, model: &str) -> bool {
+    backend.local_models()
+        && floti_protocol::channels::local_models::local_model_id(model).is_some()
+        && !backend.models().iter().any(|listed| listed == model.trim())
+}
+
 /// Why `backend` cannot start on `model`, a sentence, when that is one of this
 /// computer's own models and the backend runs on none. A model of that name
 /// the backend lists itself is the backend's.
@@ -1081,10 +1089,13 @@ pub struct Composition {
     /// host included. The token goes where the agent tools' does, never on a
     /// command line.
     pub local_models: Option<crate::agent_tools::DirectAccess>,
-    /// Every local model there is, for a program that is told of them at its
-    /// launch. `None` where they were not looked for yet, which a launch on one
-    /// of them never is.
-    pub local_model_list: Option<Vec<local::LocalModelGiven>>,
+    /// The local model it runs on, or `None` for one of the agent's own,
+    /// whatever `model` is spelled like. One that is gone is here too
+    /// ([`local::LocalModelGiven::gone`]).
+    pub local_model: Option<local::LocalModelGiven>,
+    /// Every local model there is, for a launch on one of an agent whose list
+    /// is given with it.
+    pub local_model_list: Vec<local::LocalModelGiven>,
     /// An agent's allowed tools, as [`ToolRules`] spells them. A backend whose
     /// agent cannot enforce one fails the launch rather than dropping it.
     pub allowed_tools: Vec<String>,

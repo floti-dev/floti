@@ -2,7 +2,9 @@
 //!
 //! The listener has checked who asks before anything here runs, and a session
 //! reaches three addresses alone: the list of models, a chat completion and a
-//! response. The list is Floti's own. The two others are passed on to the
+//! response. The list is Floti's own, and says more of each model than OpenAI's.
+//! Asked for as `/v1/models/after/<version>` with the `version` of one a program
+//! has, it is held back until there is another, or for [`LIST_HELD`]. The two others are passed on to the
 //! server Floti runs, with nothing taken out: a field that asks for how far a
 //! long message was read is added.
 //!
@@ -19,6 +21,7 @@
 //! **What one program needs changed** is done by its [`Translator`], in one
 //! place: [`translator`].
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -35,12 +38,19 @@ use tokio::time::Interval;
 use super::codex::Codex;
 use super::events::{Events, data};
 use super::router::Router;
-use super::{Asked, Does, ENDED, NOT_HERE, Server, hundredths, lock, media};
+use super::{Asked, Does, ENDED, STOPPING, Server, hundredths, lock, media};
+use crate::agent::local::gone_from_session;
 use crate::agent_tools::{Answer, GrantId, Holds, StreamBody};
 use floti_protocol::channels::local_models::LocalModelFit;
 
 /// How often a stream that has nothing to say shows that it goes on.
 pub const SIGN_EVERY: Duration = Duration::from_secs(5);
+
+/// How long a program that has the list waits at most to be told it again.
+pub const LIST_HELD: Duration = Duration::from_secs(50);
+
+/// Of a model's id that is here no more, how much is said.
+const ID_SHOWN: usize = 200;
 
 /// Pieces of an answer that wait for a program that reads slowly.
 const QUEUE: usize = 32;
@@ -244,6 +254,12 @@ impl Server {
             looked(look).await;
             return self.list();
         }
+        if method == Method::GET
+            && let Some(version) = path.strip_prefix("/v1/models/after/")
+        {
+            looked(look).await;
+            return self.list_after(version).await;
+        }
         let Some((dialect, path)) = Dialect::at(&path).filter(|_| method == Method::POST) else {
             return not_found();
         };
@@ -290,13 +306,44 @@ impl Server {
 
     /// The models, as OpenAI's API lists them, whether one is loaded or not.
     fn list(&self) -> Answer {
+        let (version, models) = self.listed();
+        let list = json!({ "object": "list", "data": models, "version": version });
+        answer(StatusCode::OK, Bytes::from(list.to_string()))
+    }
+
+    /// The list once it is no more the one of `version`, or after a while.
+    async fn list_after(&self, version: &str) -> Answer {
+        let mut plans = self.0.planned.subscribe();
+        let other = async {
+            while !lock(&self.0.state).closed && self.listed().0 == version {
+                // Its sender is this server's.
+                let _ = plans.changed().await;
+            }
+        };
+        let _ = tokio::time::timeout(LIST_HELD, other).await;
+        if lock(&self.0.state).closed {
+            return refused(StatusCode::SERVICE_UNAVAILABLE, FAILED, STOPPING);
+        }
+        self.list()
+    }
+
+    /// The models, and what tells this list from another.
+    fn listed(&self) -> (String, Vec<serde_json::Value>) {
         let plan = Arc::clone(&lock(&self.0.state).plan);
         let models = plan.models.iter().filter(|model| model.problem.is_none());
         let models: Vec<_> = models
-            .map(|model| json!({ "id": model.entry.id, "object": "model", "owned_by": "local" }))
+            .map(|model| {
+                let mut told = model.given.told();
+                told["object"] = "model".into();
+                told["owned_by"] = "local".into();
+                told
+            })
             .collect();
-        let list = json!({ "object": "list", "data": models });
-        answer(StatusCode::OK, Bytes::from(list.to_string()))
+        let mut hasher = DefaultHasher::new();
+        for model in &models {
+            model.to_string().hash(&mut hasher);
+        }
+        (format!("{:016x}", hasher.finish()), models)
     }
 
     fn takes(&self, model: &str) -> Result<(), String> {
@@ -306,7 +353,10 @@ impl Server {
 
 /// Whether `model` can be run at all, or why not, a sentence.
 fn takes(plan: &super::Plan, model: &str) -> Result<(), String> {
-    let planned = plan.model(model).ok_or(NOT_HERE)?;
+    let planned = plan.model(model).ok_or_else(|| {
+        let id: String = model.chars().take(ID_SHOWN).collect();
+        gone_from_session(&id)
+    })?;
     if let Some(why) = planned.problem {
         return Err(format!("{} can't be used. {why}", planned.name));
     }

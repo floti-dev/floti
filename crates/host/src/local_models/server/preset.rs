@@ -154,15 +154,23 @@ fn threads(cores: &Cores) -> Option<u32> {
 /// What a key is another word for, for those Floti writes itself.
 fn meaning(key: &str) -> &str {
     match key {
-        "c" => "ctx-size",
-        "fitc" => "fit-ctx",
-        "fitt" => "fit-target",
-        "cram" => "cache-ram",
         "t" => "threads",
-        "dev" => "device",
         "lm" => "load-mode",
         _ => key,
     }
+}
+
+/// What a user sets a key under instead: it has a field of its own, which the
+/// rest of Floti goes by, such as the context programs are told of.
+fn field_of(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "c" | "ctx-size" | "fitc" | "fit-ctx" => "Context size",
+        "fitt" | "fit-target" => "Graphics card limit",
+        "cram" | "cache-ram" => "Memory limit",
+        "sleep-idle-seconds" => "Keep loaded",
+        "dev" | "device" => "Graphics card",
+        _ => return None,
+    })
 }
 
 /// The options a user can set: those that tune how the model runs, as build
@@ -170,21 +178,20 @@ fn meaning(key: &str) -> &str {
 /// is until it is looked at. None that fetches something, writes a file, runs a
 /// program or opens an address belongs here, nor one that is Floti's to give.
 #[rustfmt::skip]
-const TUNING: [&str; 259] = [
+const TUNING: [&str; 249] = [
     // The context, batches and the threads that work on them.
-    "b", "batch-size", "C", "c", "cache-prompt", "cache-reuse", "Cb", "cb",
+    "b", "batch-size", "C", "cache-prompt", "cache-reuse", "Cb", "cb",
     "checkpoint-min-step", "cms", "cont-batching", "context-shift", "cpu-mask",
     "cpu-mask-batch", "cpu-range", "cpu-range-batch", "cpu-strict", "cpu-strict-batch", "Cr",
-    "Crb", "ctx-checkpoints", "ctx-size", "ctxcp", "image-max-tokens", "image-min-tokens",
+    "Crb", "ctx-checkpoints", "ctxcp", "image-max-tokens", "image-min-tokens",
     "keep", "kv-unified", "kv-unified-per-slot", "kvu", "mtmd-batch-max-tokens",
     "no-cache-prompt", "no-cont-batching", "no-context-shift", "no-kv-unified", "no-kvu",
     "nocb", "np", "numa", "parallel", "poll", "poll-batch", "prio", "prio-batch",
     "slot-prompt-similarity", "sps", "swa-checkpoints", "swa-full", "t", "tb", "threads",
     "threads-batch", "ub", "ubatch-size",
     // What goes to the card, and what stays in memory and how.
-    "cache-idle-slots", "cache-ram", "cache-type-k", "cache-type-v", "cmoe", "cpu-moe", "cram",
-    "ctk", "ctv", "dev", "device", "fa", "fit", "fit-ctx", "fit-target", "fitc", "fitt",
-    "flash-attn", "gpu-layers", "kv-offload", "kvo", "lazy-mode", "lm", "load-mode", "lzm",
+    "cache-idle-slots", "cache-type-k", "cache-type-v", "cmoe", "cpu-moe", "ctk", "ctv", "fa",
+    "fit", "flash-attn", "gpu-layers", "kv-offload", "kvo", "lazy-mode", "lm", "load-mode", "lzm",
     "main-gpu", "mg", "mmdev", "mmproj-device", "mmproj-offload", "moe-cache-cpu-share",
     "moe-cache-mib", "n-cpu-ffn", "n-cpu-moe", "n-gpu-layers", "ncffn", "ncmoe", "ngl", "nkvo",
     "no-cache-idle-slots", "no-host", "no-kv-offload", "no-mmproj-offload", "no-op-offload",
@@ -265,6 +272,9 @@ pub fn extra(words: &[String]) -> Result<Vec<Line>, String> {
         let option = word.split('=').next().unwrap_or(word);
         // llama.cpp takes a `_` for a `-`.
         let key = key.replace('_', "-");
+        if let Some(field) = field_of(&key) {
+            return Err(format!("Set it under {field}."));
+        }
         if !TUNING.contains(&key.as_str()) {
             return Err(format!("{option} can't be set here."));
         }
@@ -420,15 +430,14 @@ mod tests {
     #[test]
     fn a_word_of_the_users_stands_in_for_what_floti_would_write() {
         let mut set = entry(LocalModelOptions {
-            context_size: Some(16384),
-            extra: Some(words(&["-c", "4096", "-lm", "mmap"])),
+            extra: Some(words(&["-lm", "mmap"])),
             ..LocalModelOptions::default()
         });
         set.on_hard_disk = true;
         set.bytes = 16 * GB;
         assert_eq!(
             own(&set, &defaults()),
-            ["model = /models/one.gguf", "c = 4096", "lm = mmap"]
+            ["model = /models/one.gguf", "lm = mmap"]
         );
     }
 
@@ -480,6 +489,18 @@ mod tests {
                 extra(&words(&[word, "x"])).unwrap_err(),
                 format!("{option} can't be set here.")
             );
+        }
+        for (word, field) in [
+            ("-c", "Context size"),
+            ("--ctx_size=4096", "Context size"),
+            ("--fit-ctx", "Context size"),
+            ("-fitt", "Graphics card limit"),
+            ("--cache-ram", "Memory limit"),
+            ("--sleep-idle-seconds", "Keep loaded"),
+            ("--device", "Graphics card"),
+        ] {
+            let why = extra(&words(&[word, "1"])).unwrap_err();
+            assert_eq!(why, format!("Set it under {field}."), "{word}");
         }
         for word in ["top-k", "[x]", "--", "--a]b", ""] {
             assert!(extra(&words(&[word])).is_err(), "{word}");

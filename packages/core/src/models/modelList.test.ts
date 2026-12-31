@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type ListedModels, type ModelGroup, localModelName, modelList, modelName, modelRows, rowToStartOn } from './modelList'
+import { type ListedModels, type ModelGroup, isHostModel, localModelName, modelList, modelName, modelRows, rowToStartOn } from './modelList'
 
 const SEVERAL: ListedModels = {
   models: ['anthropic/opus', 'openai/gpt', 'anthropic/haiku', 'ollama/qwen2.5-coder:7b', 'router/openai/gpt']
@@ -138,7 +138,21 @@ describe('modelList with local models', () => {
   const groups = (list: ReturnType<typeof modelList>): [string | null, string[]][] =>
     list.groups.map(({ name, choices }) => [name, choices.map(({ model }) => model ?? '')])
 
-  it('puts them under Local after the program’s own, leaving out those the program lists itself', () => {
+  it('leaves the program a model of its own that is called as one of them is', () => {
+    const program = { models: ['opus', 'local/wren'], localModels: true }
+    expect(groups(modelList(program, local))).toEqual([
+      ['Account', ['opus', 'local/wren']],
+      ['Local', ['local/finch-8b-q4']]
+    ])
+    expect(isHostModel('local/wren', program, local.models)).toBe(false)
+    expect(isHostModel('local/finch-8b-q4', program, local.models)).toBe(true)
+    // One that is gone, and one while the host is still looking.
+    expect(isHostModel('local/oriole', program)).toBe(true)
+    expect(isHostModel('opus', program)).toBe(false)
+    expect(isHostModel(null, program)).toBe(false)
+  })
+
+  it('puts them under Local after the program’s own, each once', () => {
     const list = modelList({ models: ['opus', 'local/finch-8b-q4'], localModels: true }, local)
     expect(groups(list)).toEqual([
       ['Account', ['opus']],

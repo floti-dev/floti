@@ -384,13 +384,7 @@ impl LocalModels {
         Some(
             models
                 .filter(|(model, name)| problem_of(model, name).is_none())
-                .map(|(model, name)| LocalModelGiven {
-                    id: model.id.clone(),
-                    name,
-                    context: now.context_of(model),
-                    pictures: model.projector.is_some(),
-                    thinking: model.thinking,
-                })
+                .map(|(model, name)| now.given(model, name))
                 .collect(),
         )
     }
@@ -610,6 +604,8 @@ impl Inner {
         let mut now = lock(&self.now);
         if now.contexts.insert(id.to_owned(), context) != Some(context) {
             self.keep_contexts(&now);
+            // Sessions are told of it.
+            self.plan_changed(&mut now);
         }
     }
 
@@ -772,13 +768,25 @@ impl Now {
         model.ok_or_else(|| NOT_HERE.to_owned())
     }
 
-    /// How many tokens `model`'s context holds: what the user set, else what
-    /// it held when it was last loaded, else the least it is loaded with.
+    fn given(&self, model: &Model, name: String) -> LocalModelGiven {
+        LocalModelGiven {
+            id: model.id.clone(),
+            name,
+            context: self.context_of(model),
+            pictures: model.projector.is_some(),
+            thinking: model.thinking,
+        }
+    }
+
+    /// How many tokens `model`'s context holds: what it held when it was last
+    /// loaded with the options it has, else what the user set, else the least
+    /// it is loaded with.
     fn context_of(&self, model: &Model) -> u64 {
         let set = self.options.get(&model.id);
         let set = set.and_then(|options| options.context_size).map(u64::from);
-        let held = set.or_else(|| self.contexts.get(&model.id).copied());
-        held.unwrap_or(preset::CONTEXT_FLOOR.into())
+        let held = self.contexts.get(&model.id).copied();
+        held.or(set)
+            .unwrap_or(preset::CONTEXT_FLOOR.into())
             .min(model.context_length.unwrap_or(u64::MAX))
     }
 }
@@ -858,6 +866,7 @@ fn plan(now: &Now) -> Plan {
                 };
                 Planned {
                     problem: problem_of(model, &name),
+                    given: now.given(model, name.clone()),
                     entry,
                     name,
                     fit: computer::fit(model.bytes, options, &now.hardware, &now.settings),

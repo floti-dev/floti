@@ -33,7 +33,7 @@ use floti_protocol::channels::local_models::{KEEP_LOADED_MINUTES, LocalModelFit}
 use floti_protocol::channels::sessions::SessionDoing;
 use floti_protocol::channels::workspace::HostSettings;
 use tokio::runtime::Handle;
-use tokio::sync::{Notify, oneshot};
+use tokio::sync::{Notify, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
@@ -42,6 +42,7 @@ use self::turns::{May, PAUSE, Place, Turns};
 use super::computer::Hardware;
 use crate::agent::ask;
 use crate::agent::launch_folder::write_whole;
+use crate::agent::local::LocalModelGiven;
 use crate::agent_tools::{GrantId, Holds};
 use crate::plugins::services::Inherited;
 use crate::plugins::services::launcher::ServiceLauncher;
@@ -71,6 +72,8 @@ pub struct Planned {
     pub fit: LocalModelFit,
     /// Why llama.cpp is not told of it, a sentence.
     pub problem: Option<&'static str>,
+    /// As a session is told of it.
+    pub given: LocalModelGiven,
 }
 
 impl Plan {
@@ -144,6 +147,8 @@ struct Inner {
     state: Mutex<State>,
     /// Wakes those that wait for their turn.
     changed: Notify,
+    /// Says that there is another plan, or none to come.
+    planned: watch::Sender<()>,
     /// Held while it is started or told of other models.
     starting: tokio::sync::Mutex<()>,
 }
@@ -211,6 +216,7 @@ impl Server {
                 closed: false,
             }),
             changed: Notify::new(),
+            planned: watch::Sender::new(()),
             starting: tokio::sync::Mutex::new(()),
         }))
     }
@@ -219,6 +225,7 @@ impl Server {
     /// nothing else to do.
     pub fn follow(&self, plan: Plan) {
         lock(&self.0.state).plan = Arc::new(plan);
+        self.0.planned.send_replace(());
         self.0.settle();
     }
 
@@ -375,6 +382,7 @@ impl Inner {
             )
         };
         drop(asking);
+        self.planned.send_replace(());
         if let Some(keeping) = keeping {
             keeping.abort();
         }

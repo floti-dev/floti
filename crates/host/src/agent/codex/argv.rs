@@ -100,7 +100,9 @@ pub struct Resume<'a> {
     pub folder: &'a Path,
 }
 
-/// What a launch on a local model is given of them. The key is in the variable
+/// What a launch on a local model is given of them. Every field of the provider
+/// a `-c` can set is ([`local::GIVEN`]), as Codex takes what is left out from
+/// the user's config. The key is in the variable
 /// `key_env`, never here.
 #[derive(Debug, Clone, Copy)]
 pub struct Local<'a> {
@@ -156,6 +158,9 @@ pub fn build(argv: &Argv<'_>) -> Vec<OsString> {
         args.extend(config(&of_provider("name"), "Local"));
         args.extend(config(&of_provider("base_url"), given.base_url));
         args.extend(config(&of_provider("env_key"), given.key_env));
+        args.extend(config(&of_provider("wire_api"), "responses"));
+        args.extend(config(&of_provider("requires_openai_auth"), false));
+        args.extend(config(&of_provider("supports_websockets"), false));
         args.extend(config("model_catalog_json", path_value(given.catalog)));
     }
     for folder in argv.extra_folders {
@@ -383,6 +388,10 @@ mod tests {
             .iter()
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect();
+        for field in local::GIVEN {
+            let key = format!("model_providers.floti_local.{field}=");
+            assert!(words.iter().any(|word| word.starts_with(&key)), "{field}");
+        }
         assert_eq!(
             words,
             [
@@ -402,6 +411,12 @@ mod tests {
                 "model_providers.floti_local.base_url=\"http://127.0.0.1:9/local/v1\"",
                 "-c",
                 "model_providers.floti_local.env_key=\"A_KEY\"",
+                "-c",
+                "model_providers.floti_local.wire_api=\"responses\"",
+                "-c",
+                "model_providers.floti_local.requires_openai_auth=false",
+                "-c",
+                "model_providers.floti_local.supports_websockets=false",
                 "-c",
                 "model_catalog_json=\"/launch folder/local-models.json\"",
                 "-m",

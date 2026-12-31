@@ -353,8 +353,8 @@ pub(crate) struct LostRow {
     /// The conversation it was last in: the one it moved to after a clear,
     /// or the one it started in.
     pub conversation_id: Option<String>,
-    /// The model it was launched on, where one was named.
-    pub model: Option<String>,
+    /// What it was launched as, or `None` for a row that does not say.
+    pub launched: Option<LaunchedAs>,
     /// The permission mode it was launched with, which it reopens in.
     pub permission_mode: Option<PermissionMode>,
     /// The backend it ran on, which reopens it ([`recorded_backend`]).
@@ -513,7 +513,7 @@ fn lost_row(row: &Row<'_>) -> rusqlite::Result<LostRow> {
             .filter(|name| !name.trim().is_empty()),
         parent: lost_link(row)?,
         extra_starts: row.get(19)?,
-        model: launched_as(row.get(20)?).and_then(|launched| launched.model),
+        launched: launched_as(row.get(20)?),
     })
 }
 

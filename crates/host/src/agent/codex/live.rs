@@ -32,7 +32,6 @@
 
 use std::collections::HashMap;
 
-use floti_protocol::channels::local_models::LOCAL_MODEL_PREFIX;
 use floti_protocol::channels::sessions::{
     ArchiveRole, BackgroundTaskKind, BlockBody, ContextUse, ConversationBlock, EditChange,
     FileEdit, ModelUse, TodoItem,
@@ -47,6 +46,7 @@ use crate::agent::live::{
     parse_line, prompt, tell, todo_list, tool_call, tool_failed, tool_result, tool_subject,
     with_edits, with_todos,
 };
+use crate::agent::local::RECORDED_PREFIX;
 use crate::agent::pictures::{self, Picture};
 use crate::agent::transcript::parse_instant;
 
@@ -129,11 +129,7 @@ impl Reader {
             }
             (Some("turn_context"), _) => {
                 if let Some(model) = payload.get("model").and_then(Value::as_str) {
-                    let prefix = if self.is_local {
-                        LOCAL_MODEL_PREFIX
-                    } else {
-                        ""
-                    };
+                    let prefix = if self.is_local { RECORDED_PREFIX } else { "" };
                     self.using.model = Some(format!("{prefix}{model}"));
                 }
             }

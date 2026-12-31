@@ -32,18 +32,27 @@ impl Translator for Codex {
             *tools = names.flatten(std::mem::take(tools));
         }
         if let Some(Value::Array(input)) = body.get_mut("input") {
-            *input = conversation(std::mem::take(input), &names);
+            *input = conversation(std::mem::take(input), &mut names);
         }
         let body = serde_json::to_vec(&body).map_err(|_| unread())?;
         Ok((body.into(), Box::new(names)))
     }
 }
 
-/// The tools of namespaces, by the name the model is given for each.
+/// The names the model is given.
 #[derive(Default)]
-struct Names(BTreeMap<String, Tool>);
+struct Names {
+    /// The tools of namespaces, by the name given for each.
+    tools: BTreeMap<String, Tool>,
+    /// What calls already made are given for tools that are here no more, so
+    /// that none is taken for a call of one that is.
+    gone: BTreeMap<Tool, String>,
+    /// Every name given, those of functions without a namespace too.
+    taken: HashSet<String>,
+}
 
-#[derive(PartialEq, Eq)]
+/// One tool, its namespace empty where it has none.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct Tool {
     namespace: String,
     name: String,
@@ -62,7 +71,7 @@ impl Names {
     /// The functions among `tools`, those of a namespace beside the others.
     fn flatten(&mut self, tools: Vec<Value>) -> Vec<Value> {
         let is = |tool: &Value, kind: &str| text(tool, "type") == Some(kind);
-        let mut taken: HashSet<String> = tools
+        self.taken = tools
             .iter()
             .filter(|tool| is(tool, "function"))
             .filter_map(|tool| text(tool, "name").map(str::to_owned))
@@ -89,29 +98,51 @@ impl Names {
                 if !is(&function, "function") {
                     continue;
                 }
-                let first = joined(&namespace, &name);
-                let mut given = first.clone();
-                let mut n = 2;
-                while !taken.insert(given.clone()) {
-                    given = format!("{first}_{n}");
-                    n += 1;
-                }
+                let given = self.take(joined(&namespace, &name));
                 function["name"] = given.clone().into();
                 functions.push(function);
                 let namespace = namespace.clone();
-                self.0.insert(given, Tool { namespace, name });
+                self.tools.insert(given, Tool { namespace, name });
             }
         }
         functions
     }
 
-    /// What the model is given for `name` of `namespace`, one it was given
-    /// before but is not now too.
-    fn given(&self, namespace: &str, name: &str) -> String {
-        self.0
-            .iter()
-            .find(|(_, tool)| tool.namespace == namespace && tool.name == name)
-            .map_or_else(|| joined(namespace, name), |(given, _)| given.clone())
+    /// `first`, or the next like it that no other has.
+    fn take(&mut self, first: String) -> String {
+        let mut given = first.clone();
+        let mut n = 2;
+        while !self.taken.insert(given.clone()) {
+            given = format!("{first}_{n}");
+            n += 1;
+        }
+        given
+    }
+
+    /// What a call already made of `name` is named to the model, `namespace`
+    /// being empty for a function without one.
+    fn given(&mut self, namespace: &str, name: &str) -> String {
+        let is_here =
+            |(_, tool): &(&String, &Tool)| tool.namespace == namespace && tool.name == name;
+        if let Some((given, _)) = self.tools.iter().find(is_here) {
+            return given.clone();
+        }
+        let first = match namespace {
+            // Its own, unless a tool with a namespace is called that now.
+            "" if !self.tools.contains_key(name) => return name.to_owned(),
+            "" => name.to_owned(),
+            _ => joined(namespace, name),
+        };
+        let tool = Tool {
+            namespace: namespace.to_owned(),
+            name: name.to_owned(),
+        };
+        if let Some(given) = self.gone.get(&tool) {
+            return given.clone();
+        }
+        let given = self.take(first);
+        self.gone.insert(tool, given.clone());
+        given
     }
 
     /// Names the call `item` back, and says whether it did.
@@ -119,7 +150,7 @@ impl Names {
         if text(item, "type") != Some("function_call") {
             return false;
         }
-        let Some(tool) = text(item, "name").and_then(|name| self.0.get(name)) else {
+        let Some(tool) = text(item, "name").and_then(|name| self.tools.get(name)) else {
             return false;
         };
         item["name"] = tool.name.clone().into();
@@ -142,7 +173,7 @@ impl Names {
 
 /// The items of `input` llama.cpp takes, as it takes them. What a call came to
 /// goes only with its call.
-fn conversation(input: Vec<Value>, names: &Names) -> Vec<Value> {
+fn conversation(input: Vec<Value>, names: &mut Names) -> Vec<Value> {
     let mut called: HashSet<String> = HashSet::new();
     let mut items = Vec::with_capacity(input.len());
     for mut item in input {
@@ -167,11 +198,9 @@ fn conversation(input: Vec<Value>, names: &Names) -> Vec<Value> {
                     continue;
                 };
                 let namespace = fields.remove("namespace");
-                if let (Some(namespace), Some(name)) = (
-                    namespace.as_ref().and_then(Value::as_str),
-                    fields.get("name").and_then(Value::as_str),
-                ) {
-                    let given = names.given(namespace, name);
+                let namespace = namespace.as_ref().and_then(Value::as_str);
+                if let Some(name) = fields.get("name").and_then(Value::as_str) {
+                    let given = names.given(namespace.unwrap_or_default(), name);
                     fields.insert("name".into(), given.into());
                 }
                 called.insert(call);
@@ -182,7 +211,7 @@ fn conversation(input: Vec<Value>, names: &Names) -> Vec<Value> {
                 items.push(json!({
                     "type": "function_call",
                     "call_id": call,
-                    "name": item.get("name"),
+                    "name": text(&item, "name").map(|name| names.given("", name)),
                     "arguments": arguments,
                 }));
                 called.insert(call);
@@ -235,7 +264,7 @@ fn may_call(bytes: &[u8]) -> bool {
 
 impl AnswerTranslator for Names {
     fn event(&mut self, event: Bytes) -> Bytes {
-        if self.0.is_empty() || !may_call(&event) {
+        if self.tools.is_empty() || !may_call(&event) {
             return event;
         }
         let said = data(&event).and_then(|data| serde_json::from_slice::<Value>(data).ok());
@@ -363,6 +392,132 @@ mod tests {
                 message("assistant", "output_text", "It is sunny."),
             ])
         );
+    }
+
+    #[test]
+    fn a_call_of_a_tool_that_is_gone_is_not_taken_for_one_that_is_here() {
+        let call = |id: &str, namespace: Option<&str>, name: &str| {
+            let mut call =
+                json!({ "type": "function_call", "call_id": id, "name": name, "arguments": "{}" });
+            if let Some(namespace) = namespace {
+                call["namespace"] = namespace.into();
+            }
+            call
+        };
+        let (sent, mut back) = asked(json!({
+            "tools": [function("notes__add"), namespace("weather", &["lookup"])],
+            "input": [
+                call("c1", Some("notes"), "add"),
+                call("c2", Some("notes"), "add"),
+                call("c3", None, "notes__add"),
+                call("c4", None, "weather__lookup"),
+                call("c5", Some("weather"), "lookup"),
+                { "type": "custom_tool_call", "call_id": "c6", "name": "weather__lookup", "input": "" },
+            ],
+        }));
+        let names: Vec<&str> = sent["input"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|call| call["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "notes__add_2",
+                "notes__add_2",
+                "notes__add",
+                "weather__lookup_2",
+                "weather__lookup",
+                "weather__lookup_2"
+            ]
+        );
+        // Called again, it is nobody's: Codex says that there is no such tool.
+        let again = json!({ "output": [call("c7", None, "notes__add_2")] });
+        let same = Bytes::from(again.to_string());
+        assert_eq!(back.whole(same.clone()), same);
+    }
+
+    #[test]
+    fn a_long_or_odd_name_comes_back_as_it_was() {
+        let long = "a-tool-with-a-very-long-name.".repeat(12);
+        let odd = [&*long, "grüße \"da\"", "a.b/c", "x__y", "", "_"];
+        let servers = ["mcp__my server__", "mcp__a__b", "__"];
+        let tools: Vec<Value> = servers
+            .iter()
+            .map(|server| namespace(server, &odd))
+            .collect();
+        let (sent, mut back) = asked(json!({ "tools": tools }));
+        let given: Vec<&str> = sent["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap())
+            .collect();
+        let different: HashSet<&&str> = given.iter().collect();
+        assert_eq!(different.len(), servers.len() * odd.len());
+        let theirs = servers
+            .iter()
+            .flat_map(|server| odd.map(|name| (*server, name)));
+        for (given, (server, name)) in given.iter().zip(theirs) {
+            let answer = json!({ "output": [{ "type": "function_call", "name": given }] });
+            let said: Value =
+                serde_json::from_slice(&back.whole(answer.to_string().into())).unwrap();
+            let call = &said["output"][0];
+            assert_eq!(
+                (&call["namespace"], &call["name"]),
+                (&json!(server), &json!(name))
+            );
+        }
+    }
+
+    #[test]
+    fn every_call_of_a_turn_keeps_its_name_and_what_it_came_to() {
+        let call = |id: &str, server: &str, name: &str| json!({ "type": "function_call", "call_id": id, "namespace": server, "name": name, "arguments": "{}" });
+        let result = |id: &str, said: &str| json!({ "type": "function_call_output", "call_id": id, "output": said });
+        let (sent, mut back) = asked(json!({
+            "tools": [namespace("weather", &["lookup"]), namespace("notes", &["add"])],
+            "input": [
+                call("c1", "weather", "lookup"),
+                call("c2", "notes", "add"),
+                call("c3", "weather", "lookup"),
+                result("c2", "two"),
+                result("c1", "one"),
+                result("c3", "three"),
+            ],
+        }));
+        let sent = sent["input"].as_array().unwrap();
+        let names: Vec<_> = sent.iter().filter_map(|item| text(item, "name")).collect();
+        assert_eq!(names, ["weather__lookup", "notes__add", "weather__lookup"]);
+        let said: Vec<_> = sent[3..]
+            .iter()
+            .map(|item| {
+                (
+                    text(item, "call_id").unwrap(),
+                    text(item, "output").unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(said, [("c2", "two"), ("c1", "one"), ("c3", "three")]);
+
+        let plain = |id: &str, name: &str| json!({ "type": "function_call", "call_id": id, "name": name, "arguments": "{}" });
+        for (at, (item, named)) in [
+            (plain("c4", "notes__add"), call("c4", "notes", "add")),
+            (
+                plain("c5", "weather__lookup"),
+                call("c5", "weather", "lookup"),
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let done =
+                json!({ "type": "response.output_item.done", "output_index": at, "item": item });
+            let came = back.event(format!("data: {done}\n\n").into());
+            let came: Value = serde_json::from_slice(data(&came).unwrap()).unwrap();
+            assert_eq!(came["item"], named);
+            assert_eq!(came["output_index"], at);
+        }
     }
 
     #[test]

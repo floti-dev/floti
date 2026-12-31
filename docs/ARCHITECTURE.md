@@ -776,10 +776,13 @@ computer for its sessions, with llama.cpp's server. Clients are told of them on
   with a key of its own, in a tree tied to the host. The first request starts
   it, and one after a crash starts it again. `server/preset.rs` writes the file
   it reads its models from, with only what llama.cpp cannot work out by itself
-  and the user's own options, which win.
+  and the user's own options, which win. What has a field of its own on the page
+  is not taken among the extra options.
 - A session reaches the models at `/local-models` on the agent tools' listener
   ([AGENT-TOOLS.md](AGENT-TOOLS.md#the-listener)), with its own token:
-  `/v1/models`, `/v1/chat/completions` and `/v1/responses`. `Composition`
+  `/v1/models`, `/v1/chat/completions` and `/v1/responses`. The list says what
+  a program is told of each model, and `/v1/models/after/<version>` answers once
+  it is another. `Composition`
   gives a launch the address and the token (`local_models`). Both hold for as
   long as the session does, a restart of the host included.
 - `server/route.rs` answers. A streamed answer begins at once and says every 5
@@ -805,13 +808,20 @@ computer for its sessions, with llama.cpp's server. Clients are told of them on
 - A model that stands still is given up: 15 minutes without loading further or
   reading, or 10 without a part of an answer (`Patience` in `server/mod.rs`).
   How long a load or an answer takes in all has no limit.
-- A launch is told of every model (`Composition::local_model_list`), so the
-  agent's own model picker lists them (`agent/local.rs`). A session of Pi on any
-  model gets them. A conversation of Codex is of the account or of this computer
+- The agent's own model picker lists them (`agent/local.rs`). Codex is told of
+  every model at its launch (`Composition::local_model_list`). Pi is told only
+  of the one it runs on, and its extension asks for the others once it runs, on
+  any model: a launch on the account waits for none of this. Pi knows them by
+  the provider `floti-local`. A `local/<id>` is Floti's only where it finds that
+  model or the conversation's record says so (`Hosted::choose_model_to_run`), as
+  Pi can have a provider called `local` of the user's.
+- A conversation of Codex is of the account or of this computer
   for good, as Codex reopens none with another provider: Floti refuses that
   before it starts Codex. A conversation is reopened on the local model its own
   record says it was on last, and one with no record yet on the one it was
-  launched on. A model that is gone is refused by its name. An effort level the
+  launched on, whatever its profile says by then. A model that is gone never
+  becomes another: a new session on it is refused, Codex's conversation too, and
+  Pi's opens on it, to be told so by its first request. An effort level the
   model has not becomes the nearest it has.
 - A model stays loaded while a session it answered is open, and for the minutes
   its options say after that. Then the server is ended whole, which frees the
@@ -1913,7 +1923,10 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   pickers. On a local model it runs with the provider `floti_local` and the
   profile `floti-local`, whose file beside the user's `config.toml` is where
   Codex keeps what they pick in such a session, and with a catalog of the local
-  models in the launch folder (`codex/local.rs`). The tool families are `mcp_servers.floti_<family>`
+  models in the launch folder (`codex/local.rs`). Every field of the provider
+  that `-c` can set is Floti's; where the user's config gives that name a field
+  it cannot, such as headers, the launch is refused. It needs nobody signed in.
+  The tool families are `mcp_servers.floti_<family>`
   with the session's token in `FLOTI_AGENT_TOKEN` (`bearer_token_env_var`).
   It reads `AGENTS.md` and `.agents/skills` itself from its project root down
   to its folder; inside a workspace the root is the workspace

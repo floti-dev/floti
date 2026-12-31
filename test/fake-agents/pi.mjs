@@ -23,7 +23,7 @@
 // - A flag Pi does not have is refused: `Error: Unknown option: <it>`, exit 1.
 //
 // It loads each `-e` extension as Pi does, the TypeScript as it is, and gives
-// it Pi's API: `on`, `registerMcpServer`, `registerProvider`, `getCommands` and
+// it Pi's API: `on`, `registerMcpServer`, `registerProvider`, `unregisterProvider`, `getCommands` and
 // `getAllTools` (its search and its scripts, and not while the extensions load),
 // and of its editor and its providers what `llama.ts` uses. So Floti's own
 // extension runs here, and through it the real `floti hook pi`. Every run of
@@ -848,6 +848,11 @@ async function loadExtensions() {
         log.providers[name] = config.models
         saveLog()
       },
+      unregisterProvider(name) {
+        delete providers[name]
+        delete log.providers[name]
+        saveLog()
+      },
       getCommands: commands,
       getAllTools() {
         if (loading) throw new Error('Action methods cannot be called during extension loading')
@@ -1625,7 +1630,7 @@ if (!opts.print) {
 out(`pi ${VERSION} (fake)\r\n  ${cwd}\r\n\r\n`)
 out(ENABLE_BRACKETED_PASTE)
 await loadExtensions()
-if (opts.model?.startsWith('local/') && !providers.local?.models.some(({ id }) => id === model.id)) {
+if (opts.model?.startsWith('floti-local/') && !providers['floti-local']?.models.some(({ id }) => id === model.id)) {
   fail(`Error: Model "${opts.model}" not found. Use --list-models to see available models.`)
 }
 log.trusted = await decideTrust()

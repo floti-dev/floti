@@ -288,6 +288,17 @@ async fn the_first_request_starts_the_server_loads_the_model_and_streams_its_ans
     let (one, two) = (world.id("One"), world.id("Two"));
     assert_eq!(ids.len(), 2);
     assert_eq!((&ids[0]["id"], &ids[1]["id"]), (&json!(one), &json!(two)));
+    assert_eq!(
+        (&ids[0]["name"], &ids[0]["context"]),
+        (&json!("One"), &json!(32768))
+    );
+    // One who has it hears when it is another: here once the model is loaded.
+    let version = list["version"].as_str().unwrap().to_owned();
+    let changed = http_client()
+        .get(format!("{}/v1/models/after/{version}", session.access.url))
+        .bearer_auth(&session.access.token)
+        .send();
+    let changed = tokio::spawn(changed);
 
     let answer = session.asks(CHAT, &one).await.all().await;
     assert!(answer.contains(&format!("{one} load 1 ")), "{answer}");
@@ -300,6 +311,11 @@ async fn the_first_request_starts_the_server_loads_the_model_and_streams_its_ans
         })
         .await;
 
+    let changed = changed.await.unwrap().expect("it is answered");
+    let changed: Value = serde_json::from_slice(&changed.bytes().await.unwrap()).unwrap();
+    assert_eq!(changed["data"][0]["context"], 24576);
+    assert_ne!(changed["version"], version.as_str());
+
     // As Codex speaks, and an answer that is no stream.
     let answer = session.asks(RESPONSES, &one).await.all().await;
     assert!(answer.contains(&format!("{one} load 1 ")), "{answer}");
@@ -310,13 +326,9 @@ async fn the_first_request_starts_the_server_loads_the_model_and_streams_its_ans
 
     let refused = session.post(CHAT, &json!({ "model": "another" })).await;
     assert_eq!(refused.status(), 400);
-    assert!(
-        refused
-            .text()
-            .await
-            .unwrap()
-            .contains("not on this computer")
-    );
+    assert!(refused.text().await.unwrap().contains(
+        "The local model another is not on this computer any more. Choose another with /model."
+    ));
     let picture = json!({ "type": "image_url", "image_url": { "url": "https://example.com" } });
     let body = json!({ "model": one, "messages": [{ "role": "user", "content": [picture] }] });
     let refused = session.post(CHAT, &body).await;

@@ -9,7 +9,7 @@ import {
   CLAUDE_CODE_BACKEND,
   entryFor,
   hasPiOptions,
-  LOCAL_MODEL_PREFIX,
+  isHostModel,
   NO_PI_OPTIONS,
   PI_BACKEND,
   withEntry,
@@ -340,7 +340,7 @@ export function ProfileEditor({
   // Chosen all the same: leaving for the download would drop what is being edited.
   const local = useContext(LocalModelsContext)
   const needsProgram =
-    model?.startsWith(LOCAL_MODEL_PREFIX) === true && local !== null && local.state.program.standing.kind !== 'ready'
+    local !== null && local.state.program.standing.kind !== 'ready' && isHostModel(model, descriptor, local.state.models)
   const chooseModel = (next: string | null): void => {
     setModels((current) => withEntry(current, chosen, next))
     if (effort !== '' && descriptor !== null && !effortsOf(descriptor, next).includes(effort)) {

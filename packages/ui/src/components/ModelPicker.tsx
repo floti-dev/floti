@@ -5,7 +5,7 @@ import {
   FAVORITES,
   listedLocalModels,
   LOCAL_GROUP,
-  LOCAL_MODEL_PREFIX,
+  isHostModel,
   modelList,
   modelName,
   modelRows,
@@ -83,7 +83,7 @@ export function ModelPicker({ value, onChange, ...rest }: ModelPickerProps): JSX
       onTake={(model) => {
         // Without llama.cpp a local model cannot run: its page is where that is fetched.
         const onSetUp = local?.state.program.standing.kind === 'ready' ? null : (local?.onSetUp ?? null)
-        if (onSetUp !== null && model?.startsWith(LOCAL_MODEL_PREFIX) === true && rest.program?.localModels === true) onSetUp()
+        if (onSetUp !== null && rest.program?.localModels === true && isHostModel(model, rest.program, local?.state.models)) onSetUp()
         else if (model !== value) onChange(model)
       }}
     />

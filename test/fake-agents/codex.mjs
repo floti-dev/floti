@@ -68,7 +68,8 @@
 //   `workspace-write`. `--approve-for-me` with `-a` or `-s` is refused as
 //   0.177.3's argument parser refuses it (exit 2): it implies both.
 // - `--profile <name>`, once and before a subcommand, is logged. A
-//   `model_provider` other than its own needs `model_providers.<id>` with a
+//   `model_provider` other than its own needs `model_providers.<id>`, what
+//   `-c` says over what its config files do, with a
 //   `name`, a `base_url` and an `env_key` whose variable is set; the rollout
 //   says which provider a conversation is of, and a resume with another is
 //   refused. `model_catalog_json` names a file each of whose models has every
@@ -556,11 +557,31 @@ const refuse = (why) => {
   process.exit(1)
 }
 
+/** What the config file `name` in its home says of the provider `id`: a table's `key = value` lines alone. */
+function providerIn(name, id) {
+  const file = homeFile(name)
+  if (file === null || !existsSync(file)) return {}
+  const table = {}
+  let isIts = false
+  for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
+    const eq = line.indexOf('=')
+    if (line.startsWith('[')) isIts = line.trim() === `[model_providers.${id}]`
+    else if (isIts && eq > 0) table[line.slice(0, eq).trim()] = parseTomlValue(line.slice(eq + 1).trim())
+  }
+  return table
+}
+
 /** Its own, which needs no definition. */
 const OWN_PROVIDER = 'openai'
 const providerId = config.model_provider ?? OWN_PROVIDER
-const provider = providerId === OWN_PROVIDER ? null : config.model_providers?.[providerId]
-if (provider === undefined) refuse(`Model provider \`${providerId}\` not found`)
+const provider = providerId === OWN_PROVIDER
+  ? null
+  : {
+      ...providerIn('config.toml', providerId),
+      ...(profile === null ? {} : providerIn(`${profile}.config.toml`, providerId)),
+      ...config.model_providers?.[providerId]
+    }
+if (provider !== null && Object.keys(provider).length === 0) refuse(`Model provider \`${providerId}\` not found`)
 if (provider !== null) {
   for (const field of ['name', 'base_url', 'env_key']) {
     if (typeof provider[field] !== 'string') refuse(`model_providers.${providerId}: missing field \`${field}\``)
@@ -1294,6 +1315,16 @@ async function readAnswered(response) {
   return { failed: 'stream closed before response.completed' }
 }
 
+/** Carries out one call of the model's, and answers what came of it. */
+async function carryOut(call) {
+  const key = Object.keys(servers).find((name) => `mcp__${name}` === call.namespace)
+  const toolInput = JSON.parse(call.arguments)
+  const denied = runHook('PreToolUse', { tool_name: `mcp__${key}__${call.name}`, tool_input: toolInput, tool_use_id: call.call_id }) === 'deny'
+  if (key === undefined) return `unsupported call: ${call.name}`
+  const runs = !denied && (bypass || servers[key].approved.includes(call.name))
+  return runs ? (await callTool(servers[key], call.name, toolInput)).text : 'Refused.'
+}
+
 /** Has the model of its provider answer the conversation as the rollout has it, calls and all. */
 async function askModel() {
   const tools = await toolsGiven()
@@ -1301,26 +1332,24 @@ async function askModel() {
     const input = rolloutLines().flatMap(({ type, payload }) => (type === 'response_item' ? [payload] : []))
     const response = await fetch(`${provider.base_url}/responses`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env[provider.env_key]}` },
+      headers: {
+        'content-type': 'application/json',
+        ...provider.http_headers,
+        // It signs in to a provider that says so as to its own.
+        authorization: `Bearer ${provider.requires_openai_auth === true ? 'the-account' : process.env[provider.env_key]}`
+      },
       body: JSON.stringify({ model: opts.model, instructions: log.instructions, input, tools, stream: true, store: false })
     })
     const { failed, items } = await readAnswered(response)
     if (failed !== undefined) return `Error: ${failed}`
-    const call = items.find(({ type }) => type === 'function_call')
+    const calls = items.filter(({ type }) => type === 'function_call')
     const said = items.flatMap(({ content }) => content ?? []).map(({ text }) => text).join('')
-    log.asked.push({ model: opts.model, tools: tools.length, said: call === undefined ? said : `${String(call.namespace)} ${call.name}` })
+    const called = calls.map(({ namespace, name }) => `${String(namespace)} ${name}`).join()
+    log.asked.push({ model: opts.model, tools: tools.length, said: called || said })
     saveLog()
-    if (call === undefined) return said
-    appendRollout('response_item', call)
-    const key = Object.keys(servers).find((name) => `mcp__${name}` === call.namespace)
-    const toolInput = JSON.parse(call.arguments)
-    const denied = runHook('PreToolUse', { tool_name: `mcp__${key}__${call.name}`, tool_input: toolInput, tool_use_id: call.call_id }) === 'deny'
-    let output = `unsupported call: ${call.name}`
-    if (key !== undefined) {
-      const runs = !denied && (bypass || servers[key].approved.includes(call.name))
-      output = runs ? (await callTool(servers[key], call.name, toolInput)).text : 'Refused.'
-    }
-    appendRollout('response_item', { type: 'function_call_output', call_id: call.call_id, output })
+    if (calls.length === 0) return said
+    for (const call of calls) appendRollout('response_item', call)
+    for (const call of calls) appendRollout('response_item', { type: 'function_call_output', call_id: call.call_id, output: await carryOut(call) })
   }
 }
 

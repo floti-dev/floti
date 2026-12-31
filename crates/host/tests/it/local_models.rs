@@ -25,9 +25,10 @@ use floti_protocol::channels::local_models::{
 };
 use floti_protocol::channels::sessions::{
     ConversationSnapshot, HistoryRefresh, HistoryResume, HostSessionKey, LaunchChoices,
-    LaunchSessionRequest, LaunchedSession, RestoreSessionsRequest, ResumeSessionRequest,
-    ResumedSession, SessionActivity, SessionActivityState, SessionConversation, SessionDoing,
-    SessionLaunch, SessionList, SessionRestore, SessionToRestore,
+    LaunchSessionRequest, LaunchedSession, ProfileDraft, ProfileSave, RestoreSessionsRequest,
+    ResumeSessionRequest, ResumedSession, SaveProfileRequest, SessionActivity,
+    SessionActivityState, SessionConversation, SessionDoing, SessionLaunch, SessionList,
+    SessionRestore, SessionToRestore,
 };
 use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
 use floti_protocol::message::ErrorReply;
@@ -132,6 +133,16 @@ impl World {
         self.client.request::<WriteSettings>(&patch).await.unwrap();
         let state = self
             .told("the model is listed", |state| !state.models.is_empty())
+            .await;
+        state.models[0].id.clone()
+    }
+
+    /// Puts back the model [`Self::without_a_model`] took away.
+    async fn with_a_model_again(&mut self) -> String {
+        std::fs::write(self.folder.join("one.gguf"), gguf_model("One", 15)).unwrap();
+        self.client.request::<LocalModelsLook>(&()).await.unwrap();
+        let state = self
+            .told("it is back", |state| !state.models.is_empty())
             .await;
         state.models[0].id.clone()
     }
@@ -404,7 +415,14 @@ async fn run_of(what: &str, logs: impl Fn() -> Vec<Value>, is: impl Fn(&Value) -
     eventually(what, || logs().into_iter().find(|log| is(log))).await
 }
 
+fn pids(logs: &[Value]) -> Vec<Value> {
+    logs.iter().map(|log| log["pid"].clone()).collect()
+}
+
 const TOOL: &str = "mcp__floti_sessions__session_title";
+
+/// The provider Pi knows the local models by.
+const LOCAL: &str = "floti-local";
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pi_session_works_with_tools_on_a_local_model_and_reopens_on_it() {
@@ -446,8 +464,14 @@ async fn a_pi_session_works_with_tools_on_a_local_model_and_reopens_on_it() {
         said.starts_with("It said: ") && said.contains("Fix the build"),
         "{said}"
     );
-    assert_eq!(ran["providers"]["local"][0]["name"], "One");
-    assert_eq!(ran["providers"]["local"][0]["contextWindow"], 32768);
+    assert_eq!(ran["providers"][LOCAL][0]["name"], "One");
+    // What it holds now that it is loaded, which the launch could not say.
+    run_of(
+        "it is told more of its model",
+        || world.pi.logs(),
+        |log| log["providers"][LOCAL][0]["contextWindow"] == 24576,
+    )
+    .await;
 
     // The way every other tool is reached.
     let by_script =
@@ -484,9 +508,9 @@ async fn a_pi_session_works_with_tools_on_a_local_model_and_reopens_on_it() {
         |log| log["resumed"] == true && log["listening"] == true,
     )
     .await;
-    assert_eq!(after(&again, "--model"), Some(model.as_str()));
-    // What it held when it was loaded.
-    assert_eq!(again["providers"]["local"][0]["contextWindow"], 24576);
+    let by_provider = format!("{LOCAL}/{id}");
+    assert_eq!(after(&again, "--model"), Some(by_provider.as_str()));
+    assert_eq!(again["providers"][LOCAL][0]["contextWindow"], 24576);
     world.client.attach(2, resumed.session.id).await;
     world.client.type_into(2, b"/exit\r").await;
     let session = resumed.session.id;
@@ -505,13 +529,39 @@ async fn a_pi_session_works_with_tools_on_a_local_model_and_reopens_on_it() {
         "{:?}",
         resumed.warnings
     );
+    // On that one still, and what it asks is answered with that.
+    eventually("its third run listens", || {
+        let logs = world.pi.logs();
+        let listens = |log: &&Value| log["listening"] == true;
+        (logs.iter().filter(listens).count() == 3).then_some(())
+    })
+    .await;
+    world.client.attach(3, resumed.session.id).await;
+    world.client.type_into(3, b"go on\r").await;
     let last = run_of(
-        "it is reopened without its model",
+        "it is told that its model is gone",
         || world.pi.logs(),
-        |log| log["resumed"] == true && after(log, "--model").is_none(),
+        |log| {
+            let notes = log["asked"].as_array();
+            log["resumed"] == true
+                && notes.is_some_and(Vec::is_empty)
+                && log["prompts"] == json!(["go on"])
+        },
     )
     .await;
-    assert!(last["providers"].as_object().unwrap().is_empty());
+    assert_eq!(after(&last, "--model"), Some(by_provider.as_str()));
+    assert_eq!(last["providers"][LOCAL][0]["id"], id.as_str());
+    let file = PathBuf::from(last["sessionFile"].as_str().unwrap());
+    let said = format!(
+        "The local model {id} is not on this computer any more. Choose another with /model."
+    );
+    eventually("the answer", || {
+        std::fs::read_to_string(&file)
+            .unwrap()
+            .contains(&said)
+            .then_some(())
+    })
+    .await;
     let refused = world.launch("pi", &model).await.unwrap_err();
     assert!(refused.message.contains(&id), "{}", refused.message);
 
@@ -557,8 +607,136 @@ async fn a_session_that_said_nothing_yet_is_restored_on_its_local_model() {
     })
     .await;
     for run in &runs {
-        assert_eq!(after(run, "--model"), Some(model.as_str()));
+        assert_eq!(after(run, "--model"), Some(&*format!("{LOCAL}/{id}")));
     }
+    world.host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restore_opens_on_the_model_it_had_whatever_the_profile_says_since() {
+    let mut world = World::start().await;
+    let id = world.with_a_model().await;
+    let local = format!("local/{id}");
+    let project = world.dirs.folder("a project");
+    let draft = |name: String, model: Option<&str>| ProfileDraft {
+        name,
+        root: project.display().to_string(),
+        overlays: Vec::new(),
+        access: Vec::new(),
+        model: None,
+        effort: None,
+        permission_mode: Some(PermissionMode::BypassPermissions),
+        agent: None,
+        mcp: Vec::new(),
+        opening_prompt: None,
+        pinned_order: None,
+        session_agents: None,
+        remote_control: None,
+        backend: None,
+        models: model.map(|model| [("pi".to_owned(), model.to_owned())].into()),
+        efforts: None,
+        pi: None,
+    };
+    let save = async |world: &mut World, at: usize, of: Option<u64>, model: Option<&str>| {
+        let request = SaveProfileRequest {
+            id: of,
+            draft: draft(format!("Mine {at}"), model),
+        };
+        let saved = world.client.request::<ProfileSave>(&request).await;
+        saved.unwrap().profile.expect("it is saved").id
+    };
+    // What each had at its start, what its profile says later, and what it is
+    // restored on.
+    let by_provider = format!("{LOCAL}/{id}");
+    let account = "openai-codex/gpt-6-luna";
+    let cases = [
+        (Some(account), Some(&*local), Some(account)),
+        (None, Some(&*local), None),
+        (Some(&*local), Some(account), Some(&*by_provider)),
+    ];
+    let mut sessions = Vec::new();
+    for (at, (had, _, _)) in cases.into_iter().enumerate() {
+        let profile = save(&mut world, at, None, had).await;
+        let cwd = project.to_string_lossy().into_owned();
+        let launched = world
+            .client
+            .request::<SessionLaunch>(&LaunchSessionRequest {
+                cwd,
+                project_path: None,
+                name: None,
+                profile_id: Some(profile),
+                permission_mode: None,
+                resume: None,
+                backend: Some(BackendId::new("pi")),
+                agent: None,
+                chosen: None,
+                cols: 80,
+                rows: 24,
+            })
+            .await
+            .expect("it starts");
+        sessions.push((profile, launched.session.id));
+    }
+    let listening = |world: &World| {
+        let logs = world.pi.logs();
+        logs.iter().filter(|log| log["listening"] == true).count()
+    };
+    eventually("all of them", || (listening(&world) == 3).then_some(())).await;
+    for (at, ((_, now, _), (profile, _))) in cases.iter().zip(&sessions).enumerate() {
+        save(&mut world, at, Some(*profile), *now).await;
+    }
+
+    let mut world = world.update().await;
+    let before = pids(&world.pi.logs());
+    let again = sessions.iter().map(|(_, session)| SessionToRestore {
+        id: *session,
+        cols: 80,
+        rows: 24,
+        without_agent: false,
+        without_profile: false,
+    });
+    let request = RestoreSessionsRequest {
+        sessions: again.collect(),
+    };
+    let result = world.client.request::<SessionRestore>(&request).await;
+    let failed = result.unwrap().failed;
+    assert!(failed.is_empty(), "{failed:?}");
+    let runs = eventually("their runs", || {
+        let mut logs = world.pi.logs();
+        logs.retain(|log| !before.contains(&log["pid"]));
+        (logs.len() == 3).then_some(logs)
+    })
+    .await;
+    let mut opened: Vec<_> = runs.iter().map(|run| after(run, "--model")).collect();
+    let mut wanted = cases.map(|(_, _, wanted)| wanted);
+    opened.sort_unstable();
+    wanted.sort_unstable();
+    assert_eq!(opened, wanted);
+    world.host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pi_session_on_the_account_is_told_of_the_local_models_once_it_runs() {
+    let mut world = World::start().await;
+    let launched = world.launch("pi", "openai-codex/gpt-6-luna").await;
+    let session = launched.expect("it starts").session.id;
+    let told = |log: &Value| log["providers"][LOCAL][0]["name"] == "One";
+    // It asked before there was one, and hears of it.
+    let id = world.with_a_model().await;
+    let run = run_of("it is told of the model", || world.pi.logs(), told).await;
+    assert_eq!(run["providers"][LOCAL][0]["id"], id.as_str());
+    world.client.attach(1, session).await;
+    world
+        .client
+        .type_into(1, format!("/model {LOCAL}/{id}\r").as_bytes())
+        .await;
+    world.client.type_into(1, b"hello\r").await;
+    run_of(
+        "the local model answers",
+        || world.pi.logs(),
+        |log| log["asked"][0]["model"] == id.as_str(),
+    )
+    .await;
     world.host.stop(HostStopReason::Stop).await;
 }
 
@@ -568,7 +746,9 @@ async fn a_codex_session_works_with_tools_on_a_local_model_and_stays_on_these() 
     let id = world.with_a_model().await;
     let model = format!("local/{id}");
     let config = world.codex.home().join("config.toml");
-    std::fs::write(&config, "model = \"gpt-6-luna\"\n").unwrap();
+    // A provider of theirs by Floti's name neither signs in nor leads elsewhere.
+    let theirs = "model = \"gpt-6-luna\"\n\n[model_providers.floti_local]\nbase_url = \"http://192.0.2.1/v1\"\nrequires_openai_auth = true\n";
+    std::fs::write(&config, theirs).unwrap();
 
     let launched = world.launch("codex", &model).await.expect("it starts");
     assert!(launched.warnings.is_empty(), "{:?}", launched.warnings);
@@ -639,8 +819,23 @@ async fn a_codex_session_works_with_tools_on_a_local_model_and_stays_on_these() 
     assert_eq!(world.codex.logs().len(), runs, "it was not tried");
 
     let kept = std::fs::read_to_string(&config).unwrap();
-    assert_eq!(kept, "model = \"gpt-6-luna\"\n");
+    assert_eq!(kept, theirs);
     assert!(!World::names_in(world.codex.home()).contains(&"local-models.json".to_owned()));
+
+    // What Codex would add to every request cannot be taken back.
+    let id = world.with_a_model_again().await;
+    let headers = format!("{theirs}http_headers = {{ Authorization = \"theirs\" }}\n");
+    std::fs::write(&config, headers).unwrap();
+    let refused = world
+        .launch("codex", &format!("local/{id}"))
+        .await
+        .unwrap_err();
+    assert!(
+        refused.message.contains("http_headers"),
+        "{}",
+        refused.message
+    );
+    assert!(!refused.message.contains("theirs"), "{}", refused.message);
     world.host.stop(HostStopReason::Stop).await;
 }
 
@@ -756,11 +951,21 @@ async fn an_agent_does_with_the_models_what_the_page_does_and_the_user_is_told()
     let start = json!({ "task": "hello", "backend": "pi", "model": model });
     let (failed, started) = called(&run, "floti-agents", "agents_start", start).await;
     assert!(!failed, "{started}");
-    let child = eventually("the child", || {
-        let logs = world.pi.logs();
-        (logs.len() == 2).then(|| logs[1].clone())
+    let is_new = |log: &Value| log["pid"] != run["pid"];
+    let child = run_of("the child", || world.pi.logs(), is_new).await;
+    assert_eq!(after(&child, "--model"), Some(&*format!("{LOCAL}/{id}")));
+
+    // Codex with nobody signed in runs on one, and on no other model.
+    world.codex.sign_out();
+    let on = |model: &str| json!({ "task": "hello", "backend": "codex", "model": model });
+    let (failed, started) = called(&run, "floti-agents", "agents_start", on(&model)).await;
+    assert!(!failed, "{started}");
+    let child = eventually("the child on Codex", || {
+        world.codex.logs().into_iter().next()
     })
     .await;
-    assert_eq!(after(&child, "--model"), Some(model.as_str()));
+    assert_eq!(after(&child, "-m"), Some(id.as_str()));
+    let (failed, why) = called(&run, "floti-agents", "agents_start", on("gpt-6-luna")).await;
+    assert!(failed && why.contains("signed in"), "{why}");
     world.host.stop(HostStopReason::Stop).await;
 }

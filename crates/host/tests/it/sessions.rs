@@ -859,7 +859,7 @@ async fn a_resume_of_a_conversation_already_running_starts_nothing_and_names_the
 
 /// A session that crashed is listed until it is resumed, and is brought back as
 /// it was launched, not as History resumes its conversation. One whose profile
-/// was deleted comes back without it, and says so.
+/// was deleted comes back without it but on its model, and says so.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_resume_naming_the_ended_session_brings_it_back_as_it_was_launched() {
     let world = ClaudeWorld::new();
@@ -921,7 +921,6 @@ async fn a_resume_naming_the_ended_session_brings_it_back_as_it_was_launched() {
         );
         let model = flag(&resumed.session.argv, "--model");
         if profile_gone {
-            assert_eq!(model, None);
             assert!(
                 resumed.warnings[0].contains("no longer exists"),
                 "{:?}",
@@ -929,9 +928,9 @@ async fn a_resume_naming_the_ended_session_brings_it_back_as_it_was_launched() {
             );
         } else {
             assert_eq!(resumed.session.profile_id, Some(profile));
-            assert_eq!(model, Some("opus"));
             assert_eq!(resumed.warnings, [""; 0]);
         }
+        assert_eq!(model, Some("opus"));
         assert_eq!(
             client.request::<SessionCrashed>(&()).await.unwrap(),
             Vec::new()
