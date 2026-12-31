@@ -317,7 +317,7 @@ function LocatedRow({ models }: { models: LocalModelsData }): JSX.Element {
   return (
     <Row label="llama.cpp">
       {version !== null && <span className="shrink-0 font-mono text-code text-fg-muted">{version}</span>}
-      <span data-local-program-place title={folder} className="min-w-0 truncate font-mono text-code text-fg-muted">
+      <span data-local-program-place title={folder} className="max-w-[320px] min-w-0 truncate font-mono text-code text-fg-muted">
         {folder}
       </span>
       <Button kind="quiet" className="-mr-2" onClick={() => void onChange({ localModelProgram: null })}>
