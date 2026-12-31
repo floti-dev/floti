@@ -265,7 +265,7 @@ interface Served {
 }
 
 /** What becomes of an action. */
-export type Verdict = { answer: 'run' } | { answer: 'ask' } | { answer: 'refuse'; reason: string }
+export type Verdict = { answer: 'run' } | { answer: 'ask'; isByMode: boolean } | { answer: 'refuse'; reason: string }
 
 /** A tool call, from before it runs. */
 interface Call {
@@ -424,7 +424,9 @@ export default {
         event.effect = 'deny'
         event.message = verdict.reason
       } else {
-        const runs = verdict.answer === 'run' || (isAllowed && isWhatItSays(event, namedIn(event)) && (await isSaved(ctx, event)))
+        // A rule that asks does so whatever OpenCode keeps.
+        const mayBeSaved = isAllowed && verdict.answer === 'ask' && verdict.isByMode
+        const runs = verdict.answer === 'run' || (mayBeSaved && isWhatItSays(event, namedIn(event)) && (await isSaved(ctx, event)))
         event.effect = runs ? 'allow' : 'ask'
         if (runs) return
         questions.unshift({ event, call: await callOf(event).catch(() => undefined) })
@@ -573,22 +575,46 @@ export default {
     const notices: string[] = []
     /** The session whose turn ended last, and when, until something begins again. */
     let rested: { sessionID: string; at: number } | undefined
+    /** Those of Floti's tool servers a message went out without, which the session is not told of yet, and those it is. */
+    let missing: string[] = []
+    let toldMissing: string[] = []
+    /** The rest the servers were looked at in: OpenCode connects one again beside a request, so once is enough. */
+    let looked: typeof rested
+    const absentServers = async (): Promise<{ name: string; status?: { status?: string } }[]> => {
+      const names = launch?.servers ?? []
+      const { data } = await ctx.mcp.list()
+      return data.filter(({ name, status }) => names.includes(name) && ABSENT.has(status?.status ?? ''))
+    }
+    /** Has the session told which servers are missing as it rests, and which are back that it was told of. */
+    const lookForServers = async (rest: typeof rested): Promise<void> => {
+      const absent = new Set((await absentServers()).map(({ name }) => name))
+      if (rested !== rest || running.size > 0) return
+      const gone = missing.filter((name) => absent.has(name))
+      const back = toldMissing.filter((name) => !absent.has(name))
+      missing = []
+      toldMissing = [...toldMissing.filter((name) => absent.has(name)), ...gone]
+      if (gone.length > 0) notices.push(`Floti's tools are missing: ${gone.join(', ')}`)
+      if (back.length > 0) notices.push(`Floti's tools are back: ${back.join(', ')}`)
+      tellNotices()
+    }
     const tellNotices = (): void => {
-      if (notices.length === 0 || rested === undefined || running.size > 0 || Date.now() - rested.at < RESTS_AFTER_MS) return
+      if (rested === undefined || running.size > 0 || Date.now() - rested.at < RESTS_AFTER_MS) return
       const { sessionID } = rested
       for (const text of notices.splice(0)) {
         void ctx.session.synthetic({ sessionID, text, description: text, resume: false }).catch(() => undefined)
       }
+      if (looked === rested || missing.length + toldMissing.length === 0) return
+      looked = rested
+      // Where that cannot be seen, it is looked at in the next rest.
+      void lookForServers(rested).catch(() => undefined)
     }
     /** Waits until none of Floti's tool servers is still starting, for as long as that may take. */
     const waitForTools = async (): Promise<void> => {
-      const names = launch?.servers ?? []
       const until = Date.now() + TOOLS_WITHIN_MS
-      for (let looks = 0; names.length > 0; looks += 1) {
-        const { data } = await ctx.mcp.list()
-        const absent = data.filter(({ name, status }) => names.includes(name) && ABSENT.has(status?.status ?? ''))
+      for (let looks = 0; (launch?.servers ?? []).length > 0; looks += 1) {
+        const absent = await absentServers()
         if (Date.now() >= until || !absent.some(({ status }) => status?.status === 'pending')) {
-          if (absent.length > 0) notices.push(`Floti's tools are missing: ${absent.map(({ name }) => name).join(', ')}`)
+          missing = absent.map(({ name }) => name)
           return
         }
         // Its turn has not begun, and the session is at work all the same.
@@ -1013,7 +1039,7 @@ function verdictOf(ran: Ran): Verdict {
     case 'none':
       return { answer: 'run' }
     case 'ask':
-      return { answer: 'ask' }
+      return { answer: 'ask', isByMode: said.by === 'mode' }
     case 'deny':
       return { answer: 'refuse', reason: typeof said.reason === 'string' ? said.reason : 'Floti refused it.' }
     default:

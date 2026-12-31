@@ -56,7 +56,7 @@ const AFTER_BOUND: Duration = Duration::from_secs(5);
 
 /// One agent's catalog: the command that prints it and how its output is
 /// read.
-pub trait Listing: Clone + std::fmt::Debug + Send + Sync + 'static {
+pub trait Listing: Clone + PartialEq + std::fmt::Debug + Send + Sync + 'static {
     /// The arguments that make the agent print its catalog, such as
     /// `["models"]`.
     const ARGS: &'static [&'static str];
@@ -154,6 +154,29 @@ enum Reading<Catalog> {
     Unanswered(Instant),
 }
 
+impl<Catalog> Reading<Catalog> {
+    /// The catalog a client is given now.
+    fn served(&self) -> Option<&Catalog> {
+        match self {
+            Self::Read(kept)
+            | Self::InFlight {
+                checking: Some(kept),
+            } => kept.catalog.as_ref(),
+            Self::InFlight { checking: None } | Self::Unanswered(_) => None,
+        }
+    }
+}
+
+/// Who is told that a catalog was read.
+#[derive(Default)]
+struct Told(Mutex<Option<super::ChoicesRead>>);
+
+impl std::fmt::Debug for Told {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Told")
+    }
+}
+
 /// The catalog of the executable read last.
 #[derive(Debug)]
 pub struct Catalogs<Catalog: Listing> {
@@ -161,6 +184,7 @@ pub struct Catalogs<Catalog: Listing> {
     /// The version the executable asked last reported, for the file it ran.
     said: KeptVersion,
     changed: Condvar,
+    told: Told,
     /// How long one read may take before the agent's tree is ended.
     within: Duration,
     /// How long after a read that went unanswered it is asked again.
@@ -175,6 +199,7 @@ impl<Catalog: Listing> Catalogs<Catalog> {
             state: Mutex::new(None),
             said: KeptVersion::new(),
             changed: Condvar::new(),
+            told: Told::default(),
             within,
             retry_after,
         })
@@ -335,17 +360,33 @@ impl<Catalog: Listing> Catalogs<Catalog> {
         }
     }
 
+    /// Has `told` called, on the thread that read, each time a read ends with
+    /// another catalog than was served until then. The last one given is.
+    pub fn tell(&self, told: super::ChoicesRead) {
+        *self.told.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(told);
+    }
+
     /// Records what the read of `executable` came to, unless another
     /// executable has been read since.
     fn settle(&self, executable: &OsString, reading: Reading<Catalog>) {
+        let mut is_other = false;
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((for_executable, kept)) = state.as_mut()
             && for_executable == executable
             && matches!(kept, Reading::InFlight { .. })
         {
+            is_other = kept.served() != reading.served();
             *kept = reading;
         }
+        drop(state);
         self.changed.notify_all();
+        if is_other {
+            let told = self.told.0.lock().unwrap_or_else(PoisonError::into_inner);
+            let told = told.clone();
+            if let Some(told) = told {
+                told();
+            }
+        }
     }
 
     /// Records that `executable`, running the file `identity` names,
@@ -410,13 +451,9 @@ impl<Catalog: Listing> Catalogs<Catalog> {
     pub fn known(&self, executable: &OsString) -> Option<Catalog> {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         match state.as_ref() {
-            Some((for_executable, Reading::Read(kept)))
-            | Some((
-                for_executable,
-                Reading::InFlight {
-                    checking: Some(kept),
-                },
-            )) if for_executable == executable => kept.catalog.clone(),
+            Some((for_executable, reading)) if for_executable == executable => {
+                reading.served().cloned()
+            }
             _ => None,
         }
     }

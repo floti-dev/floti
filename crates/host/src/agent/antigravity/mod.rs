@@ -677,6 +677,10 @@ impl AgentBackend for AntigravityBackend {
         let _ = self.catalog_known();
     }
 
+    fn tell_choices_read(&self, told: super::ChoicesRead) {
+        self.catalogs.tell(told);
+    }
+
     fn choices_read_within(&self, within: Duration) {
         if let Some((program, _)) = self.found() {
             self.catalogs.wait(&program, within);

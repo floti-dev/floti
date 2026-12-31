@@ -20,7 +20,9 @@
 //!
 //! Only `evaluate` is answered: `{"answer":"allow"}`, `"ask"`, `"deny"` with
 //! its `reason`, or `"none"`, with exit 0. Exit 2 is a refusal, whatever was
-//! printed. The plugin takes anything else for a refusal too.
+//! printed. The plugin takes anything else for a refusal too. An ask that only
+//! the mode makes has `"by":"mode"`: what the user allowed for good in OpenCode
+//! answers that one, and never a rule's.
 //!
 //! OpenCode's judge sees less than Floti's rules do, so what a mode would
 //! leave to one is asked. What the hook cannot decide, as it cannot read the
@@ -166,7 +168,10 @@ impl EventFormat for OpenCodeFormat {
                 serde_json::json!({ "answer": "none" })
             }
             // Left to the agent's own judge, which Floti does not go by here.
-            (Answer::Ask | Answer::None, _) => serde_json::json!({ "answer": "ask" }),
+            (Answer::Ask | Answer::None, _) => {
+                serde_json::json!({ "answer": "ask", "by": "mode" })
+            }
+            (Answer::AskByRule, _) => serde_json::json!({ "answer": "ask" }),
             (Answer::Deny(why), _) => serde_json::json!({ "answer": "deny", "reason": why }),
         };
         Reply {

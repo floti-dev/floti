@@ -153,7 +153,9 @@ impl EventFormat for PiFormat {
                 serde_json::json!({ "answer": "none" })
             }
             // Left to the agent's own judge, which Pi has none of.
-            (Answer::Ask | Answer::None, _) => serde_json::json!({ "answer": "ask" }),
+            (Answer::Ask | Answer::AskByRule | Answer::None, _) => {
+                serde_json::json!({ "answer": "ask" })
+            }
             (Answer::Deny(why), _) => serde_json::json!({ "answer": "deny", "reason": why }),
         };
         Reply {

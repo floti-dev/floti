@@ -766,6 +766,10 @@ impl AgentBackend for OpenCodeBackend {
         false
     }
 
+    fn tell_choices_read(&self, told: super::ChoicesRead) {
+        self.catalogs.tell(told);
+    }
+
     fn choices_read_within(&self, within: Duration) {
         if let Some(program) = self.asked_program() {
             self.catalogs.wait(&program, within);

@@ -169,7 +169,7 @@ impl EventFormat for AntigravityFormat {
         let (decision, reason) = match &answer {
             _ if !decided => return Reply::silent(),
             Answer::Allow => ("auto_approve", ALLOWED),
-            Answer::Ask => ("force_ask", ASKED),
+            Answer::Ask | Answer::AskByRule => ("force_ask", ASKED),
             Answer::Deny(why) => ("deny", why.as_str()),
             Answer::None => return Reply::silent(),
         };

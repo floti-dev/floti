@@ -221,9 +221,13 @@ fn only_a_tool_is_answered_and_nothing_undecided_is_let_through() {
     );
     assert_eq!(
         said(Answer::None, Some(&command)),
-        json!({ "answer": "ask" })
+        json!({ "answer": "ask", "by": "mode" })
     );
-    assert_eq!(said(Answer::Ask, None), json!({ "answer": "ask" }));
+    assert_eq!(
+        said(Answer::Ask, None),
+        json!({ "answer": "ask", "by": "mode" })
+    );
+    assert_eq!(said(Answer::AskByRule, None), json!({ "answer": "ask" }));
     assert_eq!(
         said(Answer::Deny("no".into()), Some(&command)),
         json!({ "answer": "deny", "reason": "no" })

@@ -131,7 +131,10 @@ impl NotUnderstood {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
     Allow,
+    /// A person is asked, as the session's mode asks about what no rule names.
     Ask,
+    /// A person is asked, as a rule says so.
+    AskByRule,
     /// A refusal, with the one sentence that says why ([`Reason`]'s, or the
     /// hook's own when it could not decide). It goes only to the agent that
     /// tried the action, and is never logged.
@@ -376,7 +379,9 @@ pub fn handle(
         // the agent's own prompt shows.
         Point::PermissionRequest(_) => Some(match answer {
             Answer::Allow | Answer::Deny(_) => HookState::Working,
-            Answer::Ask | Answer::None => HookState::Blocked(BlockedKind::Permission),
+            Answer::Ask | Answer::AskByRule | Answer::None => {
+                HookState::Blocked(BlockedKind::Permission)
+            }
         }),
         Point::Failed(message) => Some(HookState::Error(message.clone())),
         Point::Other => None,
@@ -433,7 +438,10 @@ fn answer_for(mode: PermissionMode, verdict: Verdict) -> Answer {
                 action: reason.action,
             }))
         }
-        Decision::Ask => Answer::Ask,
+        Decision::Ask => match verdict.reason {
+            Some(reason) if !reason.is_by_mode() => Answer::AskByRule,
+            _ => Answer::Ask,
+        },
         Decision::Deny => refusal(verdict.reason),
     }
 }

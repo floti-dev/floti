@@ -28,6 +28,30 @@ fn no_env(_: &str) -> Option<String> {
     None
 }
 
+#[test]
+fn an_ask_says_whether_a_rule_makes_it_whatever_else_the_mode_asks_about() {
+    let answer = |mode, line: &str| {
+        let Rules::Read(rules) = rules(mode, RULES) else {
+            panic!("the rules read");
+        };
+        let action = Action::Command {
+            line: line.into(),
+            shell: Shell::Posix,
+            cwd: None,
+        };
+        answer_for(mode, rules.judge(&action))
+    };
+    for (line, wanted) in [
+        ("make", Answer::Ask),
+        ("git status && make", Answer::Ask),
+        ("git push origin", Answer::AskByRule),
+        ("make && git push origin", Answer::AskByRule),
+        ("git push origin && make", Answer::AskByRule),
+    ] {
+        assert_eq!(answer(PermissionMode::Manual, line), wanted, "{line}");
+    }
+}
+
 /// What the hook does with `event` in Floti's format under `rules`.
 fn floti(event: &Value, rules: Rules) -> Outcome {
     handle(

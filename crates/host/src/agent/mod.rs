@@ -464,6 +464,10 @@ pub trait AgentBackend: Send + Sync {
         true
     }
 
+    /// Has `told` called whenever a read of the agent's choices ends with
+    /// others than were offered until then. The default reads none.
+    fn tell_choices_read(&self, _told: ChoicesRead) {}
+
     /// Waits up to `within` for a read [`AgentBackend::read_choices_ahead`]
     /// started to settle. Nothing to wait for by default.
     fn choices_read_within(&self, within: std::time::Duration) {
@@ -883,6 +887,9 @@ pub struct Whereabouts {
     /// Whether a session ran on the backend.
     pub ran: bool,
 }
+
+/// Called when a read of an agent's choices found others than it offered.
+pub type ChoicesRead = Arc<dyn Fn() + Send + Sync>;
 
 /// Answers a backend's [`Whereabouts`] as they are now.
 pub type WhereaboutsRead = dyn Fn() -> Result<Whereabouts> + Send + Sync;

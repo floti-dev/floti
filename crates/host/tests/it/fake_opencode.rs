@@ -10,14 +10,17 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::Arc;
 
 use floti_host::agent::opencode::CONFIG_ENV;
 use floti_host::agent::{
     AgentBackend, AgentToolServer, Composition, Launch, LaunchFolder, LaunchRequest, ResumeRequest,
     Resumer,
 };
-use floti_host::server::TEST_READY_GRACE_MARKER;
-use floti_host::testkit::{FakeOpenCode, TestDirs, eventually};
+use floti_host::server::{HostConfig, TEST_READY_GRACE_MARKER};
+use floti_host::testkit::{FakeOpenCode, RunningHost, TestClient, TestDirs, eventually};
+use floti_protocol::BackendDescriptor;
+use floti_protocol::channels::agents::{AgentsChange, AgentsListing, ListAgents};
 use floti_protocol::channels::common::PermissionMode;
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::sessions::{
@@ -777,6 +780,35 @@ async fn what_is_always_allowed_in_opencode_is_not_asked_again() {
     .await;
     world.type_line(&session, "/act run npm test").await;
     assert_eq!(eventually("the second run", || outcome(1)).await, "ran");
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// OpenCode is asked for them only by the first list, which does not wait.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_open_picker_is_told_once_its_models_are_read() {
+    let world = World::new();
+    world.fake.list_models(&["openai/demo"]);
+    let endpoint = world.dirs.endpoint();
+    let host = RunningHost::start(HostConfig {
+        run: Default::default(),
+        folders: world.dirs.folders(),
+        endpoint: endpoint.clone(),
+        backends: vec![Arc::new(world.fake.backend())],
+        inherited_env: std::env::vars_os().collect(),
+    });
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    client.subscribe_quietly(ACTIVITY, "agents:changed").await;
+    let models = |listing: AgentsListing| {
+        let mut backends = listing.installed.unwrap().into_iter();
+        let is = |each: &BackendDescriptor| each.id.as_str() == "opencode";
+        backends.find(is).expect("OpenCode is listed").models
+    };
+    client.request::<ListAgents>(&()).await.unwrap();
+
+    let told = |change: &AgentsChange| change.names.is_empty();
+    client.event_on(ACTIVITY, "the models", told).await;
+    let read = client.request::<ListAgents>(&()).await.unwrap();
+    assert_eq!(models(read), ["openai/demo"]);
     host.stop(HostStopReason::Stop).await;
 }
 

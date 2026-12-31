@@ -21,7 +21,8 @@
 //! - `agents:render` renders an agent's instructions as the client edits
 //!   them, before they are saved, the way `content:render` renders a note.
 //! - `agents:changed` is sent to every subscriber while one listens, for any
-//!   change to the folder, the host's own and an outside editor's alike.
+//!   change to the folder, the host's own and an outside editor's alike, and
+//!   with no names once an agent CLI has answered with other models or levels.
 
 use std::collections::BTreeMap;
 
@@ -87,7 +88,8 @@ request_channel!(
     RenderAgentInstructions = "agents:render", AgentInstructions => RenderedMarkdown
 );
 event_channel!(
-    /// The agents folder changed: a file came, went or has other text.
+    /// The agents folder changed: a file came, went or has other text. With no
+    /// names, what `agents:list` says of the installed agent CLIs did.
     AgentsChanged = "agents:changed", event AgentsChange
 );
 
@@ -362,6 +364,6 @@ pub struct AgentConflict {
 #[serde(rename_all = "camelCase")]
 pub struct AgentsChange {
     /// The agents whose files came, went or have other text, by the files'
-    /// names without `.md`, sorted.
+    /// names without `.md`, sorted. None where no file did.
     pub names: Vec<String>,
 }

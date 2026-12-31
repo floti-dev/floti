@@ -147,7 +147,9 @@ impl EventFormat for ClaudeCodeFormat {
         // The reason Claude Code shows the model, with a refusal its why.
         let (decision, reason) = match &answer {
             Answer::Allow => ("allow", "Floti: this session's rules allow it."),
-            Answer::Ask => ("ask", "Floti: this session's rules ask a person first."),
+            Answer::Ask | Answer::AskByRule => {
+                ("ask", "Floti: this session's rules ask a person first.")
+            }
             Answer::Deny(why) => ("deny", why.as_str()),
             Answer::None => return Reply::silent(),
         };

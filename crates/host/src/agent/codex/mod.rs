@@ -731,6 +731,10 @@ impl AgentBackend for CodexBackend {
         let _ = self.catalog_known();
     }
 
+    fn tell_choices_read(&self, told: super::ChoicesRead) {
+        self.catalogs.tell(told);
+    }
+
     fn choices_read_within(&self, within: Duration) {
         if let Some(executable) = self.executable_found() {
             self.catalogs.wait(&executable.into_os_string(), within);

@@ -426,6 +426,24 @@ describe('the OpenCode plugin', () => {
       const notice = 'Floti\'s tools are missing: floti-a, floti-b'
       expect(code.api.synthetic).toHaveBeenCalledExactlyOnceWith({ sessionID: OWN, text: notice, description: notice, resume: false })
     })
+
+    it('says what is so as the session rests, and once more when a missing one is back', async () => {
+      const code = await load({ launch, servers: state('failed', 'failed') })
+      await code.start()
+      const turn = async (servers: Servers): Promise<unknown[]> => {
+        code.api.synthetic.mockClear()
+        await code.says(CHOICE)
+        await code.tells('session.execution.started')
+        code.servers.mockResolvedValue({ data: servers })
+        await code.tells('session.execution.succeeded')
+        await vi.advanceTimersByTimeAsync(1_000)
+        return code.api.synthetic.mock.calls.map(([{ text }]) => text)
+      }
+      expect(await turn(state('connected', 'failed'))).toEqual(['Floti\'s tools are missing: floti-b'])
+      expect(await turn(state('connected', 'failed'))).toEqual([])
+      expect(await turn(state('connected', 'connected'))).toEqual(['Floti\'s tools are back: floti-b'])
+      expect(await turn(state('connected', 'connected'))).toEqual([])
+    })
   })
 
   it.each([
@@ -490,7 +508,7 @@ describe('the rules in OpenCode', () => {
     it('is not asked again, but for a line its parts do not tell', async () => {
       const code = await load({ agents: [{ id: 'build', permissions: [ALLOWS, ASKS, { ...ALLOWS, effect: 'deny', action: 'edit' }] }] })
       await code.start()
-      answers({ answer: 'ask' })
+      answers({ answer: 'ask', by: 'mode' })
       await code.calls('shell', { command: 'npm test' })
       expect((await code.evaluate('allow', OWN, theirs)).effect).toBe('allow')
       expect((await code.evaluate('ask', OWN, theirs)).effect).toBe('ask')
@@ -500,6 +518,14 @@ describe('the rules in OpenCode', () => {
       const line = { ...theirs, resources: ['npm test > a'], source: { id: 'call_2' } }
       await code.evaluate('ask', OWN, line)
       expect((await code.evaluate('allow', OWN, line)).effect).toBe('ask')
+    })
+
+    it('is asked all the same where a rule of Floti’s asks', async () => {
+      const code = await load({ agents: [{ id: 'build', permissions: [ASKS] }] })
+      await code.start()
+      answers({ answer: 'ask' })
+      await code.calls('shell', { command: 'npm test' })
+      expect((await code.evaluate('allow', OWN, theirs)).effect).toBe('ask')
     })
 
     it('stands over no refusal of Floti’s', async () => {
@@ -516,7 +542,7 @@ describe('the rules in OpenCode', () => {
     ])('is not taken from %s', async (_, permissions, own) => {
       const code = await load({ agents: [{ id: 'build', permissions }], others: [{ ...CHILD, permissions: own } as Session] })
       await code.start()
-      answers({ answer: 'ask' })
+      answers({ answer: 'ask', by: 'mode' })
       expect((await code.evaluate('allow', CHILD.id, { agent: 'build' })).effect).toBe('ask')
     })
   })

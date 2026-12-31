@@ -1821,8 +1821,9 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   another (a quote, a redirect or a variable is enough), whole, and a tool of
   another plugin. A person's yes there answers OpenCode's own question for the
   same call and the same thing, once. What the user saved with "Always allow" in
-  OpenCode's dialog holds where Floti's rules and mode would only ask, for a
-  line of plain commands or another action. A refusal of Floti's stands over it,
+  OpenCode's dialog holds where nothing but the mode asks, for a
+  line of plain commands or another action. A rule of Floti's that asks or
+  refuses stands over it,
   and an allow in an agent's own definition does not count. A hook that is missing, fails, answers
   nothing it knows or takes 30 s is a refusal, and so is one that cannot read
   the rules or the event, in every mode. The plugin's other part
@@ -2462,10 +2463,12 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   `agents:changed`; a read that differs is told on `agents:changed` with no
   names, so whatever offers the programs or their models (the dialog, the `+`
   menu, Start, the profile and agent editors, and the phone's sheet, which
-  hears the host itself) asks again while it is up. For a host before 4.15 the
-  window narrows by `setup:status` as before. `setup:status` itself runs a program's
-  `--version` only when the file it runs changed (`KeptVersion`), and its
-  sign-in check each time.
+  hears the host itself) asks again while it is up. The host tells the same
+  with no names once a program has answered with other models or levels than it
+  was offered with (`AgentBackend::tell_choices_read`). For a host before 4.15
+  the window narrows by `setup:status` as before. `setup:status` itself runs a
+  program's `--version` only when the file it runs changed (`KeptVersion`), and
+  its sign-in check each time.
 - What stands beside a session is found in one picker (`app/picker`): the
   arrangement's host's sessions, terminals, artifacts, projects and the files of
   the project in front, ranked by the finder Ctrl+P uses, and this PC's web pages.
