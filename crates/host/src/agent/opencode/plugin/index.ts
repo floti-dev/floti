@@ -2,44 +2,55 @@
  * Floti's plugin for OpenCode, given to one launch in its inline config.
  *
  * It makes the launch's session itself, under the id Floti gave it, and marks
- * it. OpenCode's background service takes up any turn it finds cut off or
+ * it. A session that is reopened is never made: one that is not there is a
+ * problem. OpenCode's background service takes up any turn it finds cut off or
  * running, without this plugin and so without Floti's rules, but for a marked
  * session's. It closes such a session instead, and writing the mark again
  * opens it.
  *
  * OpenCode's screen puts a model of its own on the session with each message
- * it sends, so the model and the effort chosen in Floti are set as the message
- * comes in. One the user picks in OpenCode later stands.
+ * it sends, so the model and the effort chosen in Floti, or those a reopened
+ * session had, are set as the launch's first message comes in. One the user
+ * picks in OpenCode after it stands. A subagent works on the model of the
+ * session it works for, unless its definition names one, whatever its call
+ * asks for, and a title or a summary is made by the session's own model.
  *
  * It fails closed: while the session is not made, marked and on its model, no
  * message goes out and no tool runs. A message is refused as it comes in, and
  * should its turn begin all the same, each request of it is given a model there
- * is none of, which OpenCode ends the turn on before it sends anything.
+ * is none of, which OpenCode ends the turn on before it sends anything. That
+ * holds a summary the user asks for as well, which is no message.
+ *
+ * A request goes out without the tools of a server that is still starting, so
+ * the first message waits for Floti's, and the session is told of any it goes
+ * on without.
  *
  * Every action OpenCode would ask its permissions for is put to `floti hook
  * opencode`, which answers by the launch's rules and mode, for the session and
  * its subagents alike. A hook that is missing, fails, is late or says something
- * else is a refusal. Two things OpenCode runs without asking are put to it
- * before they run: a command line it finds no command in, such as one that only
- * writes to a file, and a tool of another plugin.
+ * else is a refusal. Some of it is asked for before it runs, as OpenCode would
+ * not ask, or not for all of it: a command line that is more than plain
+ * commands, whole, and a tool of another plugin. A person's yes there answers
+ * OpenCode's own question for the same thing once. The tools of servers run
+ * inside a script (Code Mode), where all that OpenCode asks for names the
+ * script's call: each question is then one of its own, and its server and tool
+ * are read from the action.
  *
- * What only OpenCode knows, how full the context is and its commands, it keeps
- * in the launch folder for the host.
+ * Whether the session is ready, and what only OpenCode knows, how full the
+ * context is and its commands, it keeps in the launch folder for the host,
+ * which sends no message before the session is ready.
  *
  * It is told of the launch by its options and of the hook by its environment,
- * and uses nothing but Node's own modules. OpenCode runs it as it is, so it holds only TypeScript that erases
- * to JavaScript.
+ * and uses nothing but Node's own modules. OpenCode runs it as it is, so it
+ * holds only TypeScript that erases to JavaScript.
  */
 import { spawn, type ChildProcessByStdio } from 'node:child_process'
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 
 /** What the host reads of this plugin, in the launch folder. */
 const NOTE_FILE = 'opencode.json'
-
-/** The launch's first message, in the launch folder until it is sent. */
-const FIRST_MESSAGE_FILE = 'first-message.txt'
 
 /** The session on screen, which the plugin's other part (`tui.ts`) keeps in the launch folder. */
 const SCREEN_FILE = 'screen.json'
@@ -59,11 +70,15 @@ const CALLS_KEPT = 500
 /** How often a marked session is looked at, in case the service closed it. */
 const LOOK_EVERY_MS = 1_000
 
+/** How long a message waits for Floti's tool servers, and how often they are looked at. */
+const TOOLS_WITHIN_MS = 20_000
+const TOOLS_EVERY_MS = 100
+
+/** What OpenCode says of a server whose tools a request does not have. */
+const ABSENT = new Set(['pending', 'failed', 'disabled', 'needs_auth'])
+
 /** Where what must outlive a reload of the plugin is kept, as OpenCode loads it again when a config file changes. */
 const KEPT = Symbol.for('floti.opencode')
-
-/** Tells a message of Floti's own from one of the screen's. */
-const FROM_FLOTI = { floti: true }
 
 /** A model of no provider: a request that is given it is not made. */
 const NO_MODEL: Model = { providerID: 'floti', id: 'stopped' }
@@ -73,6 +88,15 @@ const ASK_AGAIN = new Set(['shell', 'read', 'write', 'edit', 'patch', 'glob', 'g
 
 /** OpenCode's other tools, which ask for themselves or act on nothing outside the session. */
 const BUILT_IN = new Set([...ASK_AGAIN, 'webfetch', 'websearch', 'question', 'todowrite', 'skill', 'subagent', 'execute'])
+
+/** The actions OpenCode asks for that are no tool's name. */
+const OWN_ACTIONS = new Set([...BUILT_IN, 'external_directory'])
+
+/** What a tool that names nothing is asked for on. */
+const WHOLE: readonly string[] = ['*']
+
+/** What a command line is made of where it is plain commands and nothing else: no quote, redirect, variable or group. */
+const PLAIN = /^[\w\s./:=@+,;&|-]*$/
 
 /** What begins a part of a command line that may run no command: a change of folder, a keyword, a declaration. */
 const NO_COMMAND =
@@ -89,6 +113,7 @@ export interface Model {
 export interface Session {
   id: string
   parentID?: string
+  agent?: string
   model?: Model
   metadata?: Record<string, unknown>
   location?: { directory: string }
@@ -107,6 +132,7 @@ export interface Evaluation {
 /** A tool call about to run. */
 export interface Calling {
   tool: string
+  /** What it is, but for a server's tool that is called by its name though it is kept for scripts. */
   info?: { name?: string; description?: string; options?: { namespace?: string } }
   sessionID: string
   agent?: string
@@ -122,7 +148,6 @@ export interface Happened {
 
 export interface Prompted {
   sessionID: string
-  metadata?: Record<string, unknown>
 }
 
 /** A request about to be made, with the model it goes to. */
@@ -148,7 +173,9 @@ export interface OpenCode {
     }): Promise<unknown>
   }
   tool: { hook(name: 'execute.before', run: (event: Calling) => Promise<void>): Promise<unknown> }
-  mcp: { list(): Promise<{ data: readonly { name: string }[] }> }
+  mcp: { list(): Promise<{ data: readonly { name: string; status?: { status?: string } }[] }> }
+  /** Its agents, where it tells of them, each with the model its definition names. */
+  agent?: { list(): Promise<{ data: readonly { id?: string; name?: string; model?: unknown }[] }> }
   command: { list(): Promise<{ data: readonly { name: string; description?: string }[] }> }
   model: { list(): Promise<{ data: readonly { providerID: string; id: string; limit?: { context?: number } }[] }> }
   event: { subscribe(options: { signal: AbortSignal }): AsyncIterable<Happened> }
@@ -164,8 +191,9 @@ export interface OpenCode {
     get(input: { sessionID: string }): Promise<Session>
     update(input: { sessionID: string; metadata: Record<string, unknown> }): Promise<unknown>
     switchModel(input: { sessionID: string; model: Model }): Promise<unknown>
-    prompt(input: { sessionID: string; text: string; metadata: Record<string, unknown> }): Promise<unknown>
     interrupt(input: { sessionID: string }): Promise<unknown>
+    /** Puts a text in the session that is not the user's. */
+    synthetic(input: { sessionID: string; text: string }): Promise<unknown>
   }
 }
 
@@ -174,8 +202,18 @@ interface Launch {
   /** The launch folder. */
   folder: string
   sessionID: string
+  /** Whether the session is one there was before. */
+  reopened: boolean
   model?: { providerID: string; id: string } | undefined
   effort?: string | undefined
+  /** Floti's own tool servers. */
+  servers: string[]
+}
+
+/** The server a tool is of, and its name there. */
+interface Served {
+  server: string
+  name: string
 }
 
 /** What becomes of an action. */
@@ -185,27 +223,35 @@ export type Verdict = { answer: 'run' } | { answer: 'ask' } | { answer: 'refuse'
 interface Call {
   tool: string
   input: unknown
-  /** The server or plugin it is a tool of, and its name there. */
-  server?: string | undefined
-  name?: string | undefined
+  /** Where it is a server's. */
+  served?: Served | undefined
   /** What runs its command. */
   shell?: string | undefined
   /** What becomes of it, where that is settled before it runs. */
   verdict?: Promise<Verdict>
-  /** Whether a person has allowed it already. */
-  allowed: boolean
+  /** What a person has allowed of it before it ran, until OpenCode asks for that. */
+  approved?: { action: string; resources: readonly string[] } | undefined
+}
+
+/** A subagent's session. */
+interface Child {
+  parentID: string
+  agent?: string | undefined
+  /** Whether its task has come in, and with it its model. */
+  begun: boolean
 }
 
 /** What outlives a reload. */
 interface Kept {
-  /** Whether a message of this launch has had its model set. */
+  /** Whether the launch's session has been there in this process, so that it is not made again. */
+  made: boolean
+  /** Whether the launch's session has had a message. */
   begun: boolean
-  /** Whether the screen has sent a message since Floti last did, and so goes by the session's model. */
-  follows: boolean
-  /** Whether the user has picked another model or effort. */
-  left: boolean
-  /** Whether the first message has been taken from its file. */
-  sent: boolean
+  /** The model its first message goes to, where Floti was told one or the session had one. */
+  wanted?: Model | undefined
+  /** The model of each session that has had a message, which is the only one its requests go to. */
+  models: Map<string, Model>
+  children: Map<string, Child>
 }
 
 export default {
@@ -244,25 +290,55 @@ export default {
           action,
           resources,
           ...(call && {
-            call: { tool: call.tool, input: call.input, server: call.server, name: call.name },
+            call: { tool: call.tool, input: call.input, ...call.served },
             shell: call.shell
           }),
           ...more
         })
       )
 
+    /** The tools of servers that have run, by the names OpenCode has for them. */
+    const servedTools = new Map<string, Served>()
+    /** Whose tool `tool` is, a server's, from its name alone. */
+    const servedAs = async (tool: string): Promise<Served | undefined> => {
+      const known = servedTools.get(tool)
+      if (known !== undefined) return known
+      const [space, another] = (await spaces(ctx)).filter((one) => tool.startsWith(`${one}_`))
+      if (another !== undefined) throw new Error('two servers may have this tool')
+      return space === undefined ? undefined : { server: space, name: tool.slice(space.length + 1) }
+    }
+    /** The same for a call. A tool that is described and has no namespace is a plugin's. */
+    const servedIn = async ({ tool, info }: Calling): Promise<Served | undefined> => {
+      if (info === undefined) return servedAs(tool)
+      const space = info.options?.namespace
+      if (space === undefined || !(await spaces(ctx)).includes(space)) return undefined
+      const served = { server: space, name: info.name ?? tool }
+      servedTools.set(tool, served)
+      return served
+    }
+
     /** What becomes of an action OpenCode asks its permissions for. */
     const judge = async (event: Evaluation): Promise<Verdict> => {
       const callId = event.source?.id
-      const call = callId === undefined ? undefined : calls.get(callId)
-      if (call?.allowed) return { answer: 'run' }
+      const call = callId === undefined ? undefined : calls.get(callKey(event.sessionID, callId))
+      if (call?.approved !== undefined && covers(call.approved, event)) {
+        call.approved = undefined
+        return { answer: 'run' }
+      }
       const decided = await call?.verdict
-      if (event.action === call?.tool && decided !== undefined) return decided
+      if (decided !== undefined && event.action === call?.tool && (event.action === 'shell' || isWhole(event.resources))) {
+        return decided
+      }
       if (event.action === 'external_directory' && call !== undefined && ASK_AGAIN.has(call.tool)) {
         // What it does in that folder is asked for next, and decided then.
         return decided?.answer === 'refuse' ? decided : { answer: 'run' }
       }
-      return decide(event.action, event.resources, call, { metadata: event.metadata, callId })
+      const more = { metadata: event.metadata, callId }
+      if (OWN_ACTIONS.has(event.action) || call?.tool === event.action) return decide(event.action, event.resources, call, more)
+      // A tool a script runs: the call that is named is the script's.
+      const served = await servedAs(event.action)
+      const inner = served && { tool: event.action, input: event.metadata?.input, served }
+      return decide(event.action, event.resources, inner ?? call, more)
     }
 
     await ctx.permission.hook('evaluate', async (event) => {
@@ -273,7 +349,7 @@ export default {
         return
       }
       if (event.effect === 'deny') return
-      const verdict = await judge(event)
+      const verdict = await judge(event).catch((error: unknown) => unchecked(messageOf(error)))
       if (verdict.answer === 'refuse') {
         event.effect = 'deny'
         event.message = verdict.reason
@@ -285,37 +361,93 @@ export default {
     await ctx.tool.hook('execute.before', async (event) => {
       const why = problem ?? held.get(event.sessionID)
       if (why !== undefined) throw new Error(refusal(why))
-      const call: Call = { tool: event.tool, input: event.input, allowed: false }
-      const space = event.info?.options?.namespace
-      if (!BUILT_IN.has(event.tool) && space !== undefined) {
-        call.server = space
-        call.name = event.info?.name ?? event.tool
+      if (event.tool === 'subagent') {
+        const given = record(event.input)
+        const agent = typeof given?.agent === 'string' ? given.agent : undefined
+        event.input = { ...given, model: nameOf(await subagentModel(event.sessionID, agent)) }
       }
-      calls.set(event.id, call)
+      const call: Call = { tool: event.tool, input: event.input }
+      if (!BUILT_IN.has(event.tool)) call.served = await servedIn(event)
+      calls.set(callKey(event.sessionID, event.id), call)
       for (const [oldest] of calls) {
         if (calls.size <= CALLS_KEPT) break
         calls.delete(oldest)
       }
 
       const isCommand = event.tool === 'shell'
-      if (!isCommand && (BUILT_IN.has(event.tool) || (await isServer(ctx, space)))) return
+      if (!isCommand && (BUILT_IN.has(event.tool) || call.served !== undefined)) return
       const line = isCommand ? String(record(event.input)?.command ?? '') : ''
-      const resources = isCommand ? [line] : ['*']
+      const resources = isCommand ? [line] : WHOLE
       if (isCommand) call.shell = shellOf(event)
       call.verdict = decide(event.tool, resources, call, { callId: event.id })
       const verdict = await call.verdict
       if (verdict.answer === 'refuse') throw new Error(verdict.reason)
-      if (verdict.answer === 'run' || (isCommand && namesCommand(line))) return
+      if (verdict.answer === 'run' || (isCommand && isPlain(line))) return
       await ctx.permission.assert({
         sessionID: event.sessionID,
         agent: event.agent,
         action: event.tool,
-        resources,
+        resources: [...resources],
         metadata: { input: event.input },
         source: { type: 'tool', messageID: event.messageID, id: event.id }
       })
-      call.allowed = true
+      call.approved = { action: event.tool, resources }
     })
+
+    /** The model of the launch's first message, which the screen has put on `now`. */
+    const firstModel = (now: Model | undefined): Model | undefined => {
+      const base = kept.wanted ?? now
+      if (base === undefined) return undefined
+      const wanted = withEffort(base, launch?.effort ?? kept.wanted?.variant)
+      return now !== undefined && isOn(now, wanted) ? now : wanted
+    }
+
+    /** The model a subagent `agent` of the session `parentID` works on. */
+    const subagentModel = async (parentID: string, agent: string | undefined): Promise<Model> => {
+      const model =
+        (await definedModel(ctx, agent)) ?? kept.models.get(parentID) ?? (await ctx.session.get({ sessionID: parentID })).model
+      if (model === undefined) throw new Error('the model of the session it works for is not known')
+      return model
+    }
+
+    /**
+     * The model `session` is to be on for the message that has come in: its
+     * own, but for its first one here. The launch's first message may be in
+     * another session than its own, as OpenCode begins one after a message that
+     * was refused: what Floti chose goes for that one too.
+     */
+    const modelFor = async (session: Session): Promise<Model | undefined> => {
+      const { id, parentID, model } = session
+      if (parentID === undefined) {
+        const isFirst = !kept.begun && (id === launch?.sessionID || launch?.model !== undefined)
+        return isFirst ? firstModel(model) : model
+      }
+      const child = kept.children.get(id) ?? { parentID, begun: false }
+      kept.children.set(id, child)
+      if (child.begun) return model
+      const wanted = await subagentModel(parentID, session.agent ?? child.agent)
+      return model !== undefined && isSame(model, wanted) ? model : wanted
+    }
+
+    /** The tool servers of Floti's the session goes on without, until it is told. */
+    let missing: string[] = []
+    /** Waits until none of Floti's tool servers is still starting, for as long as that may take. */
+    const waitForTools = async (): Promise<void> => {
+      const names = launch?.servers ?? []
+      const until = Date.now() + TOOLS_WITHIN_MS
+      for (let looks = 0; names.length > 0; looks += 1) {
+        const { data } = await ctx.mcp.list()
+        const absent = data.filter(({ name, status }) => names.includes(name) && ABSENT.has(status?.status ?? ''))
+        if (Date.now() >= until || !absent.some(({ status }) => status?.status === 'pending')) {
+          missing = absent.map(({ name }) => name)
+          return
+        }
+        // Its turn has not begun, and the session is at work all the same.
+        if (looks === 0) void hook('session', { running: true })
+        await new Promise((later) => setTimeout(later, TOOLS_EVERY_MS))
+      }
+    }
+    let tools: Promise<void> | undefined
 
     await ctx.session.hook('prompt', async (event) => {
       if (problem !== undefined) throw new Error(refusal(problem))
@@ -325,15 +457,21 @@ export default {
           await mark(ctx, session)
           marked.add(session.id)
         }
-        if (session.id === launch?.sessionID) {
-          const { model, then } = modelFor(launch, kept, session.model, event.metadata?.floti === true)
-          if (model !== undefined) await ctx.session.switchModel({ sessionID: session.id, model })
-          Object.assign(kept, then)
+        const model = await modelFor(session)
+        if (model !== undefined) {
+          if (!isOn(session.model, model)) await ctx.session.switchModel({ sessionID: session.id, model })
+          kept.models.set(session.id, model)
         }
+        // Where that cannot be seen, the message is not held for it.
+        await (tools ??= waitForTools().catch(() => undefined))
+        if (session.parentID === undefined) kept.begun = true
+        const child = kept.children.get(session.id)
+        if (child !== undefined) child.begun = true
         held.delete(event.sessionID)
       } catch (error) {
         const why = `a message could not be made ready (${messageOf(error)})`
         held.set(event.sessionID, why)
+        tellSession()
         throw new Error(refusal(why), { cause: error })
       }
     })
@@ -343,10 +481,23 @@ export default {
         event.model = NO_MODEL
         // It may have ended by itself.
         ctx.session.interrupt({ sessionID: event.sessionID }).catch(() => undefined)
-      } else if (event.sessionID === launch?.sessionID && event.kind === 'primary' && !kept.begun) {
-        // A turn that no message began. OpenCode refuses a model of another provider here, and so sends nothing.
-        event.model = withEffort(launch.model ?? event.model, launch.effort ?? event.model.variant)
+        return
       }
+      const { sessionID, kind } = event
+      const own = kept.models.get(sessionID)
+      if (kind !== 'primary') {
+        const model = own ?? (sessionID === launch?.sessionID ? kept.wanted : undefined)
+        // The turn beside it goes on: only this request is not made.
+        if (model === undefined) event.model = NO_MODEL
+        else if (!isSame(event.model, model)) event.model = { providerID: model.providerID, id: model.id }
+        return
+      }
+      // OpenCode refuses a model of another provider here, and so sends nothing.
+      const child = kept.children.get(sessionID)
+      if (child !== undefined) event.model = own ?? kept.models.get(child.parentID) ?? NO_MODEL
+      // A turn that no message began.
+      else if (sessionID === launch?.sessionID && !kept.begun) event.model = firstModel(event.model) ?? event.model
+      if (event.model !== NO_MODEL) kept.models.set(sessionID, event.model)
     })
 
     if (launch === undefined) {
@@ -356,17 +507,22 @@ export default {
     const own = launch.sessionID
     const stop = new AbortController()
     const told: Told = { commands: [] }
-    /** Why the first message did not go, which stops nothing else. */
-    let unsent: string | undefined
-    const keepNote = (): void => note(launch, problem ?? unsent, told)
+    const keepNote = (): void => note(launch, problem, told)
 
     try {
-      const session = await ctx.session.create({
-        id: own,
-        ...(launch.model && { model: withEffort(launch.model, launch.effort) }),
-        metadata: marking(own),
-        location: { directory: ctx.location.directory }
-      })
+      const session =
+        launch.reopened || kept.made
+          ? await ctx.session.get({ sessionID: own }).catch((error: unknown) => {
+              throw new Error(`OpenCode does not have this conversation (${messageOf(error)})`, { cause: error })
+            })
+          : await ctx.session.create({
+              id: own,
+              ...(launch.model && { model: withEffort(launch.model, launch.effort) }),
+              metadata: marking(own),
+              location: { directory: ctx.location.directory }
+            })
+      if (!kept.made) kept.wanted = wantedOf(launch, session.model)
+      kept.made = true
       await mark(ctx, session)
       marked.add(own)
       problem = undefined
@@ -374,7 +530,7 @@ export default {
       // the session's keeps the rules there, and leaves the session to the other.
       if (session.location !== undefined && session.location.directory !== ctx.location.directory) return () => undefined
     } catch (error) {
-      problem = `the session could not be made (${messageOf(error)})`
+      problem = `the session is not ready: ${messageOf(error)}`
     }
     keepNote()
     if (problem !== undefined) return () => undefined
@@ -384,7 +540,18 @@ export default {
     const seen = async ({ type, data }: Happened): Promise<void> => {
       const sessionID = typeof data?.sessionID === 'string' ? data.sessionID : undefined
       if (sessionID === undefined) return
-      if (type === 'session.execution.started') running.add(sessionID)
+      if (type === 'session.created' && typeof data?.parentID === 'string' && !kept.children.has(sessionID)) {
+        const agent = typeof data.agent === 'string' ? data.agent : undefined
+        kept.children.set(sessionID, { parentID: data.parentID, agent, begun: false })
+      }
+      if (type === 'session.execution.started') {
+        running.add(sessionID)
+        if (missing.length > 0 && !kept.children.has(sessionID)) {
+          const text = `Floti's tools did not start in time, so this message went out without them: ${missing.join(', ')}.`
+          missing = []
+          void ctx.session.synthetic({ sessionID, text }).catch(() => undefined)
+        }
+      }
       const ended = /^session\.execution\.(?:succeeded|failed|interrupted)$/.test(type)
       if (ended) running.delete(sessionID)
       if (sessionID !== shown) return
@@ -421,6 +588,12 @@ export default {
       shown = now
       told.contextTokens = undefined
       tellSession()
+      // One the user opened there may be summed up before it has a message.
+      const learn = async (): Promise<void> => {
+        const { model } = await ctx.session.get({ sessionID: now })
+        if (model !== undefined && !kept.models.has(now)) kept.models.set(now, model)
+      }
+      void learn().catch(() => undefined)
     }, SCREEN_EVERY_MS)
 
     let looking = false
@@ -432,22 +605,7 @@ export default {
       void Promise.allSettled(looks).then(() => (looking = false))
     }, LOOK_EVERY_MS)
 
-    const file = join(launch.folder, FIRST_MESSAGE_FILE)
-    if (!kept.sent && existsSync(file)) {
-      kept.sent = true
-      // Not awaited: OpenCode holds a message until its plugins are set up.
-      setTimeout(() => {
-        const send = async (): Promise<void> => {
-          await ctx.session.prompt({ sessionID: own, text: readFileSync(file, 'utf8'), metadata: FROM_FLOTI })
-          rmSync(file, { force: true })
-        }
-        send().catch((error: unknown) => {
-          unsent = `the first message was not sent (${messageOf(error)})`
-          keepNote()
-        })
-      }, 0)
-    }
-    // After setup too: the commands come from plugins as well.
+    // Once OpenCode is done with setup: the commands come from its other plugins as well.
     setTimeout(() => void learnCommands().catch(() => undefined), 0)
 
     return () => {
@@ -470,47 +628,59 @@ async function mark(ctx: OpenCode, session: Session): Promise<void> {
   await ctx.session.update({ sessionID: session.id, metadata: { ...session.metadata, ...marking(session.id) } })
 }
 
-/**
- * The model to put the launch's session on as a message comes in, or none where
- * it is on the right one, and what to keep of it once it is. `now` is what it is
- * on, which a message of the screen's has just set, and `ours` says the message
- * is Floti's.
- *
- * The first message of a launch, whoever sends it, goes to the launch's
- * choice. The screen's first after one of Floti's comes with what the screen
- * remembers for that model, so it does too. What it says after that is the
- * user's.
- */
-function modelFor(
-  launch: Launch,
-  kept: Kept,
-  now: Model | undefined,
-  ours: boolean
-): { model?: Model; then: Partial<Kept> } {
-  const base = launch.model ?? now
-  if (kept.left || base === undefined || (launch.model === undefined && launch.effort === undefined)) return { then: {} }
-  const then = { begun: true, follows: !ours }
-  const wanted = withEffort(base, launch.effort)
-  const isModel = now?.providerID === wanted.providerID && now.id === wanted.id
-  if (isModel && (wanted.variant === undefined || now.variant === wanted.variant)) return { then }
-  if (!kept.begun || ours || (isModel && !kept.follows)) return { model: wanted, then }
-  return { then: { ...then, left: true } }
+/** The model the launch's first message goes to: Floti's choice, else the one a reopened session is on. */
+function wantedOf(launch: Launch, stored: Model | undefined): Model | undefined {
+  const before = launch.reopened ? stored : undefined
+  const base = launch.model ?? before
+  if (base === undefined) return undefined
+  const isBefore = before !== undefined && isSame(base, before)
+  return withEffort(base, launch.effort ?? (isBefore ? before.variant : undefined))
+}
+
+/** The model the definition of `agent` names, where OpenCode tells of it. Without it a subagent has its parent's. */
+async function definedModel(ctx: OpenCode, agent: string | undefined): Promise<Model | undefined> {
+  if (agent === undefined || ctx.agent === undefined) return undefined
+  try {
+    const { data } = await ctx.agent.list()
+    return modelIn(data.find((one) => (one.id ?? one.name) === agent)?.model)
+  } catch {
+    return undefined
+  }
+}
+
+/** A model as a definition names it: its parts, or `<provider>/<model>#<effort>`. */
+function modelIn(named: unknown): Model | undefined {
+  if (typeof named === 'string') {
+    const [, providerID, id, variant] = /^([^/]+)\/([^#]+)(?:#(.+))?$/.exec(named) ?? []
+    return providerID === undefined || id === undefined ? undefined : withEffort({ providerID, id }, variant)
+  }
+  const { providerID, id, variant } = record(named) ?? {}
+  if (typeof providerID !== 'string' || typeof id !== 'string') return undefined
+  return withEffort({ providerID, id }, typeof variant === 'string' ? variant : undefined)
+}
+
+/** `model` as OpenCode's settings and tools name one. */
+function nameOf({ providerID, id, variant }: Model): string {
+  return `${providerID}/${id}${variant === undefined ? '' : `#${variant}`}`
+}
+
+function isSame(one: Model, other: Model): boolean {
+  return one.providerID === other.providerID && one.id === other.id
+}
+
+/** Whether `now` is the model `wanted`, with its effort where it has one. */
+function isOn(now: Model | undefined, wanted: Model): boolean {
+  return now !== undefined && isSame(now, wanted) && (wanted.variant === undefined || now.variant === wanted.variant)
 }
 
 function withEffort(model: Model, effort: string | undefined): Model {
   return { providerID: model.providerID, id: model.id, ...(effort !== undefined && { variant: effort }) }
 }
 
-/** Whether `space` is a tool server's, whose tools OpenCode asks for itself. */
-async function isServer(ctx: OpenCode, space: string | undefined): Promise<boolean> {
-  if (space === undefined) return false
-  try {
-    const { data } = await ctx.mcp.list()
-    return data.some(({ name }) => name.replace(/[^A-Za-z0-9_-]/g, '_') === space)
-  } catch {
-    // Asked for here, then: that it is asked for again is settled by its call.
-    return false
-  }
+/** The namespaces of the tool servers, whose tools OpenCode asks for itself. */
+async function spaces(ctx: OpenCode): Promise<string[]> {
+  const { data } = await ctx.mcp.list()
+  return data.map(({ name }) => name.replace(/[^A-Za-z0-9_-]/g, '_'))
 }
 
 /** The shell a command goes to, which OpenCode names in what it tells the model of the tool. */
@@ -519,12 +689,32 @@ function shellOf(event: Calling): string {
   return named ?? (process.platform === 'win32' ? 'powershell' : 'sh')
 }
 
-/** Whether OpenCode is sure to find a command in `line`, and so to ask for it. */
-export function namesCommand(line: string): boolean {
-  return line.split(/&&|\|\||[;|\n]/).some((part) => {
+/**
+ * Whether `line` is plain commands, one after another, each of which OpenCode
+ * asks for. Anything that takes a shell to read is not.
+ */
+export function isPlain(line: string): boolean {
+  if (!PLAIN.test(line) || line.replaceAll('&&', '').includes('&')) return false
+  return line.split(/&&|\|\||[;|\n]/).every((part) => {
     const first = /^\s*([A-Za-z][\w.-]*)(?=\s|$)/.exec(part)?.[1]
     return first !== undefined && !NO_COMMAND.test(first)
   })
+}
+
+/** A call's id is its session's own. */
+function callKey(sessionID: string, id: string): string {
+  return `${sessionID} ${id}`
+}
+
+function isWhole(resources: readonly string[]): boolean {
+  return resources.length === 1 && resources[0] === WHOLE[0]
+}
+
+/** Whether what a person allowed is all that `event` asks for: of a command line, its parts. */
+function covers(approved: { action: string; resources: readonly string[] }, event: Evaluation): boolean {
+  const isIn = (text: string): boolean =>
+    approved.resources.some((resource) => resource === text || (approved.action === 'shell' && resource.includes(text)))
+  return approved.action === event.action && event.resources.length > 0 && event.resources.every((text) => text !== '' && isIn(text))
 }
 
 /** How one run of the hook ended: what it printed and its code, or why there is neither. */
@@ -569,14 +759,15 @@ function runHook(program: string, event: Record<string, unknown>): Promise<Ran> 
   })
 }
 
+/** The refusal of what could not be decided. */
+function unchecked(problem: string): Verdict {
+  return { answer: 'refuse', reason: `Floti refused it: Floti could not check it, as ${problem}.` }
+}
+
 /** What becomes of an action the hook ended on as `ran` says: only an answer it knows lets it go on. */
 function verdictOf(ran: Ran): Verdict {
-  const refuse = (problem: string): Verdict => ({
-    answer: 'refuse',
-    reason: `Floti refused it: Floti could not check it, as ${problem}.`
-  })
-  if ('problem' in ran) return refuse(ran.problem)
-  if (ran.code !== 0) return refuse('its hook failed')
+  if ('problem' in ran) return unchecked(ran.problem)
+  if (ran.code !== 0) return unchecked('its hook failed')
   const said = record(parsed(ran.out))
   switch (said?.answer) {
     case 'allow':
@@ -587,7 +778,7 @@ function verdictOf(ran: Ran): Verdict {
     case 'deny':
       return { answer: 'refuse', reason: typeof said.reason === 'string' ? said.reason : 'Floti refused it.' }
     default:
-      return refuse('its hook gave no answer')
+      return unchecked('its hook gave no answer')
   }
 }
 
@@ -647,20 +838,22 @@ function refusal(problem: string): string {
 
 function launchIn(options: unknown): Launch | undefined {
   const given = record(options)
-  const { folder, sessionID, model, effort } = given ?? {}
+  const { folder, sessionID, reopened, model, effort, servers } = given ?? {}
   if (typeof folder !== 'string' || typeof sessionID !== 'string') return undefined
   const { providerID, id } = record(model) ?? {}
   return {
     folder,
     sessionID,
+    reopened: reopened === true,
     model: typeof providerID === 'string' && typeof id === 'string' ? { providerID, id } : undefined,
-    effort: typeof effort === 'string' ? effort : undefined
+    effort: typeof effort === 'string' ? effort : undefined,
+    servers: Array.isArray(servers) ? servers.filter((name) => typeof name === 'string') : []
   }
 }
 
 function keptHere(): Kept {
   const here = globalThis as { [KEPT]?: Kept }
-  return (here[KEPT] ??= { begun: false, follows: false, left: false, sent: false })
+  return (here[KEPT] ??= { made: false, begun: false, models: new Map(), children: new Map() })
 }
 
 function messageOf(error: unknown): string {

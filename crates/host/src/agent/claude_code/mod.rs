@@ -513,6 +513,7 @@ impl ClaudeCodeBackend {
             composed_instructions: instructions.is_some(),
             warnings,
             not_taken: layer.not_taken(&self.workspace()),
+            first_message: None,
         })
     }
 }

@@ -30,8 +30,8 @@
 mod http;
 mod scenarios;
 mod subject;
-mod subjects;
-mod world;
+pub(crate) mod subjects;
+pub(crate) mod world;
 
 /// The suite for one backend: a test module named `$name` running every
 /// scenario against `$subject`.
@@ -223,6 +223,16 @@ mod opencode {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_version_outside_its_tested_range_launches_with_no_warning() {
         scenarios::untested_version::<super::subjects::OpenCode>().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_conversation_is_known_from_the_launch_and_resumes_in_its_folder() {
+        scenarios::conversation_and_resume::<super::subjects::OpenCode>().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_child_is_given_a_task_and_turns_and_is_stopped() {
+        scenarios::child_given_a_task_and_stopped::<super::subjects::OpenCode>().await;
     }
 }
 

@@ -16,11 +16,14 @@
 //! printed. The plugin takes anything else for a refusal too.
 //!
 //! OpenCode's judge sees less than Floti's rules do, so what a mode would
-//! leave to one is asked.
+//! leave to one is asked. What the hook cannot decide, as it cannot read the
+//! rules or the event, is refused in every mode.
 //!
 //! `action` and `resources` are what OpenCode asks its permissions for, and
 //! `call` is the tool call behind it: its `tool`, its `input` and, for a tool
-//! of a server, the `server` and the tool's own `name` there. In Floti's kinds:
+//! of a server, the `server` and the tool's own `name` there. A server's tool
+//! that a script runs comes with a call of its own, not the script's. In
+//! Floti's kinds:
 //!
 //! - `shell` is a command: the whole line of the call, as the resources are
 //!   its parts with what it redirects left out. Without the call it is not
@@ -113,6 +116,10 @@ impl EventFormat for OpenCodeFormat {
 
     fn refusal_code(&self) -> Option<u8> {
         Some(2)
+    }
+
+    fn refuses_when_undecided(&self) -> bool {
+        true
     }
 
     fn reply(&self, answer: Answer, point: Option<&Point>) -> Reply {

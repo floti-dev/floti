@@ -313,6 +313,8 @@ pub(in crate::server::hosted) struct Desk {
     /// a send that waits for its message looks again at each
     /// (`peer::Hosted::send_to_peer`), and so does what lists a client's.
     settled: watch::Sender<u64>,
+    /// Counts the sessions started ([`super::ready::watch_starts`]).
+    starts: watch::Sender<u64>,
 }
 
 impl Desk {
@@ -324,7 +326,18 @@ impl Desk {
             launches: broadcast::Sender::new(64),
             queue_moments: watch::Sender::new(0),
             settled: watch::Sender::new(0),
+            starts: watch::Sender::new(0),
         }
+    }
+
+    /// A session has started.
+    pub(super) fn started(&self) {
+        self.starts.send_modify(|starts| *starts += 1);
+    }
+
+    /// Each start of a session, from now on.
+    pub(super) fn starts(&self) -> watch::Receiver<u64> {
+        self.starts.subscribe()
     }
 
     /// Each time where a message stands changes, from now on.

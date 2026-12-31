@@ -35,9 +35,9 @@ pub const HOOK_ENV: &str = "FLOTI_OPENCODE_HOOK";
 /// What the plugin keeps in the launch folder.
 pub const NOTE_FILE: &str = "opencode.json";
 
-/// The message the plugin sends once the session is ready, in the launch
-/// folder until it has.
-pub const FIRST_MESSAGE_FILE: &str = "first-message.txt";
+/// The session on screen, which the plugin's part there keeps in the launch
+/// folder once the screen is up.
+pub const SCREEN_FILE: &str = "screen.json";
 
 /// A model as OpenCode names one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -67,10 +67,14 @@ pub struct Options<'a> {
     pub folder: &'a Path,
     #[serde(rename = "sessionID")]
     pub session: &'a str,
+    /// Whether the session was there before, so that it is not made.
+    pub reopened: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<&'a Model>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effort: Option<&'a str>,
+    /// Floti's own tool servers, which the first message waits for.
+    pub servers: Vec<&'a str>,
 }
 
 /// Writes the plugin into the launch folder `folder`, and answers its own
@@ -95,19 +99,14 @@ mod tests {
 
     #[test]
     fn the_plugin_names_the_files_the_host_does() {
-        for (name, file) in [
-            ("NOTE_FILE", NOTE_FILE),
-            ("FIRST_MESSAGE_FILE", FIRST_MESSAGE_FILE),
-        ] {
-            let line = format!("const {name} = '{file}'");
-            assert!(PLUGIN.contains(&line), "{line}");
-        }
+        let line = format!("const NOTE_FILE = '{NOTE_FILE}'");
+        assert!(PLUGIN.contains(&line), "{line}");
     }
 
     #[test]
     fn the_two_parts_agree_on_the_file_between_them_and_on_the_hooks_variable() {
-        let line = "const SCREEN_FILE = 'screen.json'";
-        assert!(PLUGIN.contains(line) && SCREEN.contains(line));
+        let line = format!("const SCREEN_FILE = '{SCREEN_FILE}'");
+        assert!(PLUGIN.contains(&line) && SCREEN.contains(&line));
         assert!(PLUGIN.contains(&format!("process.env.{HOOK_ENV}")));
     }
 

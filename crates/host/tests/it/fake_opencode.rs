@@ -1,20 +1,29 @@
 //! The fake OpenCode does what OpenCode 2.7.0 was seen to do where Floti's
 //! plugin depends on it, and the plugin holds against it: a message goes to
-//! the model chosen in Floti whatever the screen picked, a turn that was cut
-//! off is taken up by no other OpenCode, and the session goes on after it. And,
-//! so that no test can reach the real folders, it refuses a start with none of
-//! the test's own.
+//! the model chosen in Floti whatever the screen picked, and so do a title and
+//! a subagent's work, a turn that was cut off is taken up by no other OpenCode,
+//! and the session goes on after it. A session without the plugin is ended with
+//! no message sent. And, so that no test can reach the real folders, it refuses
+//! a start with none of the test's own.
 
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
-use floti_host::agent::opencode::{CONFIG_ENV, plugin};
+use floti_host::agent::opencode::CONFIG_ENV;
 use floti_host::agent::{
-    AgentBackend, Composition, Launch, LaunchFolder, LaunchRequest, ResumeRequest, Resumer,
+    AgentBackend, AgentToolServer, Composition, Launch, LaunchFolder, LaunchRequest, ResumeRequest,
+    Resumer,
 };
+use floti_host::server::TEST_READY_GRACE_MARKER;
 use floti_host::testkit::{FakeOpenCode, TestDirs, eventually};
-use floti_protocol::channels::sessions::EffortLevel;
+use floti_protocol::channels::common::PermissionMode;
+use floti_protocol::channels::host::HostStopReason;
+use floti_protocol::channels::sessions::{EffortLevel, SessionStart, StartSessionRequest};
 use serde_json::{Value, json};
+
+use super::contract::subjects::OpenCode;
+use super::contract::world;
 
 /// A model and an effort chosen in Floti.
 fn choice() -> Composition {
@@ -98,6 +107,7 @@ struct Running {
 }
 
 impl Running {
+    /// Starts `launch` and types its first message.
     fn start(launch: &Launch) -> Self {
         let mut child = Command::new(&launch.spec.program)
             .args(&launch.spec.args)
@@ -108,12 +118,16 @@ impl Running {
             .stderr(Stdio::null())
             .spawn()
             .expect("start the fake opencode");
-        Self {
+        let mut running = Self {
             input: child.stdin.take().unwrap(),
             screen: child.stdout.take().unwrap(),
             child,
             shown: Vec::new(),
+        };
+        if let Some(text) = &launch.first_message {
+            running.enter(text);
         }
+        running
     }
 
     /// Reads on until the screen has shown `text`.
@@ -243,8 +257,7 @@ fn with_no_model_chosen_the_users_own_stands() {
 }
 
 #[test]
-fn a_reopened_session_takes_its_message_from_the_plugin_and_the_next_one_typed_on_the_same_choice()
-{
+fn a_reopened_session_takes_its_messages_on_the_same_choice() {
     let world = World::new();
     let launch = world.launched(Some("before"), choice());
     let id = launch.spec.conversation_id.clone().unwrap();
@@ -253,7 +266,6 @@ fn a_reopened_session_takes_its_message_from_the_plugin_and_the_next_one_typed_o
     session.end();
 
     let launch = world.reopened(&id, Some("go on"));
-    let folder = launch.spec.launch_folder.clone().unwrap();
     let mut session = Running::start(&launch);
     session
         .until("Noted: go on")
@@ -270,11 +282,6 @@ fn a_reopened_session_takes_its_message_from_the_plugin_and_the_next_one_typed_o
             turn("typed", "standin/fast", Some("high")),
         ]
     );
-    assert!(!folder.join(plugin::FIRST_MESSAGE_FILE).exists());
-    let note: Value =
-        serde_json::from_slice(&std::fs::read(folder.join(plugin::NOTE_FILE)).unwrap()).unwrap();
-    assert_eq!(note["sessionId"], *id);
-    assert!(note["problem"].is_null());
 }
 
 #[tokio::test]
@@ -339,4 +346,227 @@ fn a_turn_of_a_session_with_no_mark_is_taken_up() {
     );
     world.start_service();
     assert_eq!(world.fake.taken_up(), ["ses_users"]);
+}
+
+/// What a tool server that knows only the revision before the newest answers
+/// `method`.
+fn answer_of(method: &str) -> Value {
+    match method {
+        "initialize" => json!({ "result": { "protocolVersion": "2025-11-25", "capabilities": {},
+            "serverInfo": { "name": "x", "version": "1" } } }),
+        "tools/list" => json!({ "result": { "tools": [{ "name": "ping", "inputSchema": {} }] } }),
+        _ => json!({ "error": { "code": -32601, "message": "no such method" } }),
+    }
+}
+
+/// Serves `listener`, a request to a connection, and hands on the method of
+/// each and whether it came with `token`.
+fn serve(
+    listener: TcpListener,
+    token: &'static str,
+    heard: std::sync::mpsc::Sender<(String, bool)>,
+) {
+    for stream in listener.incoming() {
+        let mut reader = BufReader::new(stream.unwrap());
+        let (mut length, mut proved) = (0, false);
+        loop {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let lower = line.to_ascii_lowercase();
+            if let Some(size) = lower.strip_prefix("content-length:") {
+                length = size.trim().parse().unwrap();
+            }
+            proved |= lower.starts_with("authorization:") && line.trim().ends_with(token);
+            if line.trim().is_empty() {
+                break;
+            }
+        }
+        let mut body = vec![0; length];
+        reader.read_exact(&mut body).unwrap();
+        let Ok(asked) = serde_json::from_slice::<Value>(&body) else {
+            continue;
+        };
+        let method = asked["method"].as_str().unwrap().to_owned();
+        let mut answer = answer_of(&method);
+        answer["jsonrpc"] = "2.0".into();
+        answer["id"] = asked["id"].clone();
+        let answer = answer.to_string();
+        write!(
+            reader.get_mut(),
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+            answer.len()
+        )
+        .unwrap();
+        if heard.send((method, proved)).is_err() {
+            return;
+        }
+    }
+}
+
+/// OpenCode waits for no tool server that is late, so the plugin holds the
+/// first message for it. The token that proves the session to it is in no file.
+#[tokio::test]
+async fn the_first_turn_has_the_tools_of_a_late_server_and_its_token_is_in_no_file() {
+    const TOKEN: &str = "a-token-of-the-test";
+    let world = World::new();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+    let (heard, methods) = std::sync::mpsc::channel();
+    std::thread::spawn(move || serve(listener, TOKEN, heard));
+    world.fake.write("hold-mcp", "");
+    let composition = Composition {
+        agent_tools: vec![AgentToolServer {
+            name: "floti-agents".into(),
+            url,
+            token: TOKEN.into(),
+            ..AgentToolServer::default()
+        }],
+        ..choice()
+    };
+    let launch = world.launched(Some("/mcp floti-agents ping"), composition);
+    let mut session = Running::start(&launch);
+    eventually("the message to be typed", || {
+        world.fake.logs().first()?["received"][0]
+            .as_str()
+            .map(|_| ())
+    })
+    .await;
+    assert_eq!(world.fake.logs()[0]["turns"], json!([]));
+    assert!(methods.try_recv().is_err());
+
+    std::fs::remove_file(world.fake.dir().join("hold-mcp")).unwrap();
+    // The plugin has no hook to ask here, and refuses a tool that is there.
+    session.until("Floti could not check it");
+    session.end();
+    let asked: Vec<_> = methods.try_iter().collect();
+    let expected = [
+        "server/discover",
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+    ];
+    assert_eq!(asked, expected.map(|method| (method.to_owned(), true)));
+    let root = world.dirs.data.parent().expect("the test's root");
+    for file in files_under(root) {
+        let text = std::fs::read(&file).unwrap();
+        let has = text
+            .windows(TOKEN.len())
+            .any(|part| part == TOKEN.as_bytes());
+        assert!(!has, "{}", file.display());
+    }
+}
+
+fn files_under(root: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut files = Vec::new();
+    let mut folders = vec![root.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap().flatten() {
+            let kind = entry.file_type().unwrap();
+            if kind.is_dir() {
+                folders.push(entry.path());
+            } else if kind.is_file() {
+                files.push(entry.path());
+            }
+        }
+    }
+    files
+}
+
+/// A host's session on the choice, with the first message `prompt`.
+fn asked(world: &world::World<OpenCode>, prompt: &str) -> StartSessionRequest {
+    StartSessionRequest {
+        model: Some("standin/fast".into()),
+        effort: Some(EffortLevel::new("high")),
+        permission_mode: Some(PermissionMode::BypassPermissions),
+        opening_prompt: Some(prompt.into()),
+        ..world.request(&world.project("app"), "app")
+    }
+}
+
+/// The user's own config, and the call of a subagent, name the cloud's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagent_a_title_and_a_summary_are_on_the_model_of_the_session() {
+    let world = world::World::<OpenCode>::new();
+    world.subject.install.write(
+        "config/opencode/opencode.json",
+        r#"{ "agents": { "title": { "model": "opencode/free-demo" }, "compaction": { "model": "opencode/free-demo" } } }"#,
+    );
+    let host = world.host().await;
+    let session = world.start(asked(&world, "/child look around")).await;
+    let log = eventually(
+        "the subagent's turn, and the turn its report begins",
+        || {
+            world.subject.install.logs().into_iter().find(|log| {
+                log["turns"]
+                    .as_array()
+                    .is_some_and(|turns| turns.len() == 3)
+            })
+        },
+    )
+    .await;
+    let own = session.record.conversation_id.as_deref();
+    let turns = log["turns"].as_array().unwrap();
+    assert!(turns.iter().any(|turn| turn["sessionID"].as_str() != own));
+    for turn in turns {
+        assert_eq!(turn["model"], "standin/fast", "{turn}");
+        assert_eq!(turn["effort"], "high", "{turn}");
+    }
+    let titles = log["titles"].as_array().unwrap();
+    assert_eq!(titles.len(), 2, "{titles:?}");
+    for title in titles {
+        assert_eq!(title["model"], "standin/fast", "{title}");
+    }
+    world.type_line(&session, "/compact").await;
+    let summary = eventually("the summary", || {
+        world.subject.install.logs()[0]["summaries"][0]["model"]
+            .as_str()
+            .map(str::to_owned)
+    })
+    .await;
+    assert_eq!(summary, "standin/fast");
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_without_the_plugin_is_ended_with_the_reason_and_no_message_sent() {
+    let world = world::World::<OpenCode>::new();
+    std::fs::write(world.dirs.data.join(TEST_READY_GRACE_MARKER), "0").unwrap();
+    std::fs::write(world.subject.install.dir().join("no-plugins"), "").unwrap();
+    let host = world.host().await;
+    let mut client = world.client().await;
+    let record = client
+        .request::<SessionStart>(&asked(&world, "hello"))
+        .await
+        .expect("it starts");
+    eventually("the session to be ended", || {
+        (world.row_text(record.id, "status").as_deref() == Some("exited")).then_some(())
+    })
+    .await;
+    assert_eq!(
+        world.row_text(record.id, "stopped_by").as_deref(),
+        Some("floti")
+    );
+    for log in world.subject.install.logs() {
+        assert_eq!(log["received"], json!([]));
+    }
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_parent_hears_why_a_child_whose_session_could_not_be_made_was_ended() {
+    let world = world::World::<OpenCode>::new();
+    let host = world.host().await;
+    let parent = world
+        .start(world.request(&world.project("family"), "parent"))
+        .await;
+    world.subject.install.write("no-create", "");
+    let start = json!({ "task": "hello", "name": "kid", "backend": "opencode" });
+    parent.agents("agents_start", start).await.done();
+    let mut heard = String::new();
+    while !heard.contains("no room for a session") {
+        let news = parent.agents("agents_wait", json!({ "children": ["kid"] }));
+        heard += &news.await.done().to_string();
+    }
+    assert!(heard.contains("Floti's plugin could not begin"), "{heard}");
+    host.stop(HostStopReason::Stop).await;
 }

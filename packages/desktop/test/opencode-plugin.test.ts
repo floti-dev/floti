@@ -1,11 +1,11 @@
 import { type EventEmitter } from 'node:events'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import floti, {
-  namesCommand,
+  isPlain,
   type Calling,
   type Evaluation,
   type Happened,
@@ -74,10 +74,21 @@ interface Hooks {
   'experimental.model.resolve': (event: Resolving) => void
 }
 
-/** OpenCode with one session at most, which is there already when `there` is given. */
-async function load(options: { there?: Partial<Session>; launch?: object | null; fails?: 'create' | 'update' } = {}) {
+type Servers = Awaited<ReturnType<OpenCode['mcp']['list']>>['data']
+
+/**
+ * OpenCode with one session of the launch at most, which is there already when
+ * `there` is given, and those of `others`.
+ */
+async function load(options: { there?: Partial<Session>; launch?: object | null; fails?: 'create' | 'update'; others?: Session[]; agents?: object[]; servers?: Servers } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'floti opencode-'))
   let session: Session | undefined = options.there && { id: OWN, ...options.there }
+  const others = new Map((options.others ?? []).map((other) => [other.id, other]))
+  const found = (sessionID: string): Session => {
+    const one = sessionID === OWN ? session : others.get(sessionID)
+    if (one === undefined) throw new Error(`no session ${sessionID}`)
+    return one
+  }
   const hooks = {} as Hooks
   const register = (name: keyof Hooks, run: never): Promise<unknown> => {
     hooks[name] = run
@@ -91,15 +102,16 @@ async function load(options: { there?: Partial<Session>; launch?: object | null;
       refused('create')
       return structuredClone((session ??= { ...input }))
     }),
-    get: vi.fn<OpenCode['session']['get']>(async () => structuredClone(session!)),
-    update: vi.fn<OpenCode['session']['update']>(async ({ metadata }) => {
+    get: vi.fn<OpenCode['session']['get']>(async ({ sessionID }) => structuredClone(found(sessionID))),
+    update: vi.fn<OpenCode['session']['update']>(async ({ sessionID, metadata }) => {
       refused('update')
-      session!.metadata = metadata
+      found(sessionID).metadata = metadata
     }),
-    switchModel: vi.fn<OpenCode['session']['switchModel']>(async ({ model }) => void (session!.model = model)),
-    prompt: vi.fn<OpenCode['session']['prompt']>(async () => undefined),
-    interrupt: vi.fn<OpenCode['session']['interrupt']>(async () => undefined)
+    switchModel: vi.fn<OpenCode['session']['switchModel']>(async ({ sessionID, model }) => void (found(sessionID).model = model)),
+    interrupt: vi.fn<OpenCode['session']['interrupt']>(async () => undefined),
+    synthetic: vi.fn<OpenCode['session']['synthetic']>(async () => undefined)
   }
+  const servers = vi.fn<OpenCode['mcp']['list']>(async () => ({ data: options.servers ?? [{ name: 'my server' }] }))
   const happened: Happened[] = []
   let wake: () => void = () => undefined
   const assert = vi.fn<OpenCode['permission']['assert']>(async () => undefined)
@@ -111,8 +123,9 @@ async function load(options: { there?: Partial<Session>; launch?: object | null;
     location: { directory: '/work' },
     permission: { hook: register, assert },
     tool: { hook: register },
-    mcp: { list: async () => ({ data: [{ name: 'my server' }] }) },
+    mcp: { list: servers },
     command: { list: async () => ({ data: [{ name: 'review', description: 'Review it', template: 'x' }] }) },
+    ...(options.agents && { agent: { list: async () => ({ data: options.agents }) } }),
     model: { list: async () => ({ data: [{ ...CHOICE, limit: { context: 1000 } }] }) },
     event: {
       async *subscribe({ signal }: { signal: AbortSignal }) {
@@ -132,27 +145,32 @@ async function load(options: { there?: Partial<Session>; launch?: object | null;
     start,
     session: () => session!,
     assert,
+    servers,
     /** Has OpenCode tell of `type`, and waits until the plugin has dealt with it. */
     tells: async (type: string, data: object = {}) => {
       happened.push({ type, data: { sessionID: OWN, ...data } })
       wake()
       await vi.advanceTimersByTimeAsync(0)
     },
-    calls: (tool: string, input: unknown, more: Partial<Calling> = {}) =>
-      hooks['execute.before']({ tool, input, sessionID: OWN, agent: 'build', messageID: 'msg_1', id: 'call_1', ...more }),
+    /** A call about to run, which it answers as the hook left it. */
+    calls: async (tool: string, input: unknown, more: Partial<Calling> = {}) => {
+      const event: Calling = { tool, input, sessionID: OWN, agent: 'build', messageID: 'msg_1', id: 'call_1', ...more }
+      await hooks['execute.before'](event)
+      return event
+    },
     evaluate: async (effect: Evaluation['effect'], sessionID = OWN, more: Partial<Evaluation> = {}) => {
       const event: Evaluation = { sessionID, action: 'webfetch', resources: ['https://example.com'], effect, ...more }
       await hooks.evaluate(event)
       return event
     },
     /** A message, which the screen puts `model` on first. */
-    says: async (model: Model | undefined, metadata?: Record<string, unknown>) => {
-      if (model !== undefined) session!.model = model
-      await hooks.prompt({ sessionID: OWN, ...(metadata && { metadata }) })
-      return session!.model
+    says: async (model: Model | undefined, sessionID = OWN) => {
+      if (model !== undefined) found(sessionID).model = model
+      await hooks.prompt({ sessionID })
+      return found(sessionID).model
     },
-    resolve: (model: Model, kind: Resolving['kind'] = 'primary') => {
-      const event: Resolving = { sessionID: OWN, kind, model }
+    resolve: (model: Model, kind: Resolving['kind'] = 'primary', sessionID = OWN) => {
+      const event: Resolving = { sessionID, kind, model }
       hooks['experimental.model.resolve'](event)
       return event.model
     },
@@ -161,7 +179,7 @@ async function load(options: { there?: Partial<Session>; launch?: object | null;
 }
 
 const unload: (() => void)[] = []
-const FLOTIS = { floti: true }
+const CHILD: Session = { id: 'ses_child', parentID: OWN, agent: 'explore', model: ANOTHER }
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -219,13 +237,34 @@ describe('the OpenCode plugin', () => {
     expect(await code.says({ ...CHOICE, variant: 'low' })).toEqual({ ...CHOICE, variant: 'low' })
   })
 
-  it('puts a message of Floti’s, and the first one typed after it, on the launch’s model and effort', async () => {
+  it.each([
+    ['its own model and effort', {}, CHOICE],
+    ['Floti’s choice', { model: { providerID: 'local', id: 'small' }, effort: 'low' }, { providerID: 'local', id: 'small', variant: 'low' }],
+    ['its own model with Floti’s effort', { effort: 'low' }, { ...CHOICE, variant: 'low' }]
+  ])('puts the first message of a reopened session on %s, and lets a later choice stand', async (_, launch, wanted) => {
+    const code = await load({ there: { metadata: MARK, model: CHOICE }, launch: { reopened: true, ...launch } })
+    await code.start()
+    expect(code.resolve(ANOTHER)).toEqual(wanted)
+    expect(await code.says(ANOTHER)).toEqual(wanted)
+    expect(await code.says(ANOTHER)).toEqual(ANOTHER)
+    expect(code.api.create).not.toHaveBeenCalled()
+  })
+
+  it('makes no session in place of one to reopen that is not there', async () => {
+    const code = await load({ launch: { reopened: true } })
+    await code.start()
+    expect(code.api.create).not.toHaveBeenCalled()
+    expect(code.note()['problem']).toContain('OpenCode does not have this conversation')
+    await expect(code.says(undefined)).rejects.toThrow('Floti stopped this')
+  })
+
+  it('makes its session once, though it is loaded again', async () => {
     const code = await load()
     await code.start()
-    expect(await code.says(undefined, FLOTIS)).toEqual(CHOICE)
-    expect(await code.says({ ...CHOICE, variant: 'low' })).toEqual(CHOICE)
-    expect(await code.says({ ...CHOICE, variant: 'low' })).toEqual({ ...CHOICE, variant: 'low' })
-    expect(await code.says(undefined, FLOTIS)).toEqual({ ...CHOICE, variant: 'low' })
+    await code.says(ANOTHER)
+    await code.start()
+    expect(code.api.create).toHaveBeenCalledTimes(1)
+    expect(await code.says(ANOTHER)).toEqual(ANOTHER)
   })
 
   it('leaves the model alone where Floti was told none', async () => {
@@ -236,33 +275,109 @@ describe('the OpenCode plugin', () => {
     expect(code.api.switchModel).not.toHaveBeenCalled()
   })
 
-  it('gives a turn no message began the launch’s model, and leaves a title’s alone', async () => {
+  it('gives a turn no message began the launch’s model', async () => {
     const code = await load()
     await code.start()
-    expect(code.resolve(ANOTHER, 'title')).toEqual(ANOTHER)
     expect(code.resolve(ANOTHER)).toEqual(CHOICE)
     await code.says(CHOICE)
     expect(code.resolve(ANOTHER)).toEqual(ANOTHER)
   })
 
-  it('sends a reopened session’s first message once, after it is set up', async () => {
-    const code = await load({ there: { metadata: MARK } })
-    const file = join(code.folder, 'first-message.txt')
-    writeFileSync(file, 'go on')
+  it('has titles and summaries made by the session’s own model, and by none where that is not known', async () => {
+    const code = await load()
     await code.start()
-    expect(code.api.prompt).not.toHaveBeenCalled()
-    await vi.advanceTimersByTimeAsync(0)
-    expect(code.api.prompt).toHaveBeenCalledExactlyOnceWith({ sessionID: OWN, text: 'go on', metadata: FLOTIS })
-    expect(existsSync(file)).toBe(false)
+    const { providerID, id } = CHOICE
+    for (const kind of ['title', 'compaction', 'generate'] as const) {
+      expect(code.resolve(ANOTHER, kind)).toEqual({ providerID, id })
+      expect(code.resolve({ providerID, id }, kind)).toEqual({ providerID, id })
+      expect(code.resolve(ANOTHER, kind, 'ses_unknown').providerID).toBe('floti')
+    }
+    expect(code.api.interrupt).not.toHaveBeenCalled()
+    await code.says(CHOICE)
+    await code.says(ANOTHER)
+    expect(code.resolve(CHOICE, 'title')).toEqual(ANOTHER)
   })
 
-  it('says so when the first message was not sent', async () => {
-    const code = await load({ there: { metadata: MARK } })
-    writeFileSync(join(code.folder, 'first-message.txt'), 'go on')
-    code.api.prompt.mockRejectedValue(new Error('gone'))
+  it('has a subagent work on the model of the session it works for', async () => {
+    const code = await load({ others: [structuredClone(CHILD)] })
     await code.start()
-    await vi.advanceTimersByTimeAsync(0)
-    expect(code.note()['problem']).toBe('the first message was not sent (gone)')
+    await code.says(ANOTHER)
+    await code.tells('session.created', { sessionID: CHILD.id, parentID: OWN, agent: 'explore' })
+    expect(code.resolve(ANOTHER, 'primary', CHILD.id)).toEqual(CHOICE)
+    expect(await code.says(undefined, CHILD.id)).toEqual(CHOICE)
+    expect(code.resolve(ANOTHER, 'primary', CHILD.id)).toEqual(CHOICE)
+    expect(code.resolve(ANOTHER, 'title', CHILD.id)).toMatchObject({ id: CHOICE.id })
+    // What the user picks in it later is theirs.
+    expect(await code.says(ANOTHER, CHILD.id)).toEqual(ANOTHER)
+    expect(code.resolve(ANOTHER, 'primary', CHILD.id)).toEqual(ANOTHER)
+  })
+
+  it.each([
+    ['in parts', { id: 'explore', model: { providerID: 'local', id: 'a/b', variant: 'low' } }],
+    ['as text', { name: 'explore', model: 'local/a/b#low' }]
+  ])('has a subagent work on the model its definition names, %s', async (_, agent) => {
+    const code = await load({ others: [structuredClone(CHILD)], agents: [{ id: 'build' }, agent] })
+    await code.start()
+    await code.says(ANOTHER)
+    const { input } = await code.calls('subagent', { agent: 'explore', model: 'cloud/free' })
+    expect(input).toEqual({ agent: 'explore', model: 'local/a/b#low' })
+    expect(await code.says(undefined, CHILD.id)).toEqual({ providerID: 'local', id: 'a/b', variant: 'low' })
+  })
+
+  it('has a subagent begin on the model of its session, whatever the call asks for', async () => {
+    const code = await load()
+    await code.start()
+    await code.says(ANOTHER)
+    const { input } = await code.calls('subagent', { agent: 'explore', prompt: 'look', model: 'cloud/free' })
+    expect(input).toEqual({ agent: 'explore', prompt: 'look', model: 'standin/fast#high' })
+    await code.says(ANOTHER)
+    expect((await code.calls('subagent', {})).input).toEqual({ model: 'cloud/free' })
+  })
+
+  it('puts the first message on Floti’s choice in a session OpenCode began in place of the launch’s', async () => {
+    const other: Session = { id: 'ses_other' }
+    const code = await load({ others: [other] })
+    await code.start()
+    code.api.switchModel.mockRejectedValueOnce(new Error('no'))
+    await expect(code.says(ANOTHER)).rejects.toThrow()
+    expect(await code.says(ANOTHER, other.id)).toEqual(CHOICE)
+    expect(await code.says(ANOTHER, other.id)).toEqual(ANOTHER)
+  })
+
+  describe('while Floti’s tool servers start', () => {
+    const launch = { servers: ['floti-a', 'floti-b'] }
+    const state = (a: string, b: string, theirs = 'pending'): Servers =>
+      Object.entries({ 'floti-a': a, 'floti-b': b, theirs }).map(([name, status]) => ({ name, status: { status } }))
+
+    it('holds the first message until they are there, and no longer', async () => {
+      const code = await load({ launch, servers: state('connected', 'pending') })
+      await code.start()
+      let sent = false
+      const said = code.says(CHOICE).then(() => (sent = true))
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(sent).toBe(false)
+      expect(hook.told.at(-1)).toMatchObject({ event: 'session', running: true })
+      code.servers.mockResolvedValue({ data: state('connected', 'connected') })
+      await vi.advanceTimersByTimeAsync(100)
+      await said
+      await code.tells('session.execution.started')
+      expect(code.api.synthetic).not.toHaveBeenCalled()
+    })
+
+    it('goes on without one after 20 s, and says so in the session once', async () => {
+      const code = await load({ launch, servers: state('failed', 'pending') })
+      await code.start()
+      const said = code.says(CHOICE)
+      await vi.advanceTimersByTimeAsync(20_000)
+      await said
+      await code.tells('session.execution.started')
+      await code.says(CHOICE)
+      await code.tells('session.execution.started')
+      expect(code.api.synthetic).toHaveBeenCalledExactlyOnceWith({
+        sessionID: OWN,
+        text: expect.stringContaining('floti-a, floti-b') as string
+      })
+    })
   })
 
   it.each([
@@ -359,12 +474,12 @@ describe('the rules in OpenCode', () => {
     const code = await load()
     await code.start()
     answers({ answer: 'ask' })
-    const input = { command: 'echo x > out.txt' }
+    const input = { command: 'make all' }
     await code.calls('shell', input, { info: { description: 'Runs it. Commands run on Windows using pwsh. Quote paths.' } })
     const source = { id: 'call_1' }
     const outside = await code.evaluate('ask', OWN, { action: 'external_directory', resources: ['C:/x/*'], source })
     expect(outside.effect).toBe('allow')
-    expect((await code.evaluate('ask', OWN, { action: 'shell', resources: ['echo x'], source })).effect).toBe('ask')
+    expect((await code.evaluate('ask', OWN, { action: 'shell', resources: ['make all'], source })).effect).toBe('ask')
     expect(asked()).toHaveLength(1)
     expect(asked()[0]).toMatchObject({ action: 'shell', shell: 'pwsh', call: { tool: 'shell', input } })
     expect(code.assert).not.toHaveBeenCalled()
@@ -377,16 +492,23 @@ describe('the rules in OpenCode', () => {
     await expect(code.calls('shell', { command: 'rm x' })).rejects.toThrow('a rule says no')
   })
 
-  it('asks for a command line OpenCode finds no command in, and only once', async () => {
+  it('asks for a command line that is more than plain commands as a whole, and only once', async () => {
     const code = await load()
     await code.start()
     answers({ answer: 'ask' })
-    await code.calls('shell', { command: '> notes.txt' })
+    const line = 'echo "a && make" > notes.txt'
+    await code.calls('shell', { command: line })
     expect(code.assert).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ action: 'shell', resources: ['> notes.txt'], source: { type: 'tool', messageID: 'msg_1', id: 'call_1' } })
+      expect.objectContaining({ action: 'shell', resources: [line], source: { type: 'tool', messageID: 'msg_1', id: 'call_1' } })
     )
-    const again = await code.evaluate('ask', OWN, { action: 'shell', source: { id: 'call_1' } })
-    expect(again.effect).toBe('allow')
+    const theirs = { action: 'shell', resources: ['echo "a && make"'], source: { id: 'call_1' } }
+    // The yes is to this call, to what it says, and for once.
+    expect((await code.evaluate('ask', 'ses_child', theirs)).effect).toBe('ask')
+    expect((await code.evaluate('ask', OWN, { ...theirs, source: { id: 'call_9' } })).effect).toBe('ask')
+    expect((await code.evaluate('ask', OWN, { ...theirs, action: 'webfetch' })).effect).toBe('ask')
+    expect((await code.evaluate('ask', OWN, { ...theirs, resources: ['make', 'rm x'] })).effect).toBe('ask')
+    expect((await code.evaluate('ask', OWN, theirs)).effect).toBe('allow')
+    expect((await code.evaluate('ask', OWN, theirs)).effect).toBe('ask')
 
     code.assert.mockRejectedValueOnce(new Error('rejected'))
     await expect(code.calls('shell', { command: 'cd x' }, { id: 'call_2' })).rejects.toThrow('rejected')
@@ -396,16 +518,23 @@ describe('the rules in OpenCode', () => {
 
   it.each([
     ['ls', true],
-    ['cd x && npm test', true],
-    ['git status | head', true],
+    ['git status | head -5; make a/b.c && npm test', true],
+    ['cd x && npm test', false],
     ['cd x', false],
-    ['> a', false],
-    ['A=1', false],
-    ['if > a', false],
+    ['ls > a', false],
+    ['A=1 make', false],
+    ['if make', false],
+    ['echo "a; b"', false],
+    ["echo 'a'", false],
+    ['echo a\\ b', false],
+    ['echo $(make)', false],
+    ['echo `make`', false],
+    ['make & rm x', false],
+    ['make;', false],
     ['# nothing', false],
     ['', false]
-  ])('tells whether %o has a command OpenCode asks for: %o', (line, has) => {
-    expect(namesCommand(line)).toBe(has)
+  ])('tells whether %o is plain commands: %o', (line, plain) => {
+    expect(isPlain(line)).toBe(plain)
   })
 
   it('asks for a tool of another plugin, and leaves a server’s to OpenCode’s own question', async () => {
@@ -415,12 +544,51 @@ describe('the rules in OpenCode', () => {
     await code.calls('deploy', { to: 'x' }, { info: { name: 'deploy', options: {} } })
     expect(code.assert).toHaveBeenCalledTimes(1)
     expect(asked()).toHaveLength(1)
+    // Another thing it asks for itself is decided for itself.
+    await code.evaluate('ask', OWN, { action: 'deploy', resources: ['production'], source: { id: 'call_1' } })
+    expect(asked()).toHaveLength(2)
+    hook.told.length = 0
 
     const info = { name: 'look_up', options: { namespace: 'my_server' } }
     await code.calls('my_server_look_up', { q: 'x' }, { id: 'call_2', info })
     expect(code.assert).toHaveBeenCalledTimes(1)
     await code.evaluate('ask', OWN, { action: 'my_server_look_up', resources: ['*'], source: { id: 'call_2' } })
-    expect(asked()[1]).toMatchObject({ call: { server: 'my_server', name: 'look_up', input: { q: 'x' } } })
+    expect(asked()[0]).toMatchObject({ call: { server: 'my_server', name: 'look_up', input: { q: 'x' } } })
+  })
+
+  it('decides each tool a script runs by itself, by the server and tool its action names', async () => {
+    const code = await load({ servers: [{ name: 'floti-agents' }, { name: 'floti' }] })
+    await code.start()
+    answers({ answer: 'ask' })
+    await code.calls('execute', { code: '…' }, { id: 'script' })
+    const info = { name: 'agents_start', options: { namespace: 'floti-agents' } }
+    await code.calls('floti-agents_agents_start', { task: 'x' }, { id: 'inner', info })
+    expect(asked()).toEqual([])
+    const wanted = (task: string): Partial<Evaluation> => ({
+      action: 'floti-agents_agents_start',
+      resources: ['*'],
+      metadata: { input: { task } },
+      source: { id: 'script' }
+    })
+    for (const task of ['x', 'y']) expect((await code.evaluate('ask', OWN, wanted(task))).effect).toBe('ask')
+    expect(asked().map(({ call }) => call)).toEqual(
+      ['x', 'y'].map((task) => ({ tool: 'floti-agents_agents_start', input: { task }, server: 'floti-agents', name: 'agents_start' }))
+    )
+    expect(code.assert).not.toHaveBeenCalled()
+  })
+
+  it('knows a server’s tool that is called by its name alone, and refuses one it cannot place', async () => {
+    const code = await load({ servers: [{ name: 'a' }, { name: 'a_b' }, { name: 'c' }] })
+    await code.start()
+    const wanted = (action: string): Partial<Evaluation> => ({ action, resources: ['*'], source: { id: 'call_1' } })
+    await code.calls('c_look', { q: 1 })
+    expect((await code.evaluate('ask', OWN, wanted('c_look'))).effect).toBe('allow')
+    expect(asked()).toMatchObject([{ call: { server: 'c', name: 'look', input: { q: 1 } } }])
+    await expect(code.calls('a_b_c', {})).rejects.toThrow('two servers')
+    expect((await code.evaluate('ask', OWN, wanted('a_b_c'))).effect).toBe('deny')
+    code.servers.mockRejectedValue(new Error('gone'))
+    expect((await code.evaluate('ask', OWN, wanted('d_e'))).effect).toBe('deny')
+    expect(asked()).toHaveLength(1)
   })
 
   it('lets a file tool reach a folder outside, as what it does there is asked next', async () => {

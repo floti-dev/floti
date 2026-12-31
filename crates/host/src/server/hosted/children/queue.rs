@@ -591,6 +591,9 @@ pub(super) struct Moment {
     /// It waits on a permission prompt or any other dialog: its backend's
     /// records say so, or its program reported `blocked`.
     pub at_a_prompt: bool,
+    /// It takes a message at all: what its rules need of the agent is in place
+    /// ([`crate::agent::AgentBackend::readiness`]).
+    pub ready: bool,
     /// Its activity at the last pass.
     pub activity: Option<SessionActivity>,
     /// Its activity has been known at some pass since the host started: one
@@ -651,13 +654,16 @@ impl Hold {
 /// reported, and not still in the turn the last message gave it. An interrupt does
 /// not wait for the turn to end, since stopping it is what it asks. A child
 /// that nothing tells the turns of takes each message as soon as no person has
-/// typed.
+/// typed. One that is not ready takes nothing, whatever it does.
 pub(super) fn hold(moment: &Moment, interrupt: bool) -> Option<Hold> {
     if moment.person_typed {
         return Some(Hold::Person);
     }
     if moment.at_a_prompt || moment.activity == Some(SessionActivity::Waiting) {
         return Some(Hold::Prompt);
+    }
+    if !moment.ready {
+        return Some(Hold::NotStarted);
     }
     if !moment.signals {
         return None;
@@ -857,6 +863,7 @@ mod tests {
         let busy = Moment {
             person_typed: false,
             at_a_prompt: false,
+            ready: true,
             activity: Some(SessionActivity::Busy),
             begun: true,
             signals: true,
@@ -1132,6 +1139,7 @@ mod tests {
         Moment {
             person_typed: false,
             at_a_prompt: false,
+            ready: true,
             activity: Some(SessionActivity::Idle),
             begun: true,
             signals: true,
@@ -1378,5 +1386,13 @@ mod tests {
             ..resting()
         };
         assert_eq!(hold(&silent, false), None);
+        for unready in [resting(), silent] {
+            let unready = Moment {
+                ready: false,
+                ..unready
+            };
+            assert_eq!(hold(&unready, false), Some(Hold::NotStarted));
+            assert_eq!(hold(&unready, true), Some(Hold::NotStarted));
+        }
     }
 }

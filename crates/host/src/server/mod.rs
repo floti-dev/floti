@@ -199,6 +199,21 @@ fn test_startup_grace(data: &Path) -> Option<Duration> {
     }
 }
 
+/// The same for how long a session has to be ready for its first message.
+#[cfg(any(test, feature = "testkit"))]
+pub const TEST_READY_GRACE_MARKER: &str = "floti-test-ready-grace";
+
+/// How long a session has to be ready: [`hosted::READY_WITHIN`], but in a
+/// test build that [`TEST_READY_GRACE_MARKER`] in `data` tells otherwise.
+fn ready_grace(data: &Path) -> Duration {
+    #[cfg(any(test, feature = "testkit"))]
+    if let Some(grace) = test_millis(data, TEST_READY_GRACE_MARKER) {
+        return grace;
+    }
+    let _ = data;
+    hosted::READY_WITHIN
+}
+
 /// The milliseconds the file `marker` in `data` says, when it says some.
 #[cfg(any(test, feature = "testkit"))]
 fn test_millis(data: &Path, marker: &str) -> Option<Duration> {
@@ -1010,6 +1025,11 @@ fn start_agent_tools(
     tokio::spawn(hosted::deliver_at_each_moment(
         hosted.queue_moments(),
         Arc::downgrade(hosted),
+    ));
+    // One that is not ready for a message as it starts is followed until it is.
+    tokio::spawn(hosted::watch_starts(
+        Arc::downgrade(hosted),
+        ready_grace(&folders.data),
     ));
     hosted.use_agent_tools(Arc::clone(&tools));
     hosted.tell_who_restarted(&folders.data);

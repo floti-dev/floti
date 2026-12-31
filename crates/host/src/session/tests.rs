@@ -1539,6 +1539,22 @@ fn closing_a_session_ends_its_program_and_children_within_the_grace() {
 }
 
 #[test]
+fn a_session_floti_ends_for_a_reason_ends_on_it_before_its_clients_hear_the_end() {
+    let fx = Fixture::new();
+    let folder = fx.dirs.folder("project");
+    let size = TermSize::new(80, 24);
+    let session = fx.start(&folder, &[], size);
+    let mut watcher = Watcher::attach(&session, A, size);
+    session.close_saying("Floti ended this session.".into());
+    watcher.wait_for("the exit", |w| w.closed);
+    assert!(watcher.has("\r\nFloti ended this session.\r\n"));
+    assert!(matches!(
+        watcher.events.last(),
+        Some(SessionOutput::Exited(_))
+    ));
+}
+
+#[test]
 fn a_closed_session_still_running_after_the_grace_is_ended_outright() {
     let mut waited = None;
     let mut forced = false;

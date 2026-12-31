@@ -65,9 +65,12 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   `mcp__floti_agents__<tool>`, so a rule compares a server's name with every
   character but letters and digits as `_`.
   For OpenCode they are `mcp.servers` of the launch's inline config, each with
-  the session's token named as `{env:FLOTI_AGENT_TOKEN}`, `codemode` off, so
-  that each tool is declared by its name, and `pool` off, so that the connection
-  is the session's own.
+  the session's token named as `{env:FLOTI_AGENT_TOKEN}`, `codemode` on, so
+  that the tools are called from a script (`execute`) and none is declared, and
+  `pool` off, so that the connection is the session's own. OpenCode sends a
+  request without the tools of a server that is still starting, so the plugin
+  holds the first message for Floti's, up to 20 s, and then says in the session
+  which are missing.
   A launch folder a crash left is swept at host start, and only when every
   owner is provably gone.
 - What a launch may run without asking reaches it as allow rules in Floti's
@@ -119,7 +122,7 @@ it is short, and what it says is where the agent sees it.
 | Codex | none; a line for each server | the start of the first paragraph, about 250 characters | its own tool search |
 | Antigravity | their names, by server | never shown | reads the definition from a file and calls it through `call_mcp_tool` |
 | Pi | `session_title`, and `agents_report` for a child; a line for each other server | never shown | its `tool_search`, which declares what it finds |
-| OpenCode | every tool whole, about 17,000 tokens with all families on | never counted on | calls it |
+| OpenCode | none; a line for each family, about 300 tokens with all on | whole | searches for it and calls it, in a script (`execute`) |
 
 - Antigravity is not told what a server is for, so Floti's instructions say how
   it calls a tool (`tool_call_guidance`) and give a line for each server, a
@@ -810,6 +813,8 @@ The queue below also carries the peer messages of `sessions_send`
   its first message, an interrupt too, only once it has reported, since it may
   open on a menu the submit key would answer; a session taken back after a
   host restart is not waited for, as it reports nothing until its next turn.
+  An OpenCode session takes no message before Floti's plugin is in it
+  (`AgentBackend::readiness`), and is ended if that takes more than 30 s.
   A turn a message gave that shows no sign in 10 seconds (`UNSEEN_TURN_GRACE`, on
   Tokio's clock) is taken as over. The queue is tried at once on a send, at
   each moment the activity reader sees a child's activity move or a turn end,

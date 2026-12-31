@@ -24,7 +24,9 @@
 //! own status from its start ([`StatusOrigin::OwnReports`]) takes its first
 //! message, an interrupt too, only once it has reported. One the host took
 //! back from the keeper reported to an earlier host and says nothing more
-//! until its next turn, so it is not waited for ([`tells_its_turns`]).
+//! until its next turn, so it is not waited for ([`tells_its_turns`]). One
+//! whose rules need something of Floti's in the agent takes none before that is
+//! there ([`AgentBackend::readiness`], [`super::ready`]).
 //!
 //! **When a message is delivered.** A send tries at once, and answers that the
 //! text was sent when it was typed then; otherwise it answers that the text is
@@ -125,7 +127,7 @@ use tokio::time::{Instant, sleep, sleep_until};
 use super::inbox::{self, EventKind, Facts};
 use super::queue::{self, Hold, Moment, Queued, Sender, TakeBack};
 use super::{not_found, off_runtime, pictures, rows};
-use crate::agent::{AgentBackend, AgentInput, DuringTurn, StatusOrigin};
+use crate::agent::{AgentBackend, AgentInput, DuringTurn, Readiness, StatusOrigin};
 use crate::platform::path_style::{Native as NativePaths, PathSpelling as _};
 use crate::server::hosted::{Hosted, signals_of};
 use crate::session::{
@@ -1352,6 +1354,9 @@ impl Hosted {
                 &reported,
                 Some(status) if status.report.state == ReportState::Blocked
             ),
+            ready: session
+                .launch_folder()
+                .is_none_or(|folder| recipient.backend.readiness(folder) == Readiness::Ready),
             activity,
             begun: activity.is_some() || self.children.news.has_begun(child),
             signals: recipient.signals || activity.is_some(),
@@ -2171,6 +2176,7 @@ mod tests {
             moment: Moment {
                 person_typed: false,
                 at_a_prompt: false,
+                ready: true,
                 activity: Some(SessionActivity::Idle),
                 begun: true,
                 signals: true,

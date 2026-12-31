@@ -31,10 +31,33 @@
 // - A closed session refuses every message.
 // - A plugin may give a request another model of the same provider. With one of
 //   another provider the turn fails, and nothing is sent.
+// - A message a plugin throws at is not sent and stays in the box, and the
+//   screen does not say why. Was it the first, the next one begins a session of
+//   the screen's own. `/compact` is no message: only the model of its request
+//   passes the plugins.
+// - A session's first message has a title made, by a small model of the same
+//   provider. That one, a summary's and a subagent's go to the model the config
+//   has for them (`agents.<name>.model`), and a subagent's before that to the
+//   one its call names, which `/child` has the cloud's.
+// - It asks a tool server what it is (`server/discover`), and where that is not
+//   known there begins with `initialize`, before it lists its tools. A turn
+//   does not wait for one that is late: while `hold-mcp` is in the folder every
+//   server is `pending`, and a request has none of its tools.
+// - A server's tool runs inside a script, a call of `execute`, but for one with
+//   `codemode: false`. The plugins hear of both calls, and what is asked for the
+//   inner one names the script's.
+// - With `no-plugins` in the folder it loads none, and says nothing of it.
+// - With `no-create` there a plugin can make no session.
+// - Of skills with one name it has the last it found, a configured folder's
+//   before those it walks to, and it reads a file of instructions once.
 // - It asks nothing before a command line with no command in it, such as a lone
 //   redirect, nor before a tool of another plugin.
 // - Two Escapes in one write are no key, and a Stop takes two presses. It stops
 //   the session on screen and none of its children.
+//
+// Its log holds no token and none of its own variables, as a config may have a
+// secret in it. The address it gives for each server is one of its own, which
+// passes what a test asks on to the server with the launch's token.
 //
 // What is typed at its prompt, once Enter submits it:
 //
@@ -46,14 +69,16 @@
 //   /fail <why>    a turn that fails
 //   /mcp <server> <tool> [json]  a tool of a server in its config
 //   /child <line>  a subagent, which takes the line as its task
+//   /compact       has the session summed up
 //   /new           another session with the next message
 //   /shell <line>, /report <state> [text], /flood [n]
 //   anything else  a prompt: a turn, recorded and answered
 
 import childProcess from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
+import http from 'node:http'
 import { syncBuiltinESMExports } from 'node:module'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { PassThrough } from 'node:stream'
@@ -217,8 +242,16 @@ const config = {
   plugins: configs.flatMap((one) => one.plugins ?? []),
   servers: Object.assign({}, ...configs.map((one) => one.mcp?.servers ?? {})),
   instructions: configs.flatMap((one) => one.instructions ?? []),
-  skills: configs.flatMap((one) => one.skills ?? [])
+  skills: configs.flatMap((one) => one.skills ?? []),
+  agents: Object.assign({}, ...configs.map((one) => one.agents ?? {}))
 }
+
+/** The model `<provider>/<model>#<effort>` names, if any. */
+function modelNamed(text) {
+  const [, providerID, id, variant] = /^([^/]+)\/([^#]+)(?:#(.+))?$/.exec(text ?? '') ?? []
+  return providerID === undefined ? undefined : { providerID, id, ...(variant === undefined ? {} : { variant }) }
+}
+
 const screenConfig = given('OPENCODE_CLI_CONFIG_CONTENT')
 const stopKeys = (screenConfig.keybinds?.['session.interrupt'] ?? 'escape').split(',')
 
@@ -235,10 +268,15 @@ const runLog = new RunLog(folder, {
   tabs: screenConfig.tabs?.mode ?? 'on',
   // Every message a turn took, with the model it went to and who sent it.
   turns: [],
+  // Every title asked for, with the session it is of and the model that made it, or none.
+  titles: [],
+  // Every summary, likewise.
+  summaries: [],
+  // Every text a plugin put in a session.
+  synthetic: [],
   // Every message that was refused, and why.
   refused: [],
   launchDir: (process.env.FLOTI_LAUNCH_DIR ?? '').trim() || null,
-  given: Object.fromEntries(Object.entries(process.env).filter(([name]) => /^(OPENCODE|AI_AGENT$)/.test(name))),
   hooks: [],
   screen: null,
   actions: [],
@@ -383,10 +421,11 @@ function emit(type, data) {
   for (const heard of listeners) heard({ id: `evt_${randomUUID()}`, created: Date.now(), type, data })
 }
 
-const infoOf = ({ id, parentID, title, model, metadata, directory }) => ({
+const infoOf = ({ id, parentID, title, agent, model, metadata, directory }) => ({
   id,
   ...(parentID === undefined ? {} : { parentID }),
   title,
+  agent,
   model,
   metadata,
   location: { directory }
@@ -404,15 +443,18 @@ const hookOn = (names) => async (name, run) => {
   return { dispose: () => hooks[name].splice(hooks[name].indexOf(run), 1) }
 }
 
-function createSession({ id = `ses_${randomUUID().replaceAll('-', '')}`, model, metadata, parentID }) {
+function createSession({ id = `ses_${randomUUID().replaceAll('-', '')}`, agent = 'build', model, metadata, parentID }) {
   const there = stored(id)
   if (there !== undefined) return there
-  const session = { id, parentID, title: 'New session', model, metadata, directory: cwd, claimed: false, messages: [] }
+  const session = { id, parentID, title: 'New session', agent, model, metadata, directory: cwd, claimed: false, messages: [] }
   store(session)
-  emit('session.created', { sessionID: id, parentID, title: session.title, model, metadata })
+  emit('session.created', { sessionID: id, parentID, title: session.title, agent, model, metadata })
   noteModel(session)
   return session
 }
+
+/** What each server says of itself. */
+const serverStates = new Map()
 
 /** Keeps in the log what the session on screen would run with. */
 function noteModel({ id, model }) {
@@ -435,7 +477,7 @@ const context = (options) => ({
     hook: hookOn(['evaluate']),
     async assert({ sessionID, action, resources, metadata, source }) {
       const turn = turns.get(sessionID)
-      await permit(turn, { id: source.id, entry: entries.get(source.id) }, action, resources, metadata)
+      await permit(turn, { id: source.id, entry: entries.get(source.id) ?? {} }, action, resources, metadata)
     },
     async reply({ requestID, decision, message }) {
       const asked = dialogs.find((one) => one.id === requestID)
@@ -444,7 +486,11 @@ const context = (options) => ({
     }
   },
   tool: { hook: hookOn(['execute.before', 'execute.after']) },
-  mcp: { list: async () => ({ data: Object.keys(config.servers).map((name) => ({ name, status: { status: 'connected' } })) }) },
+  mcp: {
+    list: async () => ({
+      data: Object.keys(config.servers).map((name) => ({ name, status: { status: serverStates.get(name) ?? 'pending' } }))
+    })
+  },
   command: { list: async () => ({ data: [{ name: 'review', description: 'Review the changes' }] }) },
   model: {
     list: async () => ({
@@ -473,7 +519,10 @@ const context = (options) => ({
   },
   session: {
     hook: hookOn(['prompt', 'experimental.model.resolve']),
-    create: async (input) => infoOf(createSession(input)),
+    async create(input) {
+      if (holds('no-create')) throw new Error('no room for a session')
+      return infoOf(createSession(input))
+    },
     get: async ({ sessionID }) => infoOf(sessionOf(sessionID)),
     list: async ({ parentID } = {}) => ({
       data: allSessions()
@@ -493,13 +542,19 @@ const context = (options) => ({
       await take(sessionID, text, { by: 'plugin', metadata })
       return { id, sessionID, type: 'user', payload: { text, metadata } }
     },
-    interrupt: async ({ sessionID }) => ({ interrupted: interrupt(sessionID) })
+    interrupt: async ({ sessionID }) => ({ interrupted: interrupt(sessionID) }),
+    async synthetic({ sessionID, text }) {
+      sessionOf(sessionID)
+      log.synthetic.push({ sessionID, text })
+      saveLog()
+      emit('session.inbox.enqueued', { sessionID, item: { type: 'synthetic', payload: { text } }, delivery: 'steer' })
+    }
   }
 })
 
 /** Loads each plugin its config names. One that cannot be is told of, and the rest go on. */
 async function loadPlugins() {
-  for (const { package: path, options } of config.plugins) {
+  for (const { package: path, options } of holds('no-plugins') ? [] : config.plugins) {
     const file = join(path, 'index.ts')
     try {
       if (!existsSync(file)) throw new Error(`no plugin at ${path}`)
@@ -610,10 +665,10 @@ function isWorking() {
  * keeps it out. In a turn it joins it.
  */
 async function take(sessionID, text, { by, metadata = {} }) {
-  const refuse = (error) => {
+  const refuse = (error, shown = error) => {
     log.refused.push({ text, by, why: String(error?.message ?? error) })
     saveLog()
-    throw error
+    throw shown
   }
   if (sessionOf(sessionID).metadata?.codemodeAgent?.closed === true) {
     refuse(new Error(`Session is closed and read-only: ${sessionID}`))
@@ -621,7 +676,7 @@ async function take(sessionID, text, { by, metadata = {} }) {
   try {
     await askHooks('prompt', { sessionID, text, metadata })
   } catch (error) {
-    refuse(error)
+    refuse(error, new Error('UnexpectedStatus: 500'))
   }
   emit('session.inbox.enqueued', { sessionID, item: { type: 'user', payload: { text } }, delivery: 'steer' })
   const running = turns.get(sessionID)
@@ -632,6 +687,30 @@ async function take(sessionID, text, { by, metadata = {} }) {
   void runTurn(sessionID, { text, by })
 }
 
+/** Has the model for `kind` of request, `asked` unless a plugin gives another, noted in `made`. Answers whether there is one. */
+async function askAside(sessionID, kind, asked, made) {
+  const { providerID, id } = asked
+  const { model } = await askHooks('experimental.model.resolve', { sessionID, agent: kind, kind, model: { providerID, id } })
+  const isMade = model.providerID === providerID
+  made.push({ sessionID, model: isMade ? `${model.providerID}/${model.id}` : null })
+  saveLog()
+  if (!isMade) notice(`Model unavailable: ${model.providerID}/${model.id}`)
+  return isMade
+}
+
+/** Has the title of a session made, as its first turn begins. */
+const entitle = (sessionID, chosen) =>
+  askAside(sessionID, 'title', modelNamed(config.agents.title?.model) ?? { providerID: chosen.providerID, id: 'small' }, log.titles)
+
+/** Has a session summed up. */
+async function compact(sessionID) {
+  await pluginsReady
+  const asked = modelNamed(config.agents.compaction?.model) ?? sessionOf(sessionID).model ?? CLOUD_MODEL
+  if (!(await askAside(sessionID, 'compaction', asked, log.summaries))) return
+  emit('session.compaction.ended', { sessionID, text: 'What there was.', tokens: 100 })
+  show('Compacted')
+}
+
 /** One turn: the message it began with, and each that joined it. */
 async function runTurn(sessionID, first) {
   const stop = new AbortController()
@@ -640,11 +719,13 @@ async function runTurn(sessionID, first) {
   change(sessionID, (session) => (session.claimed = true))
   emit('session.execution.started', { sessionID })
   report('working')
+  if (!holds('hold-mcp')) await connected
   let ending = 'succeeded'
   let failure
   for (let next = first; next !== undefined; next = turn.steering.shift()) {
     const { model: chosen } = change(sessionID, (session) => session.messages.push({ role: 'user', text: next.text }))
     const request = { sessionID, agent: 'build', kind: 'primary', model: chosen ?? CLOUD_MODEL }
+    if (sessionOf(sessionID).messages.length === 1) await entitle(sessionID, request.model)
     const { model } = await askHooks('experimental.model.resolve', { ...request })
     if (model.providerID !== request.model.providerID) {
       notice(`Model unavailable: ${model.providerID}/${model.id}`)
@@ -660,6 +741,8 @@ async function runTurn(sessionID, first) {
       effort: model.variant ?? null
     })
     if (isMain && next !== first) log.joined.push(next.text)
+    // Those of a request are the ones that are there as it goes out.
+    turn.tools = structuredClone(log.mcpTools)
     saveLog()
     try {
       const said = await perform(turn, next.text)
@@ -744,17 +827,19 @@ async function perform(turn, line) {
 
 /**
  * One tool call: the plugins hear of it, each thing it wants is permitted, and
- * then `run` does it. Answers `{ outcome, text, isError }`.
+ * then `run` does it. Answers `{ outcome, text, isError }`. One inside the
+ * call `script` is asked for as that.
  */
-async function useTool(turn, { entry, tool, input, wants, server, run = async () => 'Done.' }) {
+async function useTool(turn, { entry, tool, input, wants, server, script, run = async () => 'Done.' }) {
   const call = { id: `call_${randomUUID()}`, entry }
-  entries.set(call.id, entry)
+  const source = script === undefined ? call : { id: script, entry }
+  entries.set(source.id, entry)
   const info = {
     name: server === undefined ? tool : tool.slice(server.length + 1),
     description: tool === 'shell' ? `Commands run on this computer using ${SHELL}. Quote paths.` : '',
     options: server === undefined ? {} : { namespace: server }
   }
-  const event = { tool, info, codemode: false, input, sessionID: turn.sessionID, agent: 'build', messageID: 'msg_fake', id: call.id }
+  const event = { tool, info, codemode: script !== undefined, input, sessionID: turn.sessionID, agent: 'build', messageID: 'msg_fake', id: call.id }
   holdWhile(own('hold-tool'))
   emit('session.tool.called', { sessionID: turn.sessionID, id: call.id, input })
   entry.outcome = null
@@ -768,8 +853,8 @@ async function useTool(turn, { entry, tool, input, wants, server, run = async ()
     await askHooks('execute.before', event).catch((error) => {
       throw turn.signal.aborted ? new Stopped() : new Refused(String(error?.message ?? error))
     })
-    for (const [action, resources, metadata] of wants) await permit(turn, call, action, resources, metadata)
-    const text = await run()
+    for (const [action, resources, metadata] of wants) await permit(turn, source, action, resources, metadata)
+    const text = await run(event.input, call.id)
     return settle(entry.asked ? 'allowed' : 'ran', text, false)
   } catch (error) {
     if (error instanceof Stopped || turn.signal.aborted) {
@@ -833,14 +918,40 @@ async function act(turn, rest) {
   return text
 }
 
-/** Puts one JSON-RPC request to `server`, and answers what it answered, unless `signal` cuts it off. */
-async function askServer(server, method, params, signal) {
-  const response = await fetch(server.url, {
+/** The revision of the protocol that is asked about first, and the one before it. */
+const NEW_MCP = '2026-07-28'
+const OLD_MCP = '2025-11-25'
+const CLIENT = { name: BACKEND, version: VERSION }
+
+/** Sends `server` one JSON-RPC message of the revision it is spoken to in, unless `signal` cuts it off. */
+function post(server, message, signal) {
+  const { method, params } = message
+  const isNew = server.revision === NEW_MCP
+  const meta = {
+    'io.modelcontextprotocol/protocolVersion': NEW_MCP,
+    'io.modelcontextprotocol/clientCapabilities': {},
+    'io.modelcontextprotocol/clientInfo': CLIENT
+  }
+  return fetch(server.url, {
     method: 'POST',
     signal: signal ?? null,
-    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...server.headers },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      'mcp-protocol-version': server.revision,
+      ...(isNew ? { 'mcp-method': method } : {}),
+      ...(isNew && params?.name !== undefined ? { 'mcp-name': params.name } : {}),
+      ...(server.session === undefined ? {} : { 'mcp-session-id': server.session }),
+      ...server.headers
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', ...message, ...(isNew ? { params: { ...params, _meta: meta } } : {}) })
   })
+}
+
+/** Puts one JSON-RPC request to `server`, and answers what it answered. */
+async function askServer(server, method, params, signal) {
+  const response = await post(server, { id: 1, method, params }, signal)
+  server.session = response.headers.get('mcp-session-id') ?? server.session
   const body = await response.text()
   // One JSON body, or events with one in the data of each.
   const messages = (response.headers.get('content-type') ?? '').includes('text/event-stream')
@@ -877,43 +988,82 @@ function foldersAbove() {
 
 /**
  * Reads `AGENTS.md` of each folder down to the working one, or `CLAUDE.md`
- * where there is none, then the files its config names, then the skills: one of
- * each name, the last found.
+ * where there is none, then the files its config names, each file once, then
+ * the skills, one of each name.
  */
 function loadInstructions() {
-  const read = (file) => (existsSync(file) ? [readFileSync(file, 'utf8')] : [])
-  const walked = foldersAbove().flatMap((dir) => [...read(join(dir, 'AGENTS.md')), ...read(join(dir, 'CLAUDE.md'))].slice(0, 1))
+  const walked = foldersAbove().flatMap((dir) => [join(dir, 'AGENTS.md'), join(dir, 'CLAUDE.md')].filter((file) => existsSync(file)).slice(0, 1))
   const skills = new Map()
   const load = (path) => {
     const file = join(path, 'SKILL.md')
     if (existsSync(file)) {
       const field = (name) => new RegExp(`^${name}:\\s*(.*)$`, 'm').exec(readFileSync(file, 'utf8'))?.[1].trim()
-      skills.set(field('name') ?? basename(path), `${field('description') ?? ''} (${resolve(file)})`)
+      const name = field('name') ?? basename(path)
+      skills.set(name, `- \`${name}\`: ${field('description') ?? ''} (${resolve(file)})`)
     } else if (existsSync(path)) {
       for (const entry of readdirSync(path)) if (existsSync(join(path, entry, 'SKILL.md'))) load(join(path, entry))
     }
   }
   for (const dir of foldersAbove()) for (const of of ['.claude', '.agents', '.opencode']) load(join(dir, of, 'skills'))
   for (const path of config.skills) load(resolve(path))
-  const listed = [...skills].map(([name, rest]) => `- \`${name}\`: ${rest}`)
-  log.instructions = [...walked, ...config.instructions.flatMap((file) => read(resolve(file))), listed.join('\n')].join('\n\n')
+  const files = [...walked, ...config.instructions.filter((file) => existsSync(file))].map((file) => realpathSync.native(file))
+  const texts = [...new Set(files)].map((file) => readFileSync(file, 'utf8'))
+  log.instructions = [...texts, [...skills.values()].join('\n')].join('\n\n')
   saveLog()
 }
 
-/** Reads each server's tools. One kept for Code Mode is not offered by name. */
-async function listTools() {
+/** Begins with `server` as its revision asks, and answers its tools. */
+async function begin(server) {
+  server.revision = NEW_MCP
+  const known = await askServer(server, 'server/discover', {}).catch(() => undefined)
+  if (!known?.supportedVersions?.includes(NEW_MCP)) {
+    server.revision = OLD_MCP
+    await askServer(server, 'initialize', { protocolVersion: OLD_MCP, capabilities: {}, clientInfo: CLIENT })
+    await post(server, { method: 'notifications/initialized' })
+  }
+  return (await askServer(server, 'tools/list', {})).tools
+}
+
+/** Reads each server's tools. */
+async function connect() {
+  while (holds('hold-mcp')) await new Promise((later) => setTimeout(later, 20))
   await Promise.all(
     Object.entries(config.servers).map(async ([name, server]) => {
-      const bearer = String(server.headers?.Authorization ?? '').replace(/^Bearer /, '')
-      log.mcpServers[name] = { url: server.url, bearer }
       try {
-        const { tools } = await askServer(server, 'tools/list', {})
-        log.mcpTools[name] = server.codemode === false ? tools.map((tool) => `${name}_${tool.name}`) : []
+        const tools = await begin(server)
+        log.mcpTools[name] = tools.map((tool) => `${name}_${tool.name}`)
+        serverStates.set(name, 'connected')
       } catch (error) {
+        serverStates.set(name, 'failed')
         notice(`MCP ${name}: ${String(error?.message ?? error)}`)
       }
     })
   )
+  saveLog()
+}
+
+/** Opens the way a test asks a server by, with the launch's token, and logs it. */
+async function openWay() {
+  const way = http.createServer((request, response) => {
+    const server = config.servers[decodeURIComponent(request.url.slice(1))]
+    if (server === undefined) return response.writeHead(404).end()
+    const headers = Object.fromEntries(Object.entries(request.headers).filter(([name]) => !['host', 'authorization'].includes(name)))
+    const onward = http.request(server.url, { method: request.method, headers: { ...headers, ...server.headers } }, (answer) => {
+      response.writeHead(answer.statusCode, answer.headers)
+      answer.pipe(response)
+    })
+    onward.on('error', () => response.destroy())
+    response.on('close', () => onward.destroy())
+    request.pipe(onward)
+  })
+  await new Promise((listening) => way.listen(0, '127.0.0.1', listening))
+  way.unref()
+  for (const [name, server] of Object.entries(config.servers)) {
+    const token = String(server.headers?.Authorization ?? '').replace(/^Bearer /, '')
+    const url = `http://127.0.0.1:${String(way.address().port)}/${encodeURIComponent(name)}`
+    // Which token it is, and not the token.
+    log.mcpServers[name] = { url, bearer: `sha256-${createHash('sha256').update(token).digest('hex')}` }
+  }
   saveLog()
 }
 
@@ -925,13 +1075,13 @@ async function mcp(turn, rest) {
   const toolName = `${name}_${tool}`
   const entry = { server: name, tool, arguments: input, answer: null, outcome: null, asked: false, isError: null, text: null }
   log.mcpCalls.push(entry)
-  if (!(log.mcpTools[name] ?? []).includes(toolName)) {
+  if (!(turn.tools[name] ?? []).includes(toolName)) {
     Object.assign(entry, { outcome: 'unknown', isError: true, text: `No tool named ${toolName}` })
     saveLog()
     return entry.text
   }
   let isError = false
-  const used = await useTool(turn, {
+  const theirs = {
     entry,
     tool: toolName,
     server: name,
@@ -942,24 +1092,32 @@ async function mcp(turn, rest) {
       isError = result.isError === true
       return (result.content ?? []).map((block) => block.text ?? '').join('\n')
     }
-  })
+  }
+  let used
+  if (config.servers[name].codemode === false) used = await useTool(turn, theirs)
+  else {
+    const code = `return await tools[${JSON.stringify(name)}].${tool}(${JSON.stringify(input)})`
+    const run = async (_, script) => (used = await useTool(turn, { ...theirs, script })).text
+    await useTool(turn, { entry: {}, tool: 'execute', input: { code }, wants: [], run })
+  }
   Object.assign(entry, { isError: used.isError || isError, text: used.text })
   saveLog()
   return used.text
 }
 
-/** `/child <line>`: a subagent, a session of its own that works in the background and has its parent's mark. */
+/** `/child <line>`: a subagent, a session of its own that works in the background, has its parent's mark and works on the model its call names. */
 async function child(turn, task) {
   const entry = { kind: 'child', target: task, answer: null, outcome: null, asked: false }
   log.actions.push(entry)
   const { text } = await useTool(turn, {
     entry,
     tool: 'subagent',
-    input: { agent: 'general', description: 'a task', prompt: task },
+    input: { agent: 'general', description: 'a task', prompt: task, model: `${CLOUD_MODEL.providerID}/${CLOUD_MODEL.id}` },
     wants: [['subagent', ['general']]],
-    async run() {
-      const { model, metadata } = sessionOf(turn.sessionID)
-      const { id } = createSession({ parentID: turn.sessionID, model, metadata })
+    async run(input) {
+      const { metadata, model: own } = sessionOf(turn.sessionID)
+      const model = modelNamed(input.model) ?? modelNamed(config.agents.general?.model) ?? own
+      const { id } = createSession({ parentID: turn.sessionID, agent: 'general', model, metadata })
       await take(id, task, { by: 'task' })
       return `Started ${id}`
     }
@@ -988,8 +1146,9 @@ function screenModel(session) {
 /** Sends `line` from the screen, in the session on it or the one it begins. */
 async function send(line) {
   await pluginsReady
+  const isFirst = route.type === 'home'
   try {
-    if (route.type === 'home') {
+    if (isFirst) {
       const session = createSession({ id: log.conversation ?? undefined })
       route = { type: 'session', sessionID: session.id }
       log.conversation = session.id
@@ -998,7 +1157,12 @@ async function send(line) {
     await take(route.sessionID, line, { by: 'screen' })
     hasSent = true
   } catch (error) {
-    notice(String(error?.message ?? error))
+    if (isFirst) {
+      route = { type: 'home' }
+      log.conversation = null
+    }
+    box = line
+    notice(`Failed to ${isFirst ? 'set up session' : 'send prompt'}: ${String(error?.message ?? error)}`)
   }
 }
 
@@ -1021,6 +1185,8 @@ function submit(line, key) {
       return exit(/^-?[0-9]+$/.test(arg ?? '') ? Number(arg) : 3)
     case '/idle':
       return isHeld ? turn.release(rest || 'Done.') : show('no turn is held')
+    case '/compact':
+      return void (route.type === 'session' ? compact(route.sessionID) : show('nothing to sum up'))
     case '/new':
       route = { type: 'home' }
       log.conversation = null
@@ -1119,8 +1285,10 @@ out(ENABLE_BRACKETED_PASTE)
 out('\x1b]7501;?\x07')
 report('idle')
 loadInstructions()
-await listTools()
+await openWay()
+const connected = connect()
 await loadPlugins()
+if (!holds('hold-mcp')) await connected
 if (isReopened) {
   const session = sessionOf(opts.session)
   noteModel(session)

@@ -357,6 +357,7 @@ impl SessionHost {
                 handle: held.handle,
             },
             launch_folder: label.launch_folder.clone(),
+            last_words: OnceLock::new(),
             state: Mutex::new(State {
                 screen: Some(screen),
                 clients: BTreeMap::new(),
@@ -458,6 +459,7 @@ impl SessionHost {
             host: Arc::downgrade(&self.shared),
             ender: Ender::Here(Arc::clone(&tree)),
             launch_folder,
+            last_words: OnceLock::new(),
             state: Mutex::new(State {
                 screen: Some(Screen::new(size)),
                 clients: BTreeMap::new(),
@@ -572,6 +574,7 @@ impl SessionHost {
                 handle,
             },
             launch_folder: spec.launch_folder,
+            last_words: OnceLock::new(),
             state: Mutex::new(State {
                 screen: Some(Screen::new(size)),
                 clients: BTreeMap::new(),
@@ -705,6 +708,9 @@ pub struct Session {
     ender: Ender,
     /// The launch's own folder, removed when the session ends.
     launch_folder: Option<PathBuf>,
+    /// What Floti says below its program's last output, where Floti ended it
+    /// for a reason of its own ([`Session::close_saying`]).
+    last_words: OnceLock<String>,
     state: Mutex<State>,
     ended: Condvar,
     /// Counts the times a client has typed into it, so a wait on news can end
@@ -1437,6 +1443,13 @@ impl Session {
         }
     }
 
+    /// [`Self::close`], with `words` as the last lines of its terminal: why
+    /// Floti ended a session that nobody asked it to.
+    pub fn close_saying(self: &Arc<Self>, words: String) {
+        let _ = self.last_words.set(words);
+        self.close();
+    }
+
     /// Ends the program and everything it started, now, as stopping the
     /// host does. The tree is ended before the terminal is closed, while it
     /// is still whole: once the program has gone its children are no longer
@@ -1652,6 +1665,11 @@ impl Session {
         drop(lock(&self.pty).take());
         if let Some(drained) = drained {
             let _ = drained.recv_timeout(DRAIN);
+        }
+
+        // On the terminal's main screen, which the program may have left.
+        if let Some(words) = self.last_words.get() {
+            self.output(format!("\x1b[?1049l\x1b[?25h\r\n{words}\r\n").as_bytes());
         }
 
         // The screen goes with the program; what it last said is handed on

@@ -86,9 +86,10 @@ use as_agent::Starting;
 pub(crate) use children::{
     AgentDid, AgentEntry, AgentsAvailable, ChildEntry, ChildRead, ChildSent, ChildStopped,
     ChildrenListed, Closing, ConversationSource, Holding, LocalModelsUndo, NAME_SHOWN, OwnResumed,
-    PeerSent, PeerState, ProfileWish, ReadChild, RunCommand, SendChild, SendPeer, StartChild,
-    Starter, TakeBack, WaitCut, WaitEnd, WaitFor, WaitRequest, Waited, after_each_launch,
-    deliver_at_each_moment, end_children_at_exit, judged, off_runtime,
+    PeerSent, PeerState, ProfileWish, READY_WITHIN, ReadChild, RunCommand, SendChild, SendPeer,
+    StartChild, Starter, TakeBack, WaitCut, WaitEnd, WaitFor, WaitRequest, Waited,
+    after_each_launch, deliver_at_each_moment, end_children_at_exit, judged, off_runtime,
+    watch_starts,
 };
 #[cfg(test)]
 pub(crate) use children::{BackendState, EventKind, Facts, Hold, LocalModelsAvailable, News};
@@ -1761,8 +1762,9 @@ impl Hosted {
                     spec,
                     overlays,
                     composed_instructions,
-                    warnings,
+                    mut warnings,
                     not_taken,
+                    first_message,
                 } = launch;
                 let conversation_id = spec.conversation_id.clone();
                 // An agent's child has no client, so no device either: a quit
@@ -1788,6 +1790,12 @@ impl Hosted {
                     lock(&self.devices).sessions.insert(session.id(), device);
                 }
                 self.settle();
+                if let Some(text) = first_message
+                    && let Err(err) = self.queue_first(session.id(), &text)
+                {
+                    warnings.push(format!("The first message was not sent: {err}"));
+                }
+                self.has_started();
                 Ok((
                     session,
                     overlays,

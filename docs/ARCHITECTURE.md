@@ -1810,10 +1810,13 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   ask its permissions for, in the session and its subagents alike. It answers
   after the user's own plugins, so Floti's word is the last but for a refusal
   of OpenCode's own rules, which stands. A command is decided once, by its whole
-  line. OpenCode runs two things without asking, and the plugin asks for them
-  before they run: a command line it finds no command in, such as one that only
-  writes to a file, and a tool of another plugin. A hook that is missing, fails,
-  answers nothing it knows or takes 30 s is a refusal. The plugin's other part
+  line. The plugin asks before they run for what OpenCode would not ask for, or
+  not for all of it: a command line that is more than plain commands one after
+  another (a quote, a redirect or a variable is enough), whole, and a tool of
+  another plugin. A person's yes there answers OpenCode's own question for the
+  same call and the same thing, once. A hook that is missing, fails, answers
+  nothing it knows or takes 30 s is a refusal, and so is one that cannot read
+  the rules or the event, in every mode. The plugin's other part
   (`plugin/tui.ts`) runs in OpenCode's screen and says which session is on it,
   whose state and conversation are the session's. The context's tokens and
   window and OpenCode's commands are in the launch folder's `opencode.json`.
@@ -1904,15 +1907,30 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   - The plugin makes the session and marks it, so that OpenCode's background
     service takes up no turn of it, which it would without Floti's rules. The
     service closes a marked session whose turn it finds; the plugin opens it
-    again at each launch and once a second.
+    again at each launch and once a second. A session to reopen is never made:
+    one that is not there is a problem.
+  - No message goes out before the plugin has said that the session is ready
+    (`AgentBackend::readiness`): `opencode.json` in the launch folder names no
+    problem, and `screen.json` says the screen is up. The first message is
+    therefore none of the command line's. It is the first in the session's
+    queue (`Launch::first_message`), and typed as any other. A session with a
+    problem, or that is not ready within 30 s, is ended
+    (`hosted/children/ready.rs`): its terminal ends on the reason, and a child's
+    parent hears it as a launch that failed.
   - OpenCode's screen picks a model for each message, so the plugin sets the
-    model and effort as the message comes in. While the session is not made,
-    marked and on its model, the plugin refuses messages and tools, and gives
-    each request a model there is none of, which ends it unsent.
-  - A first message is `--prompt` in a new session, and the plugin's to send in
-    a reopened one, where OpenCode leaves such a text in its box.
+    model and effort as the launch's first message comes in: Floti's choice, or
+    in a reopened session the one it had. What the user picks after that
+    stands. A subagent works on the model of the session it works for, unless
+    its definition names one, whatever its call asks for, and a title or a
+    summary is made by the session's own model, so nothing goes to a model
+    nobody chose. The launch's config names the model for those two as well, as
+    the plugin can only keep a request with its provider: with a model of
+    another provider picked in OpenCode later, a title or a summary is not made. While the session is
+    not made, marked and on its model, the plugin refuses messages and tools,
+    and gives each request a model there is none of, which ends it unsent.
   - It reads `AGENTS.md`, or `CLAUDE.md` where a folder has none, from its
-    folder up to the user's own, and the skills it finds there. What it does
+    folder up to the user's own, and the skills it finds there, which are not
+    named again. What it does
     not reach is composed into the launch folder's `instructions.md`, with the
     agent's body and Floti's guide, and named in the config beside the folders
     of skills.

@@ -676,7 +676,7 @@ fn pi_run(log: &Value) -> Run {
 /// OpenCode, running `test/fake-agents/opencode.mjs` through npm's layout with
 /// folders of the test's own, on Floti's own plugin.
 pub struct OpenCode {
-    install: FakeOpenCode,
+    pub install: FakeOpenCode,
 }
 
 impl Subject for OpenCode {
@@ -738,15 +738,18 @@ impl Subject for OpenCode {
 }
 
 /// A run of the fake `opencode`: the run log Codex's fake writes, with the
-/// events Floti's plugin runs the hook at.
+/// events Floti's plugin runs the hook at. Its first message is typed into it,
+/// as every other.
 fn opencode_run(log: &Value) -> Run {
-    run_as_named(log, |event| {
+    let mut run = run_as_named(log, |event| {
         Some(match event {
             "session" => "start",
             "evaluate" => "tool",
             _ => return None,
         })
-    })
+    });
+    run.opening_prompt = run.received.first().cloned();
+    run
 }
 
 // ---------------------------------------------------------------------------

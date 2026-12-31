@@ -153,6 +153,15 @@ pub trait AgentBackend: Send + Sync {
         report
     }
 
+    /// Whether a session launched in `folder`, its launch folder, takes its
+    /// first message, for an agent that Floti's rules reach only once
+    /// something of Floti's runs in it. The host types nothing before that,
+    /// and ends a session that does not get there. The default, for one whose
+    /// rules hold from its start, is that it does.
+    fn readiness(&self, _folder: &Path) -> Readiness {
+        Readiness::Ready
+    }
+
     /// How `floti hook` is given to the agent for one launch, for an agent
     /// whose rules Floti decides; `None`, the default, for one whose rules
     /// its own flags carry.
@@ -1242,6 +1251,17 @@ pub struct Registration {
     pub env: Vec<(OsString, OsString)>,
 }
 
+/// How far a session is on its way to its first message
+/// ([`AgentBackend::readiness`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Readiness {
+    Ready,
+    /// Not yet, with the sentence that says what is missing should it stay so.
+    Waiting(String),
+    /// It will not be, with the sentence that says why.
+    Failed(String),
+}
+
 /// A composed launch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Launch {
@@ -1255,6 +1275,10 @@ pub struct Launch {
     /// Parts of the workspace the backend has no equivalent for, which the
     /// overlays held and the session did not get.
     pub not_taken: Vec<WorkspacePart>,
+    /// The first message, where the agent is not given it on its command
+    /// line: the host types it, as it types a queued one, once the session is
+    /// ready for it.
+    pub first_message: Option<String>,
 }
 
 impl Launch {
@@ -1266,6 +1290,7 @@ impl Launch {
             composed_instructions: false,
             warnings: Vec::new(),
             not_taken: Vec::new(),
+            first_message: None,
         }
     }
 

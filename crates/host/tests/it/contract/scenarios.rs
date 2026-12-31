@@ -473,6 +473,12 @@ pub async fn conversation_and_resume<S: Subject>() {
     assert_eq!(first.run.conversation, conversation);
     assert!(!first.run.resumed);
     assert_eq!(resolved(&first.run.cwd), folder);
+    // The host may still have its task to type.
+    world
+        .until("the child to have its task", &first, |run| {
+            run.opening_prompt.clone()
+        })
+        .await;
     world.type_line(&first, SAID).await;
     eventually("the turn to be kept", || {
         world.subject.kept(&conversation, SAID).then_some(())

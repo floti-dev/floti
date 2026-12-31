@@ -71,16 +71,8 @@ fn a_launch_is_a_config_and_a_plugin_of_its_own_and_writes_nothing_of_the_users(
 
     let id = launch.spec.conversation_id.as_deref().unwrap();
     assert!(id.starts_with("ses_") && id.len() == 36, "{id}");
-    assert_eq!(
-        args(&launch),
-        [
-            "--standalone",
-            "--session",
-            id,
-            "--prompt",
-            "read it\n\"twice\""
-        ]
-    );
+    assert_eq!(args(&launch), ["--standalone", "--session", id]);
+    assert_eq!(launch.first_message.as_deref(), Some("read it\n\"twice\""));
     let folder = launch.spec.launch_folder.as_deref().unwrap();
     let config = json_env(&launch, CONFIG_ENV);
     assert_eq!(config["automations"], false);
@@ -102,8 +94,17 @@ fn a_launch_is_a_config_and_a_plugin_of_its_own_and_writes_nothing_of_the_users(
         json!({
             "folder": folder,
             "sessionID": id,
+            "reopened": false,
+            "servers": [],
             "model": { "providerID": "openrouter", "id": "anthropic/claude-demo" },
             "effort": "high",
+        })
+    );
+    assert_eq!(
+        json_env(&launch, CONFIG_ENV)["agents"],
+        json!({
+            "title": { "model": "openrouter/anthropic/claude-demo" },
+            "compaction": { "model": "openrouter/anthropic/claude-demo#high" },
         })
     );
     assert_eq!(
@@ -139,13 +140,17 @@ fn flotis_tools_are_servers_of_the_launchs_config_and_the_token_is_only_in_a_var
     let servers = config["mcp"]["servers"].as_object().unwrap();
     assert_eq!(servers.len(), 2);
     assert_eq!(
+        config["plugins"][0]["options"]["servers"],
+        json!(["floti-agents", "floti-sessions"])
+    );
+    assert_eq!(
         servers["floti-agents"],
         json!({
             "type": "remote",
             "url": "http://127.0.0.1:4100/mcp/agents",
             "headers": { "Authorization": "Bearer {env:FLOTI_AGENT_TOKEN}" },
             "oauth": false,
-            "codemode": false,
+            "codemode": true,
             "pool": false,
         })
     );
@@ -183,6 +188,12 @@ fn what_opencode_reads_itself_is_not_composed_and_the_rest_is_named_in_the_confi
     let project = dirs.folder("my project");
     write(&project, "AGENTS.md", "# project rules");
     write(&project, "CLAUDE.md", "# claude rules");
+    // Found by OpenCode itself.
+    write(
+        &project,
+        ".agents/skills/ship/SKILL.md",
+        "---\nname: ship\ndescription: Ship.\n---\n",
+    );
     let composition = Composition {
         overlays: vec![elsewhere.clone(), project],
         artifacts_skill: true,
@@ -217,7 +228,7 @@ fn what_opencode_reads_itself_is_not_composed_and_the_rest_is_named_in_the_confi
     assert!(json_env(&launch, CONFIG_ENV)["mcp"].is_null());
 }
 
-/// Beside this, OpenCode declares every tool of each family to the model.
+/// Beside this, OpenCode shows the model each family's name and instructions.
 #[test]
 fn what_floti_adds_to_a_plain_session_is_within_its_budget() {
     let dirs = TestDirs::new();
@@ -230,30 +241,33 @@ fn what_floti_adds_to_a_plain_session_is_within_its_budget() {
 }
 
 #[test]
-fn a_prompt_that_looks_like_an_option_is_none_and_a_blank_one_is_not_sent() {
+fn a_first_message_is_the_hosts_to_type_in_a_new_session_and_a_reopened_one() {
     let dirs = TestDirs::new();
     let fake = FakeOpenCode::install(&dirs);
-    let with = |prompt| launch_with(&fake, &dirs, Some(prompt), Composition::default()).unwrap();
-    assert_eq!(args(&with("--version"))[3..], ["--prompt=--version"]);
-    assert_eq!(args(&with(" \n")).len(), 3);
-}
+    let with = |prompt| launch_with(&fake, &dirs, prompt, Composition::default()).unwrap();
+    let launch = with(Some("--version"));
+    assert_eq!(launch.first_message.as_deref(), Some("--version"));
+    assert_eq!(args(&launch).len(), 3);
+    let plugin = &json_env(&launch, CONFIG_ENV)["plugins"][0]["options"];
+    assert_eq!(plugin["reopened"], false);
+    assert_eq!(with(Some(" \n")).first_message, None);
+    assert_eq!(with(None).first_message, None);
 
-#[test]
-fn a_reopened_session_keeps_its_id_and_its_message_is_left_to_the_plugin() {
-    let dirs = TestDirs::new();
-    let fake = FakeOpenCode::install(&dirs);
-    let folder = launch_folder(&dirs);
     let request = ResumeRequest {
         conversation_id: "ses_before".into(),
         folder: dirs.folder("my project"),
         prompt: Some("go on".into()),
         composition: Composition::default(),
     };
-    let launch = fake.backend().resume(&request, &folder).unwrap();
+    let launch = fake
+        .backend()
+        .resume(&request, &launch_folder(&dirs))
+        .unwrap();
     assert_eq!(args(&launch), ["--standalone", "--session", "ses_before"]);
     assert_eq!(launch.spec.conversation_id.as_deref(), Some("ses_before"));
-    let kept = std::fs::read_to_string(folder.path().join(plugin::FIRST_MESSAGE_FILE)).unwrap();
-    assert_eq!(kept, "go on");
+    assert_eq!(launch.first_message.as_deref(), Some("go on"));
+    let plugin = &json_env(&launch, CONFIG_ENV)["plugins"][0]["options"];
+    assert_eq!(plugin["reopened"], true);
 }
 
 #[test]

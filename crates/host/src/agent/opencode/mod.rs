@@ -20,9 +20,12 @@
 //!
 //! OpenCode's screen picks a model for each message it sends, and at first not
 //! always the configured one, so the plugin sets the model and the effort as
-//! the message comes in. The first message of a new session is `--prompt`,
-//! which the screen sends itself. In a session that is reopened the screen
-//! leaves such a text in its box, so there the plugin sends it.
+//! the message comes in.
+//!
+//! Without the plugin a session has none of Floti's rules, so no message goes
+//! out before the plugin has said that the session is ready
+//! ([`note::readiness`]): the host types the first one then, in a new session
+//! and a reopened one alike, and ends a session where the plugin says nothing.
 //!
 //! The first start of version 2 converts version 1's conversations. Floti asks
 //! a program nothing but its version until a person starts a session on it.
@@ -53,13 +56,13 @@ use super::workspace::{self, PortableLayer, launch_instructions};
 use super::{
     AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Delivery, ExecutableFixes,
     ExecutableSetup, HookBinding, Launch, LaunchFolder, LaunchRequest, LaunchSpec, Permissions,
-    PortableDelivery, Registration, ResumeRequest, Resumer, StatusOrigin, TestedVersions, TooOld,
-    ToolRule, ToolSupport, Version,
+    PortableDelivery, Readiness, Registration, ResumeRequest, Resumer, StatusOrigin,
+    TestedVersions, TooOld, ToolRule, ToolSupport, Version,
 };
 use crate::agent_cli::TOKEN_VAR;
 use crate::platform::command_shell::{self, CommandShell, ShellFamily};
 use crate::platform::folders::UserEnv;
-use crate::platform::launcher::{self, FileIdentity, Program, ProgramLauncher, batch};
+use crate::platform::launcher::{self, FileIdentity, ProgramLauncher};
 use crate::{Error, Result};
 
 /// The backend's id.
@@ -382,31 +385,25 @@ impl OpenCodeBackend {
         }
         let instructions = launch_instructions(self, &layer, composition);
         let conversation = reopened.map_or_else(new_session_id, str::to_owned);
-        let prompt = prompt.filter(|prompt| !prompt.trim().is_empty());
 
-        let mut args: Vec<OsString> = vec![
+        let args: Vec<OsString> = vec![
             "--standalone".into(),
             "--session".into(),
             conversation.clone().into(),
         ];
-        match (prompt, reopened) {
-            // One that begins with a dash would be read as an option.
-            (Some(prompt), None) if prompt.starts_with('-') => {
-                args.push(format!("--prompt={prompt}").into());
-            }
-            (Some(prompt), None) => args.extend(["--prompt".into(), prompt.into()]),
-            (Some(prompt), Some(_)) => {
-                folder.write(plugin::FIRST_MESSAGE_FILE, prompt)?;
-            }
-            (None, _) => {}
-        }
-        let program = program(&executable, &args)?;
+        let program = launcher::Native.resolve(executable.as_os_str(), &args);
 
         let options = plugin::Options {
             folder: folder.path(),
             session: &conversation,
+            reopened: reopened.is_some(),
             model: model.as_ref(),
             effort: composition.effort.as_ref().map(|effort| effort.as_str()),
+            servers: composition
+                .agent_tools
+                .iter()
+                .map(|family| family.name.as_str())
+                .collect(),
         };
         let mut config = json!({
             "automations": false,
@@ -418,17 +415,27 @@ impl OpenCodeBackend {
         });
         // The screen may still begin with another, which the plugin sets right.
         if let Some(model) = &model {
-            config["model"] = format!("{}/{}", model.provider, model.id).into();
+            let name = format!("{}/{}", model.provider, model.id);
+            // A title and a summary go to the same one, whatever the user's own
+            // config has for them.
+            let with_effort = options
+                .effort
+                .map_or_else(|| name.clone(), |effort| format!("{name}#{effort}"));
+            config["agents"] = json!({
+                "title": { "model": name },
+                "compaction": { "model": with_effort },
+            });
+            config["model"] = name.into();
         }
         // Both are read beside the user's own.
         if let Some(text) = &instructions {
             config["instructions"] = json!([named(&folder.write(INSTRUCTIONS_FILE, text)?)]);
         }
-        // OpenCode keeps one skill of a name, so one it also finds by itself
-        // is there once.
+        // The others it finds by itself, and one named here goes before those.
         let skills: Vec<String> = layer
             .overlays
             .iter()
+            .filter(|overlay| !layer.walks_to(&overlay.project.path))
             .filter_map(|overlay| overlay.project.shared_skills.as_deref().map(named))
             .chain(
                 shipped
@@ -465,6 +472,9 @@ impl OpenCodeBackend {
             composed_instructions: instructions.is_some(),
             warnings,
             not_taken: layer.not_taken(&self.workspace()),
+            first_message: prompt
+                .filter(|prompt| !prompt.trim().is_empty())
+                .map(str::to_owned),
         })
     }
 }
@@ -480,9 +490,9 @@ fn named(path: &Path) -> String {
 }
 
 /// The tool families `families` as servers of OpenCode's config. Each is
-/// offered to the model tool by tool, as Code Mode would keep them behind a
-/// script, and over a connection of the session's own. The token is named and
-/// not written.
+/// kept for the scripts of OpenCode's Code Mode, as declared one by one they
+/// are three quarters of a first request, and is reached over a connection of
+/// the session's own. The token is named and not written.
 fn servers(families: &[AgentToolServer]) -> serde_json::Map<String, serde_json::Value> {
     families
         .iter()
@@ -492,7 +502,7 @@ fn servers(families: &[AgentToolServer]) -> serde_json::Map<String, serde_json::
                 "url": family.url,
                 "headers": { "Authorization": format!("Bearer {{env:{TOKEN_VAR}}}") },
                 "oauth": false,
-                "codemode": false,
+                "codemode": true,
                 "pool": false,
             });
             (family.name.clone(), server)
@@ -533,22 +543,6 @@ fn started_by(executable: &Path) -> PathBuf {
     shim::program_behind(executable).unwrap_or_else(|| executable.to_path_buf())
 }
 
-/// `executable` with `args`, as the OS has to start it.
-///
-/// # Errors
-///
-/// The sentence saying why an argument would not reach it whole.
-fn program(executable: &Path, args: &[OsString]) -> Result<Program> {
-    let program = launcher::Native.resolve(executable.as_os_str(), args);
-    if program.runs_through_batch() && args.iter().any(|arg| batch::changes(arg)) {
-        return Err(Error::Refused(format!(
-            "Windows would cut or change this prompt on its way to OpenCode, because {} is a batch file Floti does not know. Start the session without a prompt and send it there, or install OpenCode with npm.",
-            executable.display()
-        )));
-    }
-    Ok(program)
-}
-
 /// A new session's id, in the form OpenCode's own have.
 fn new_session_id() -> String {
     format!("ses_{}", super::new_conversation_id().replace('-', ""))
@@ -571,6 +565,11 @@ impl AgentBackend for OpenCodeBackend {
             &request.composition,
             folder,
         )
+    }
+
+    /// Floti's plugin says so, in both its parts.
+    fn readiness(&self, folder: &Path) -> Readiness {
+        note::readiness(folder)
     }
 
     /// OpenCode keeps an MCP call open in its turn: one of 30 minutes came back

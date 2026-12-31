@@ -233,4 +233,5 @@ fn only_a_tool_is_answered_and_nothing_undecided_is_let_through() {
         Reply::silent()
     );
     assert_eq!(OpenCodeFormat.refusal_code(), Some(2));
+    assert!(OpenCodeFormat.refuses_when_undecided());
 }
