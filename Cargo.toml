@@ -5,11 +5,17 @@
 members = ["crates/*"]
 resolver = "3"
 
+# Line tables only for our own crates in dev and test builds: a panic and its
+# backtrace still name the file and line, and a build writes much less to the
+# disk. A debugger shows no variables or types; to have them for one session,
+# set CARGO_PROFILE_DEV_DEBUG=full.
+[profile.dev]
+debug = "line-tables-only"
+
 # No debug info for dependencies in dev and test builds. Full debug info for
 # every crate made each test binary carry its own copy of every dependency's
 # symbols (hundreds of MB of PDBs on Windows), and the target folder grew past
-# 10 GB. Our own crates keep full debug info, so stepping through and
-# backtraces in Floti's code are unchanged.
+# 10 GB.
 [profile.dev.package."*"]
 debug = false
 
