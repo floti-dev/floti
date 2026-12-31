@@ -13,7 +13,7 @@ pnpm dev --drive    # a remote debugging port for drive-dev.mjs, and only the fa
 
 - Before it opens a window, `pnpm dev` checks the floti in `CARGO_TARGET_DIR`
   (else `target/`) and runs `cargo build -p floti-host --bin floti --features
-  testkit` (at most 4 jobs) when it is missing, older than the client in
+  testkit` when it is missing, older than the client in
   protocol or version, or not stamped as built with `testkit`
   (`floti.exe.features` beside it). A failed build stops it with cargo's error
   and opens nothing. A dev host still running from an earlier window keeps

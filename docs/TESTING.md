@@ -17,6 +17,10 @@ edge cases belong in unit tests.
 
 - **While building, run only the tests for what changed**, once each. A test
   that passed runs again only after the code it covers changes.
+- **Tests that start a host, a session or an agent program run on GitHub**:
+  `gh workflow run host.yml --ref <branch>` (`ci.yml` for the TypeScript ones).
+  On a developer's machine run only the compile check and the unit tests of the
+  change. The end-to-end run below is the exception.
 - **Full suites belong to CI**: `pnpm check` (from `release.yml` -> `ci.yml`)
   and `host.yml` run on Windows, macOS, and Linux on every push to `main` and
   on pull requests. Other branch pushes run no workflow (`gh workflow run

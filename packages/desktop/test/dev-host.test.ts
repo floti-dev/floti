@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest'
 import {
   asidePath,
   BUILD_ARGS,
-  buildEnv,
   clientProtocol,
   compareVersions,
   decideBuild,
@@ -94,12 +93,6 @@ describe('the pieces it reads', () => {
   it('builds the floti binary alone, with the testkit feature', () => {
     expect(BUILD_ARGS).toEqual(['build', '-p', 'floti-host', '--bin', 'floti', '--features', 'testkit'])
     expect(featuresPath(join('/t', 'debug', 'floti.exe'))).toBe(join('/t', 'debug', 'floti.exe.features'))
-  })
-
-  it('builds with at most 4 jobs, fewer when asked for fewer', () => {
-    expect(buildEnv({}).CARGO_BUILD_JOBS).toBe('4')
-    expect(buildEnv({ CARGO_BUILD_JOBS: '16' }).CARGO_BUILD_JOBS).toBe('4')
-    expect(buildEnv({ CARGO_BUILD_JOBS: '2' }).CARGO_BUILD_JOBS).toBe('2')
   })
 })
 
@@ -230,11 +223,11 @@ describe('ensureDevHost', () => {
     }
   }
 
-  it('builds a host that speaks an older protocol, with at most 4 jobs and the cargo target folder', () => {
+  it('builds a host that speaks an older protocol, with the cargo target folder', () => {
     const w = world(line('2.4.1-preview.11', '3.1'))
     expect(w.run()).toMatchObject({ built: true })
     expect(w.builds).toHaveLength(1)
-    expect(w.builds[0]).toMatchObject({ CARGO_BUILD_JOBS: '4', CARGO_TARGET_DIR: '/t' })
+    expect(w.builds[0]).toMatchObject({ CARGO_TARGET_DIR: '/t' })
   })
 
   it('moves a running host aside before it builds, so the build writes over nothing that is held', () => {
