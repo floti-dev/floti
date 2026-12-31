@@ -289,7 +289,7 @@ fn files_below(dir: &Path, depth: usize) -> Vec<PathBuf> {
 /// `text`, which may hold comments and a comma after a last item as
 /// OpenCode's config files may, as plain JSON. A comment is blanked and keeps
 /// its line breaks, so that a parser's line is the file's.
-fn plain_json(text: &str) -> String {
+pub(super) fn plain_json(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.trim_start_matches('\u{feff}').chars().peekable();
     // Where the last comma stands in `out`, with nothing but blanks and

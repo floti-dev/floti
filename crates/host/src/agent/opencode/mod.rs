@@ -43,6 +43,7 @@ mod commands;
 mod config;
 mod history;
 pub mod hook;
+mod local;
 mod models;
 mod note;
 pub mod plugin;
@@ -80,6 +81,7 @@ use super::{
     SignInCommand, StatusOrigin, TestedVersions, TooOld, ToolRule, ToolSupport, Transcript,
     Version, WhereaboutsRead,
 };
+use crate::agent::local::{LOCAL_KEY_ENV, RecordedModel};
 use crate::agent_cli::TOKEN_VAR;
 use crate::agent_config::EffectiveInput;
 use crate::platform::command_shell::{self, CommandShell, ShellFamily};
@@ -474,15 +476,53 @@ impl OpenCodeBackend {
     ) -> Result<Launch> {
         let executable = self.runnable()?;
         self.check_rules(&composition.tool_lists())?;
-        let model = chosen(composition.model.as_deref())
-            .map(|named| {
-                plugin::Model::parse(named).ok_or_else(|| {
-                    Error::Refused(format!(
-                        "OpenCode has no model {named}. It names one as provider/model."
-                    ))
+        let local_model = composition.local_model.as_ref();
+        let model = match local_model {
+            Some(local) => Some(plugin::Model {
+                provider: local::PROVIDER.to_owned(),
+                id: local.id.clone(),
+            }),
+            None => chosen(composition.model.as_deref())
+                .map(|named| {
+                    plugin::Model::parse(named).ok_or_else(|| {
+                        Error::Refused(format!(
+                            "OpenCode has no model {named}. It names one as provider/model."
+                        ))
+                    })
                 })
-            })
-            .transpose()?;
+                .transpose()?,
+        };
+        let effort = composition.effort.as_ref().map(|effort| effort.as_str());
+        let effort = match local_model {
+            Some(local) => effort.and_then(|asked| local::effort_of(local, asked)),
+            None => effort.map(str::to_owned),
+        };
+        // Every launch has them, so that a session can move to one.
+        let mut local_provider = composition.local_models.as_ref().and_then(|access| {
+            let others = composition.local_model_list.iter();
+            // One that is gone is not in the list, and its conversation asks for it.
+            let gone = local_model.filter(|one| {
+                !composition
+                    .local_model_list
+                    .iter()
+                    .any(|listed| listed.id == one.id)
+            });
+            let mut models = others.chain(gone).peekable();
+            models.peek()?;
+            Some((local::provider(&access.url, models), access.token.clone()))
+        });
+        if local_provider.is_some()
+            && let Some(file) = local::taken_by_user(cwd, &self.settings.config_dir)
+        {
+            if local_model.is_some() {
+                return Err(Error::Refused(format!(
+                    "Your OpenCode config {} has a provider called {}, which is Floti's name for local models. Rename yours to start on one.",
+                    file.display(),
+                    local::PROVIDER
+                )));
+            }
+            local_provider = None;
+        }
         let mut warnings = Vec::new();
         let overlays: Vec<PathBuf> = composition
             .overlays
@@ -530,7 +570,7 @@ impl OpenCodeBackend {
             session: &conversation,
             reopened: reopened.is_some(),
             model: model.as_ref(),
-            effort: composition.effort.as_ref().map(|effort| effort.as_str()),
+            effort: effort.as_deref(),
             servers: composition
                 .agent_tools
                 .iter()
@@ -560,6 +600,10 @@ impl OpenCodeBackend {
             });
             config["model"] = name.into();
         }
+        let local_token = local_provider.map(|(provider, token)| {
+            config["providers"] = json!({ local::PROVIDER: provider });
+            token
+        });
         // Both are read beside the user's own.
         if let Some(text) = &instructions {
             config["instructions"] = json!([named(&folder.write(INSTRUCTIONS_FILE, text)?)]);
@@ -591,6 +635,7 @@ impl OpenCodeBackend {
         env.push((CONFIG_ENV.into(), config.to_string().into()));
         env.push((SCREEN_CONFIG_ENV.into(), screen.to_string().into()));
         env.extend(token(&composition.agent_tools));
+        env.extend(local_token.map(|token| (LOCAL_KEY_ENV.into(), token.into())));
         env.extend(program.env);
         Ok(Launch {
             spec: LaunchSpec {
@@ -826,6 +871,19 @@ impl AgentBackend for OpenCodeBackend {
     /// plugin sees, and one it lacks leaves the model its own.
     fn efforts(&self) -> Vec<EffortLevel> {
         models::efforts()
+    }
+
+    fn local_models(&self) -> bool {
+        true
+    }
+
+    /// Its config is read once, as it starts.
+    fn local_models_listed_at_launch(&self) -> bool {
+        true
+    }
+
+    fn recorded_model(&self, conversation_id: &str) -> Option<RecordedModel> {
+        local::recorded_model(&self.past.records(conversation_id).ok()?)
     }
 
     fn favorite_models(&self) -> Vec<String> {

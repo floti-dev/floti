@@ -814,19 +814,22 @@ computer for its sessions, with llama.cpp's server. Clients are told of them on
   reading, or 10 without a part of an answer (`Patience` in `server/mod.rs`).
   How long a load or an answer takes in all has no limit.
 - The agent's own model picker lists them (`agent/local.rs`). Codex is told of
-  every model at its launch (`Composition::local_model_list`). Pi is told only
+  every model at its launch (`Composition::local_model_list`), and so is
+  OpenCode, on any model (`local_models_listed_at_launch`), as it reads its
+  config once: one added later is in the next launch. Pi is told only
   of the one it runs on, and its extension asks for the others once it runs, on
-  any model: a launch on the account waits for none of this. Pi knows them by
-  the provider `floti-local`. A `local/<id>` is Floti's only where it finds that
+  any model: a launch on the account waits for none of this. Pi and OpenCode
+  know them by the provider `floti-local`. A `local/<id>` is Floti's only where it finds that
   model or the conversation's record says so (`Hosted::choose_model_to_run`), as
   Pi can have a provider called `local` of the user's.
 - A conversation of Codex is of the account or of this computer
   for good, as Codex reopens none with another provider: Floti refuses that
-  before it starts Codex. A conversation is reopened on the local model its own
+  before it starts Codex. One of Pi or OpenCode goes from one to the other, in
+  the program's own model picker too. A conversation is reopened on the local model its own
   record says it was on last, and one with no record yet on the one it was
   launched on, whatever its profile says by then. A model that is gone never
   becomes another: a new session on it is refused, Codex's conversation too, and
-  Pi's opens on it, to be told so by its first request. An effort level the
+  Pi's and OpenCode's open on it, to be told so by their first request. An effort level the
   model has not becomes the nearest it has.
 - A model stays loaded while a session it answered is open, and for the minutes
   its options say after that. Then the server is ended whole, which frees the
@@ -1932,6 +1935,12 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     problem, or that is not ready within 30 s, is ended
     (`hosted/children/ready.rs`): its terminal ends on the reason, and a child's
     parent hears it as a launch that failed.
+    - Local models: every launch's inline config has them as the provider
+      `floti-local` (`agent/opencode/local.rs`), its key named by its variable.
+      A config of the user's or a project's with a provider of that name is left
+      alone: Floti gives none beside it and refuses a launch on a local model.
+      A model whose template turns thinking off has the efforts `none` and
+      `medium`, any other that reads levels has those.
   - OpenCode's screen picks a model for each message, so the plugin sets the
     model and effort as the launch's first message comes in: Floti's choice, or
     in a reopened session the one it had. What the user picks after that

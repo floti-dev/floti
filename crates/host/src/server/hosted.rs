@@ -1529,6 +1529,14 @@ impl Hosted {
             .map(|(_, grant)| grant.servers.clone())
             .unwrap_or_default();
         composition.local_models = grant.as_ref().and_then(|(_, grant)| grant.direct.clone());
+        if backend.local_models_listed_at_launch()
+            && composition.local_models.is_some()
+            && composition.local_model_list.is_empty()
+        {
+            let tools = self.agent_tools.get();
+            let list = tools.and_then(|tools| tools.local_models_given(true));
+            composition.local_model_list = list.unwrap_or_default();
+        }
         // A session on a local model can say nothing without the way to it.
         if composition.local_models.is_none() && on_local_model {
             if let Some((tools, grant)) = &grant {

@@ -65,6 +65,11 @@
 // - A server's tool runs inside a script, a call of `execute`, but for one with
 //   `codemode: false`. The plugins hear of both calls, and what is asked for the
 //   inner one names the script's.
+// - A turn on a model of a provider its config gives (`providers`) is asked of
+//   that provider's address, with its key, as a chat completion with the tool
+//   servers' tools. Each call of the model's is carried out as `/mcp` does, and
+//   the run log has each request under `asked`. A variant's `body` and
+//   `reasoningEffort` go with the request.
 // - With `no-plugins` in the folder it loads none, and says nothing of it.
 // - With `no-create` there a plugin can make no session.
 // - Of skills with one name it has the last it found, a configured folder's
@@ -103,6 +108,7 @@
 //   /undo, /redo   takes back the last message with what came after it, and
 //                  brings it back. The next message makes it final
 //   /new           another session with the next message
+//   /models <provider>/<model>  the model of the session on screen, as picked there
 //   /shell <line>, /report <state> [text], /flood [n]
 //   anything else  a prompt: a turn, recorded and answered
 
@@ -381,7 +387,8 @@ const config = {
   servers: Object.assign({}, ...configs.map((one) => one.mcp?.servers ?? {})),
   instructions: configs.flatMap((one) => one.instructions ?? []),
   skills: configs.flatMap((one) => one.skills ?? []),
-  agents: Object.assign({}, ...configs.map((one) => one.agents ?? {}))
+  agents: Object.assign({}, ...configs.map((one) => one.agents ?? {})),
+  providers: Object.assign({}, ...configs.map((one) => one.providers ?? {}))
 }
 
 /** The model `<provider>/<model>#<effort>` names, if any. */
@@ -422,6 +429,11 @@ const runLog = new RunLog(folder, {
   actions: [],
   mcpCalls: [],
   mcpTools: {},
+  // The models its providers have, and each request put to one.
+  offered: Object.entries(config.providers).flatMap(([providerID, { models = {} }]) =>
+    Object.entries(models).map(([id, model]) => ({ providerID, id, ...model }))
+  ),
+  asked: [],
   instructions: '',
   notices: []
 })
@@ -648,9 +660,14 @@ const context = (options) => ({
   command: { list: async () => ({ data: [{ name: 'review', description: 'Review the changes' }] }) },
   model: {
     list: async () => ({
-      data: allSessions().flatMap(({ model }) =>
-        model === undefined ? [] : [{ providerID: model.providerID, id: model.id, limit: { context: 200_000, output: 32_000 }, variants: VARIANTS.map((id) => ({ id })) }]
-      )
+      data: [
+        ...log.offered,
+        ...allSessions().flatMap(({ model }) =>
+          model === undefined || config.providers[model.providerID] !== undefined
+            ? []
+            : [{ providerID: model.providerID, id: model.id, limit: { context: 200_000, output: 32_000 }, variants: VARIANTS.map((id) => ({ id })) }]
+        )
+      ]
     })
   },
   event: {
@@ -1049,12 +1066,73 @@ async function perform(turn, line) {
       return mcp(turn, rest)
     case '/child':
       return child(turn, rest)
-    default:
+    default: {
       if (turn.sessionID === log.conversation) {
         log.prompts.push(line)
         saveLog()
       }
-      return `Noted: ${line}`
+      const { providerID } = turn.answer.model
+      const provider = config.providers[providerID]
+      return provider === undefined ? `Noted: ${line}` : askProvider(turn, provider, line)
+    }
+  }
+}
+
+/** The text and the calls of one streamed answer. */
+async function readAnswer(response) {
+  const answered = { text: '', calls: [] }
+  for (const line of (await response.text()).split('\n')) {
+    if (!line.startsWith('data:') || line.includes('[DONE]')) continue
+    const { error, choices } = JSON.parse(line.slice('data:'.length))
+    if (error !== undefined) throw new Failed(String(error.message))
+    const delta = choices?.[0]?.delta
+    answered.text += delta?.content ?? ''
+    for (const { index, id, function: called } of delta?.tool_calls ?? []) {
+      answered.calls[index] ??= { id, name: called.name, arguments: '' }
+      answered.calls[index].arguments += called.arguments ?? ''
+    }
+  }
+  return answered
+}
+
+/** Puts `line` to the model of its provider, and what its calls answered, until it only says something. */
+async function askProvider(turn, { settings, models }, line) {
+  const { id, variant } = turn.answer.model
+  const { body = {}, settings: set = {} } = models[id]?.variants?.find((one) => one.id === variant) ?? {}
+  const messages = [
+    { role: 'system', content: log.instructions },
+    { role: 'user', content: line }
+  ]
+  for (;;) {
+    const tools = Object.values(turn.tools).flat()
+    const response = await fetch(`${settings.baseURL}/chat/completions`, {
+      method: 'POST',
+      signal: turn.signal,
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${settings.apiKey}` },
+      body: JSON.stringify({
+        ...body,
+        ...(set.reasoningEffort === undefined ? {} : { reasoning_effort: set.reasoningEffort }),
+        model: id,
+        stream: true,
+        messages,
+        tools: tools.map((name) => ({ type: 'function', function: { name, parameters: { type: 'object' } } }))
+      })
+    })
+    if (!response.ok) throw new Failed((await response.json()).error.message)
+    const { text, calls } = await readAnswer(response)
+    log.asked.push({ model: id, variant: variant ?? null, tools, said: text || calls.map(({ name }) => name).join() })
+    saveLog()
+    if (calls.length === 0) return text
+    messages.push({
+      role: 'assistant',
+      content: null,
+      tool_calls: calls.map((call) => ({ id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments } }))
+    })
+    for (const call of calls) {
+      const server = Object.keys(turn.tools).find((name) => turn.tools[name].includes(call.name))
+      const said = server === undefined ? `Tool ${call.name} not found` : await mcp(turn, `${server} ${call.name.slice(server.length + 1)} ${call.arguments}`)
+      messages.push({ role: 'tool', tool_call_id: call.id, content: said })
+    }
   }
 }
 
@@ -1511,6 +1589,10 @@ function submit(line, key) {
     case '/undo':
     case '/redo':
       return undo(command === '/redo')
+    case '/models':
+      hasSent = true
+      switchModel(route.sessionID, modelNamed(arg))
+      return show(`Model ${arg}`)
     case '/new':
       route = { type: 'home' }
       log.conversation = null
