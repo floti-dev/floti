@@ -811,14 +811,20 @@ the user runs. Clients are told of them on
 - `servers/` is the servers the user runs: Ollama, LM Studio and llama.cpp's
   own, looked for at their usual ports of this computer, and any that speaks
   OpenAI's chat completions at an address in `localModelServers`. They are
-  asked with each look, all at once and apart from the look at the disk. One at
+  asked with each look, all at once and apart from the look at the disk. Each has
+  one time for its whole look, whatever is asked of it, and is told of as it
+  answers, so one that stalls holds up none of the others. One the user added is
+  in the state from then on, `looking` until it has answered. One at
   a usual port is told by an answer only that program gives, and anything else
   there is asked nothing more; Floti's own llama.cpp is passed over by its port.
-  `answers.rs` reads what each says of its models. What it does not say is
+  `answers.rs` reads what each says of its models, so many at the most, with ids
+  and names of a bounded length. What it does not say is
   taken with care, and a model it says has no tools is left out.
 - **Floti only asks a server of the user's.** It never starts, stops, loads,
   unloads or sets anything there. A model of one has the id `<server>/<its id>`,
-  which no file's has, needs no llama.cpp, and is given no turn, patience or
+  which no file's has. The server's part is its word at its usual port
+  (`ollama`), else what tells its address from any other: `https:` where it is
+  that, host, port and path (`servers::Place`). It needs no llama.cpp, and is given no turn, patience or
   estimate. A request for it is passed on word for word but for the model's
   name, after the checks and the `Translator` every request goes through. Its
   thinking is turned off by the level `none`, where a file's template has a
@@ -1940,7 +1946,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   a program its version and nothing else until a person starts a session on it,
   as the first start of version 2 converts version 1's conversations.
   - A launch is `opencode --standalone --session <id>`, with the id Floti
-    picked and everything else in `OPENCODE_CONFIG_CONTENT` and
+    picked and everything else but the local models in `OPENCODE_CONFIG_CONTENT` and
     `OPENCODE_CLI_CONFIG_CONTENT`, laid over the user's own config. No file of
     the user's or the repository's is written.
   - That config names Floti's plugin (`plugin/index.ts`, written into the launch
@@ -1959,8 +1965,13 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     problem, or that is not ready within 30 s, is ended
     (`hosted/children/ready.rs`): its terminal ends on the reason, and a child's
     parent hears it as a launch that failed.
-    - Local models: every launch's inline config has them as the provider
-      `floti-local` (`agent/opencode/local.rs`), its key named by its variable.
+    - Local models: every launch has them as the provider `floti-local`
+      (`agent/opencode/local.rs`), its key named by its variable. They are in
+      `local-models.json` of the launch folder, which `OPENCODE_CONFIG` names, as
+      a variable holds no more than 32,767 letters on Windows. OpenCode reads
+      that file beside the user's configs. Where the user has set the variable
+      it stays theirs, and the inline config has as many models as fit, the
+      launch's own always.
       A config of the user's or a project's with a provider of that name is left
       alone: Floti gives none beside it and refuses a launch on a local model.
       A model whose template turns thinking off has the efforts `none` and

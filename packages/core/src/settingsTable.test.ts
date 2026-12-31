@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { areModelServers, isSameServer } from './settingsTable'
 import { SETTING_VALIDATORS } from './store/settings'
 import {
   DEFAULT_SETTINGS,
@@ -215,5 +216,17 @@ describe('the settings table', () => {
     expect(settingValueWords(settingEntry('speechWords').values, [{ word: 'Trackr', heard: [], what: null }])).toBe('Trackr')
     expect(settingValueWords(settingEntry('agentDepth').values, 3)).toBe('3')
     expect(settingValueWords(settingEntry('defaultBackend').values, 'claude-code')).toBe('Claude Code')
+  })
+})
+
+describe('a model server’s address', () => {
+  it('is taken once, however it is written', () => {
+    const box = 'http://box'
+    for (const same of ['http://box/', 'http://BOX:80', 'http://box/v1', 'http://box:80/v1/']) {
+      expect(isSameServer(box, same), same).toBe(true)
+      expect(areModelServers([box, same]), same).toBe(false)
+    }
+    const others = ['https://box', 'http://box:443', 'http://box/team', 'http://box/Team', 'http://v1']
+    expect(areModelServers([box, ...others])).toBe(true)
   })
 })

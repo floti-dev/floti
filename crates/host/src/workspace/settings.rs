@@ -698,9 +698,16 @@ fn is_bare_url(address: &str) -> bool {
     })
 }
 
-/// A server's address as two that name one server are the same.
+/// A server's address as two that name one server are the same: without the
+/// port its scheme has anyway, and without the `/v1` or `/` at its end.
 pub fn plain_address(address: &str) -> String {
-    address.trim_end_matches('/').to_lowercase()
+    let Ok(url) = url::Url::parse(address) else {
+        return address.to_owned();
+    };
+    let path = url.path().trim_end_matches('/');
+    let path = path.strip_suffix("/v1").unwrap_or(path);
+    let path = path.trim_end_matches('/');
+    format!("{}{path}", &url[..url::Position::BeforePath])
 }
 
 /// A word: `automatic`, `none` or a card's id. One that is not in the computer

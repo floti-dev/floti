@@ -3531,7 +3531,7 @@ models: number, standing: LocalModelServerStanding, };
 /**
  * What a server said when the host last asked it.
  */
-export type LocalModelServerStanding = "answers" | "silent" | "wantsKey";
+export type LocalModelServerStanding = "looking" | "answers" | "silent" | "wantsKey";
 
 export type LocalModelSetOptionsRequest = { id: string, 
 /**

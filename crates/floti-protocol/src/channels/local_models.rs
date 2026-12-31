@@ -315,6 +315,8 @@ pub struct LocalModelServer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum LocalModelServerStanding {
+    /// The user added it, and it is being asked for the first time.
+    Looking,
     Answers,
     /// Nothing, or nothing a model server says.
     Silent,

@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use floti_protocol::channels::local_models::{
     LocalModel, LocalModelFit, LocalModelFolder, LocalModelOptions, LocalModelProgram,
-    LocalModelProgramStanding, LocalModelStanding, LocalModelsState,
+    LocalModelProgramStanding, LocalModelServerStanding, LocalModelStanding, LocalModelsState,
 };
 use floti_protocol::channels::sessions::SessionDoing;
 use floti_protocol::channels::workspace::HostSettings;
@@ -27,7 +27,7 @@ use super::program::{self, Downloaded, Own, ProgramFrom};
 use super::server::route::{Ask, LookOnce};
 use super::server::router::{Ports, free_port};
 use super::server::{self, NOT_HERE, Patience, Plan, Planned, Server, preset};
-use super::servers::{self, ModelServer, Usual};
+use super::servers::{self, ModelServer, Said, Sought, Target, Usual};
 use super::{Finder, Found, Model, Source, folders};
 use crate::agent::local::{self, LocalModelGiven};
 use crate::agent_tools::{AnswerFuture, DirectRequest, DirectRoute, GrantId};
@@ -47,7 +47,7 @@ const OPTIONS_FILE: &str = "options.json";
 /// What each model's context held when it was last loaded.
 const CONTEXTS_FILE: &str = "contexts.json";
 
-/// The longest the user's servers are waited for: each question has a shorter
+/// The longest the user's servers are waited for: a look at them has a shorter
 /// time of its own, so this is for a host that is stopping.
 const SERVERS_ANSWER: Duration = Duration::from_secs(20);
 
@@ -258,7 +258,7 @@ impl LocalModels {
         let data = data.join(LOCAL_MODELS_FOLDER);
         let options_file = data.join(OPTIONS_FILE);
         let contexts_file = data.join(CONTEXTS_FILE);
-        let now = Now {
+        let mut now = Now {
             settings,
             hardware: Hardware::default(),
             found: None,
@@ -271,6 +271,7 @@ impl LocalModels {
             program: Program::default(),
             told: None,
         };
+        now.arrange_servers(from.servers(), None);
         let plan = plan(&now);
         let inner = Arc::new(Inner {
             env: from.env(home),
@@ -365,21 +366,28 @@ impl LocalModels {
     /// others, and asking the servers where those are.
     pub fn follow(&self, settings: &HostSettings) {
         let looked = lock(&self.0.looks).begun > 0;
-        let (folders_changed, servers_changed, program_changed) = {
+        let (folders_changed, new_servers, program_changed) = {
             let mut now = lock(&self.0.now);
+            let (usual, ours) = (self.0.from.servers(), self.0.port());
+            let sought = now.sought(usual, ours).targets();
             let before = std::mem::replace(&mut now.settings, settings.clone());
-            servers::keep_added(&mut now.servers, &settings.local_model_servers);
+            now.arrange_servers(usual, ours);
+            let mut new = now.sought(usual, ours).targets();
+            new.retain(|target| !sought.iter().any(|had| had.is_same(target)));
             self.0.plan_changed(&mut now);
             (
                 before.local_model_folders != settings.local_model_folders,
-                before.local_model_servers != settings.local_model_servers,
+                new,
                 before.local_model_program_folder != settings.local_model_program_folder
                     || before.local_model_program != settings.local_model_program
                     || before.local_model_card != settings.local_model_card,
             )
         };
-        if servers_changed && looked {
-            self.0.ask_servers();
+        if !new_servers.is_empty() && looked {
+            // Not after a look at the others, which one that stalls would hold up.
+            let models = Arc::clone(&self.0);
+            let asked = async move { models.ask_these(new_servers).await };
+            self.0.runtime.spawn(asked);
         }
         if folders_changed && looked {
             self.look_in_its_own_time();
@@ -446,9 +454,15 @@ impl LocalModels {
         Some(given)
     }
 
-    /// Has the user's servers asked, and answers once they were. Blocking.
-    pub fn ask_servers(&self) {
-        self.0.servers_answer(self.0.ask_servers());
+    /// Has the user's servers asked, and answers once the one they added at
+    /// `address` was. Blocking.
+    pub fn ask_server(&self, address: &str) {
+        let asked = self.0.ask_servers();
+        self.0.servers_answer_or(asked, |now| {
+            let mut servers = now.servers.iter();
+            let it = servers.find(|server| server.own && server.address == address);
+            it.is_some_and(|it| it.standing != LocalModelServerStanding::Looking)
+        });
     }
 
     /// Model `id` as a launch on it is told of it, though it may be one
@@ -467,7 +481,8 @@ impl LocalModels {
             if let Some(given) = served(&lock(&self.0.now)) {
                 return Ok(given);
             }
-            self.0.servers_answer(self.0.ask_servers());
+            let asked = self.0.ask_servers();
+            self.0.servers_answer_or(asked, |now| served(now).is_some());
             let now = lock(&self.0.now);
             return served(&now).ok_or_else(|| servers::why_gone(&now.servers, id));
         }
@@ -713,36 +728,66 @@ impl Inner {
 
     /// Waits until the servers were asked as often as `mine` says. Blocking.
     fn servers_answer(&self, mine: u64) {
+        self.servers_answer_or(mine, |_| false);
+    }
+
+    /// The same, or until what came of them is `enough`.
+    fn servers_answer_or(&self, mine: u64, enough: impl Fn(&Now) -> bool) {
         let asks = lock(&self.server_asks);
         let _ = self
             .servers_answered
-            .wait_timeout_while(asks, SERVERS_ANSWER, |asks| asks.count.done < mine);
+            .wait_timeout_while(asks, SERVERS_ANSWER, |asks| {
+                asks.count.done < mine && !enough(&lock(&self.now))
+            });
+    }
+
+    /// The port Floti's own llama.cpp listens at.
+    fn port(&self) -> Option<u16> {
+        self.server.get().and_then(Server::port)
     }
 
     async fn ask_servers_now(&self) {
+        let targets = {
+            let now = lock(&self.now);
+            now.sought(self.from.servers(), self.port()).targets()
+        };
+        self.ask_these(targets).await;
+    }
+
+    /// Asks the servers `targets`, and has what each says known as it comes.
+    async fn ask_these(&self, targets: Vec<Target>) {
         let Some(server) = self.server.get() else {
             return;
         };
-        let client = match server.client() {
-            Ok(client) => client,
+        match server.client() {
+            Ok(client) => {
+                let told = |target, said| self.server_said(target, said);
+                servers::look(client, targets, servers::WITHIN, told).await;
+            }
             Err(why) => {
                 log_line!("floti host: no model server was asked: {why}");
-                return;
+                for target in targets {
+                    self.server_said(target, Said::Nothing);
+                }
             }
-        };
-        let (own, before) = {
-            let now = lock(&self.now);
-            (
-                now.settings.local_model_servers.clone(),
-                now.servers.clone(),
-            )
-        };
-        let usual = self.from.servers();
-        let mut found = servers::look(client, usual, &own, server.port(), &before).await;
-        let mut now = lock(&self.now);
-        servers::keep_added(&mut found, &now.settings.local_model_servers);
-        now.servers = found;
-        self.plan_changed(&mut now);
+        }
+    }
+
+    fn server_said(&self, target: Target, said: Said) {
+        {
+            let mut now = lock(&self.now);
+            let now = &mut *now;
+            let sought = Sought {
+                usual: self.from.servers(),
+                own: &now.settings.local_model_servers,
+                ours: self.port(),
+            };
+            servers::take(&mut now.servers, target, said, &sought);
+            self.plan_changed(now);
+        }
+        // Whoever waits looks at it with this lock held.
+        let _asks = lock(&self.server_asks);
+        self.servers_answered.notify_all();
     }
 
     fn look_now(&self) {
@@ -949,6 +994,24 @@ impl Now {
     fn served(&self) -> impl Iterator<Item = (&ModelServer, &servers::Served)> {
         let servers = self.servers.iter();
         servers.flat_map(|server| server.models.iter().map(move |model| (server, model)))
+    }
+
+    fn sought<'a>(&'a self, usual: &'a [Usual], ours: Option<u16>) -> Sought<'a> {
+        Sought {
+            usual,
+            own: &self.settings.local_model_servers,
+            ours,
+        }
+    }
+
+    /// Has the servers follow the settings.
+    fn arrange_servers(&mut self, usual: &[Usual], ours: Option<u16>) {
+        let sought = Sought {
+            usual,
+            own: &self.settings.local_model_servers,
+            ours,
+        };
+        servers::arrange(&mut self.servers, &sought);
     }
 
     /// The files a server has too, and lists.

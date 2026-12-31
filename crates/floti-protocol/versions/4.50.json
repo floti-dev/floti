@@ -10316,6 +10316,10 @@
           "type": "string"
         },
         {
+          "const": "looking",
+          "type": "string"
+        },
+        {
           "const": "silent",
           "type": "string"
         },

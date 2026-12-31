@@ -567,7 +567,7 @@ function Folders({ models, hostName }: { models: LocalModelsData; hostName: stri
   )
 }
 
-const SERVER_STANDING = { silent: 'Doesn’t answer', wantsKey: 'Wants a key' } as const
+const SERVER_STANDING = { looking: 'Looking…', silent: 'Doesn’t answer', wantsKey: 'Wants a key' } as const
 
 /** The model servers the user runs: those found on this computer, and every one the user added. */
 function Servers({ models, servers }: { models: LocalModelsData; servers: readonly LocalModelServer[] }): JSX.Element {
@@ -617,7 +617,9 @@ function Servers({ models, servers }: { models: LocalModelsData; servers: readon
               {standing === 'answers' ? (
                 <span className="shrink-0 text-secondary text-fg-muted">{count(has, 'model')}</span>
               ) : (
-                <span className="shrink-0 text-secondary text-warn">{SERVER_STANDING[standing]}</span>
+                <span className={`shrink-0 text-secondary ${standing === 'looking' ? 'text-fg-muted' : 'text-warn'}`}>
+                  {SERVER_STANDING[standing]}
+                </span>
               )}
               {own && (
                 <Button

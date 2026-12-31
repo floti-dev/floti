@@ -285,6 +285,15 @@ fn a_model_named_without_its_provider_is_refused() {
     }
 }
 
+/// The config of the file `launch` names, or `None` where it names none.
+fn config_file(launch: &Launch) -> Option<Value> {
+    let mut named = (launch.spec.env.iter()).filter(|(name, _)| name == CONFIG_FILE_ENV);
+    let (_, file) = named.next()?;
+    assert!(named.next().is_none(), "it is named once");
+    let text = std::fs::read_to_string(file).ok()?;
+    Some(serde_json::from_str(&text).unwrap())
+}
+
 /// A launch beside the local model `one`, or on it.
 fn beside_local(on_it: bool) -> Composition {
     let one = LocalModelGiven {
@@ -320,10 +329,12 @@ fn every_launch_has_the_local_models_and_one_on_them_names_it_for_all_it_asks() 
     for on_it in [true, false] {
         let launch = launch_with(&fake, &dirs, None, beside_local(on_it)).unwrap();
         let config = json_env(&launch, CONFIG_ENV);
-        let provider = &config["providers"]["floti-local"];
+        assert!(config.get("providers").is_none());
+        let file = config_file(&launch).unwrap();
+        let provider = &file["providers"]["floti-local"];
         assert_eq!(provider["models"]["org/one:Q4"]["name"], "One");
         assert_eq!(provider["settings"]["apiKey"], "{env:FLOTI_LOCAL_KEY}");
-        assert!(!config.to_string().contains("the-token"));
+        assert!(!format!("{config}{file}").contains("the-token"));
         let token = launch
             .spec
             .env
@@ -349,6 +360,53 @@ fn every_launch_has_the_local_models_and_one_on_them_names_it_for_all_it_asks() 
 }
 
 #[test]
+fn a_launch_has_every_local_model_or_beside_a_config_file_of_the_users_as_many_as_fit() {
+    let dirs = TestDirs::new();
+    let fake = FakeOpenCode::install(&dirs);
+    let composition = || {
+        let mut composition = beside_local(true);
+        let one = composition.local_model_list.remove(0);
+        let others = (0..999).map(|at| LocalModelGiven {
+            id: format!("ollama/some-model-of-somebody:{at}b-instruct"),
+            name: format!("some-model-of-somebody:{at}b-instruct"),
+            ..one.clone()
+        });
+        composition.local_model_list = others.chain([one.clone()]).collect();
+        composition
+    };
+    let models = |config: &Value| {
+        let models = &config["providers"]["floti-local"]["models"];
+        models.as_object().unwrap().clone()
+    };
+
+    let launch = launch_with(&fake, &dirs, None, composition()).unwrap();
+    assert_eq!(models(&config_file(&launch).unwrap()).len(), 1000);
+
+    let theirs = dirs.folder("theirs").join("opencode.json");
+    std::fs::write(&theirs, "{}").unwrap();
+    let mut settings = fake.settings();
+    let named = (CONFIG_FILE_ENV.into(), theirs.into_os_string());
+    settings.env.push(named);
+    let request = LaunchRequest {
+        folder: dirs.folder("my project"),
+        composition: composition(),
+        ..LaunchRequest::default()
+    };
+    let launch = OpenCodeBackend::new(settings)
+        .launch(&request, &launch_folder(&dirs))
+        .unwrap();
+    assert_eq!(config_file(&launch), Some(json!({})), "theirs stays");
+    let config = json_env(&launch, CONFIG_ENV);
+    let given = models(&config);
+    // The one it is on is the last of them all.
+    assert!(given.contains_key("org/one:Q4"));
+    assert!(given.contains_key("ollama/some-model-of-somebody:0b-instruct"));
+    assert!((50..200).contains(&given.len()), "{}", given.len());
+    let takes = config.to_string().len();
+    assert!((30_000..32_700).contains(&takes), "{takes}");
+}
+
+#[test]
 fn a_provider_of_the_users_under_flotis_name_is_left_alone() {
     let dirs = TestDirs::new();
     let fake = FakeOpenCode::install(&dirs);
@@ -357,6 +415,7 @@ fn a_provider_of_the_users_under_flotis_name_is_left_alone() {
 
     let launch = launch_with(&fake, &dirs, None, beside_local(false)).unwrap();
     assert!(json_env(&launch, CONFIG_ENV).get("providers").is_none());
+    assert_eq!(config_file(&launch), None);
     assert!(
         launch
             .spec

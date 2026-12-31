@@ -221,7 +221,7 @@ pub(super) fn carry_out(
             })? {
                 return Ok(already("That server was added already.".to_owned()));
             }
-            models.ask_servers();
+            models.ask_server(&address);
             let servers = models.state().servers;
             let found = servers.iter().find(|server| server.address == address);
             let mut answer = done(
@@ -453,6 +453,7 @@ fn described_server(server: &LocalModelServer) -> String {
     let name = &server.name;
     match server.standing {
         LocalModelServerStanding::Answers => format!("{name} has {} models", server.models),
+        LocalModelServerStanding::Looking => format!("{name} has not answered yet"),
         LocalModelServerStanding::Silent => format!("{name} does not answer"),
         LocalModelServerStanding::WantsKey => {
             format!("{name} wants a key, so Floti can't use it")

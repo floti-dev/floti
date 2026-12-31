@@ -225,7 +225,17 @@ describe('servers', () => {
   })
 
   it('says one wants a key', () => {
-    page({ state: state({ servers: [{ name: 'LM Studio', address: 'http://10.0.0.4:1234', own: true, models: 0, standing: 'wantsKey' }] }) })
+    page({
+      state: state({
+        servers: [
+          { name: 'LM Studio', address: 'http://10.0.0.4:1234', own: true, models: 0, standing: 'wantsKey' },
+          { name: 'box', address: 'http://box', own: true, models: 0, standing: 'looking' }
+        ]
+      })
+    })
+    // One that has not answered yet can be removed as any other.
+    expect(screen.getByText('Looking…')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Remove box' })).toBeTruthy()
     expect(servers()[0]!.textContent).toContain('Wants a key')
   })
 

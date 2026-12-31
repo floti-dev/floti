@@ -9,6 +9,9 @@
 //!   Floti's plugin ([`plugin`]), asks before every action, which holds should
 //!   the plugin not load, and runs none of the user's automations, which any
 //!   OpenCode would otherwise run when they are due.
+//! - `OPENCODE_CONFIG` names a file with the local models, however many. OpenCode
+//!   reads that file beside every config of the user's, and one the user has
+//!   named there stays: then the config above has as many models as fit.
 //! - `OPENCODE_CLI_CONFIG_CONTENT` is the same for its screen: no tabs, and a
 //!   second key that stops a turn, as two Escapes in one write do nothing.
 //!
@@ -109,6 +112,10 @@ pub const DIR_ENV: &str = "FLOTI_OPENCODE_DIR";
 /// The config of one launch, laid over the user's own.
 pub const CONFIG_ENV: &str = "OPENCODE_CONFIG_CONTENT";
 
+/// One config file more, read after the user's own and before a project's
+/// (`packages/core/src/config.ts` of 2.7.0).
+pub const CONFIG_FILE_ENV: &str = "OPENCODE_CONFIG";
+
 /// The same for OpenCode's screen.
 pub const SCREEN_CONFIG_ENV: &str = "OPENCODE_CLI_CONFIG_CONTENT";
 
@@ -123,9 +130,13 @@ const FOLDER_ENVS: [&str; 7] = [
     "XDG_STATE_HOME",
     "XDG_CACHE_HOME",
     DATABASE_ENV,
-    "OPENCODE_CONFIG",
+    CONFIG_FILE_ENV,
     "OPENCODE_CONFIG_DIR",
 ];
+
+/// The most of a config in a variable, in bytes: Windows takes 32,767 letters
+/// for one variable and Linux 128 KiB, the name of it included.
+const CONFIG_MOST: usize = 32_000;
 
 /// The key that stops a turn when it is pressed twice, beside Escape.
 const STOP_KEYS: &[u8] = b"\x1d\x1d";
@@ -507,9 +518,8 @@ impl OpenCodeBackend {
                     .iter()
                     .any(|listed| listed.id == one.id)
             });
-            let mut models = others.chain(gone).peekable();
-            models.peek()?;
-            Some((local::provider(&access.url, models), access.token.clone()))
+            let models: Vec<_> = others.chain(gone).collect();
+            (!models.is_empty()).then_some((access, models))
         });
         if local_provider.is_some()
             && let Some(file) = local::taken_by_user(cwd, &self.settings.config_dir)
@@ -595,10 +605,6 @@ impl OpenCodeBackend {
             config["agents"] = json!({ "title": { "model": name } });
             config["model"] = name.into();
         }
-        let local_token = local_provider.map(|(provider, token)| {
-            config["providers"] = json!({ local::PROVIDER: provider });
-            token
-        });
         // Both are read beside the user's own.
         if let Some(text) = &instructions {
             config["instructions"] = json!([named(&folder.write(INSTRUCTIONS_FILE, text)?)]);
@@ -627,10 +633,28 @@ impl OpenCodeBackend {
         });
 
         let mut env = self.settings.env.clone();
+        if let Some((access, models)) = local_provider {
+            let is_named = |(name, file): &(OsString, OsString)| {
+                name == CONFIG_FILE_ENV && !Path::new(file).ends_with(local::FILE)
+            };
+            if env.iter().any(is_named) {
+                let left = CONFIG_MOST.saturating_sub(config.to_string().len());
+                let models = local::fitting(models, local_model, left);
+                config["providers"] = local::providers(&access.url, models);
+            } else {
+                let providers = local::providers(&access.url, models);
+                let file = json!({ "providers": providers }).to_string();
+                env.retain(|(name, _)| name != CONFIG_FILE_ENV);
+                env.push((
+                    CONFIG_FILE_ENV.into(),
+                    folder.write(local::FILE, file)?.into(),
+                ));
+            }
+            env.push((LOCAL_KEY_ENV.into(), access.token.clone().into()));
+        }
         env.push((CONFIG_ENV.into(), config.to_string().into()));
         env.push((SCREEN_CONFIG_ENV.into(), screen.to_string().into()));
         env.extend(token(&composition.agent_tools));
-        env.extend(local_token.map(|token| (LOCAL_KEY_ENV.into(), token.into())));
         env.extend(program.env);
         Ok(Launch {
             spec: LaunchSpec {

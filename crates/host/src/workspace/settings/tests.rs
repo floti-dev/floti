@@ -512,7 +512,12 @@ fn a_model_servers_address_is_bare_and_there_once_and_is_not_repeated_when_refus
         };
         world.service.write(&patch).map_err(|err| err.to_string())
     };
-    let taken = ["http://localhost:8000", "https://models.example/v1/"];
+    let taken = [
+        "http://localhost:8000",
+        "https://models.example/v1/",
+        "http://models.example",
+        "http://models.example/team",
+    ];
     assert_eq!(write(&taken).unwrap().local_model_servers, taken);
     for refused in [
         &["localhost:8000"][..],
@@ -521,6 +526,7 @@ fn a_model_servers_address_is_bare_and_there_once_and_is_not_repeated_when_refus
         &["http://models.example/?key=secret"],
         &[" http://models.example"],
         &["http://models.example", "HTTP://Models.example/"],
+        &["http://models.example", "http://models.example:80/v1"],
     ] {
         let why = write(refused).unwrap_err();
         assert!(!why.contains("secret"), "{why}");

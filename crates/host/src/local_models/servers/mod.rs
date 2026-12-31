@@ -10,31 +10,36 @@
 //! **Where is asked.** By itself, only this computer at the three usual ports
 //! ([`usual`]), each for the one server that is usual there, and told by an
 //! answer only that one gives: whatever else listens is asked nothing more.
-//! Any other address is one the user added. All are asked at once, each for a
-//! short time ([`WITHIN`]), with each look for models and never on a clock.
-//! No key is sent, as none is kept.
+//! Any other address is one the user added. All are asked at once with each look
+//! for models, and never on a clock. Each has one time for its whole look
+//! ([`WITHIN`]) and is told of as it answers ([`look`]), so one that stalls
+//! holds up none of the others. No key is sent, as none is kept.
 //!
 //! **A model's id** is `<server>/<its id there>`: the server's word where it
-//! runs at its usual port of this computer, else its host and port. It is the
-//! same after a restart, and never a file's, which has no `/`.
+//! runs at its usual port of this computer, else its place ([`Place::word`]),
+//! which no server at another address has. It is the same after a restart, and
+//! never a file's, which has no `/`.
 
 mod answers;
 
 use std::collections::{HashMap, HashSet};
+use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use floti_protocol::channels::local_models::{LocalModelServer, LocalModelServerStanding};
 use tokio::task::JoinSet;
+use tokio::time::Instant;
 use url::{Host, Url};
 
-use self::answers::{Said, ask};
+pub use self::answers::Said;
+use self::answers::ask;
 use super::{Model, Source};
 use crate::agent::local::LocalModelGiven;
 use crate::platform::folders::UserEnv;
 use crate::workspace::settings::plain_address;
 
-/// How long a server may take to answer one question of a look.
-const WITHIN: Duration = Duration::from_secs(3);
+/// How long a look at one server may take, with every question of it.
+pub const WITHIN: Duration = Duration::from_secs(5);
 
 /// Names other ports to look at than the usual ones, `ollama=11500` and so on
 /// with commas between, or `none`: for a run in development, and a test, that
@@ -123,10 +128,9 @@ pub struct ModelServer {
     pub standing: LocalModelServerStanding,
     pub models: Vec<Served>,
     kind: Option<Kind>,
-    /// Its host and port, and its path where it has one.
-    place: String,
-    /// On this computer.
-    here: bool,
+    place: Place,
+    /// What its models' ids begin with.
+    word: String,
 }
 
 /// A model a server runs.
@@ -166,178 +170,315 @@ pub fn is_served(id: &str) -> bool {
 }
 
 /// Where a server is, read from its address.
-#[derive(Debug, Clone)]
-struct Place {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    /// Where its requests go, which no two servers share.
     root: String,
-    place: String,
+    /// Its scheme where that is `https`, its host, its port and its path, and
+    /// no `/`: no two roots have the same.
+    word: String,
+    /// Its host, with a port that is not the scheme's own and its path.
+    shown: String,
+    /// On this computer.
     here: bool,
-    port: Option<u16>,
+    /// The port of this computer it is at, where its address says no more.
+    port_here: Option<u16>,
+    port: u16,
 }
 
 impl Place {
     /// `None` for what is no address, which the settings do not take.
     fn of(address: &str) -> Option<Self> {
-        let url = Url::parse(address).ok()?;
+        let root = plain_address(address);
+        let url = Url::parse(&root).ok()?;
         let host = url.host()?;
+        let is_localhost = matches!(host, Host::Domain("localhost"));
         let here = match &host {
-            Host::Domain(name) => name.eq_ignore_ascii_case("localhost"),
+            Host::Domain(_) => is_localhost,
             Host::Ipv4(ip) => ip.is_loopback(),
             Host::Ipv6(ip) => ip.is_loopback(),
         };
-        let port = url
+        let port = url.port_or_known_default()?;
+        let path = url.path().trim_end_matches('/');
+        let is_plain = url.scheme() == "http" && path.is_empty();
+        let is_usual = is_localhost || matches!(host, Host::Ipv4(Ipv4Addr::LOCALHOST));
+        // A host has no `:` outside brackets, and one of digits alone is read
+        // as an IPv4 address: what begins with `https:` is no host with its port.
+        let scheme = if url.scheme() == "https" {
+            "https:"
+        } else {
+            ""
+        };
+        let own_port = url
             .port()
             .map_or_else(String::new, |port| format!(":{port}"));
-        let path = url.path().trim_end_matches('/');
-        let path = path.strip_suffix("/v1").unwrap_or(path);
-        let place = format!("{host}{port}{path}");
         Some(Self {
-            root: format!("{}://{place}", url.scheme()),
-            place,
+            word: format!("{scheme}{host}:{port}{}", in_word(path)),
+            shown: format!("{host}{own_port}{path}"),
             here,
-            port: url.port_or_known_default(),
+            port_here: (is_plain && is_usual).then_some(port),
+            port,
+            root,
         })
     }
 }
 
-/// Asks the servers at the `usual` ports and those at the addresses the user
-/// added, `own`, all at once. `ours` is the port Floti's own llama.cpp listens
-/// at: that is none of the user's. `before` is what the last look found, for
-/// the name of one that does not answer now.
-pub async fn look(
-    client: &reqwest::Client,
-    usual: &[Usual],
-    own: &[String],
-    ours: Option<u16>,
-    before: &[ModelServer],
-) -> Vec<ModelServer> {
-    let added: Vec<(String, Place)> = own
-        .iter()
-        .filter_map(|address| Some((address.clone(), Place::of(address)?)))
-        .collect();
-    let is_added =
-        |port: u16| (added.iter()).any(|(_, place)| place.here && place.port == Some(port));
-    let found = usual
-        .iter()
-        .filter(|usual| Some(usual.port) != ours && !is_added(usual.port))
-        .filter_map(|usual| {
-            let address = usual.address();
-            let place = Place::of(&address)?;
-            Some((address, place, Some(usual.kind)))
-        });
-    let theirs = (added.iter())
-        .map(|(address, place)| (address.clone(), place.clone(), None))
-        .filter(|(_, place, _)| !(place.here && place.port == ours && ours.is_some()));
-    let mut asked = JoinSet::new();
-    for (at, (address, place, expected)) in found.chain(theirs).enumerate() {
-        let client = client.clone();
-        asked.spawn(async move {
-            let said = ask(&client, &place.root, expected).await;
-            (at, address, place, expected, said)
-        });
+/// A path as an id has it: `~` for each `/`, and `=` with two digits for a byte
+/// that is no letter, digit, `-`, `.` or `_`, so that no two are the same.
+fn in_word(path: &str) -> String {
+    let mut word = String::with_capacity(path.len());
+    for byte in path.bytes() {
+        match byte {
+            b'/' => word.push('~'),
+            b'-' | b'.' | b'_' => word.push(byte.into()),
+            _ if byte.is_ascii_alphanumeric() => word.push(byte.into()),
+            _ => word.push_str(&format!("={byte:02X}")),
+        }
     }
-    let mut answered = Vec::new();
-    while let Some(done) = asked.join_next().await {
-        answered.extend(done.ok());
-    }
-    answered.sort_unstable_by_key(|(at, ..)| *at);
-    let mut servers: Vec<ModelServer> = answered
-        .into_iter()
-        .filter_map(|(_, address, place, expected, said)| {
-            let own = expected.is_none();
-            if !own && matches!(said, Said::Nothing) {
-                return None;
-            }
-            Some(server(address, place, own, said, usual, before))
-        })
-        .collect();
-    tell_apart(&mut servers);
-    servers
+    word
 }
 
-fn server(
+/// Where servers are looked for.
+#[derive(Debug, Clone, Copy)]
+pub struct Sought<'a> {
+    pub usual: &'a [Usual],
+    /// The addresses the user added.
+    pub own: &'a [String],
+    /// The port Floti's own llama.cpp listens at: that is none of the user's.
+    pub ours: Option<u16>,
+}
+
+/// One server to look for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Target {
     address: String,
     place: Place,
-    own: bool,
-    said: Said,
-    usual: &[Usual],
-    before: &[ModelServer],
-) -> ModelServer {
-    let (kind, standing, models) = match said {
-        Said::Nothing => {
-            let had = before.iter().find(|had| had.place == place.place);
-            let kind = had.and_then(|had| had.kind);
-            (kind, LocalModelServerStanding::Silent, Vec::new())
+    /// The one that is usual there, or `None` for one the user added.
+    expected: Option<Kind>,
+    is_ours: bool,
+}
+
+impl Target {
+    /// Whether both are one server that is asked the same.
+    pub fn is_same(&self, other: &Self) -> bool {
+        self.place == other.place && self.expected == other.expected
+    }
+}
+
+impl Sought<'_> {
+    /// All of them, each place once, those at the usual ports first.
+    pub fn targets(&self) -> Vec<Target> {
+        let mut added: Vec<Target> = Vec::new();
+        for address in self.own {
+            let Some(place) = Place::of(address) else {
+                continue;
+            };
+            if added.iter().all(|had| had.place.root != place.root) {
+                added.push(Target {
+                    address: address.clone(),
+                    is_ours: place.here && Some(place.port) == self.ours,
+                    place,
+                    expected: None,
+                });
+            }
         }
+        // Two addresses can lead to one usual port. Its word goes to one of them.
+        let by_number: HashSet<u16> = added
+            .iter()
+            .filter(|target| !target.place.root.contains("localhost"))
+            .filter_map(|target| target.place.port_here)
+            .collect();
+        for target in &mut added {
+            let place = &mut target.place;
+            if place.root.contains("localhost") {
+                place.port_here = place.port_here.filter(|port| !by_number.contains(port));
+            }
+        }
+        let is_added = |port: u16| {
+            let mut all = added.iter();
+            all.any(|target| target.place.port_here == Some(port))
+        };
+        let mut targets: Vec<Target> = self
+            .usual
+            .iter()
+            .filter(|usual| Some(usual.port) != self.ours && !is_added(usual.port))
+            .filter_map(|usual| {
+                let address = usual.address();
+                Some(Target {
+                    place: Place::of(&address)?,
+                    address,
+                    expected: Some(usual.kind),
+                    is_ours: false,
+                })
+            })
+            .collect();
+        targets.append(&mut added);
+        targets
+    }
+
+    /// What the ids of the models of `kind` at `place` begin with. Before it is
+    /// known what is there, it is taken for the one that is usual there.
+    fn word(&self, place: &Place, kind: Option<Kind>) -> String {
+        let mut usual = self.usual.iter();
+        let usual = usual.find(|usual| {
+            place.port_here == Some(usual.port) && kind.is_none_or(|kind| kind == usual.kind)
+        });
+        usual.map_or_else(|| place.word.clone(), |usual| usual.kind.word().to_owned())
+    }
+}
+
+/// Asks the servers `targets`, all at once and each for no longer than
+/// `within`, and has each one's answer `told` as it comes. Dropped, it asks no
+/// more, as does one whose time is over.
+pub async fn look(
+    client: &reqwest::Client,
+    targets: Vec<Target>,
+    within: Duration,
+    mut told: impl FnMut(Target, Said),
+) {
+    let until = Instant::now() + within;
+    let mut left: Vec<Option<Target>> = Vec::new();
+    let mut asked = JoinSet::new();
+    for target in targets {
+        if target.is_ours {
+            told(target, Said::Nothing);
+            continue;
+        }
+        let (client, root) = (client.clone(), target.place.root.clone());
+        let (at, expected) = (left.len(), target.expected);
+        asked.spawn(async move { (at, ask(&client, &root, expected, until).await) });
+        left.push(Some(target));
+    }
+    while let Some(done) = asked.join_next().await {
+        let Ok((at, said)) = done else { continue };
+        if let Some(target) = left[at].take() {
+            told(target, said);
+        }
+    }
+    for target in left.into_iter().flatten() {
+        told(target, Said::Nothing);
+    }
+}
+
+/// Has `servers` be those that are sought: one the user added is there before
+/// it has answered, and one that is not sought any more is gone.
+pub fn arrange(servers: &mut Vec<ModelServer>, sought: &Sought) {
+    let mut had = std::mem::take(servers);
+    for target in sought.targets() {
+        let own = target.expected.is_none();
+        let at = had.iter().position(|server| server.place == target.place);
+        let mut server = match at.map(|at| had.swap_remove(at)) {
+            Some(server) => server,
+            None if own => ModelServer {
+                name: String::new(),
+                address: String::new(),
+                own,
+                standing: LocalModelServerStanding::Looking,
+                models: Vec::new(),
+                kind: None,
+                word: sought.word(&target.place, None),
+                place: target.place,
+            },
+            None => continue,
+        };
+        let is_expected = server.kind == target.expected
+            && server.standing != LocalModelServerStanding::Silent
+            && server.standing != LocalModelServerStanding::Looking;
+        if own || is_expected {
+            server.address = target.address;
+            server.own = own;
+            servers.push(server);
+        }
+    }
+    name(servers);
+}
+
+/// Has `servers` hold what `target` said, if it is sought still.
+pub fn take(servers: &mut Vec<ModelServer>, target: Target, said: Said, sought: &Sought) {
+    if !sought.targets().iter().any(|now| now.is_same(&target)) {
+        return;
+    }
+    let had = servers
+        .iter()
+        .position(|server| server.place == target.place);
+    let had = had.map(|at| servers.swap_remove(at));
+    let (kind, standing, models) = match said {
+        // What it was is known still.
+        Said::Nothing => (
+            had.and_then(|had| had.kind),
+            LocalModelServerStanding::Silent,
+            Vec::new(),
+        ),
         Said::WantsKey(kind) => (kind, LocalModelServerStanding::WantsKey, Vec::new()),
         Said::Models(kind, models) => (kind, LocalModelServerStanding::Answers, models),
     };
-    let is_usual = |kind: Kind| {
-        let mut all = usual.iter();
-        place.here && all.any(|usual| usual.kind == kind && Some(usual.port) == place.port)
-    };
-    let before_id = match kind {
-        Some(kind) if is_usual(kind) => kind.word(),
-        _ => &place.place,
+    let word = match (standing, kind) {
+        // It is none of those that are usual anywhere.
+        (LocalModelServerStanding::Answers, None) => target.place.word.clone(),
+        _ => sought.word(&target.place, kind),
     };
     let models = models
         .into_iter()
-        .map(|model| model.served(before_id, &place.root))
+        .map(|model| model.served(&word, &target.place.root))
         .collect();
-    ModelServer {
-        name: kind.map_or_else(|| place.place.clone(), |kind| kind.name().to_owned()),
-        address,
-        own,
+    servers.push(ModelServer {
+        name: String::new(),
+        address: target.address,
+        own: target.expected.is_none(),
         standing,
         models,
         kind,
-        place: place.place,
-        here: place.here,
-    }
+        word,
+        place: target.place,
+    });
+    arrange(servers, sought);
 }
 
-/// Has servers of one name say where they are, but for the one found by
-/// itself.
-fn tell_apart(servers: &mut [ModelServer]) {
-    let mut count: HashMap<String, usize> = HashMap::new();
-    for server in servers.iter() {
-        *count.entry(server.name.clone()).or_default() += 1;
-    }
+/// Names each by what it is, else by where, and has those of one name say
+/// where they are, but for the one found by itself.
+fn name(servers: &mut [ModelServer]) {
     for server in servers.iter_mut() {
-        if server.own && server.kind.is_some() && count[&server.name] > 1 {
-            server.name = format!("{} {}", server.name, server.place);
+        let place = || server.place.shown.clone();
+        server.name = server
+            .kind
+            .map_or_else(place, |kind| kind.name().to_owned());
+    }
+    let several = |servers: &[ModelServer]| {
+        let mut count: HashMap<String, usize> = HashMap::new();
+        for server in servers {
+            *count.entry(server.name.clone()).or_default() += 1;
+        }
+        count.retain(|_, count| *count > 1);
+        count
+    };
+    let same = several(servers);
+    for server in servers.iter_mut() {
+        if server.own && server.kind.is_some() && same.contains_key(&server.name) {
+            server.name = format!("{} {}", server.name, server.place.shown);
+        }
+    }
+    // Two that differ only in their scheme.
+    let same = several(servers);
+    for server in servers.iter_mut() {
+        if server.own && same.contains_key(&server.name) {
+            server.name = match server.kind {
+                Some(kind) => format!("{} {}", kind.name(), server.place.root),
+                None => server.place.root.clone(),
+            };
         }
     }
 }
 
-/// The servers that stay as `own` becomes what the user added: what was taken
-/// away is gone at once, and not only once the next look is done.
-pub fn keep_added(servers: &mut Vec<ModelServer>, own: &[String]) {
-    let own: HashSet<String> = own.iter().map(|address| plain_address(address)).collect();
-    servers.retain(|server| !server.own || own.contains(&plain_address(&server.address)));
-}
-
-/// The name of the server model `id` is of, as far as it is known.
+/// The server model `id` is of, or a sentence where there is none.
 fn server_of<'a>(servers: &'a [ModelServer], id: &str) -> Result<&'a ModelServer, String> {
-    let is_of = |word: &str| {
-        id.strip_prefix(word)
-            .is_some_and(|rest| rest.starts_with('/'))
-    };
-    if let Some(server) = servers.iter().find(|server| is_of(&server.place)) {
+    let word = id.split('/').next().unwrap_or(id);
+    if let Some(server) = servers.iter().find(|server| server.word == word) {
         return Ok(server);
     }
-    if let Some(kind) = Kind::ALL.into_iter().find(|kind| is_of(kind.word())) {
-        let mut all = servers.iter();
-        // Another of its kind can be anywhere: this is the one of this computer.
-        let here = all.find(|server| {
-            let of_it = |model: &Served| model.id.starts_with(&format!("{}/", kind.word()));
-            server.kind == Some(kind)
-                && server.here
-                && (server.models.is_empty() || server.models.iter().any(of_it))
-        });
-        return here.ok_or_else(|| format!("{} does not answer.", kind.name()));
+    if let Some(kind) = Kind::ALL.into_iter().find(|kind| kind.word() == word) {
+        return Err(silent(kind.name()));
     }
-    let place = id.split('/').next().unwrap_or(id);
-    let shown: String = place.chars().take(100).collect();
+    let shown: String = word.chars().take(100).collect();
     Err(format!("There is no server {shown} in Floti's settings."))
 }
 
@@ -355,14 +496,11 @@ pub fn why_gone(servers: &[ModelServer], id: &str) -> String {
     };
     let name = &server.name;
     match server.standing {
-        LocalModelServerStanding::Silent => silent(name),
+        LocalModelServerStanding::Silent | LocalModelServerStanding::Looking => silent(name),
         LocalModelServerStanding::WantsKey => wants_key(name),
         LocalModelServerStanding::Answers => {
-            let its = [server.place.as_str()]
-                .into_iter()
-                .chain(Kind::ALL.map(Kind::word))
-                .find_map(|word| id.strip_prefix(word)?.strip_prefix('/'));
-            let its: String = its.unwrap_or(id).chars().take(200).collect();
+            let its = id.split_once('/').map_or(id, |(_, its)| its);
+            let its: String = its.chars().take(200).collect();
             format!("{name} has no model {its} that Floti can use.")
         }
     }
@@ -411,7 +549,7 @@ pub fn twins(files: &[Model], servers: &[ModelServer]) -> HashSet<String> {
     let mut served: HashMap<Same, usize> = HashMap::new();
     let studios = servers
         .iter()
-        .filter(|server| server.here && server.kind == Some(Kind::LmStudio));
+        .filter(|server| server.place.here && server.kind == Some(Kind::LmStudio));
     for same in studios.flat_map(|server| server.models.iter().filter_map(of_served)) {
         *served.entry(same).or_default() += 1;
     }

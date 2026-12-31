@@ -8502,6 +8502,11 @@
           "type": "string"
         },
         {
+          "const": "looking",
+          "description": "The user added it, and it is being asked for the first time.",
+          "type": "string"
+        },
+        {
           "const": "silent",
           "description": "Nothing, or nothing a model server says.",
           "type": "string"

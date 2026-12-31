@@ -883,7 +883,12 @@ export function areModelServers(value: unknown): value is string[] {
 }
 
 /** An address as two that name one server are the same. */
-const plainAddress = (address: string): string => address.toLowerCase().replace(/\/+$/, '')
+function plainAddress(address: string): string {
+  if (!URL.canParse(address)) return address
+  const { protocol, host, pathname } = new URL(address)
+  // The port its scheme has anyway is not in `host`.
+  return `${protocol}//${host}${pathname.replace(/\/+$/, '').replace(/\/v1$/, '').replace(/\/+$/, '')}`
+}
 
 /** Whether two addresses name one model server. */
 export const isSameServer = (one: string, other: string): boolean => plainAddress(one) === plainAddress(other)

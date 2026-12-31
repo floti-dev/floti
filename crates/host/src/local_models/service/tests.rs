@@ -430,6 +430,53 @@ fn servers_are_asked_with_a_look_or_a_change_of_them_and_never_otherwise() {
 }
 
 #[test]
+fn a_server_that_stalls_holds_up_none_of_the_others() {
+    let (ollama, stalled, other) = (
+        FakeModelServer::ollama(),
+        FakeModelServer::other(),
+        FakeModelServer::other(),
+    );
+    stalled.stall("GET ");
+    let mut world = World::with_servers(vec![Usual {
+        kind: servers::Kind::Ollama,
+        port: ollama.port(),
+    }]);
+    world.settings.local_model_servers = vec![stalled.address()];
+    world.models.follow(&world.settings);
+    let standings = |state: &LocalModelsState| -> Vec<_> {
+        let servers = state.servers.iter();
+        servers
+            .map(|server| (server.address.clone(), server.standing, server.models))
+            .collect()
+    };
+    let looking = (stalled.address(), LocalModelServerStanding::Looking, 0);
+    // It is there, to be removed, before anything was asked.
+    assert_eq!(
+        standings(&world.models.state()),
+        std::slice::from_ref(&looking)
+    );
+
+    let answers = |server: &FakeModelServer, models: u32| {
+        (server.address(), LocalModelServerStanding::Answers, models)
+    };
+    std::thread::scope(|scope| {
+        scope.spawn(|| world.models.look());
+        let some = [answers(&ollama, 2), looking.clone()];
+        is_told(&world, |state| standings(state) == some);
+
+        // One that is added meanwhile does not wait for it.
+        let mut settings = world.settings.clone();
+        settings.local_model_servers.push(other.address());
+        world.models.follow(&settings);
+        let all = [answers(&ollama, 2), looking.clone(), answers(&other, 1)];
+        is_told(&world, |state| standings(state) == all);
+        stalled.hang_up();
+    });
+    let silent = (stalled.address(), LocalModelServerStanding::Silent, 0);
+    assert_eq!(standings(&world.models.state())[1], silent);
+}
+
+#[test]
 fn a_launch_asks_a_server_that_was_away_again() {
     let mut ollama = FakeModelServer::ollama();
     let world = World::with_servers(vec![Usual {

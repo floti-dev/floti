@@ -3,8 +3,13 @@
 //! [`CONTEXT_UNKNOWN`] at the most, no pictures and no level of thinking. It is
 //! taken to have tools, which every session needs, unless it says it has none:
 //! then the model is left out, as one for embeddings is.
+//!
+//! Whatever answers, a look ends in time, and what is taken of it is bounded:
+//! so many models ([`MOST_MODELS`]), before anything is asked of each, with ids
+//! and names of so many letters. A model whose own question was not answered in
+//! time is told of by the list it was in.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use serde::Deserialize;
@@ -12,19 +17,24 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
+use tokio::time::{Instant, timeout_at};
 use url::Url;
 
-use super::{Kind, Served, WITHIN};
+use super::{Kind, Served};
 use crate::agent::local::{CONTEXT_UNKNOWN, LocalModelGiven, Thinking};
 
 /// The most of an answer that is read.
 const MOST: usize = 8 * 1024 * 1024;
 /// More models than any server a person runs has.
 const MOST_MODELS: usize = 1000;
-/// How many models Ollama is asked about at a time.
+/// How many models a server is asked about at a time.
 const AT_ONCE: usize = 8;
-/// The longest id that is taken.
-const ID: usize = 1000;
+/// The longest id that is taken, in bytes: llama.cpp calls a model by its path.
+const ID: usize = 512;
+/// The longest name that is taken, in letters. One that is longer is cut.
+const NAME: usize = 160;
+/// The longest word for a quantization, or publisher.
+const WORD: usize = 100;
 
 /// What a server said.
 pub enum Said {
@@ -53,7 +63,7 @@ pub struct Told {
 
 impl Told {
     /// A model nothing is said of but its id.
-    fn new(id: String) -> Self {
+    pub fn new(id: String) -> Self {
         Self {
             name: id.clone(),
             id,
@@ -92,9 +102,19 @@ impl Told {
 }
 
 /// Asks the server at `root` what it is, and then for its models. Of one that
-/// is `expected` there, only whether it is that.
-pub async fn ask(client: &reqwest::Client, root: &str, expected: Option<Kind>) -> Said {
-    let server = At { client, root };
+/// is `expected` there, only whether it is that. It is over at `until`, with
+/// what was said by then.
+pub async fn ask(
+    client: &reqwest::Client,
+    root: &str,
+    expected: Option<Kind>,
+    until: Instant,
+) -> Said {
+    let server = At {
+        client,
+        root,
+        until,
+    };
     let said = match expected {
         Some(Kind::Ollama) if server.is_ollama().await => server.ollama().await,
         Some(Kind::LmStudio) if server.is_lm_studio().await => server.lm_studio().await,
@@ -124,29 +144,50 @@ pub async fn ask(client: &reqwest::Client, root: &str, expected: Option<Kind>) -
     }
 }
 
-/// Those with an id that can be used, each once, and by name. Two of one name
-/// are called by their ids.
+/// Whether a program can be told `text` as it is: OpenCode puts a file or a
+/// variable in the place of the last two.
+fn is_plain(text: &str) -> bool {
+    !text.trim().is_empty()
+        && !text.contains(char::is_control)
+        && !text.contains("{env:")
+        && !text.contains("{file:")
+}
+
+/// Those whose id can be used, each once, and no more than [`MOST_MODELS`].
+fn known_by<T>(models: impl IntoIterator<Item = T>, id: impl Fn(&T) -> &str) -> Vec<T> {
+    let mut ids = HashSet::new();
+    let usable = models.into_iter().filter(|model| {
+        let id = id(model);
+        id.len() <= ID && is_plain(id) && ids.insert(id.to_owned())
+    });
+    usable.take(MOST_MODELS).collect()
+}
+
+/// Those that can be used, by name, with what is said of each of a length that
+/// can be passed on. Two of one name are called by their ids.
 fn usable(models: Vec<Told>) -> Vec<Told> {
     let mut names: HashMap<String, usize> = HashMap::new();
-    let mut ids = std::collections::HashSet::new();
-    let mut models: Vec<Told> = models
-        .into_iter()
-        .filter(|model| {
-            let id = &model.id;
-            let fits = !id.trim().is_empty() && id.len() <= ID && !id.contains(char::is_control);
-            fits && ids.insert(id.clone())
-        })
-        .take(MOST_MODELS)
-        .collect();
+    let mut models = known_by(models, |model| &model.id);
+    for model in &mut models {
+        if let Some((at, _)) = model.name.char_indices().nth(NAME) {
+            model.name.truncate(at);
+        }
+        if !is_plain(&model.name) {
+            model.name.clone_from(&model.id);
+        }
+        let fits = |word: &String| word.len() <= WORD && is_plain(word);
+        model.quantization = model.quantization.take().filter(fits);
+        model.publisher = model.publisher.take().filter(fits);
+    }
     for model in &models {
         *names.entry(model.name.to_lowercase()).or_default() += 1;
     }
     for model in &mut models {
-        if model.name.trim().is_empty() || names[&model.name.to_lowercase()] > 1 {
+        if names[&model.name.to_lowercase()] > 1 {
             model.name.clone_from(&model.id);
         }
     }
-    models.sort_by_cached_key(|model| model.name.to_lowercase());
+    models.sort_by_cached_key(|model| (model.name.to_lowercase(), model.id.clone()));
     models
 }
 
@@ -187,11 +228,40 @@ struct Listed<T> {
 struct At<'a> {
     client: &'a reqwest::Client,
     root: &'a str,
+    until: Instant,
 }
 
 impl At<'_> {
     async fn get(&self, path: &str) -> Option<Answer> {
-        read(self.client.get(format!("{}{path}", self.root))).await
+        read(self.client.get(format!("{}{path}", self.root)), self.until).await
+    }
+
+    /// What each of `models` is asked with `question`, some at a time, and what
+    /// was answered. One without a question is not asked about.
+    async fn each<T: Send + 'static, A: DeserializeOwned + Send + 'static>(
+        &self,
+        models: Vec<T>,
+        question: impl Fn(&T) -> Option<reqwest::RequestBuilder>,
+    ) -> Vec<(T, Option<A>)> {
+        let turns = Arc::new(Semaphore::new(AT_ONCE));
+        let mut asked = JoinSet::new();
+        for model in models {
+            let request = question(&model);
+            let (turns, until) = (Arc::clone(&turns), self.until);
+            asked.spawn(async move {
+                let Some(request) = request else {
+                    return (model, None);
+                };
+                let _turn = turns.acquire_owned().await;
+                let answer = read(request, until).await;
+                (model, answer.and_then(|answer| answer.json()))
+            });
+        }
+        let mut answered = Vec::new();
+        while let Some(done) = asked.join_next().await {
+            answered.extend(done.ok());
+        }
+        answered
     }
 
     async fn is_ollama(&self) -> bool {
@@ -238,36 +308,21 @@ impl At<'_> {
             .into_iter()
             .filter_map(|model| Some((model.name, model.context_length?)))
             .collect();
-        let turns = Arc::new(Semaphore::new(AT_ONCE));
-        let mut asked = JoinSet::new();
         // One that runs at another's, Ollama's own cloud, is not local.
         let here = models.into_iter().filter(|model| !model.is_remote());
-        for model in here.take(MOST_MODELS) {
-            let body = serde_json::json!({ "model": model.name }).to_string();
-            let request = self
-                .client
-                .post(format!("{}/api/show", self.root))
-                .header(http::header::CONTENT_TYPE, "application/json")
-                .body(body);
-            let turns = Arc::clone(&turns);
-            asked.spawn(async move {
-                let _turn = turns.acquire_owned().await;
-                let shown = read(request).await.and_then(|answer| answer.json());
-                (model, shown)
-            });
-        }
-        let mut told = Vec::new();
-        while let Some(done) = asked.join_next().await {
-            let Ok((model, shown)) = done else { continue };
+        let shown = self
+            .each(known_by(here, |model| &model.name), |model| {
+                let body = serde_json::json!({ "model": model.name }).to_string();
+                let request = self.client.post(format!("{}/api/show", self.root));
+                let json = request.header(http::header::CONTENT_TYPE, "application/json");
+                Some(json.body(body))
+            })
+            .await;
+        let told = shown.into_iter().filter_map(|(model, shown)| {
             let runs = running.get(&model.name).copied();
-            told.extend(ollama_model(
-                model,
-                shown.unwrap_or_default(),
-                runs,
-                responses,
-            ));
-        }
-        Said::Models(Some(Kind::Ollama), told)
+            ollama_model(model, shown.unwrap_or_default(), runs, responses)
+        });
+        Said::Models(Some(Kind::Ollama), told.collect())
     }
 
     async fn lm_studio(&self) -> Said {
@@ -282,9 +337,11 @@ impl At<'_> {
         }
         let listed = listed.and_then(|answer| answer.json::<Listed<LmStudio>>());
         let more = more.and_then(|answer| answer.json::<LmStudioMore>());
+        let listed = listed.map(|listed| listed.data).unwrap_or_default();
+        let more = more.map(|more| more.models).unwrap_or_default();
         let models = lm_studio_models(
-            listed.map(|listed| listed.data).unwrap_or_default(),
-            more.map(|more| more.models).unwrap_or_default(),
+            known_by(listed, |model| &model.id),
+            known_by(more, |model| &model.key),
         );
         Said::Models(Some(Kind::LmStudio), models)
     }
@@ -301,48 +358,52 @@ impl At<'_> {
         let responses = props
             .as_ref()
             .is_none_or(|props| llama_has_responses(&props.build_info));
-        let mut told = Vec::new();
-        for model in models {
-            let its = match &model.status {
-                // It runs one model, and says of that.
-                None => props.clone(),
+        let asked = self
+            .each(known_by(models, |model| &model.id), |model| {
                 // Asked so that it loads none for it.
-                Some(status) if status.value == "loaded" => {
-                    let path = Url::parse_with_params(
-                        &format!("{}/props", self.root),
-                        [("model", model.id.as_str()), ("autoload", "false")],
-                    );
-                    let asked = match path {
-                        Ok(url) => read(self.client.get(url)).await,
-                        Err(_) => None,
-                    };
-                    asked.and_then(|answer| answer.json())
-                }
-                Some(_) => None,
-            };
-            told.extend(llama_model(model, its.unwrap_or_default(), responses));
-        }
-        Said::Models(kind, told)
+                let is_loaded = |status: &LlamaStatus| status.value == "loaded";
+                model.status.as_ref().filter(|status| is_loaded(status))?;
+                let path = Url::parse_with_params(
+                    &format!("{}/props", self.root),
+                    [("model", model.id.as_str()), ("autoload", "false")],
+                );
+                Some(self.client.get(path.ok()?))
+            })
+            .await;
+        let told = asked.into_iter().filter_map(|(model, its)| {
+            // One that runs a single model says of that.
+            let of_all = props.clone().filter(|_| model.status.is_none());
+            llama_model(model, its.or(of_all).unwrap_or_default(), responses)
+        });
+        Said::Models(kind, told.collect())
     }
 }
 
-async fn read(request: reqwest::RequestBuilder) -> Option<Answer> {
-    let mut response = request.timeout(WITHIN).send().await.ok()?;
-    let server = response.headers().get(http::header::SERVER);
-    let server = server.and_then(|name| Some(name.to_str().ok()?.to_owned()));
-    let status = response.status().as_u16();
-    let mut body = Vec::new();
-    while let Some(piece) = response.chunk().await.ok()? {
-        if body.len() + piece.len() > MOST {
-            return None;
-        }
-        body.extend_from_slice(&piece);
+/// What `request` is answered, or `None` where that is not whole at `until`:
+/// it is given up then.
+async fn read(request: reqwest::RequestBuilder, until: Instant) -> Option<Answer> {
+    if Instant::now() >= until {
+        return None;
     }
-    Some(Answer {
-        status,
-        server,
-        body,
-    })
+    let whole = async {
+        let mut response = request.send().await.ok()?;
+        let server = response.headers().get(http::header::SERVER);
+        let server = server.and_then(|name| Some(name.to_str().ok()?.to_owned()));
+        let status = response.status().as_u16();
+        let mut body = Vec::new();
+        while let Some(piece) = response.chunk().await.ok()? {
+            if body.len() + piece.len() > MOST {
+                return None;
+            }
+            body.extend_from_slice(&piece);
+        }
+        Some(Answer {
+            status,
+            server,
+            body,
+        })
+    };
+    timeout_at(until, whole).await.ok()?
 }
 
 #[derive(Default, Deserialize)]
@@ -756,6 +817,41 @@ struct Other {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_server_says_is_bounded_before_it_is_passed_on() {
+        let ids = (0..MOST_MODELS + 500).map(|at| format!("model-{at}"));
+        assert_eq!(known_by(ids, String::as_str).len(), MOST_MODELS);
+
+        let named = |id: &str, name: &str| Told {
+            name: name.to_owned(),
+            ..Told::new(id.to_owned())
+        };
+        let long = "é".repeat(150 * 1024);
+        let models = usable(vec![
+            named("a", &long),
+            named("b", "{file:~/secret}"),
+            named("c", " "),
+            Told {
+                quantization: Some(long.clone()),
+                publisher: Some(long.clone()),
+                ..named("d", "z")
+            },
+            named(&long, "too long an id"),
+            named("{env:HOME}", "a variable for an id"),
+            named("a", "there already"),
+        ]);
+        let told: Vec<_> = models
+            .iter()
+            .map(|model| (model.id.as_str(), model.name.as_str()))
+            .collect();
+        let cut = "é".repeat(NAME);
+        assert_eq!(told, [("b", "b"), ("c", "c"), ("d", "z"), ("a", &cut)]);
+        assert_eq!(
+            (&models[2].quantization, &models[2].publisher),
+            (&None, &None)
+        );
+    }
 
     #[test]
     fn a_server_older_than_the_responses_is_known_by_its_version() {

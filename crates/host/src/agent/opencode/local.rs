@@ -1,6 +1,7 @@
 //! OpenCode on the models of this computer: a provider of one launch, given in
-//! its inline config, so that OpenCode's own model list holds them beside the
-//! user's and a session moves between the two inside it.
+//! a config file of its launch folder ([`FILE`]), so that OpenCode's own model
+//! list holds them beside the user's and a session moves between the two inside
+//! it.
 //!
 //! OpenCode records the provider with a conversation, so its id never changes
 //! ([`PROVIDER`]). The token of the address is named by its variable, and never
@@ -20,6 +21,9 @@ use crate::agent::local::{
 
 /// The provider's id in OpenCode's records, and in what a chat says of a model.
 pub const PROVIDER: &str = "floti-local";
+
+/// The config file with the provider, in the launch folder.
+pub const FILE: &str = "local-models.json";
 
 /// What speaks to the address: OpenAI's chat completions.
 const PACKAGE: &str = "aisdk:@ai-sdk/openai-compatible";
@@ -45,8 +49,42 @@ pub fn effort_of(model: &LocalModelGiven, asked: &str) -> Option<String> {
     Some(level.as_str().to_owned())
 }
 
+/// The config's providers with that of `models` at `url`.
+pub fn providers<'a>(url: &str, models: impl IntoIterator<Item = &'a LocalModelGiven>) -> Value {
+    json!({ PROVIDER: provider(url, models) })
+}
+
+/// Of `models` the first ones that take no more than `most` bytes of a config
+/// together, with `on`, the model a launch is on, whatever that takes.
+pub fn fitting<'a>(
+    mut models: Vec<&'a LocalModelGiven>,
+    on: Option<&LocalModelGiven>,
+    most: usize,
+) -> Vec<&'a LocalModelGiven> {
+    /// What the provider takes beside its models, but for the address.
+    const PROVIDER_TAKES: usize = 512;
+    let is_on = |model: &LocalModelGiven| on.is_some_and(|on| on.id == model.id);
+    let takes = |model: &LocalModelGiven| {
+        let id = Value::from(model.id.as_str()).to_string();
+        // The colon after its id, and the comma after it.
+        id.len() + entry(model).to_string().len() + 2
+    };
+    let first = models.iter().filter(|model| is_on(model));
+    let mut taken = PROVIDER_TAKES + first.map(|model| takes(model)).sum::<usize>();
+    let mut is_full = false;
+    models.retain(|model| {
+        if is_on(model) {
+            return true;
+        }
+        taken += takes(model);
+        is_full |= taken > most;
+        !is_full
+    });
+    models
+}
+
 /// The provider of `models` at `url`, as the config names one.
-pub fn provider<'a>(url: &str, models: impl IntoIterator<Item = &'a LocalModelGiven>) -> Value {
+fn provider<'a>(url: &str, models: impl IntoIterator<Item = &'a LocalModelGiven>) -> Value {
     let models: Map<String, Value> = models
         .into_iter()
         .map(|model| (model.id.clone(), entry(model)))

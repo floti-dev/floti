@@ -19,8 +19,8 @@
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{Ipv4Addr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 
@@ -51,6 +51,11 @@ struct Shared {
     /// For what has no answer.
     unknown: fn(&str) -> Answered,
     asked: Mutex<Vec<ModelServerAsked>>,
+    /// What it takes and says nothing to: how such questions begin.
+    stalls: Mutex<Option<String>>,
+    /// Those it holds, and how many of them whoever asked has given up.
+    held: Mutex<Vec<TcpStream>>,
+    given_up: AtomicUsize,
     /// Its next answers end in the middle.
     cuts: AtomicBool,
     ends: AtomicBool,
@@ -258,6 +263,9 @@ impl FakeModelServer {
                 answers: Mutex::new(HashMap::from(answers)),
                 unknown,
                 asked: Mutex::default(),
+                stalls: Mutex::default(),
+                held: Mutex::default(),
+                given_up: AtomicUsize::new(0),
                 cuts: AtomicBool::new(false),
                 ends: AtomicBool::new(false),
             }),
@@ -306,6 +314,25 @@ impl FakeModelServer {
     /// Answers `what`, such as `GET /api/tags`, with this from now on.
     pub fn answer(&self, what: &str, status: u16, body: Value) {
         lock(&self.shared.answers).insert(what.to_owned(), (status, body));
+    }
+
+    /// Takes each question that begins with `what` from now on, and says
+    /// nothing to it.
+    pub fn stall(&self, what: &str) {
+        *lock(&self.shared.stalls) = Some(what.to_owned());
+    }
+
+    /// Hangs up on every question it holds, and holds no more.
+    pub fn hang_up(&self) {
+        lock(&self.shared.stalls).take();
+        for held in lock(&self.shared.held).drain(..) {
+            let _ = held.shutdown(Shutdown::Both);
+        }
+    }
+
+    /// How many of the questions it held are over.
+    pub fn given_up(&self) -> usize {
+        self.shared.given_up.load(Ordering::SeqCst)
     }
 
     /// Ends its answers to sessions in the middle from now on.
@@ -362,6 +389,13 @@ impl Shared {
             body: body.clone(),
             key: header("authorization"),
         });
+        if self.holds(what) {
+            lock(&self.held).push(stream.try_clone().ok()?);
+            // Nothing more comes until whoever asked is gone.
+            let _ = reader.read(&mut [0]);
+            self.given_up.fetch_add(1, Ordering::SeqCst);
+            return None;
+        }
         let json: Value = serde_json::from_slice(&body).unwrap_or_default();
         let named = match what {
             "POST /api/show" => format!("{what} {}", json["model"].as_str()?),
@@ -378,6 +412,11 @@ impl Shared {
             }
         }
         Some(())
+    }
+
+    fn holds(&self, what: &str) -> bool {
+        let stalls = lock(&self.stalls);
+        stalls.as_ref().is_some_and(|start| what.starts_with(start))
     }
 
     fn say(&self, stream: &mut TcpStream, status: u16, said: &Value) {

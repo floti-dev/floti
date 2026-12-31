@@ -18,13 +18,38 @@ fn at(kind: Kind, server: &FakeModelServer) -> Usual {
     }
 }
 
+/// A look after which `before` was known, given `within`.
+async fn look_within(
+    within: Duration,
+    usual: &[Usual],
+    own: &[String],
+    ours: Option<u16>,
+    before: &[ModelServer],
+) -> Vec<ModelServer> {
+    let sought = Sought { usual, own, ours };
+    let mut servers = before.to_vec();
+    arrange(&mut servers, &sought);
+    let told = |target, said| take(&mut servers, target, said, &sought);
+    super::look(&client(), sought.targets(), within, told).await;
+    servers
+}
+
+async fn look(
+    usual: &[Usual],
+    own: &[String],
+    ours: Option<u16>,
+    before: &[ModelServer],
+) -> Vec<ModelServer> {
+    look_within(WITHIN, usual, own, ours, before).await
+}
+
 async fn found(usual: &[Usual]) -> Vec<ModelServer> {
-    look(&client(), usual, &[], None, &[]).await
+    look(usual, &[], None, &[]).await
 }
 
 async fn added(address: &str) -> ModelServer {
     let own = [address.to_owned()];
-    let mut servers = look(&client(), &[], &own, None, &[]).await;
+    let mut servers = look(&[], &own, None, &[]).await;
     assert_eq!(servers.len(), 1);
     servers.remove(0)
 }
@@ -272,8 +297,10 @@ async fn flotis_own_llama_cpp_is_not_one_of_the_users() {
     let usual = [at(Kind::LlamaCpp, &ours)];
     let port = Some(ours.port());
     let own = [ours.address()];
-    assert_eq!(look(&client(), &usual, &[], port, &[]).await, []);
-    assert_eq!(look(&client(), &usual, &own, port, &[]).await, []);
+    assert_eq!(look(&usual, &[], port, &[]).await, []);
+    // An address the user typed is there to be removed.
+    let added = look(&usual, &own, port, &[]).await;
+    assert_eq!(added[0].standing, LocalModelServerStanding::Silent);
     assert_eq!(ours.questions(), [""; 0]);
 }
 
@@ -301,7 +328,7 @@ async fn a_usual_server_that_was_added_too_is_there_once_with_the_same_ids() {
     let ollama = FakeModelServer::ollama();
     let usual = [at(Kind::Ollama, &ollama)];
     let own = [format!("http://localhost:{}", ollama.port())];
-    let servers = look(&client(), &usual, &own, None, &[]).await;
+    let servers = look(&usual, &own, None, &[]).await;
     assert_eq!(servers.len(), 1);
     assert!(servers[0].own);
     assert_eq!(servers[0].models[1].id, "ollama/writer:latest");
@@ -311,7 +338,7 @@ async fn a_usual_server_that_was_added_too_is_there_once_with_the_same_ids() {
 async fn two_of_one_kind_say_which_is_which() {
     let (one, two) = (FakeModelServer::ollama(), FakeModelServer::ollama());
     let usual = [at(Kind::Ollama, &one)];
-    let servers = look(&client(), &usual, &[two.address()], None, &[]).await;
+    let servers = look(&usual, &[two.address()], None, &[]).await;
     let names: Vec<_> = servers.iter().map(|server| server.name.as_str()).collect();
     let second = format!("Ollama 127.0.0.1:{}", two.port());
     assert_eq!(names, ["Ollama", &second]);
@@ -321,12 +348,12 @@ async fn two_of_one_kind_say_which_is_which() {
 async fn an_added_server_that_is_quit_or_wants_a_key_says_so() {
     let mut studio = FakeModelServer::lm_studio();
     let own = [studio.address()];
-    let before = look(&client(), &[], &own, None, &[]).await;
+    let before = look(&[], &own, None, &[]).await;
     let id = before[0].models[0].id.clone();
     let refused = json!({ "error": { "message": "An API token is required" } });
     studio.answer("GET /api/v0/models", 401, refused.clone());
     studio.answer("GET /api/v1/models", 401, refused);
-    let keyed = look(&client(), &[], &own, None, &before).await;
+    let keyed = look(&[], &own, None, &before).await;
     assert_eq!(
         (keyed[0].standing, keyed[0].models.len()),
         (LocalModelServerStanding::WantsKey, 0)
@@ -337,7 +364,7 @@ async fn an_added_server_that_is_quit_or_wants_a_key_says_so() {
     );
 
     studio.quit();
-    let gone = look(&client(), &[], &own, None, &keyed).await;
+    let gone = look(&[], &own, None, &keyed).await;
     assert_eq!(
         (gone[0].name.as_str(), gone[0].standing),
         ("LM Studio", LocalModelServerStanding::Silent)
@@ -423,4 +450,126 @@ async fn a_file_of_lm_studios_is_its_servers_model_only_for_certain() {
         ..same.clone()
     };
     assert_eq!(twins(&[same, copy], &servers), HashSet::new());
+}
+
+/// The servers at `own` once each said it is a `kind` that has the models
+/// beside it.
+fn having(kind: Option<Kind>, own: &[(&str, &[&str])]) -> Vec<ModelServer> {
+    let addresses: Vec<String> = own.iter().map(|(address, _)| (*address).into()).collect();
+    let usual = usual();
+    let sought = Sought {
+        usual: &usual,
+        own: &addresses,
+        ours: None,
+    };
+    let mut servers = Vec::new();
+    arrange(&mut servers, &sought);
+    for target in sought.targets() {
+        let has = own.iter().find(|(address, _)| *address == target.address);
+        let Some((_, has)) = has else { continue };
+        let models = has.iter().map(|&id| answers::Told::new(id.into()));
+        let said = Said::Models(kind, models.collect());
+        take(&mut servers, target, said, &sought);
+    }
+    servers
+}
+
+/// The id of each model, and where a request that names it goes.
+fn ids(servers: &[ModelServer]) -> HashMap<String, String> {
+    let models: Vec<_> = servers.iter().flat_map(|server| &server.models).collect();
+    let ids: HashMap<String, String> = models
+        .iter()
+        .map(|model| (model.id.clone(), format!("{} {}", model.root, model.its_id)))
+        .collect();
+    assert_eq!(ids.len(), models.len(), "each id once: {models:?}");
+    ids
+}
+
+#[test]
+fn no_two_addresses_give_one_id() {
+    let own: &[(&str, &[&str])] = &[
+        ("http://box", &["m", "team/m"]),
+        ("https://box", &["m"]),
+        ("http://box:443", &["m"]),
+        ("https://box:80", &["m"]),
+        ("http://box/team", &["m"]),
+        ("http://box/team/a", &["m"]),
+        ("http://box/team~a", &["m"]),
+        ("http://box/team=7Ea", &["m"]),
+        ("http://box/team%2Fa", &["m"]),
+        ("http://box//team", &["m"]),
+        ("http://https:443", &["m"]),
+        ("http://ollama", &["m"]),
+        ("http://127.0.0.1:11434", &["m"]),
+        ("http://localhost:11434", &["m"]),
+        ("https://localhost:11434", &["m"]),
+        ("http://[::1]:11434", &["m"]),
+    ];
+    let ids = ids(&having(None, own));
+    for (id, goes) in [
+        ("box:80/m", "http://box m"),
+        ("box:80/team/m", "http://box team/m"),
+        ("box:80~team/m", "http://box/team m"),
+        ("https:box:443/m", "https://box m"),
+    ] {
+        assert_eq!(ids.get(id).map(String::as_str), Some(goes), "{ids:?}");
+    }
+    assert!(ids.keys().all(|id| !id.starts_with("ollama/")), "{ids:?}");
+
+    // As Ollama's, one has its word, and none beside it.
+    let theirs = self::ids(&having(Some(Kind::Ollama), own));
+    assert_eq!(theirs["ollama/m"], "http://127.0.0.1:11434 m");
+    assert_eq!(theirs.len(), ids.len());
+
+    // They are the same whatever is beside them.
+    let turned: Vec<_> = own.iter().rev().copied().collect();
+    assert_eq!(self::ids(&having(None, &turned)), ids);
+}
+
+#[test]
+fn one_server_is_there_once_however_its_address_is_written() {
+    let own: &[(&str, &[&str])] = &[
+        ("http://box/v1/", &["m"]),
+        ("http://BOX:80", &["m"]),
+        ("http://box", &["m"]),
+    ];
+    let servers = having(None, own);
+    assert_eq!(servers.len(), 1);
+    assert_eq!(servers[0].models[0].id, "box:80/m");
+}
+
+#[test]
+fn two_that_differ_in_their_scheme_have_two_names() {
+    let servers = having(None, &[("http://box", &[]), ("https://box", &[])]);
+    let names: Vec<_> = servers.iter().map(|server| server.name.as_str()).collect();
+    assert_eq!(names, ["http://box", "https://box"]);
+}
+
+#[tokio::test]
+async fn a_server_that_stalls_over_its_models_is_given_up_in_one_time_for_all() {
+    let llama = FakeModelServer::llama_cpp();
+    let models: Vec<_> = (0..100)
+        .map(|at| json!({ "id": format!("m{at}"), "status": { "value": "loaded" } }))
+        .collect();
+    llama.answer("GET /v1/models", 200, json!({ "data": models }));
+    llama.stall("GET /props?");
+    let usual = [at(Kind::LlamaCpp, &llama)];
+    let within = Duration::from_secs(1);
+    let servers = look_within(within, &usual, &[], None, &[]).await;
+    // Told of by the list alone.
+    assert_eq!(servers[0].models.len(), 100);
+    assert_eq!(servers[0].models[0].given.context, CONTEXT_UNKNOWN);
+
+    // Those that were asked are given up, and none was after them.
+    let held = || {
+        let asked = llama.asked();
+        let held = asked.iter().filter(|one| one.what.contains("/props?"));
+        held.count()
+    };
+    let deadline = std::time::Instant::now() + crate::testkit::PATIENCE;
+    while held() == 0 || llama.given_up() < held() {
+        assert!(std::time::Instant::now() < deadline, "it is asked still");
+        tokio::task::yield_now().await;
+    }
+    assert!(held() <= 8, "{} were asked", held());
 }
