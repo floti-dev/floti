@@ -5,6 +5,8 @@
  */
 import type { LocalModelFit } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { downloadSize } from '../speech/size'
+import type { LocalModelsState } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { ListedLocal } from './modelList'
 
 export type {
   LocalModel,
@@ -34,3 +36,9 @@ export const localModelSize = (bytes: number): string => downloadSize(bytes).rep
 /** `16 GB`: a card's or a computer's memory, in the units memory is sold in. */
 export const installedMemory = (bytes: number): string =>
   bytes < 1024 ** 3 ? `${String(Math.round(bytes / 1024 ** 2))} MB` : `${String(Math.round(bytes / 1024 ** 3))} GB`
+
+/** What a model picker lists of a host's local models. */
+export const listedLocalModels = ({ models, looking }: LocalModelsState): ListedLocal => ({
+  models: models.map(({ id, name, fit, bytes }) => ({ id, name, fit: LOCAL_MODEL_FIT[fit], size: localModelSize(bytes) })),
+  looking
+})

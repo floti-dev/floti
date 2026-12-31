@@ -1,12 +1,16 @@
 import type { JSX, KeyboardEvent, RefObject } from 'react'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   FAVORITES,
+  listedLocalModels,
+  LOCAL_GROUP,
+  LOCAL_MODEL_PREFIX,
   modelList,
   modelName,
   modelRows,
   rowToStartOn,
+  type ListedLocal,
   type ListedModels,
   type ModelChoice,
   type ModelGroup,
@@ -17,6 +21,7 @@ import { useOwnWindow } from '../lib/ownWindow'
 import { POPUP_DROP, POPUP_MARGIN, usePopup } from '../lib/popup'
 import { Search } from './Field'
 import { CaretIcon } from './icons'
+import { LocalModelsContext } from './LocalModelsContext'
 import { SectionLabel } from './SectionLabel'
 
 interface PickerProps {
@@ -68,13 +73,18 @@ interface Opened {
  * form that sends itself on Enter may take that key first.
  */
 export function ModelPicker({ value, onChange, ...rest }: ModelPickerProps): JSX.Element {
+  const local = useContext(LocalModelsContext)
   return (
     <PickerField
       {...rest}
+      local={local === null ? null : listedLocalModels(local.state)}
       chosen={value === null ? [] : [value]}
       several={false}
       onTake={(model) => {
-        if (model !== value) onChange(model)
+        // Without llama.cpp a local model cannot run: its page is where that is fetched.
+        const onSetUp = local?.state.program.standing.kind === 'ready' ? null : (local?.onSetUp ?? null)
+        if (onSetUp !== null && model?.startsWith(LOCAL_MODEL_PREFIX) === true && rest.program?.localModels === true) onSetUp()
+        else if (model !== value) onChange(model)
       }}
     />
   )
@@ -102,6 +112,7 @@ function PickerField({
   id,
   label,
   program,
+  local = null,
   chosen,
   several,
   onTake,
@@ -111,6 +122,8 @@ function PickerField({
   className,
   'data-agent-model': agentModel
 }: PickerProps & {
+  /** The host's local models; several at once are never chosen from them. */
+  local?: ListedLocal | null
   chosen: readonly string[]
   several: boolean
   onTake: (model: string | null) => void
@@ -119,7 +132,7 @@ function PickerField({
   const listId = useId()
   const fieldRef = useRef<HTMLButtonElement>(null)
   const [opened, setOpened] = useState<Opened | null>(null)
-  const list = useMemo(() => modelList(program), [program])
+  const list = modelList(program, local)
 
   const open = (typed = ''): void => {
     const field = fieldRef.current
@@ -258,7 +271,8 @@ function ModelPopup({
   const listRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const [typed, setTyped] = useState(opened.typed)
-  const [searching, setSearching] = useState(list.searchable || opened.typed !== '')
+  const [askedToSearch, setSearching] = useState(opened.typed !== '')
+  const searching = askedToSearch || list.searchable
   /** The row the keys or the pointer moved to, until something else is typed. */
   const [moved, setMoved] = useState<string | null>(null)
   const place = usePopup({ ref: popupRef, at: opened, anchorRef: fieldRef, onDismiss: onLeave })
@@ -365,6 +379,7 @@ function ModelPopup({
           )}
         >
           <span className="min-w-0 flex-1 truncate">{choice?.name ?? 'Other…'}</span>
+          {choice?.fit !== undefined && <span className="shrink-0 text-secondary text-fg-subtle">{choice.fit}</span>}
           {inFavorites && choice?.provider != null && (
             <span className="max-w-[45%] shrink-0 truncate text-secondary text-fg-subtle">{choice.provider}</span>
           )}
@@ -429,6 +444,12 @@ function ModelPopup({
           </div>
         ))}
         {rowsOf(groups.length)}
+        {list.looking === true && typed.trim() === '' && (
+          <div role="presentation">
+            <SectionLabel className="px-2.5">{LOCAL_GROUP}</SectionLabel>
+            <p className="m-0 flex h-8 items-center px-2.5 text-body text-fg-subtle">Looking…</p>
+          </div>
+        )}
       </div>
     </div>,
     view.document.body

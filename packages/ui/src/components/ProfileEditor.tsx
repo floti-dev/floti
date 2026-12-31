@@ -1,5 +1,5 @@
 import type { JSX, ReactNode } from 'react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 // Values, not just types - so this comes from `@floti/core/types`, which is the
 // one entry point with no `node:` imports behind it. The package root reaches
 // the filesystem through `launch/` and `store/`, and a value import of it from
@@ -9,6 +9,7 @@ import {
   CLAUDE_CODE_BACKEND,
   entryFor,
   hasPiOptions,
+  LOCAL_MODEL_PREFIX,
   NO_PI_OPTIONS,
   PI_BACKEND,
   withEntry,
@@ -28,6 +29,7 @@ import { Checkbox } from './Checkbox'
 import { DialogFooter, DialogHeader } from './DialogParts'
 import { FIELD, FIELD_LABEL } from './Field'
 import { CaretIcon, FlotiMarkIcon } from './icons'
+import { LocalModelsContext } from './LocalModelsContext'
 import { ModelPicker } from './ModelPicker'
 import { Overlay } from './Overlay'
 import { PiOptionFields } from './PiOptionFields'
@@ -335,6 +337,10 @@ export function ProfileEditor({
   const effortChoices = withSaved(effortsOf(descriptor, model), effort)
   // A model that lacks the level picked shows Default, rather than a level
   // the launch would be refused.
+  // Chosen all the same: leaving for the download would drop what is being edited.
+  const local = useContext(LocalModelsContext)
+  const needsProgram =
+    model?.startsWith(LOCAL_MODEL_PREFIX) === true && local !== null && local.state.program.standing.kind !== 'ready'
   const chooseModel = (next: string | null): void => {
     setModels((current) => withEntry(current, chosen, next))
     if (effort !== '' && descriptor !== null && !effortsOf(descriptor, next).includes(effort)) {
@@ -507,7 +513,7 @@ export function ProfileEditor({
               </Select>
             </Field>
           ) : null}
-          <Field label="Model">
+          <Field label="Model" hint={needsProgram ? 'Needs llama.cpp. Set it up in Settings, Local models.' : undefined}>
             <ModelPicker label="Model" program={descriptor} value={model} onChange={chooseModel} />
           </Field>
           <Field label="Effort">

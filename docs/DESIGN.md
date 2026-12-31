@@ -466,7 +466,13 @@ the same look.
   not its dialog. The phone has the same rows in the sheet
   (`packages/core/src/models/modelList.ts`). For several models (`ModelsPicker`) it
   has no Default row, stays open while they are chosen, and the field shows
-  the one chosen or how many.
+  the one chosen or how many. A program that runs on local models has them
+  after its own, under **Local**, each with where it would run at the right
+  ("Fits your card", "Partly in memory", "Too big"), or "Looking…" before the
+  host's first look; the program's own then stand under **Account** where they
+  had no heading, and the list is searched. Until llama.cpp is there, choosing
+  one opens the Local models page, but in the profile editor, where the field
+  says so instead. `ModelsPicker` offers none.
 - **List in a field** (`ListWell`): a role's rules, a Pi extension. A field
   whose items are small filled chips, each with a cross, then a place to type
   the next, taken on Enter or on leaving it. Backspace in an empty one takes

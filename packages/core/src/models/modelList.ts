@@ -12,7 +12,30 @@ export interface ListedModels {
   readonly modelProviders?: { readonly [model: string]: string | undefined }
   /** The user's favorites among them, in their order. Absent as `modelProviders` is. */
   readonly favoriteModels?: readonly string[]
+  /** Whether it runs on the models of the host's computer, which a picker then lists under Local. */
+  readonly localModels?: boolean
 }
+
+/** One model of the host's computer, as a picker lists it. */
+export interface ListedLocalModel {
+  /** Its id, without `LOCAL_MODEL_PREFIX`. */
+  readonly id: string
+  readonly name: string
+  /** Where it would run: "Fits your card". */
+  readonly fit: string
+  /** Its files' size: "5.1 GB". */
+  readonly size: string
+}
+
+/** The host's local models, for a program that runs on them. */
+export interface ListedLocal {
+  readonly models: readonly ListedLocalModel[]
+  /** The host has not finished a first look, so none is listed yet. */
+  readonly looking: boolean
+}
+
+/** What a launch writes before a local model's id (`LOCAL_MODEL_PREFIX` of the protocol). */
+export const LOCAL_MODEL_PREFIX = 'local/'
 
 /** One row of the picker. */
 export interface ModelChoice {
@@ -23,6 +46,9 @@ export interface ModelChoice {
   readonly provider: string | null
   /** It is what was typed, which the program does not list. */
   readonly typed: boolean
+  /** For a local model: where it would run, and its size. */
+  readonly fit?: string
+  readonly size?: string
 }
 
 export interface ModelGroup {
@@ -36,18 +62,53 @@ export interface ModelList {
   readonly groups: readonly ModelGroup[]
   /** Whether it is long enough, or of enough providers, to be searched. */
   readonly searchable: boolean
+  /** Local models are wanted and the host is still looking for them. */
+  readonly looking?: boolean
 }
 
 /** A list of no more models than this, of one provider, is shown plain. */
 const SHORT = 8
 
 export const FAVORITES = 'Favorites'
+export const LOCAL_GROUP = 'Local'
+const ACCOUNT = 'Account'
 const OTHERS = 'Other models'
 const DEFAULT: ModelChoice = { model: null, name: 'Default', provider: null, typed: false }
 
-/** The models of a program in their groups; none for one that lists none, or that is not known. */
-export function modelList(program: ListedModels | null): ModelList {
-  const ids = [...new Set(program?.models ?? [])]
+/**
+ * The models of a program in their groups; none for one that lists none, or
+ * that is not known. A program that runs on local models has the host's after
+ * its own, under Local.
+ */
+export function modelList(program: ListedModels | null, local: ListedLocal | null = null): ModelList {
+  if (program?.localModels !== true || local === null) return accountList(program?.models ?? [], program)
+  // What the program lists of them itself is left out: the host says what there is.
+  const own = accountList(
+    program.models.filter((id) => !id.startsWith(LOCAL_MODEL_PREFIX)),
+    program
+  )
+  if (local.models.length === 0) return local.looking ? { ...own, looking: true } : own
+  return {
+    groups: [
+      ...own.groups.map(({ name, choices }) => ({ name: name ?? ACCOUNT, choices })),
+      {
+        name: LOCAL_GROUP,
+        choices: local.models.map(({ id, name, fit, size }) => ({
+          model: `${LOCAL_MODEL_PREFIX}${id}`,
+          name,
+          provider: LOCAL_GROUP,
+          typed: false,
+          fit,
+          size
+        }))
+      }
+    ],
+    searchable: true
+  }
+}
+
+function accountList(models: readonly string[], program: ListedModels | null): ModelList {
+  const ids = [...new Set(models)]
   if (ids.length === 0) return { groups: [], searchable: false }
   const providerOf = providers(ids, program?.modelProviders ?? {})
   const favorites = [...new Set(program?.favoriteModels ?? [])].filter((id) => ids.includes(id))
@@ -125,8 +186,9 @@ export function modelRows({ groups }: ModelList, chosen: string | null, typed: s
   }
   const words = text.toLowerCase().split(/\s+/)
   const found = groups.flatMap(({ name, choices }) => {
-    const kept = choices.filter(({ model, provider }) => {
-      const said = `${provider ?? ''} ${model ?? ''}`.toLowerCase()
+    const kept = choices.filter(({ model, name: shown, provider }) => {
+      // A local model is known by its name, which its id need not say.
+      const said = `${provider ?? ''} ${model ?? ''} ${provider === LOCAL_GROUP ? shown : ''}`.toLowerCase()
       return words.every((word) => said.includes(word))
     })
     return kept.length > 0 ? [{ name, choices: kept }] : []
