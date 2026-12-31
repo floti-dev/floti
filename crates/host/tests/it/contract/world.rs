@@ -503,6 +503,16 @@ impl<S: Subject> World<S> {
             .unwrap_or_else(|err| panic!("read {column} of session {id}: {err}"))
     }
 
+    /// Waits until a fake has met the hold on its reading in `hold`.
+    pub async fn held(&self, hold: &Path) {
+        let mut met = hold.as_os_str().to_owned();
+        met.push(".held");
+        eventually(&format!("{} to hold its reading", S::ID), || {
+            Path::new(&met).exists().then_some(())
+        })
+        .await;
+    }
+
     /// Waits until the host has typed the message `text` into child
     /// `child`, paste and submit key both.
     pub async fn typed(&self, child: &Session, text: &str) {

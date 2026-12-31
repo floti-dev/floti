@@ -228,7 +228,7 @@ import {
   childScript,
   ENABLE_BRACKETED_PASTE,
   fakeVersion,
-  holdWhile,
+  holdReading,
   hookEnd,
   InputReader,
   parseArgv,
@@ -1079,7 +1079,7 @@ function setStatus(asked, waitingFor) {
     ...(waitingFor !== undefined ? { waitingFor } : {})
   }
   writeJsonAtomically(registryFile, record)
-  if (asked === 'idle' && log.listening) holdWhile(join(configDir, 'fake-hold-reading'))
+  if (asked === 'idle' && log.listening) holdReading(join(configDir, 'fake-hold-reading'))
 }
 
 /** The peer credential the real CLI keeps beside its record. Nothing may open it. */

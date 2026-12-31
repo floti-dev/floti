@@ -23,9 +23,10 @@ pub type Wait = Box<dyn FnOnce() -> bool + Send>;
 
 pub trait Starter {
     /// The wait for the end of `agent`, where it names a process that is
-    /// running and is no younger than this one, and otherwise for the end of
-    /// the process that started this one. The process is looked up before this
-    /// returns, so its later end is not taken for a process that was given its
-    /// id afterwards.
+    /// running, and otherwise for the end of the process that started this
+    /// one. On Windows a process younger than this one was given the id after
+    /// its holder ended and is not the agent. The process is looked up before
+    /// this returns, so its later end is not taken for a process that was
+    /// given its id afterwards.
     fn watch(&self, agent: Option<u32>) -> Wait;
 }

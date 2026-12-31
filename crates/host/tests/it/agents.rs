@@ -4876,6 +4876,11 @@ async fn floti_agent_send_from_a_shell_is_one_turn_though_the_child_reads_it_wit
     assert_eq!(ran.code, Some(0), "{ran:?}");
     world.type_line(&child, "/idle").await;
     world.typed(&child, "look at the tests").await;
+    let held = world.other.home().join("hold-reading.held");
+    eventually("the child to hold its reading", async || {
+        held.exists().then_some(())
+    })
+    .await;
     std::fs::remove_file(&hold).expect("let the child read");
 
     let run = world.took(&child, "look at the tests").await;

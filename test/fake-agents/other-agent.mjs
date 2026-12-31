@@ -117,7 +117,7 @@ import { join, resolve } from 'node:path'
 import {
   ENABLE_BRACKETED_PASTE,
   fakeVersion,
-  holdWhile,
+  holdReading,
   hookEnd,
   InputReader,
   parseArgv,
@@ -329,7 +329,7 @@ function runHook(event) {
   const delay = hookDelayMs()
   // Blocks as the hook program would: nothing typed is read meanwhile.
   if (delay > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay)
-  if (event.event === 'turn-end') holdWhile(join(home, 'hold-turn-end-hook'))
+  if (event.event === 'turn-end') holdReading(join(home, 'hold-turn-end-hook'))
   let answer = ran.status === 2 ? 'deny' : 'none'
   if (ran.error === undefined && ran.status === 0) {
     const printed = (ran.stdout ?? '').trim()
@@ -403,7 +403,7 @@ const reportStatus = (fields) => {
 function turnEnded({ report = true } = {}) {
   runHook({ event: 'turn-end' })
   if (report) reportStatus(['state=idle'])
-  holdWhile(join(home, 'hold-reading'))
+  holdReading(join(home, 'hold-reading'))
 }
 
 /** Whether a turn is in progress, so a line typed now waits for it. */

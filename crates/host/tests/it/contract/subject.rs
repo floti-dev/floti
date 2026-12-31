@@ -69,6 +69,12 @@ pub trait Subject: Send + Sync + Sized + 'static {
     /// status does not come from its hook.
     fn turn_end_hook_hold(&self) -> Option<PathBuf>;
 
+    /// The file that, while it exists, keeps the fake in a tool call it has
+    /// reported it is working on, before any hook of that call, or `None` for
+    /// a backend that does not both report its status and have its prompts
+    /// shown.
+    fn tool_hold(&self) -> Option<PathBuf>;
+
     /// The file that, holding a number of milliseconds, keeps the fake that
     /// much longer in each hook run after the hook has told the host what it
     /// had to, or `None` for a fake that cannot be slowed so.

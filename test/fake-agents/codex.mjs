@@ -162,6 +162,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import {
   ENABLE_BRACKETED_PASTE,
   fakeVersion,
+  holdReading,
   holdWhile,
   hookEnd,
   InputReader,
@@ -978,7 +979,7 @@ function turnEnded({ interrupted = false } = {}) {
   done = !interrupted
   log.turnsEnded += 1
   saveLog()
-  holdWhile(join(home, 'hold-reading'))
+  holdReading(join(home, 'hold-reading'))
 }
 
 const busy = () => runningTurns.length > 0 || toolTurn
@@ -1065,6 +1066,7 @@ function sandboxAllows(kind, target) {
 function useTool({ toolName, toolInput, needsEscalation, entry, perform, settle }) {
   toolTurn = true
   turnBegan()
+  holdWhile(join(home, 'hold-tool'))
   const toolUseId = `call-${randomUUID()}`
   recordToolCall(toolName, toolInput, toolUseId)
   const pre = runHook('PreToolUse', { tool_name: toolName, tool_input: toolInput, tool_use_id: toolUseId })

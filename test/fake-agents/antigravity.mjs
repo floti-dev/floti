@@ -165,7 +165,7 @@ import { pathToFileURL } from 'node:url'
 import {
   ENABLE_BRACKETED_PASTE,
   fakeVersion,
-  holdWhile,
+  holdReading,
   hookEnd,
   InputReader,
   parseArgv,
@@ -956,7 +956,7 @@ function turnEnded({ interrupted = false, review = false } = {}) {
     } else report(['state=done'], brief ? 'Task complete' : 'Done.')
   }
   done = !interrupted && !review
-  holdWhile(join(state, 'hold-reading'))
+  holdReading(join(state, 'hold-reading'))
 }
 
 const busy = () => runningTurns.length > 0 || toolTurn
