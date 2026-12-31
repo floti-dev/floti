@@ -1419,9 +1419,15 @@ const PICTURES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jp
 /** The pictures in the box, by what stands for each there. */
 const pasted = new Map()
 
+/** The path a paste of `text` names: without its quotes and, but on Windows, a shell's backslashes. */
+function pastedPath(text) {
+  const raw = text.trim().replace(/^['"]+|['"]+$/g, '')
+  return process.platform === 'win32' ? raw : raw.replace(/\\(.)/g, '$1')
+}
+
 /** What a paste of `text` puts in the box: a picture's path something that stands for it. */
 function boxed(text) {
-  const path = text.trim().replace(/^(['"])(.*)\1$/, '$2')
+  const path = pastedPath(text)
   const mime = PICTURES[extname(path).toLowerCase()]
   if (mime === undefined || !existsSync(path)) return text
   const tag = `[Image ${String(pasted.size + 1)}]`
