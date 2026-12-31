@@ -1,0 +1,293 @@
+use std::fs;
+
+use floti_protocol::channels::local_models::{LocalModelFit, LocalModelSetOptionsRequest};
+use floti_protocol::channels::workspace::{LOCAL_MODEL_CARD_AUTOMATIC, LOCAL_MODEL_CARD_NONE};
+
+use super::*;
+use crate::platform::graphics::{Card, Cuda, Maker};
+use crate::testkit::{TestDirs, gguf_model};
+use crate::workspace::settings::defaults;
+
+const GB: u64 = 1 << 30;
+
+fn card(name: &str, memory: Option<u64>) -> Card {
+    Card {
+        name: name.to_owned(),
+        maker: Maker::Nvidia,
+        memory,
+        shares_memory: Some(false),
+        free: None,
+        cuda: Cuda::Runs {
+            major: 13,
+            minor: 0,
+        },
+        vulkan: Some(true),
+        metal: Some(false),
+    }
+}
+
+/// Graphics that work in the computer's memory.
+fn sharing(name: &str, metal: bool) -> Card {
+    Card {
+        shares_memory: Some(true),
+        metal: Some(metal),
+        cuda: Cuda::No,
+        ..card(name, Some(GB))
+    }
+}
+
+fn hardware(cards: Option<Vec<Card>>, memory: Option<u64>) -> Hardware {
+    Hardware {
+        cards,
+        memory,
+        cores: None,
+    }
+}
+
+struct World {
+    models: LocalModels,
+    settings: HostSettings,
+    told: Arc<Mutex<Vec<LocalModelsState>>>,
+    folder: PathBuf,
+    dirs: TestDirs,
+}
+
+impl World {
+    /// A computer with a card of 12 GB and 32 GB of memory, whose user added
+    /// a folder.
+    fn new() -> Self {
+        let dirs = TestDirs::new();
+        let folder = dirs.folder("my models");
+        let settings = HostSettings {
+            local_model_folders: vec![folder.to_string_lossy().into_owned()],
+            ..defaults()
+        };
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let models = Self::models(&dirs, &settings, &told);
+        Self {
+            models,
+            settings,
+            told,
+            folder,
+            dirs,
+        }
+    }
+
+    fn models(
+        dirs: &TestDirs,
+        settings: &HostSettings,
+        told: &Arc<Mutex<Vec<LocalModelsState>>>,
+    ) -> LocalModels {
+        let cards = vec![sharing("Graphics", false), card("A Card 12", Some(12 * GB))];
+        let given = Given {
+            env: UserEnv::default(),
+            hardware: hardware(Some(cards), Some(32 * GB)),
+        };
+        let told = Arc::clone(told);
+        LocalModels::new(
+            LocalModelsFrom::Given(Box::new(given)),
+            None,
+            &dirs.data,
+            settings.clone(),
+            Box::new(move |state| lock(&told).push(state.clone())),
+        )
+    }
+
+    fn put(&self, file: &str, name: &str, file_type: u32) {
+        fs::write(self.folder.join(file), gguf_model(name, file_type)).unwrap();
+    }
+
+    fn last_told(&self) -> LocalModelsState {
+        lock(&self.told).last().expect("something was told").clone()
+    }
+}
+
+#[test]
+fn a_look_tells_the_computer_the_folders_and_the_models() {
+    let world = World::new();
+    world.put("one-q4.gguf", "One", 15);
+    world.put("one-q8.gguf", "One", 7);
+    world.put("two.gguf", "Two", 15);
+    let before = world.models.state();
+    assert!(before.looking && before.models.is_empty() && before.folders.is_empty());
+
+    world.models.look();
+    let state = world.last_told();
+    assert_eq!(state, world.models.state());
+    assert!(!state.looking);
+    assert_eq!(state.computer.card.as_deref(), Some("a-card-12"));
+    assert_eq!(state.computer.memory, Some(32 * GB));
+    let models: Vec<_> = state
+        .models
+        .iter()
+        .map(|model| (model.name.as_str(), model.quantization.as_deref()))
+        .collect();
+    assert_eq!(
+        models,
+        [
+            ("One Q4_K_M", Some("Q4_K_M")),
+            ("One Q8_0", Some("Q8_0")),
+            ("Two", Some("Q4_K_M")),
+        ]
+    );
+    assert!(state.models.iter().all(|model| {
+        model.fit == LocalModelFit::Card
+            && model.context_max == Some(40960)
+            && model.standing == LocalModelStanding::Unloaded
+    }));
+    let [folder] = &state.folders[..] else {
+        panic!("one folder: {:?}", state.folders);
+    };
+    assert_eq!(
+        (
+            folder.name.as_str(),
+            folder.own,
+            folder.models,
+            folder.readable
+        ),
+        ("my models", true, 3, true)
+    );
+
+    // Nothing is told again where nothing changed but that it looked.
+    let told = lock(&world.told).len();
+    world.models.look();
+    let told_again: Vec<bool> = lock(&world.told)[told..]
+        .iter()
+        .map(|state| state.looking)
+        .collect();
+    assert_eq!(told_again, [true, false]);
+}
+
+#[test]
+fn a_folder_that_is_gone_stays_listed_and_says_it_cannot_be_read() {
+    let mut world = World::new();
+    world.models.look();
+    let gone = world.dirs.root().join("gone");
+    world.settings.local_model_folders = vec![gone.to_string_lossy().into_owned()];
+    world.models.follow(&world.settings);
+    world.models.look();
+    let folders = world.models.state().folders;
+    assert_eq!(folders.len(), 1);
+    assert!(folders[0].own && !folders[0].readable);
+}
+
+#[test]
+fn a_models_options_are_kept_and_change_whether_it_fits() {
+    let world = World::new();
+    world.put("one.gguf", "One", 15);
+    world.models.look();
+    let id = world.models.state().models[0].id.clone();
+    let options = LocalModelOptions {
+        context_size: Some(32768),
+        card_limit: Some(GB),
+        keep_loaded_minutes: Some(0),
+        extra: Some(vec!["--top-k".into(), "20".into()]),
+        ..LocalModelOptions::default()
+    };
+    world
+        .models
+        .set_options(&id, Some(options.clone()))
+        .unwrap();
+    assert_eq!(world.last_told().models[0].options, Some(options.clone()));
+
+    let again = World::models(&world.dirs, &world.settings, &world.told);
+    again.look();
+    assert_eq!(again.state().models[0].options, Some(options));
+    // All automatic is none.
+    again
+        .set_options(&id, Some(LocalModelOptions::default()))
+        .unwrap();
+    assert_eq!(again.state().models[0].options, None);
+
+    let refused = |options: LocalModelOptions| {
+        let LocalModelSetOptionsRequest { id, options } = LocalModelSetOptionsRequest {
+            id: id.clone(),
+            options: Some(options),
+        };
+        again.set_options(&id, options).unwrap_err()
+    };
+    let more = |word: &str| LocalModelOptions {
+        extra: Some(vec![word.to_owned()]),
+        ..LocalModelOptions::default()
+    };
+    assert!(refused(more("--a\nhost = 0.0.0.0")).contains("line break"));
+    assert!(
+        refused(LocalModelOptions {
+            context_size: Some(1),
+            ..LocalModelOptions::default()
+        })
+        .contains("context")
+    );
+    assert_eq!(again.set_options("another", None).unwrap_err(), NOT_HERE);
+}
+
+#[test]
+fn the_card_in_use_is_the_users_or_the_largest_of_its_own_memory() {
+    let cards = [
+        sharing("Graphics", false),
+        card("Card", Some(8 * GB)),
+        card("Card", Some(16 * GB)),
+    ];
+    assert_eq!(computer::card_ids(&cards), ["graphics", "card", "card-2"]);
+    let chosen = |setting: &str| computer::chosen(&cards, setting);
+    assert_eq!(chosen(LOCAL_MODEL_CARD_AUTOMATIC), Some(2));
+    assert_eq!(chosen("card"), Some(1));
+    assert_eq!(chosen("graphics"), Some(0));
+    assert_eq!(chosen(LOCAL_MODEL_CARD_NONE), None);
+    assert_eq!(chosen("taken-out"), Some(2), "a card that is gone");
+    let own = |cards: &[Card]| computer::chosen(cards, LOCAL_MODEL_CARD_AUTOMATIC);
+    assert_eq!(own(&cards[..1]), None, "the processor is as fast");
+    assert_eq!(own(&[sharing("Apple M4", true)]), Some(0));
+    let words = [card("None", None), card("", None), card("Automatic", None)];
+    assert_eq!(
+        computer::card_ids(&words),
+        ["none-2", "card", "automatic-2"]
+    );
+}
+
+#[test]
+fn a_model_fits_the_card_the_memory_or_neither() {
+    use LocalModelFit::{Card, Partly, TooBig, Unknown};
+    let fit = |gb: u64, hardware: &Hardware, settings: &HostSettings| {
+        computer::fit(gb * GB, None, hardware, settings)
+    };
+    let automatic = defaults();
+    let computer = hardware(Some(vec![card("Card", Some(12 * GB))]), Some(32 * GB));
+    assert_eq!(fit(9, &computer, &automatic), Card);
+    // It would fill the card to the last.
+    assert_eq!(fit(11, &computer, &automatic), Partly);
+    assert_eq!(fit(28, &computer, &automatic), Partly);
+    assert_eq!(fit(40, &computer, &automatic), TooBig);
+
+    let limited = HostSettings {
+        local_model_memory_limit: Some(4 * GB),
+        ..defaults()
+    };
+    assert_eq!(fit(28, &computer, &limited), TooBig);
+    let own_limit = LocalModelOptions {
+        memory_limit: Some(24 * GB),
+        ..LocalModelOptions::default()
+    };
+    let own = computer::fit(28 * GB, Some(&own_limit), &computer, &limited);
+    assert_eq!(own, Partly);
+
+    let processor = HostSettings {
+        local_model_card: LOCAL_MODEL_CARD_NONE.to_owned(),
+        ..defaults()
+    };
+    assert_eq!(fit(9, &computer, &processor), Partly);
+    assert_eq!(fit(28, &computer, &processor), TooBig);
+
+    // Its graphics work in the same memory, which is not counted twice.
+    let mut apple = sharing("Apple M4", true);
+    apple.memory = Some(24 * GB);
+    let apple = hardware(Some(vec![apple]), Some(32 * GB));
+    assert_eq!(fit(20, &apple, &automatic), Card);
+    assert_eq!(fit(28, &apple, &automatic), TooBig);
+
+    assert_eq!(fit(1, &hardware(None, Some(32 * GB)), &automatic), Unknown);
+    assert_eq!(fit(1, &hardware(None, Some(32 * GB)), &processor), Partly);
+    assert_eq!(fit(1, &hardware(Some(vec![]), None), &automatic), Unknown);
+    let silent = hardware(Some(vec![card("Card", None)]), Some(32 * GB));
+    assert_eq!(fit(1, &silent, &automatic), Unknown);
+}

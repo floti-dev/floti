@@ -60,6 +60,7 @@ fn config(dirs: &TestDirs, endpoint: &Endpoint) -> HostConfig {
             tailscale: Default::default(),
             speech: Default::default(),
             speech_cleanup: Default::default(),
+            local_models: Default::default(),
         },
     }
 }

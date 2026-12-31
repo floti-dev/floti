@@ -437,6 +437,63 @@ fn voice_typing_is_off_until_turned_on_and_keeps_the_users_own_words() {
 }
 
 #[test]
+fn local_models_are_automatic_until_something_is_set_and_can_be_so_again() {
+    let world = World::new();
+    let settings = world.stored();
+    assert!(settings.local_model_folders.is_empty());
+    assert_eq!(settings.local_model_card, "automatic");
+    assert_eq!(settings.local_model_memory_limit, None);
+    let folder = std::env::temp_dir().to_string_lossy().into_owned();
+    let written = world
+        .service
+        .write(&HostSettingsPatch {
+            local_model_folders: Some(vec![folder.clone()]),
+            local_model_card: Some("a-card-2".into()),
+            local_model_memory_limit: Some(Some(8 << 30)),
+            local_model_program_folder: Some(Some(folder.clone())),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(written.local_model_folders, std::slice::from_ref(&folder));
+    assert_eq!(world.stored(), written, "a later read finds what was kept");
+    world.told();
+    for patch in [
+        HostSettingsPatch {
+            local_model_folders: Some(vec!["models".into()]),
+            ..Default::default()
+        },
+        HostSettingsPatch {
+            local_model_folders: Some(vec![folder.clone(), folder.to_uppercase()]),
+            ..Default::default()
+        },
+        HostSettingsPatch {
+            local_model_card: Some("A Card".into()),
+            ..Default::default()
+        },
+        HostSettingsPatch {
+            local_model_memory_limit: Some(Some(5)),
+            ..Default::default()
+        },
+        HostSettingsPatch {
+            local_model_program_folder: Some(Some("llama".into())),
+            ..Default::default()
+        },
+    ] {
+        assert!(world.service.write(&patch).is_err(), "{patch:?}");
+    }
+    let cleared = world
+        .service
+        .write(&HostSettingsPatch {
+            local_model_memory_limit: Some(None),
+            local_model_program_folder: Some(None),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(cleared.local_model_memory_limit, None);
+    assert_eq!(cleared.local_model_program_folder, None);
+}
+
+#[test]
 fn being_reached_from_anywhere_is_off_until_turned_on_and_keeps_its_port_and_relay() {
     let world = World::new();
     let settings = world.stored();

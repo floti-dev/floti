@@ -40,6 +40,10 @@ const hostSettings = (patch: Partial<P.HostSettings> = {}): P.HostSettings => ({
   speech: false,
   speechCleanup: false,
   speechWords: [],
+  localModelFolders: [],
+  localModelCard: 'automatic',
+  localModelMemoryLimit: null,
+  localModelProgramFolder: null,
   reachSshPort: 22,
   reachRelay: '',
   pushRelay: 'https://push.floti.dev',
@@ -612,7 +616,8 @@ describe('the workspace through the local host', () => {
         modelEfforts: {},
         auto: true,
         sandboxRunsWorkspaceActions: false,
-        resumeCommand: null
+        resumeCommand: null,
+        localModels: false
       }
     ]
     expect(await w.workspace.setupStatus()).toEqual([{

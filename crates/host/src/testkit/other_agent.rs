@@ -708,6 +708,10 @@ impl AgentBackend for OtherAgentBackend {
         models.iter().map(|&model| model.to_owned()).collect()
     }
 
+    fn local_models(&self) -> bool {
+        self.tools
+    }
+
     fn model_providers(&self) -> Vec<(String, String)> {
         if !self.in_drive_window() {
             return Vec::new();

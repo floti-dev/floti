@@ -1003,6 +1003,12 @@ pub struct SessionActivityState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub progress: Option<u8>,
+    /// What a `busy` session on a local model waits for before its answer
+    /// begins; `progress` then says how far that is, where it is known.
+    /// Absent otherwise. Added in 4.48.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub doing: Option<SessionDoing>,
     /// The conversation id the agent reports now. Not necessarily the
     /// record's: a cleared conversation gets a new one in the same process.
     pub conversation_id: Option<String>,
@@ -1011,6 +1017,24 @@ pub struct SessionActivityState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub prompt: Option<SessionPrompt>,
+}
+
+/// What a local model does before it answers. Added in 4.48.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SessionDoing {
+    /// It waits until another session's turn on another model is over, as one
+    /// model is loaded at a time.
+    WaitingForModel {
+        /// The name of the model it is to run on.
+        model: String,
+    },
+    LoadingModel {
+        /// The model's name.
+        model: String,
+    },
+    /// It reads the conversation it was sent.
+    ReadingMessage,
 }
 
 /// The most [`SessionPrompt::text`] holds, in bytes.

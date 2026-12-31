@@ -1,7 +1,5 @@
 //! The processor's cores: how many there are, how many are the fast ones
 //! where there are two kinds, and which share their last cache.
-//!
-//! Nothing calls this yet but its tests.
 
 pub mod linux;
 #[cfg(target_os = "macos")]

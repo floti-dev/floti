@@ -26,7 +26,7 @@ use floti_protocol::channels::workspace::{
     DEFAULT_AGENT_CHILDREN_PER_PARENT, DEFAULT_AGENT_COMMANDS_PER_PARENT, DEFAULT_AGENT_DEPTH,
     DEFAULT_AGENT_SESSIONS_PER_HOST, DEFAULT_AGENT_STARTS_PER_PARENT, DEFAULT_ARTIFACTS,
     DEFAULT_DESKTOP_MCP, DEFAULT_PUSH_RELAY, DEFAULT_REACH_SSH_PORT, DEFAULT_SESSION_AGENTS,
-    DEFAULT_UPDATE_CHECK, HostSettings, HostSettingsPatch, SpeechWord,
+    DEFAULT_UPDATE_CHECK, HostSettings, HostSettingsPatch, LOCAL_MODEL_CARD_AUTOMATIC, SpeechWord,
 };
 use rusqlite::{Connection, params};
 use serde::Serialize;
@@ -72,6 +72,10 @@ const SHARE_PAGES: &str = "sharePages";
 const SPEECH: &str = "speech";
 const SPEECH_CLEANUP: &str = "speechCleanup";
 const SPEECH_WORDS: &str = "speechWords";
+const LOCAL_MODEL_FOLDERS: &str = "localModelFolders";
+const LOCAL_MODEL_CARD: &str = "localModelCard";
+const LOCAL_MODEL_MEMORY_LIMIT: &str = "localModelMemoryLimit";
+const LOCAL_MODEL_PROGRAM_FOLDER: &str = "localModelProgramFolder";
 
 /// What each limit may be set to. A limit of none is the setting "Sessions
 /// can start agents" turned off, so the lowest is one; the highest keeps a
@@ -87,6 +91,13 @@ pub const AGENT_COMMANDS_PER_PARENT_RANGE: RangeInclusive<u32> = 1..=32;
 pub const SPEECH_WORDS_MAX: usize = 500;
 pub const SPEECH_WORD_HEARD_MAX: usize = 20;
 pub const SPEECH_WORD_LETTERS_MAX: usize = 100;
+
+/// The most folders of the user's own that models are looked for in.
+pub const LOCAL_MODEL_FOLDERS_MAX: usize = 50;
+/// The most letters in a card's id.
+pub const LOCAL_MODEL_CARD_LETTERS_MAX: usize = 100;
+/// The least memory models can be held to, and more than any computer has.
+pub const LOCAL_MODEL_MEMORY_RANGE: RangeInclusive<u64> = (1 << 30)..=(1 << 50);
 
 /// The settings of a host nobody has changed anything on.
 pub fn defaults() -> HostSettings {
@@ -123,6 +134,10 @@ pub fn defaults() -> HostSettings {
         speech: false,
         speech_cleanup: false,
         speech_words: Vec::new(),
+        local_model_folders: Vec::new(),
+        local_model_card: LOCAL_MODEL_CARD_AUTOMATIC.to_owned(),
+        local_model_memory_limit: None,
+        local_model_program_folder: None,
     }
 }
 
@@ -219,6 +234,42 @@ pub fn read(conn: &Connection) -> Result<HostSettings> {
         let fits = set(text, &mut words) && speech_words_problem(&words).is_none();
         if fits {
             settings.speech_words = words;
+        }
+        fits
+    });
+    take(LOCAL_MODEL_FOLDERS, &mut |text| {
+        let mut folders = Vec::new();
+        let fits = set(text, &mut folders) && model_folders_problem(&folders).is_none();
+        if fits {
+            settings.local_model_folders = folders;
+        }
+        fits
+    });
+    take(LOCAL_MODEL_CARD, &mut |text| {
+        let mut card = String::new();
+        let fits = set(text, &mut card) && card_problem(&card).is_none();
+        if fits {
+            settings.local_model_card = card;
+        }
+        fits
+    });
+    take(LOCAL_MODEL_MEMORY_LIMIT, &mut |text| {
+        let mut limit = None;
+        let fits =
+            set(text, &mut limit) && limit.is_none_or(|limit| memory_problem(limit).is_none());
+        if fits {
+            settings.local_model_memory_limit = limit;
+        }
+        fits
+    });
+    take(LOCAL_MODEL_PROGRAM_FOLDER, &mut |text| {
+        let mut folder: Option<String> = None;
+        let fits = set(text, &mut folder)
+            && folder
+                .as_deref()
+                .is_none_or(|folder| executable_path_problem(folder).is_none());
+        if fits {
+            settings.local_model_program_folder = folder;
         }
         fits
     });
@@ -360,6 +411,18 @@ pub fn problems(patch: &HostSettingsPatch) -> Vec<String> {
     }
     if let Some(words) = &patch.speech_words {
         check(SPEECH_WORDS, speech_words_problem(words));
+    }
+    if let Some(folders) = &patch.local_model_folders {
+        check(LOCAL_MODEL_FOLDERS, model_folders_problem(folders));
+    }
+    if let Some(card) = &patch.local_model_card {
+        check(LOCAL_MODEL_CARD, card_problem(card));
+    }
+    if let Some(Some(limit)) = patch.local_model_memory_limit {
+        check(LOCAL_MODEL_MEMORY_LIMIT, memory_problem(limit));
+    }
+    if let Some(Some(folder)) = &patch.local_model_program_folder {
+        check(LOCAL_MODEL_PROGRAM_FOLDER, executable_path_problem(folder));
     }
     if let Some(bytes) = patch.transcript_archive_max_bytes
         && !CEILING_RANGE.contains(&bytes)
@@ -553,6 +616,45 @@ fn speech_words_problem(words: &[SpeechWord]) -> Option<String> {
     })
 }
 
+/// Absolute folders, each once ignoring case.
+fn model_folders_problem(folders: &[String]) -> Option<String> {
+    if folders.len() > LOCAL_MODEL_FOLDERS_MAX {
+        return Some(format!(
+            "expected at most {LOCAL_MODEL_FOLDERS_MAX} folders, got {}",
+            folders.len()
+        ));
+    }
+    let mut seen = std::collections::HashSet::new();
+    scan_roots_problem(folders).or_else(|| {
+        folders.iter().find_map(|folder| {
+            (!seen.insert(folder.to_lowercase()))
+                .then(|| format!("expected each folder once, got {} twice", quoted(folder)))
+        })
+    })
+}
+
+/// A word: `automatic`, `none` or a card's id. One that is not in the computer
+/// is kept, as a card can be taken out and put back.
+fn card_problem(card: &str) -> Option<String> {
+    let fits = !card.is_empty()
+        && card.len() <= LOCAL_MODEL_CARD_LETTERS_MAX
+        && card
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-');
+    (!fits).then(|| "expected automatic, none or a card's id".to_owned())
+}
+
+fn memory_problem(limit: u64) -> Option<String> {
+    let range = LOCAL_MODEL_MEMORY_RANGE;
+    (!range.contains(&limit)).then(|| {
+        format!(
+            "expected {} to {} or null, got {limit}",
+            range.start(),
+            range.end()
+        )
+    })
+}
+
 fn backend_paths_problem(paths: &BTreeMap<BackendId, String>) -> Option<String> {
     paths.iter().find_map(|(backend, path)| {
         executable_path_problem(path).map(|problem| format!("{problem} for {backend}"))
@@ -686,6 +788,18 @@ pub fn write(
     }
     if let Some(value) = &patch.speech_words {
         put(SPEECH_WORDS, value);
+    }
+    if let Some(value) = &patch.local_model_folders {
+        put(LOCAL_MODEL_FOLDERS, value);
+    }
+    if let Some(value) = &patch.local_model_card {
+        put(LOCAL_MODEL_CARD, value);
+    }
+    if let Some(value) = &patch.local_model_memory_limit {
+        put(LOCAL_MODEL_MEMORY_LIMIT, value);
+    }
+    if let Some(value) = &patch.local_model_program_folder {
+        put(LOCAL_MODEL_PROGRAM_FOLDER, value);
     }
     let edit = conn.transaction().map_err(sql("write the settings"))?;
     for (key, value) in &values {

@@ -41,6 +41,7 @@
 mod antigravity;
 mod client;
 mod codex;
+mod gguf;
 mod node;
 mod other_agent;
 #[path = "../testkit/owner.rs"]
@@ -54,6 +55,7 @@ mod tls;
 pub use antigravity::{FakeAntigravity, OutsideAntigravity, fake_script as antigravity_script};
 pub use client::{PATIENCE, TestClient, eventually, names_unserved_channel};
 pub use codex::{FakeCodex, OutsideCodex};
+pub use gguf::gguf_model;
 pub use node::node;
 pub use other_agent::{
     HookEnd, HookRun, OTHER_AGENT_HOME_VAR, OtherAgent, OtherAgentBackend, OtherAgentRecord,

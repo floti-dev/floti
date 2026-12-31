@@ -810,6 +810,9 @@ impl Hosted {
                     listed(&backend.models())
                 ));
             }
+            if let Some(refusal) = crate::agent::local_model_refused(backend, Some(model)) {
+                return Err(format!("{refusal} No agent was started."));
+            }
             composition.model = Some(model.to_owned());
         }
         if request.model.is_none() && request.effort.is_none() {

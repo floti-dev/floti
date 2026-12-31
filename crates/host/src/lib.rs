@@ -74,6 +74,8 @@
 //! - [`update`]: `floti update`, which replaces floti, then the desktop app,
 //!   with its channel's newest release once every download has passed its
 //!   signature and SHA-256 checks.
+//! - [`local_models`]: the language models on this computer, and what of it
+//!   they run on.
 //! - [`speech`]: voice typing, whose model it downloads and whose engine it
 //!   runs as a program of its own.
 //! - [`qr`]: the modules of a QR code, and one drawn in a terminal.

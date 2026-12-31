@@ -1879,6 +1879,11 @@
         "id": {
           "$ref": "#/$defs/BackendId"
         },
+        "localModels": {
+          "default": false,
+          "description": "Whether it can run on the models of the host's computer\n(`localModels:status`), which a launch then names\n[`LOCAL_MODEL_PREFIX`](crate::channels::local_models::LOCAL_MODEL_PREFIX)\nand the model's id. They are not among `models`. A host before protocol\n4.48 sends none, which reads as no.",
+          "type": "boolean"
+        },
         "modelEfforts": {
           "additionalProperties": {
             "items": {
@@ -6769,6 +6774,37 @@
             "null"
           ]
         },
+        "localModelCard": {
+          "default": "automatic",
+          "description": "The graphics card local models run on: `automatic`, `none` for the\nprocessor alone, or a card's id in `localModels:status`.",
+          "type": "string"
+        },
+        "localModelFolders": {
+          "default": [],
+          "description": "Folders local models are looked for in beside the programs' own\n(`localModels:*`). A host before protocol 4.48 sends none of the\n`localModel` settings.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "localModelMemoryLimit": {
+          "default": null,
+          "description": "The most of the computer's memory local models may take, in bytes, or\nnull for automatic.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "localModelProgramFolder": {
+          "default": null,
+          "description": "The folder llama.cpp is downloaded to, or null for one in Floti's own\ndata.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "notifyDefault": {
           "$ref": "#/$defs/NotifyLevel",
           "default": "every",
@@ -6971,6 +7007,35 @@
           ]
         },
         "firstRunCompletedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "localModelCard": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "localModelFolders": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "localModelMemoryLimit": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "localModelProgramFolder": {
           "type": [
             "string",
             "null"
@@ -7924,6 +7989,465 @@
         "backend",
         "pid",
         "registered"
+      ],
+      "type": "object"
+    },
+    "LocalModel": {
+      "properties": {
+        "bytes": {
+          "description": "All its files together.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "contextMax": {
+          "description": "The longest context it was trained for, in tokens. Null where its file\ndoes not say.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "fit": {
+          "$ref": "#/$defs/LocalModelFit"
+        },
+        "id": {
+          "description": "The same after a restart. A launch names the model\n[`LOCAL_MODEL_PREFIX`] and this.",
+          "type": "string"
+        },
+        "name": {
+          "description": "What to show. Models that would read the same have their quantization\nin it.",
+          "type": "string"
+        },
+        "options": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocalModelOptions"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the user set for it. Null while all of it is automatic."
+        },
+        "problem": {
+          "description": "Why it could not be loaded the last time, as a sentence, until it is\nloaded or its options change.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "progress": {
+          "description": "How far a load is, 0 to 100, where that is known.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "quantization": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "standing": {
+          "$ref": "#/$defs/LocalModelStanding"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "bytes",
+        "fit",
+        "standing"
+      ],
+      "type": "object"
+    },
+    "LocalModelCard": {
+      "properties": {
+        "bytes": {
+          "description": "Its memory. Null where it is not known.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "What the setting `localModelCard` names it by. The same after a\nrestart.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "LocalModelComputer": {
+      "description": "The computer as it was found, with what the settings choose of it.",
+      "properties": {
+        "card": {
+          "description": "The id of the card in use, chosen by the user or by itself. Null for\nthe processor alone.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cardKnown": {
+          "description": "Whether the cards could be looked for. Where not, `cards` is empty and\nsays nothing.",
+          "type": "boolean"
+        },
+        "cards": {
+          "items": {
+            "$ref": "#/$defs/LocalModelCard"
+          },
+          "type": "array"
+        },
+        "memory": {
+          "description": "All the memory there is, in bytes. Null where the OS would not say.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "memoryLimit": {
+          "description": "The most of it models may take, as set. Null is automatic.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "cards",
+        "cardKnown"
+      ],
+      "type": "object"
+    },
+    "LocalModelFit": {
+      "description": "Where a model would run, by its size and what is chosen of the computer:\nan estimate.",
+      "oneOf": [
+        {
+          "enum": [
+            "unknown"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "card",
+          "description": "The card holds all of it.",
+          "type": "string"
+        },
+        {
+          "const": "partly",
+          "description": "Some or all of it runs from the computer's memory, which is slower.",
+          "type": "string"
+        },
+        {
+          "const": "tooBig",
+          "description": "There is not enough memory for it.",
+          "type": "string"
+        }
+      ]
+    },
+    "LocalModelFolder": {
+      "description": "A folder models are looked for in.",
+      "properties": {
+        "models": {
+          "description": "How many models were found in it.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "description": "The program whose folder it is, or the folder's own name.",
+          "type": "string"
+        },
+        "own": {
+          "description": "The user added it (`localModelFolders`).",
+          "type": "boolean"
+        },
+        "path": {
+          "type": "string"
+        },
+        "readable": {
+          "description": "Whether it could be read. A folder the user added that is not there\ncould not.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "name",
+        "own",
+        "models",
+        "readable"
+      ],
+      "type": "object"
+    },
+    "LocalModelOptions": {
+      "description": "How a model is run. Each is null for automatic.",
+      "properties": {
+        "cardLimit": {
+          "default": null,
+          "description": "The most of the card's memory it may take, in bytes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "contextSize": {
+          "default": null,
+          "description": "In tokens.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "extra": {
+          "default": null,
+          "description": "Further options of llama.cpp's server, word for word as its command\nline takes them.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "keepLoadedMinutes": {
+          "default": null,
+          "description": "How long it stays loaded once no open session uses it. 0 is not at all.\nAutomatic is [`KEEP_LOADED_MINUTES`].",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "memoryLimit": {
+          "default": null,
+          "description": "The most of the computer's memory it may take, in bytes, instead of the\nlimit for all models.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "LocalModelProgram": {
+      "description": "The llama.cpp that runs the models.",
+      "properties": {
+        "bytes": {
+          "description": "The bytes its download takes, all told. 0 where there is none.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "folder": {
+          "description": "The folder the download is in or would go to.",
+          "type": "string"
+        },
+        "here": {
+          "description": "How many of them are on the host's disk.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "own": {
+          "description": "It is the user's own, found on their `PATH`: nothing is downloaded or\nremoved.",
+          "type": "boolean"
+        },
+        "standing": {
+          "$ref": "#/$defs/LocalModelProgramStanding"
+        },
+        "version": {
+          "description": "The version there is, or that would be downloaded. Null where it is not\nknown.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "standing",
+        "own",
+        "bytes",
+        "here",
+        "folder"
+      ],
+      "type": "object"
+    },
+    "LocalModelProgramStanding": {
+      "oneOf": [
+        {
+          "description": "It is not here, and can be downloaded.",
+          "properties": {
+            "kind": {
+              "const": "missing",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "downloading",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "ready",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The download failed: why, as a sentence.",
+          "properties": {
+            "kind": {
+              "const": "failed",
+              "type": "string"
+            },
+            "why": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "why"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "It is not here, and there is no download for the host's computer.",
+          "properties": {
+            "kind": {
+              "const": "unavailable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "LocalModelRequest": {
+      "description": "Names a model.",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "LocalModelSetOptionsRequest": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "options": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocalModelOptions"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "All of them, in place of those there were. Null makes all automatic."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "LocalModelStanding": {
+      "enum": [
+        "unloaded",
+        "loading",
+        "loaded"
+      ],
+      "type": "string"
+    },
+    "LocalModelsState": {
+      "properties": {
+        "computer": {
+          "$ref": "#/$defs/LocalModelComputer"
+        },
+        "folders": {
+          "description": "Those that are there, and every one the user added.",
+          "items": {
+            "$ref": "#/$defs/LocalModelFolder"
+          },
+          "type": "array"
+        },
+        "looking": {
+          "description": "The host is looking now. Before its first look is done `models` and\n`folders` are empty because nothing is known yet.",
+          "type": "boolean"
+        },
+        "models": {
+          "description": "By name.",
+          "items": {
+            "$ref": "#/$defs/LocalModel"
+          },
+          "type": "array"
+        },
+        "partial": {
+          "description": "The look stopped at its limit of files, so there may be more models.",
+          "type": "boolean"
+        },
+        "program": {
+          "$ref": "#/$defs/LocalModelProgram"
+        }
+      },
+      "required": [
+        "program",
+        "computer",
+        "models",
+        "folders",
+        "partial",
+        "looking"
       ],
       "type": "object"
     },
@@ -13231,6 +13755,17 @@
             "null"
           ]
         },
+        "doing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SessionDoing"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a `busy` session on a local model waits for before its answer\nbegins; `progress` then says how far that is, where it is known.\nAbsent otherwise. Added in 4.48."
+        },
         "id": {
           "description": "The host's session row id.",
           "format": "uint64",
@@ -13393,6 +13928,59 @@
         "sessionNames"
       ],
       "type": "object"
+    },
+    "SessionDoing": {
+      "description": "What a local model does before it answers. Added in 4.48.",
+      "oneOf": [
+        {
+          "description": "It waits until another session's turn on another model is over, as one\nmodel is loaded at a time.",
+          "properties": {
+            "kind": {
+              "const": "waitingForModel",
+              "type": "string"
+            },
+            "model": {
+              "description": "The name of the model it is to run on.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "model"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "loadingModel",
+              "type": "string"
+            },
+            "model": {
+              "description": "The model's name.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "model"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "It reads the conversation it was sent.",
+          "properties": {
+            "kind": {
+              "const": "readingMessage",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "SessionEnding": {
       "description": "How one session ended, as its row holds it: the status fields of its\n[`SessionRecord`] and nothing else.",
@@ -17809,6 +18397,83 @@
     {
       "capability": null,
       "kind": "request",
+      "name": "localModels:download",
+      "request": {
+        "type": "null"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "localModels:look",
+      "request": {
+        "type": "null"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "localModels:removeProgram",
+      "request": {
+        "type": "null"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "localModels:setOptions",
+      "request": {
+        "$ref": "#/$defs/LocalModelSetOptionsRequest"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "event": {
+        "$ref": "#/$defs/LocalModelsState"
+      },
+      "kind": "event",
+      "name": "localModels:status",
+      "snapshot": {
+        "$ref": "#/$defs/LocalModelsState"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "localModels:stopDownload",
+      "request": {
+        "type": "null"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "localModels:unload",
+      "request": {
+        "$ref": "#/$defs/LocalModelRequest"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
       "name": "notices:allowMore",
       "request": {
         "$ref": "#/$defs/AllowMoreStartsRequest"
@@ -19616,5 +20281,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.47"
+  "x-protocolVersion": "4.48"
 }

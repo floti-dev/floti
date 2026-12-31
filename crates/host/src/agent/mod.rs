@@ -440,6 +440,13 @@ pub trait AgentBackend: Send + Sync {
         let _ = within;
     }
 
+    /// Whether it can run on the models of this computer: a launch that names
+    /// one ([`LOCAL_MODEL_PREFIX`](floti_protocol::channels::local_models::LOCAL_MODEL_PREFIX)
+    /// and its id) is refused elsewhere. The default is no.
+    fn local_models(&self) -> bool {
+        false
+    }
+
     /// Whether the agent has an effort setting a launch can pass, which is
     /// whether it takes any level. An agent that gives an effort for a
     /// backend without one is refused, naming the effort and the backend,
@@ -530,7 +537,23 @@ pub trait AgentBackend: Send + Sync {
         .with_model_efforts(self.model_efforts())
         .with_sandbox_runs_workspace_actions(self.sandbox_runs_workspace_actions())
         .with_resume_command(self.resumer().map(Resumer::command))
+        .with_local_models(self.local_models())
     }
+}
+
+/// Why `backend` cannot start on `model`, a sentence, when that is one of this
+/// computer's own models and the backend runs on none. A model of that name
+/// the backend lists itself is the backend's.
+pub fn local_model_refused(backend: &dyn AgentBackend, model: Option<&str>) -> Option<String> {
+    let model = model
+        .filter(|model| floti_protocol::channels::local_models::local_model_id(model).is_some())?;
+    let lists = || backend.models().iter().any(|listed| listed == model.trim());
+    (!backend.local_models() && !lists()).then(|| {
+        format!(
+            "{} does not run on local models. Choose another model or program.",
+            backend.name()
+        )
+    })
 }
 
 /// Where a backend's status comes from. Whichever it is wins; the OSC 7501

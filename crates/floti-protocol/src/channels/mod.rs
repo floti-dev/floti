@@ -95,6 +95,7 @@ pub mod carry;
 pub mod common;
 pub mod devices;
 pub mod host;
+pub mod local_models;
 pub mod panels;
 pub mod phones;
 pub mod pi_setup;
@@ -128,6 +129,7 @@ pub fn declare(catalogue: &mut Catalogue) {
     route::declare(catalogue);
     shares::declare(catalogue);
     speech::declare(catalogue);
+    local_models::declare(catalogue);
     artifacts::declare(catalogue);
     panels::declare(catalogue);
     push::declare(catalogue);

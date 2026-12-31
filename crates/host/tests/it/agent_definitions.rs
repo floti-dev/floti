@@ -4273,6 +4273,26 @@ async fn a_launch_takes_the_profiles_model_and_effort_for_its_own_backend_in_bot
         .await
         .expect("it starts");
     assert_eq!(typed.run.model(), Some("large-preview"));
+    // Nor does any backend list a local model: one that runs on them is given
+    // it, and another refuses it rather than start on its own.
+    let local = |backend: &'static str| LaunchSessionRequest {
+        chosen: Some(LaunchChoices {
+            model: Some("local/a-model".into()),
+            effort: None,
+        }),
+        ..on(backend, both)
+    };
+    let given = world.launch(local(OTHER)).await.expect("it starts");
+    assert_eq!(given.run.model(), Some("local/a-model"));
+    let refused = world
+        .launch(local(CLAUDE))
+        .await
+        .map(drop)
+        .expect_err("it is refused");
+    assert!(
+        refused.contains("does not run on local models"),
+        "{refused}"
+    );
 
     // An agent that gives part: its effort on Claude Code, the profile's
     // model; on the other agent, the profile's model there and no effort.

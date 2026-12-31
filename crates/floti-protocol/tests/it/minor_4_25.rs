@@ -51,6 +51,7 @@ fn a_session_says_how_far_its_program_is_only_where_it_does() {
         waiting_for: None,
         message: None,
         progress,
+        doing: None,
         conversation_id: None,
         prompt: None,
     };

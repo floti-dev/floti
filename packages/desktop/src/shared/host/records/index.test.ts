@@ -43,6 +43,10 @@ const hostSettings = (patch: Partial<P.HostSettings> = {}): P.HostSettings => ({
   speech: false,
   speechCleanup: false,
   speechWords: [],
+  localModelFolders: [],
+  localModelCard: 'automatic',
+  localModelMemoryLimit: null,
+  localModelProgramFolder: null,
   reachSshPort: 22,
   reachRelay: '',
   pushRelay: 'https://push.floti.dev',
@@ -96,7 +100,8 @@ describe('what a host found of its agents, as the window reads it', () => {
     modelEfforts: {},
     auto: false,
     sandboxRunsWorkspaceActions: false,
-    resumeCommand: null
+    resumeCommand: null,
+    localModels: false
   })
 
   it('lists every agent in the order the host names its backends, under its names, and a backend it does not name last', () => {

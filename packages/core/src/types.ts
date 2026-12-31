@@ -1392,6 +1392,11 @@ export interface InstalledBackend {
    */
   sandboxRunsWorkspaceActions?: boolean
   /**
+   * Whether it runs on the models of its host's computer, which a launch then
+   * names `local/` and the model's id. Absent reads as no.
+   */
+  localModels?: boolean
+  /**
    * The command a person types, before a conversation's id, to reopen it in
    * the agent's own CLI (`claude --resume`), as its descriptor names it.
    * Absent where it names none: a host before protocol 4.6.
@@ -1970,6 +1975,17 @@ export interface AppSettings {
   speechCleanup: boolean
   /** Words Speech dictation writes the user's way. */
   speechWords: SpeechWord[]
+  /**
+   * Folders this host looks for local models in, beside those of the programs
+   * on it. The host keeps it, as it does the three below.
+   */
+  localModelFolders: string[]
+  /** The graphics card local models run on: `automatic`, `none` for the processor alone, or a card's id. */
+  localModelCard: string
+  /** The most of that computer's memory they may take, in bytes, or null for automatic. */
+  localModelMemoryLimit: number | null
+  /** The folder llama.cpp is downloaded to, or null for one in Floti's own data. */
+  localModelProgramFolder: string | null
   /** The port of that computer's own SSH server, the one place such a connection ends. */
   reachSshPort: number
   /** The URL of the user's own relay, or empty for the public ones. */
@@ -2330,12 +2346,22 @@ export const HOST_SETTING_KEYS = [
   'speech',
   'speechCleanup',
   'speechWords',
+  'localModelFolders',
+  'localModelCard',
+  'localModelMemoryLimit',
+  'localModelProgramFolder',
   'reachSshPort',
   'reachRelay',
   'pushRelay',
   'notifyDefault',
   'notifyFromComputer'
 ] as const satisfies ReadonlyArray<keyof AppSettings>
+
+/** The most folders local models are looked for in, as the host checks them. */
+export const LOCAL_MODEL_FOLDERS_MAX = 50
+
+/** What the memory limit of local models may be, as the host checks it. */
+export const LOCAL_MODEL_MEMORY = { min: 2 ** 30, max: 2 ** 50 } as const
 
 /** A word Speech dictation writes the user's way, such as a name. */
 export interface SpeechWord {
@@ -2423,6 +2449,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   speech: false,
   speechCleanup: false,
   speechWords: [],
+  localModelFolders: [],
+  localModelCard: 'automatic',
+  localModelMemoryLimit: null,
+  localModelProgramFolder: null,
   reachSshPort: REACH_SSH_PORT.default,
   reachRelay: '',
   pushRelay: 'https://push.floti.dev',

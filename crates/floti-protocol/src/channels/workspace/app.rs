@@ -198,6 +198,24 @@ pub struct HostSettings {
     /// sends none.
     #[serde(default)]
     pub speech_words: Vec<SpeechWord>,
+    /// Folders local models are looked for in beside the programs' own
+    /// (`localModels:*`). A host before protocol 4.48 sends none of the
+    /// `localModel` settings.
+    #[serde(default)]
+    pub local_model_folders: Vec<String>,
+    /// The graphics card local models run on: `automatic`, `none` for the
+    /// processor alone, or a card's id in `localModels:status`.
+    #[serde(default = "default_local_model_card")]
+    pub local_model_card: String,
+    /// The most of the computer's memory local models may take, in bytes, or
+    /// null for automatic.
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub local_model_memory_limit: Option<u64>,
+    /// The folder llama.cpp is downloaded to, or null for one in Floti's own
+    /// data.
+    #[serde(default)]
+    pub local_model_program_folder: Option<String>,
 }
 
 /// A word voice typing writes the user's way, such as a name.
@@ -232,6 +250,15 @@ pub const DEFAULT_ARTIFACTS: bool = true;
 pub const DEFAULT_REACH_SSH_PORT: u16 = 22;
 /// The relay for phones' messages when nobody has named another.
 pub const DEFAULT_PUSH_RELAY: &str = "https://push.floti.dev";
+
+/// The card setting that leaves the choice to the host.
+pub const LOCAL_MODEL_CARD_AUTOMATIC: &str = "automatic";
+/// The card setting for the processor alone.
+pub const LOCAL_MODEL_CARD_NONE: &str = "none";
+
+fn default_local_model_card() -> String {
+    LOCAL_MODEL_CARD_AUTOMATIC.to_owned()
+}
 
 fn default_session_agents() -> bool {
     DEFAULT_SESSION_AGENTS
@@ -387,6 +414,28 @@ pub struct HostSettingsPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub speech_words: Option<Vec<SpeechWord>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub local_model_folders: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub local_model_card: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "Option<u64>")]
+    #[ts(optional, type = "number | null")]
+    pub local_model_memory_limit: Option<Option<u64>>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "Option<String>")]
+    #[ts(optional)]
+    pub local_model_program_folder: Option<Option<String>>,
 }
 
 /// What setup found for each agent backend the host can run.

@@ -26,6 +26,7 @@ use std::time::Duration;
 
 use floti_protocol::channels::common::{ChildReport, LaunchedAs, PermissionMode, SessionRecord};
 use floti_protocol::channels::host::{DeviceSession, HostStopReason};
+use floti_protocol::channels::local_models::local_model_id;
 use floti_protocol::channels::pi_setup::PiTerminal;
 use floti_protocol::channels::sessions::{
     AlreadyRunning, CloseSessionRequest, HistorySession, LaunchChoices, LaunchProfileRequest,
@@ -1382,6 +1383,11 @@ impl Hosted {
             families_off,
             mut origin,
         } = plan;
+        if let Some(refusal) =
+            crate::agent::local_model_refused(backend.as_ref(), composition.model.as_deref())
+        {
+            return Err(refusal);
+        }
         if !folder.is_dir() {
             return Err(format!(
                 "{} is not a folder on this host.",
@@ -2518,6 +2524,10 @@ fn belongs_elsewhere(
     backend: &dyn AgentBackend,
     backends: &[Arc<dyn AgentBackend>],
 ) -> bool {
+    // No backend's: refused where it cannot be run, never left out quietly.
+    if local_model_id(model).is_some() {
+        return false;
+    }
     let lists = |each: &dyn AgentBackend| {
         each.models()
             .iter()

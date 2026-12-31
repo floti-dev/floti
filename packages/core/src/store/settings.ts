@@ -48,7 +48,10 @@ import {
   isPushRelay,
   isRelay,
   isSpeechKey,
+  isLocalModelCard,
   isSpeechWords,
+  LOCAL_MODEL_FOLDERS_MAX,
+  LOCAL_MODEL_MEMORY,
   REACH_SSH_PORT,
   TRANSCRIPT_ARCHIVE_BYTES,
   PANES_MAX,
@@ -635,6 +638,22 @@ export const SETTING_VALIDATORS: SettingValidators = {
   speech: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
   speechCleanup: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
   speechWords: (value) => (isSpeechWords(value) ? null : 'expected a list of words, each with what it sounds like and its meaning'),
+  localModelFolders: (value) => {
+    if (!Array.isArray(value) || value.length > LOCAL_MODEL_FOLDERS_MAX) {
+      return `expected at most ${String(LOCAL_MODEL_FOLDERS_MAX)} folders, got ${describe(value)}`
+    }
+    const seen = new Set<string>()
+    for (const folder of value as unknown[]) {
+      if (typeof folder !== 'string' || !isAbsolute(folder)) return `expected an absolute path, got ${describe(folder)}`
+      if (seen.has(folder.toLowerCase())) return `${folder} is listed twice`
+      seen.add(folder.toLowerCase())
+    }
+    return null
+  },
+  localModelCard: (value) => (isLocalModelCard(value) ? null : `expected automatic, none or a card's id, got ${describe(value)}`),
+  localModelMemoryLimit: (value) => (value === null ? null : boundedInteger(LOCAL_MODEL_MEMORY)(value)),
+  localModelProgramFolder: (value) =>
+    value === null || (typeof value === 'string' && isAbsolute(value)) ? null : `expected an absolute path or null, got ${describe(value)}`,
   reachSshPort: boundedInteger(REACH_SSH_PORT),
   // What was typed is not repeated: an address may hold a password.
   reachRelay: (value) => (typeof value === 'string' && isRelay(value) ? null : 'expected a relay’s https:// address or nothing'),

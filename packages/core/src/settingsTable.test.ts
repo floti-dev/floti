@@ -67,6 +67,12 @@ function samples(values: SettingValues): { good: unknown[]; bad: unknown[] } {
       return { good: [null, 'ControlRight', 'Ctrl+Shift+KeyB', 'F9'], bad: [...common, '', 'ControlLeft', 'KeyB', 'Ctrl+KeyC', 4] }
     case 'microphone':
       return { good: [null, 'Desk microphone'], bad: [undefined, {}, '', ' ', 'x'.repeat(301), 4] }
+    case 'card':
+      return { good: ['automatic', 'none', 'a-card-2'], bad: [...common, '', 'A Card', null, 4] }
+    case 'bytes':
+      return { good: [null, values.min, values.max], bad: [...common, values.min - 1, values.max + 1, String(values.min)] }
+    case 'folder':
+      return { good: [null, OTHER], bad: [...common, '', 'relative', 4] }
     case 'words': {
       const word = { word: 'Trackr', heard: ['tracker'], what: 'where the work is' }
       return {
