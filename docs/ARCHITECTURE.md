@@ -1972,7 +1972,11 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   - Its conversations are in its database, which Floti never opens. A running
     session's chat is written by the plugin as it happens, a line for each
     thing, under the launch folder's `conversations` (`record.rs` says the
-    shape). It begins with what was there before, what is undone among it marked
+    shape). OpenCode's reports and its events come apart, so a turn can read as
+    over before its events are written. What a call leaves running in the
+    background is therefore written as the call ends (`execute.after`), which
+    the turn waits for: a session is never idle with a command the host does not
+    know of. The chat begins with what was there before, what is undone among it marked
     as such, holds no picture and no text over 1 MB, and is replaced by its later
     half at 32 MB. As the launch folder is removed, the file of the conversation
     the session was in is read as a plain file, through no link, and becomes the

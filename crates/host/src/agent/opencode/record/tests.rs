@@ -278,6 +278,37 @@ fn what_goes_on_in_the_background_is_there_until_its_end_is_told() {
 }
 
 #[test]
+fn what_the_plugin_notes_runs_before_its_call_is_told_and_not_again_after_its_end() {
+    let of = json!({ "assistantMessageID": "msg_a", "id": "call_1" });
+    let metadata = json!({ "shellID": "sh_1", "status": "running" });
+    let (mut call, mut came) = (of.clone(), of);
+    call["name"] = json!("shell");
+    call["input"] = json!({ "command": "a > b" });
+    came["metadata"] = metadata.clone();
+    let noted = json!({ "name": "shell", "input": { "command": "a > b" }, "metadata": metadata });
+    let ended = json!({
+        "text": "<background-result kind=\"shell\" id=\"job_1\">\nIt is over.\n</background-result>",
+        "metadata": { "shellID": "sh_1" },
+    });
+    let lines = [
+        json!({ "background": noted, "at": 20 }),
+        event("tool.called", call),
+        event("synthetic", ended),
+        event("tool.success", came),
+    ];
+    let running = |lines: &[Value]| -> Vec<String> {
+        let (_, reader) = read(lines);
+        let running = reader.background().unwrap().into_iter();
+        running.map(|each| each.task.name).collect()
+    };
+    assert_eq!(running(&lines[..1]), ["a > b"]);
+    assert_eq!(running(&lines[..2]), ["a > b"]);
+    assert!(running(&lines).is_empty());
+    let told_in_order = [lines[0].clone(), lines[1].clone(), lines[3].clone()];
+    assert_eq!(running(&told_in_order), ["a > b"], "once");
+}
+
+#[test]
 fn a_summary_a_command_of_the_users_and_what_came_before_are_rows() {
     let shell = json!({ "id": "sh_1", "command": "ls", "status": "running" });
     let mut over = shell.clone();

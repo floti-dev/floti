@@ -1073,10 +1073,13 @@ async function useTool(turn, { entry, tool, input, wants, server, script, isUnto
   tell('input.started', { name: tool })
   tell('called', { input })
   entry.outcome = null
-  const settle = (outcome, text, isError) => {
+  // The turn has the result only once the plugins have seen it.
+  const settle = async (outcome, text, isError) => {
+    const result = { content: [{ type: 'text', text }], ...(isError ? {} : { metadata: metadata?.() }) }
+    await askHooks('execute.after', { ...event, ...(isError ? { status: 'error', error: { message: text } } : { status: 'completed', result }) })
     entry.outcome = outcome
     saveLog()
-    const came = { content: [{ type: 'text', text }], ...(isError ? { error: { type: 'unknown', message: text } } : { metadata: metadata?.() }) }
+    const came = { ...result, ...(isError && { error: { type: 'unknown', message: text } }) }
     part.state = { status: isError ? 'error' : 'completed', input, ...came }
     part.time.completed = Date.now()
     tell(isError ? 'failed' : 'success', came)
@@ -1088,14 +1091,14 @@ async function useTool(turn, { entry, tool, input, wants, server, script, isUnto
     })
     for (const [action, resources, metadata] of wants) await permit(turn, source, action, resources, metadata)
     const text = await run(event.input, call.id)
-    return settle(entry.asked ? 'allowed' : 'ran', text, false)
+    return await settle(entry.asked ? 'allowed' : 'ran', text, false)
   } catch (error) {
     if (error instanceof Stopped || turn.signal.aborted) {
-      settle('aborted', 'Interrupted', true)
+      await settle('aborted', 'Interrupted', true)
       throw new Stopped()
     }
     const isRefused = error instanceof Refused
-    const said = settle(isRefused ? (entry.asked ? 'declined' : 'refused') : 'failed', String(error?.message ?? error), true)
+    const said = await settle(isRefused ? (entry.asked ? 'declined' : 'refused') : 'failed', String(error?.message ?? error), true)
     if (error instanceof Declined) throw error
     return said
   }
