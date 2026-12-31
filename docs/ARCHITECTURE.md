@@ -2362,7 +2362,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   `AGENTS.md`, `.agents/` and `.codex/`; Antigravity's `AGENTS.md`,
   `GEMINI.md` and `.agents/` (and `.agent/` and `_agents/`, which agy reads
   as the same folder); Pi's `AGENTS.md`, `.agents/` and `.pi/` (and what is in
-  it). Discovery takes a folder as a project
+  it); OpenCode's `AGENTS.md`, `.agents/`, `.opencode/` (and what is in it),
+  `opencode.json` and `opencode.jsonc`. Discovery takes a folder as a project
   for `.git` or any of those at its top level, from every backend the host
   runs (`discovery/inventory.rs`, `AgentProjects`), and never lists inside a
   marker. The inventory carries one `BackendInventory` for each backend with
@@ -2388,7 +2389,12 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   which lists its `settings.json` and `keybindings.json` and, in a project,
   `AGENTS.md`, `GEMINI.md` and each `.agents` folder's skills, rules,
   `mcp_config.json` and `hooks.json`; never `antigravity-oauth-token`, a
-  plugin's folder or any `auth.json`). `config:scopes` lists each one's own folder as a user scope
+  plugin's folder or any `auth.json`), and OpenCode's
+  `~/.config/opencode` (`agent/opencode/config.rs`, which lists its
+  `AGENTS.md`, `opencode.json` and `.jsonc`, `cli.json`, agents, commands,
+  skills and plugins and, in a project, `AGENTS.md`, `CLAUDE.md`, the config
+  files, `.agents/skills`, `.claude/skills` and `.opencode`; never
+  `service.json`, `auth.json` or the database). `config:scopes` lists each one's own folder as a user scope
   naming its backend (`ConfigScope.backend`, protocol 4.12), then the
   profiles' folders once; a project's tree is every backend's listing of it,
   each file once. `config:effective` is the view a launch on the backend the
@@ -2407,6 +2413,13 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   `GEMINI.md` of every folder agy walks from the working folder to the
   repository's root, an overlay's that the walk does not reach, and the
   walk's MCP servers, the nearest's first.
+  OpenCode's keeps of a config file the settings on its allow-list and each
+  server's name with its program or `url`, never its arguments, `headers` or
+  `environment`. Its view is the user's and the working folder's skills,
+  commands and agents, each overlay's `.agents/skills`, and the instructions
+  OpenCode reads itself: its own `AGENTS.md`, else `~/.claude/CLAUDE.md`, each
+  folder's from the user's down, and the files a config's `instructions` names
+  one by one.
   A template import copies a file of an agent's own folder to where that
   agent keeps it in a project (`ConfigSource::in_project`: Codex's skills to
   `.agents/skills`, its agents and rules to `.codex/`), a project's file
@@ -2417,7 +2430,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   place in a project. A project's file an agent keeps out of templates
   (`ConfigSource::kept_out_of_project`), Antigravity's `mcp_config.json` in
   any `.agents` folder, whose servers' headers and environment can hold
-  tokens, is left out the same way. The profile editor
+  tokens, is left out the same way, as are OpenCode's `opencode.json` and
+  `.jsonc`, its own and a project's. The profile editor
   shows Subagent and MCP only for a backend whose launch applies them, Claude
   Code alone, and asks the prediction of the chosen backend.
 - A workspace has two layers (`agent/workspace.rs`). The portable one,

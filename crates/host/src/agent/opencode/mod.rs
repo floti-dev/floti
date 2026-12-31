@@ -40,6 +40,7 @@
 //! ([`record`]).
 
 mod commands;
+mod config;
 mod history;
 pub mod hook;
 mod models;
@@ -57,6 +58,7 @@ use std::time::Duration;
 
 use floti_protocol::channels::common::PermissionMode;
 use floti_protocol::channels::sessions::{EffortLevel, ModelUse};
+use floti_protocol::channels::workspace::{ConfigFile, EffectiveView};
 use floti_protocol::{BackendId, Knowable, WorkspacePart, WorkspaceSupport};
 use serde_json::json;
 
@@ -71,14 +73,15 @@ use super::rules::Rule;
 use super::shipped_skills;
 use super::workspace::{self, PortableLayer, launch_instructions};
 use super::{
-    AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Conversation, Delivery,
-    ExecutableFixes, ExecutableSetup, HistorySource, HookBinding, Launch, LaunchFolder,
+    AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, ConfigSource, Conversation,
+    Delivery, ExecutableFixes, ExecutableSetup, HistorySource, HookBinding, Launch, LaunchFolder,
     LaunchRequest, LaunchSpec, Permissions, PictureInput, PortableDelivery, PromptKeys,
     ProviderSignIn, Readiness, Registration, ResumeRequest, Resumer, SignIn, SignInCheck,
     SignInCommand, StatusOrigin, TestedVersions, TooOld, ToolRule, ToolSupport, Transcript,
     Version, WhereaboutsRead,
 };
 use crate::agent_cli::TOKEN_VAR;
+use crate::agent_config::EffectiveInput;
 use crate::platform::command_shell::{self, CommandShell, ShellFamily};
 use crate::platform::folders::UserEnv;
 use crate::platform::launcher::{self, FileIdentity, ProgramLauncher};
@@ -743,6 +746,10 @@ impl AgentBackend for OpenCodeBackend {
         Some(self)
     }
 
+    fn config(&self) -> Option<&dyn ConfigSource> {
+        Some(self)
+    }
+
     fn history(&self) -> Option<&dyn HistorySource> {
         Some(self)
     }
@@ -882,6 +889,33 @@ impl AgentBackend for OpenCodeBackend {
                 .answering(Some(&PROMPT_KEYS))
                 .taking_orders(),
         )
+    }
+}
+
+/// OpenCode's own config, read and never written ([`config`]).
+impl ConfigSource for OpenCodeBackend {
+    fn config_files(&self, project: Option<&Path>) -> Result<Vec<ConfigFile>> {
+        config::config_files(&self.settings.config_dir, project, &self.credential_paths())
+    }
+
+    fn agent_config(&self) -> Option<crate::agent_config::AgentConfig> {
+        Some(self.own_config())
+    }
+
+    fn effective_view(&self, input: &EffectiveInput) -> Option<EffectiveView> {
+        Some(config::effective_view(self, input))
+    }
+
+    fn in_project(&self, rel_path: &str) -> Option<String> {
+        config::in_project(rel_path)
+    }
+
+    fn kept_out(&self, rel_path: &str) -> Option<&'static str> {
+        config::kept_out(rel_path)
+    }
+
+    fn kept_out_of_project(&self, rel_path: &str) -> Option<&'static str> {
+        config::kept_out_of_project(rel_path)
     }
 }
 
