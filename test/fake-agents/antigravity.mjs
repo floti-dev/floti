@@ -137,6 +137,8 @@
 //                in the background, with the file its output goes to; nothing
 //                runs
 //   /task agent <name>  the same for a subagent
+//   /task timer <name>  the same for a one-shot timer with that prompt;
+//                `end` records the message it sends when it goes off
 //   /task write <text>  writes it as a line of the newest command's output,
 //                which stays open until that has finished
 //   /task end <name>  records that it finished
@@ -1288,19 +1290,22 @@ function outputOf(id) {
   return path
 }
 
-/** `/task`: a background command or subagent starts or finishes, in the transcript alone. */
+/** The timers among them, by id. */
+const timers = new Set()
+
+/** `/task`: a background command, subagent or timer starts or finishes, in the transcript alone. */
 function task(line, rest) {
   const [verb, ...words] = rest.trim().split(/\s+/)
   const name = words.join(' ')
   const known = tasks.get(name)
-  const usage = () => answer('usage: /task <command|agent|write|end> <name>')
+  const usage = () => answer('usage: /task <command|agent|timer|write|end> <name>')
   if (verb === 'write' && name !== '') {
     const output = [...outputs.values()].at(-1)
     if (output === undefined) return usage()
     writeSync(output, `${name}\n`)
     return answer('Done.')
   }
-  if (name === '' || !(verb === 'command' || verb === 'agent' || (verb === 'end' && known !== undefined))) return usage()
+  if (name === '' || !(verb === 'command' || verb === 'agent' || verb === 'timer' || (verb === 'end' && known !== undefined))) return usage()
   turnBegan(line)
   recordStep('USER_INPUT', 'DONE', wrapped(line))
   if (verb === 'command') {
@@ -1326,8 +1331,16 @@ function task(line, rest) {
       `Created the following subagent:\n${made}\nThe subagent will send you a message when it has completed its task.`
     )
     tasks.set(name, id)
+  } else if (verb === 'timer') {
+    const id = `${conversation}/task-${String(transcriptStep)}`
+    const args = { DurationSeconds: 30, Prompt: name, toolSummary: name }
+    recordStep('PLANNER_RESPONSE', 'DONE', '', { tool_calls: [{ name: 'schedule', args }] })
+    const says = [`Tool is running as a background task with task id: ${id}`, `Task Description: Timer: 30s, Prompt: ${name}`]
+    recordStep('GENERIC', 'RUNNING', says.join('\n'))
+    timers.add(id)
+    tasks.set(name, id)
   } else if (!outputs.has(known)) {
-    recordStep('SYSTEM_MESSAGE', 'DONE', `[Message] timestamp=${new Date().toISOString()} sender=${known} priority=MESSAGE_PRIORITY_HIGH content=Done.`)
+    recordStep('SYSTEM_MESSAGE', 'DONE', `[Message] timestamp=${new Date().toISOString()} sender=${known} priority=MESSAGE_PRIORITY_HIGH content=${timers.delete(known) ? name : 'Done.'}`)
     tasks.delete(name)
   } else {
     closeSync(outputs.get(known))
