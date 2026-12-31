@@ -98,10 +98,11 @@ impl LocalSocket for Native {
         let name = endpoint.as_path().as_os_str().to_owned();
         let descriptor = UserOnlyDescriptor::for_current_user()
             .map_err(|e| Error::io("build the pipe's access list for this user", e))?;
-        let waiting = create_instance(&name, &descriptor, true).map_err(|e| {
-            let held = e.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) && pipe_exists(&name);
-            first_instance_refused(endpoint, e, held)
-        })?;
+        let waiting = first_instance(
+            || create_instance(&name, &descriptor, true),
+            || pipe_exists(&name),
+        )
+        .map_err(|(err, held)| first_instance_refused(endpoint, err, held))?;
         Ok(Listener {
             name,
             descriptor,
@@ -131,6 +132,28 @@ impl LocalSocket for Native {
             Knowable::Unknown
         };
         Ok((Box::pin(client), server))
+    }
+}
+
+/// The first instance `create` makes, or its refusal and whether the name is
+/// `held` by a pipe.
+///
+/// A denial with no pipe of the name is asked about once more: the pipe that
+/// had it can close between the two, as that of a host just gone does, and
+/// the name is free then. A descriptor Windows refuses is denied again.
+fn first_instance<T>(
+    mut create: impl FnMut() -> io::Result<T>,
+    mut held: impl FnMut() -> bool,
+) -> std::result::Result<T, (io::Error, bool)> {
+    let mut refused_by = |err: io::Error| {
+        let is_held = err.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) && held();
+        (err, is_held)
+    };
+    match create().map_err(&mut refused_by) {
+        Err((err, false)) if err.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) => {
+            create().map_err(refused_by)
+        }
+        settled => settled,
     }
 }
 
@@ -655,6 +678,40 @@ mod tests {
         )
         .to_string();
         assert!(!other.contains("already running"), "{other}");
+    }
+
+    #[test]
+    fn a_name_let_go_as_it_is_asked_for_is_taken() {
+        let denied = || io::Error::from_raw_os_error(ERROR_ACCESS_DENIED as i32);
+        // Each case: what each try to create answers, whether a pipe has the
+        // name after each denial, and what comes of it.
+        let settle = |tries: Vec<io::Result<u8>>, held: Vec<bool>| {
+            let (mut tries, mut held) = (tries.into_iter(), held.into_iter());
+            let settled = first_instance(|| tries.next().unwrap(), || held.next().unwrap());
+            assert!(tries.next().is_none() && held.next().is_none());
+            settled.map_err(|(err, held)| (err.raw_os_error().unwrap() as u32, held))
+        };
+        assert_eq!(settle(vec![Err(denied()), Ok(1)], vec![false]), Ok(1));
+        assert_eq!(
+            settle(vec![Err(denied())], vec![true]),
+            Err((ERROR_ACCESS_DENIED, true))
+        );
+        // Another host took the name in between.
+        assert_eq!(
+            settle(vec![Err(denied()), Err(denied())], vec![false, true]),
+            Err((ERROR_ACCESS_DENIED, true))
+        );
+        // The descriptor itself is refused.
+        assert_eq!(
+            settle(vec![Err(denied()), Err(denied())], vec![false, false]),
+            Err((ERROR_ACCESS_DENIED, false))
+        );
+        // Any other failure is not tried again.
+        let busy = io::Error::from_raw_os_error(ERROR_PIPE_BUSY as i32);
+        assert_eq!(
+            settle(vec![Err(busy)], vec![]),
+            Err((ERROR_PIPE_BUSY, false))
+        );
     }
 
     #[test]
