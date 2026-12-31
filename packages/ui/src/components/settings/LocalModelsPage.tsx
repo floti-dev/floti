@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react'
 import { downloadedOf, downloadSize } from '@floti/core/speech'
 import {
+  areModelServers,
   installedMemory,
   LOCAL_MODEL_FIT,
   LOCAL_MODEL_FOLDERS_MAX,
@@ -576,6 +577,7 @@ function Servers({ models, servers }: { models: LocalModelsData; servers: readon
   const full = added.length >= LOCAL_MODEL_SERVERS_MAX
   const add = async (typed: string): Promise<string | null> => {
     const address = modelServerAddress(typed)
+    if (!areModelServers([address])) return 'Type an address, such as http://localhost:8000.'
     const refused = added.some((each) => isSameServer(each, address)) ? null : await onChange({ localModelServers: [...added, address] })
     if (refused === null) setTyping(false)
     return refused
@@ -606,7 +608,7 @@ function Servers({ models, servers }: { models: LocalModelsData; servers: readon
                 <span title={name} className="min-w-0 truncate text-body text-fg">
                   {name}
                 </span>
-                {!address.endsWith(`//${name}`) && (
+                {!address.replace(/\/+$/, '').endsWith(`//${name}`) && (
                   <span title={address} className="min-w-0 truncate font-mono text-code text-fg-muted">
                     {address}
                   </span>

@@ -228,7 +228,7 @@ export async function undoLocalModels(connection: Promise<HostConnection>, undo:
     const host = await connection
     if (undo.do === 'options') await host.request('localModels:setOptions', { id: undo.id, options: undo.options })
     else if (undo.do === 'stopDownload') await host.request('localModels:stopDownload', null)
-    else if (undo.do === 'addServer' || undo.do === 'removeServer') {
+    else if ('address' in undo) {
       const { localModelServers = [] } = await host.request('settings:read', null)
       const others = localModelServers.filter((server) => server !== undo.address)
       await host.request('settings:write', { localModelServers: undo.do === 'addServer' ? [...others, undo.address] : others })
