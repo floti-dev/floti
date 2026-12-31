@@ -224,7 +224,7 @@ export function Models({ program, local, chosen, onChoose }: ModelsProps) {
           )
         }
         renderItem={({ item, section }) => row(item, section.name)}
-        ListFooterComponent={list.looking === true && typed.trim() === '' ? <Looking /> : null}
+        ListFooterComponent={list.looking === true && typed.trim() === '' ? <Looking /> : undefined}
       />
     </View>
   )

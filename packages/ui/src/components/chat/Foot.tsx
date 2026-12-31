@@ -100,13 +100,32 @@ export function StatusLine({ status }: { status: ChatStatus }): JSX.Element {
 /** What a local model does before it answers. Only the words are announced, not each step of the percentage. */
 function Before({ doing, progress }: { doing: SessionDoing; progress: number | undefined }): JSX.Element {
   return (
-    <p className="flex items-center gap-2 pt-[18px] text-secondary text-fg-muted">
-      <StateMark state="busy" className="animate-spin motion-reduce:animate-none" />
+    <p className="flex items-center gap-2.5 pt-[18px] text-secondary text-fg-muted">
+      <BeforeRing share={doing.kind === 'readingMessage' && progress !== undefined ? progress / 100 : null} />
       <span role="status" className="min-w-0 truncate">
         {doingSays(doing)}
       </span>
       {doing.kind === 'readingMessage' && progress !== undefined && <span className="font-mono text-meta tabular-nums">{progress}%</span>}
     </p>
+  )
+}
+
+/** Filled as far as the message is read, and where that is not known a quarter of it, turning. */
+function BeforeRing({ share }: { share: number | null }): JSX.Element {
+  const round = 2 * Math.PI * 6
+  return (
+    <svg
+      viewBox="0 0 14 14"
+      width={14}
+      height={14}
+      fill="none"
+      strokeWidth="2"
+      aria-hidden
+      className={cn('shrink-0 text-fg', share === null && 'animate-spin motion-reduce:animate-none')}
+    >
+      <circle cx="7" cy="7" r="6" className="stroke-fill-strong" />
+      <circle cx="7" cy="7" r="6" stroke="currentColor" strokeDasharray={`${String(round * (share ?? 0.25))} ${String(round)}`} transform="rotate(-90 7 7)" />
+    </svg>
   )
 }
 

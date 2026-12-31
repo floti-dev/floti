@@ -1,5 +1,5 @@
 import type { InstalledBackend } from '@floti/core/types'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within, type RenderResult } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -12,7 +12,9 @@ import {
   type Project
 } from '@floti/core/types'
 import type { LauncherProjectActions } from './LauncherProjects'
+import { LocalModelsContext } from './LocalModelsContext'
 import { NewSessionDialog, type NewSessionDialogProps } from './NewSessionDialog'
+import { LOCAL_STATE } from './settings/localModels.testkit'
 
 const HOME = 'C:\\Users\\someone'
 const WORKSPACE = `${HOME}\\.harness\\dev`
@@ -106,7 +108,9 @@ function renderDialog(overrides: Partial<NewSessionDialogProps> = {}): NewSessio
     onDismiss: vi.fn(),
     ...overrides
   }
-  lastView = render(<NewSessionDialog {...props} />)
+  lastView = render(<NewSessionDialog {...props} />, {
+    wrapper: ({ children }) => <LocalModelsContext.Provider value={{ state: LOCAL_STATE, onSetUp: null }}>{children}</LocalModelsContext.Provider>
+  })
   return props
 }
 
@@ -120,7 +124,7 @@ const projectActions = (overrides: Partial<LauncherProjectActions> = {}): Launch
 })
 
 /** The last dialog rendered, for a test that hands it new props. */
-let lastView: ReturnType<typeof render> | null = null
+let lastView: Pick<RenderResult, 'rerender'> | null = null
 
 const dialog = (): HTMLElement => screen.getByRole('dialog', { name: 'New session' })
 /** The folder list - the pickers' own options are options too. */
@@ -575,6 +579,15 @@ describe('NewSessionDialog: the Agent picker', () => {
     const props = renderDialog({ agents: { ...AGENTS, backends: [CLAUDE_BACKEND, CODEX] }, defaultBackend: 'codex' })
     await userEvent.keyboard('timepiece{ArrowDown}{Enter}')
     expect(props.onStart).toHaveBeenCalledWith(expect.objectContaining({ resume: payroll, backend: 'claude-code' }))
+  })
+
+  it('names a local model in its sentence by its name, and starts it by its id', async () => {
+    const props = renderDialog({ agents: { ...AGENTS, backends: [{ ...CLAUDE_BACKEND, localModels: true }] }, initialPath: floti.path })
+    await userEvent.click(picker('Model'))
+    await userEvent.click(screen.getByRole('option', { name: /Finch Code 8B/ }))
+    expect(sentence()).toContain('--model Finch Code 8B')
+    await userEvent.click(screen.getByRole('button', { name: /Start/ }))
+    expect(props.onStart).toHaveBeenCalledWith(expect.objectContaining({ chosen: { model: 'local/finch', effort: null } }))
   })
 
   it('names the default agent CLI before the host’s backends are read, and sends it', async () => {

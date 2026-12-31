@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { type ReactNode, useEffect } from 'react'
 import { View } from 'react-native'
 import Animated, {
   cancelAnimation,
@@ -8,12 +8,13 @@ import Animated, {
   withRepeat,
   withTiming
 } from 'react-native-reanimated'
+import Svg, { Circle } from 'react-native-svg'
 import { Facts } from '../../components/Facts'
 import { StateDot } from '../../components/Marks'
 import { Text } from '../../components/Text'
 import { useNow } from '../../hosts'
 import type { HostSession } from '../../runtime/types'
-import { control, makeStyles, useReducedMotion } from '../../theme'
+import { control, makeStyles, useReducedMotion, useTheme } from '../../theme'
 import { doingSays, lasting } from '../../../../core/src/chat/summary'
 import type { SessionDoing } from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
 
@@ -58,7 +59,7 @@ function Before({ doing, progress }: { doing: SessionDoing; progress: number | u
   return (
     <View style={styles.line} accessible accessibilityLabel={percent === null ? says : `${says}, ${percent}`}>
       <View style={styles.lead}>
-        <Turning />
+        <BeforeRing share={percent === null ? null : (progress ?? 0) / 100} />
       </View>
       <Text size="secondary" tone="fgMuted" numberOfLines={1} style={styles.text}>
         {says}
@@ -72,8 +73,35 @@ function Before({ doing, progress }: { doing: SessionDoing; progress: number | u
   )
 }
 
-/** The mark of a session that works, turning. It stands still for a user who asked for less motion. */
+const RING = 14
+const LINE = 2
+
+/** Filled as far as the message is read, and where that is not known a quarter of it, turning. */
+function BeforeRing({ share }: { share: number | null }) {
+  const { tones, fills } = useTheme()
+  const r = (RING - LINE) / 2
+  const round = 2 * Math.PI * r
+  const ring = { cx: RING / 2, cy: RING / 2, r, fill: 'none', strokeWidth: LINE }
+  const drawn = (
+    <Svg width={RING} height={RING}>
+      <Circle {...ring} stroke={fills.strong} />
+      <Circle {...ring} stroke={tones.fg} strokeDasharray={[round * (share ?? 0.25), round]} transform={`rotate(-90 ${RING / 2} ${RING / 2})`} />
+    </Svg>
+  )
+  return share === null ? <Spun>{drawn}</Spun> : drawn
+}
+
+/** The mark of a session that works, turning. */
 function Turning() {
+  return (
+    <Spun>
+      <StateDot session={{ state: 'working' }} />
+    </Spun>
+  )
+}
+
+/** Turns what is in it. It stands still for a user who asked for less motion. */
+function Spun({ children }: { children: ReactNode }) {
   const reduced = useReducedMotion()
   const turn = useSharedValue(0)
   useEffect(() => {
@@ -86,9 +114,7 @@ function Turning() {
   }, [reduced, turn])
   const turned = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value}deg` }] }))
   return (
-    <Animated.View style={turned}>
-      <StateDot session={{ state: 'working' }} />
-    </Animated.View>
+    <Animated.View style={turned}>{children}</Animated.View>
   )
 }
 

@@ -2165,7 +2165,9 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
 - **While it works** an open ring turns under the last row beside "Working" and
   how long. A session on a local model says instead what comes before the
   answer: "Waiting for" or "Loading" and the model's name, then "Reading your
-  message" with how far that is in mono. The phone says the same.
+  message" with how far that is in mono. Its ring is in `fg` on a `fill-strong`
+  track: a quarter that turns, or filled as far as the message is read. The
+  phone says the same.
 - **An artifact** is a row with its mark, title and version. It opens at that
   version, and reads Deleted once it is gone.
 - **The message box** is one field with a sheet's corners, which says whom it

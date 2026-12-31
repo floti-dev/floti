@@ -278,7 +278,7 @@ function CardRow({ models }: { models: LocalModelsData }): JSX.Element {
       <span data-local-card className="min-w-0 truncate text-body text-fg-muted">
         {said}
       </span>
-      {used !== undefined && used.bytes !== null && <span className="font-mono text-code text-fg-muted">{installedMemory(used.bytes)}</span>}
+      {used !== undefined && used.bytes !== null && <span className="ml-3 font-mono text-code text-fg-muted">{installedMemory(used.bytes)}</span>}
       {changes && (
         <Button
           ref={button}
@@ -351,8 +351,8 @@ function MemoryRow({ models }: { models: LocalModelsData }): JSX.Element {
 }
 
 const MODEL_COLUMNS = {
-  ready: 'grid-cols-[minmax(0,1fr)_auto] @[520px]:grid-cols-[minmax(0,1fr)_72px_126px_72px]',
-  found: 'grid-cols-[minmax(0,1fr)_auto] @[520px]:grid-cols-[minmax(0,1fr)_72px_126px]'
+  ready: 'grid-cols-[minmax(0,1fr)_auto] @[520px]:grid-cols-[minmax(0,1fr)_60px_112px_72px] @[600px]:grid-cols-[minmax(0,1fr)_72px_126px_72px]',
+  found: 'grid-cols-[minmax(0,1fr)_auto] @[520px]:grid-cols-[minmax(0,1fr)_60px_112px] @[600px]:grid-cols-[minmax(0,1fr)_72px_126px]'
 }
 
 function ModelRow({

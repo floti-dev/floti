@@ -1,12 +1,16 @@
 import type { JSX, KeyboardEvent } from 'react'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   backendName,
   CLAUDE_CODE_BACKEND,
   DEFAULT_SETTINGS,
   historyTitle,
   isProjectPinned,
+  listedLocalModels,
   liveSessionsIn,
+  LOCAL_MODEL_PREFIX,
+  modelList,
+  modelName,
   type EffortLevel,
   type HistorySession,
   type InstalledBackend,
@@ -46,6 +50,7 @@ import { IconButton } from './IconButton'
 import { BackendIcon, FolderPlusIcon, HistoryIcon, LayersIcon, RefreshIcon, TerminalIcon, WorkspaceIcon } from './icons'
 import { MissingPin, ProjectActions, type LauncherProjectActions } from './LauncherProjects'
 import { LaunchSentence, RunningHere } from './LaunchNotes'
+import { LocalModelsContext } from './LocalModelsContext'
 import { ModelPicker } from './ModelPicker'
 import { KeyButton } from './KeyButton'
 import { Overlay } from './Overlay'
@@ -404,6 +409,13 @@ export function NewSessionDialog({
     }
   }
 
+  // A local model's id says little, so the sentence has its name.
+  const local = useContext(LocalModelsContext)
+  const saidModel =
+    local === null || model?.startsWith(LOCAL_MODEL_PREFIX) !== true
+      ? model
+      : modelName(modelList(launch.descriptor, listedLocalModels(local.state)), model)
+
   const sentence =
     selected === null || refused !== null
       ? null
@@ -413,7 +425,7 @@ export function NewSessionDialog({
           profile,
           permissionMode: mode,
           resume: resume === null ? null : historyTitle(resume),
-          model,
+          model: saidModel,
           effort,
           agent,
           rules: 'flags',
