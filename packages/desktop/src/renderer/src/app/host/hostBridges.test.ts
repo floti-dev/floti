@@ -47,6 +47,7 @@ const HOST_SETTINGS: P.HostSettings = {
   localModelMemoryLimit: null,
   localModelProgramFolder: null,
   localModelProgram: null,
+  localModelServers: [],
   reachSshPort: 22,
   reachRelay: '',
   pushRelay: 'https://push.floti.dev',

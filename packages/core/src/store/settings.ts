@@ -45,6 +45,7 @@ import {
   isMicrophoneName,
   isPanelKey,
   isSessionKey,
+  areModelServers,
   isPushRelay,
   isRelay,
   isSpeechKey,
@@ -656,6 +657,8 @@ export const SETTING_VALIDATORS: SettingValidators = {
     value === null || (typeof value === 'string' && isAbsolute(value)) ? null : `expected an absolute path or null, got ${describe(value)}`,
   localModelProgram: (value) =>
     value === null || (typeof value === 'string' && isAbsolute(value)) ? null : `expected an absolute path or null, got ${describe(value)}`,
+  // What was typed is not repeated: an address may hold a password.
+  localModelServers: (value) => (areModelServers(value) ? null : 'expected a list of http:// or https:// addresses, each once'),
   reachSshPort: boundedInteger(REACH_SSH_PORT),
   // What was typed is not repeated: an address may hold a password.
   reachRelay: (value) => (typeof value === 'string' && isRelay(value) ? null : 'expected a relay’s https:// address or nothing'),

@@ -87,6 +87,7 @@ fn a_model_has_the_shape_clients_build_against() {
             keep_loaded_minutes: Some(0),
             ..LocalModelOptions::default()
         }),
+        server: None,
     };
     assert_eq!(
         serde_json::to_value(&model).unwrap(),

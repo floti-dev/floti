@@ -9,12 +9,12 @@ import { TryAgain } from '../components/TryAgain'
 import { awayOf, isLive } from '../hosts/home'
 import { needsNewCode } from '../runtime/retries'
 import { placeOf, sameCase, shortPath } from '../launch/choices'
-import { useLocalModels } from '../launch/useLocalModels'
+import { lookAtModels, useLocalModels } from '../launch/useLocalModels'
 import { choose, chooseOfProgram, type Draft, gridFor, MODE_NAMES, type Plan, requestOf, shellOf, terminalRequestOf } from '../launch/draft'
 import { Folders, Models, type Option, Options } from '../launch/Options'
 import { Pick, PickHere } from '../launch/Picks'
 import { whyAway, whyNotStarted } from '../launch/reasons'
-import { listedLocalModels } from '../../../core/src/models/localModels'
+import { listedLocalModels, needsLlamaCpp } from '../../../core/src/models/localModels'
 import { type ListedLocal, isHostModel, modelList, modelName } from '../../../core/src/models/modelList'
 import { type NewSession, useNewSession } from '../launch/useNewSession'
 import type { PageProps } from '../navigation/types'
@@ -64,7 +64,7 @@ export function NewSessionSheet({ navigation, route }: PageProps<'NewSession'>) 
   const local = told === null ? null : listedLocalModels(told)
   // Its page is the desktop's, so a local model chosen before llama.cpp is there says so.
   const isLocal = isHostModel(plan.model, plan.program, local?.models)
-  const needsProgram = isLocal && told !== null && told.program.standing.kind !== 'ready'
+  const needsProgram = isLocal && told !== null && plan.model !== null && needsLlamaCpp(told, plan.model)
   const modelShown = isLocal ? modelName(modelList(plan.program, local), plan.model) : plan.model
 
   // The phone's own back leaves a list before it leaves the sheet.
@@ -155,6 +155,7 @@ export function NewSessionSheet({ navigation, route }: PageProps<'NewSession'>) 
       onMore={() => setMore(!more)}
       onPick={(what) => {
         if (what === 'folder') session.refreshFolders()
+        if (what === 'model' && told !== null) lookAtModels(on?.runtime ?? null)
         setPicking(what)
       }}
       onHost={(id) => {

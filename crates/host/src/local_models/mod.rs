@@ -2,7 +2,8 @@
 //! and llama.cpp keep theirs in, and in the folders it is given ([`Finder`]);
 //! what of the computer they run on ([`computer`]), and all of it as clients
 //! are told it ([`service`]); llama.cpp, which runs them ([`program`]), and its
-//! server, which sessions reach through this host ([`server`]).
+//! server, which sessions reach through this host ([`server`]); and the model
+//! servers the user runs themselves ([`servers`]).
 //!
 //! Only the header of a file is read (`gguf`), and what was read is kept by
 //! the file's path, size and time, so a second look reads no unchanged file
@@ -22,6 +23,7 @@ mod options;
 mod places;
 pub mod program;
 pub mod server;
+pub mod servers;
 pub mod service;
 mod walk;
 

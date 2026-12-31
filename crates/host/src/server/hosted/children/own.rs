@@ -164,6 +164,12 @@ pub(crate) enum LocalModelsUndo {
     RemoveFolder {
         path: String,
     },
+    AddServer {
+        address: String,
+    },
+    RemoveServer {
+        address: String,
+    },
     StopDownload,
 }
 

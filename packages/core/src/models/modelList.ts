@@ -25,10 +25,10 @@ export interface ListedLocalModel {
   /** Its id, without `LOCAL_MODEL_PREFIX`. */
   readonly id: string
   readonly name: string
-  /** Where it would run: "Fits your card". */
+  /** Where it would run, "Fits your card", or for a model of a server of the user's, the server: "Ollama". */
   readonly fit: string
-  /** Its files' size: "5.1 GB". */
-  readonly size: string
+  /** Its files' size: "5.1 GB". Left out where it is not known. */
+  readonly size?: string
 }
 
 /** The host's local models, for a program that runs on them. */
@@ -50,7 +50,7 @@ export interface ModelChoice {
   readonly provider: string | null
   /** It is what was typed, which the program does not list. */
   readonly typed: boolean
-  /** For a local model: where it would run, and its size. */
+  /** For a local model: where it would run or the server that has it, and its size. */
   readonly fit?: string
   readonly size?: string
 }
@@ -104,7 +104,7 @@ export function modelList(program: ListedModels | null, local: ListedLocal | nul
           provider: LOCAL_GROUP,
           typed: false,
           fit,
-          size
+          ...(size !== undefined && { size })
         }))
       }
     ],

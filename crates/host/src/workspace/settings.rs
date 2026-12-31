@@ -77,6 +77,7 @@ const LOCAL_MODEL_CARD: &str = "localModelCard";
 const LOCAL_MODEL_MEMORY_LIMIT: &str = "localModelMemoryLimit";
 const LOCAL_MODEL_PROGRAM_FOLDER: &str = "localModelProgramFolder";
 const LOCAL_MODEL_PROGRAM: &str = "localModelProgram";
+const LOCAL_MODEL_SERVERS: &str = "localModelServers";
 
 /// What each limit may be set to. A limit of none is the setting "Sessions
 /// can start agents" turned off, so the lowest is one; the highest keeps a
@@ -95,6 +96,8 @@ pub const SPEECH_WORD_LETTERS_MAX: usize = 100;
 
 /// The most folders of the user's own that models are looked for in.
 pub const LOCAL_MODEL_FOLDERS_MAX: usize = 50;
+/// The most model servers.
+pub const LOCAL_MODEL_SERVERS_MAX: usize = 20;
 /// The most letters in a card's id.
 pub const LOCAL_MODEL_CARD_LETTERS_MAX: usize = 100;
 /// The least memory models can be held to, and more than any computer has.
@@ -140,6 +143,7 @@ pub fn defaults() -> HostSettings {
         local_model_memory_limit: None,
         local_model_program_folder: None,
         local_model_program: None,
+        local_model_servers: Vec::new(),
     }
 }
 
@@ -283,6 +287,14 @@ pub fn read(conn: &Connection) -> Result<HostSettings> {
                 .is_none_or(|program| executable_path_problem(program).is_none());
         if fits {
             settings.local_model_program = program;
+        }
+        fits
+    });
+    take(LOCAL_MODEL_SERVERS, &mut |text| {
+        let mut servers = Vec::new();
+        let fits = set(text, &mut servers) && model_servers_problem(&servers).is_none();
+        if fits {
+            settings.local_model_servers = servers;
         }
         fits
     });
@@ -439,6 +451,9 @@ pub fn problems(patch: &HostSettingsPatch) -> Vec<String> {
     }
     if let Some(Some(program)) = &patch.local_model_program {
         check(LOCAL_MODEL_PROGRAM, executable_path_problem(program));
+    }
+    if let Some(servers) = &patch.local_model_servers {
+        check(LOCAL_MODEL_SERVERS, model_servers_problem(servers));
     }
     if let Some(bytes) = patch.transcript_archive_max_bytes
         && !CEILING_RANGE.contains(&bytes)
@@ -649,6 +664,52 @@ fn model_folders_problem(folders: &[String]) -> Option<String> {
     })
 }
 
+/// Bare `http(s)` addresses, each once. What was typed is not repeated: an
+/// address may hold a password.
+fn model_servers_problem(servers: &[String]) -> Option<String> {
+    if servers.len() > LOCAL_MODEL_SERVERS_MAX {
+        return Some(format!(
+            "expected at most {LOCAL_MODEL_SERVERS_MAX} servers, got {}",
+            servers.len()
+        ));
+    }
+    let mut seen = std::collections::HashSet::new();
+    servers.iter().find_map(|server| {
+        if !is_bare_url(server) {
+            Some("expected a server's http:// or https:// address, without a name or a password in it".to_owned())
+        } else if !seen.insert(plain_address(server)) {
+            Some("expected each server once".to_owned())
+        } else {
+            None
+        }
+    })
+}
+
+/// Whether `address` says where a server is and nothing more.
+fn is_bare_url(address: &str) -> bool {
+    url::Url::parse(address).is_ok_and(|url| {
+        address.trim() == address
+            && matches!(url.scheme(), "http" | "https")
+            && url.has_host()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none()
+    })
+}
+
+/// A server's address as two that name one server are the same: without the
+/// port its scheme has anyway, and without the `/v1` or `/` at its end.
+pub fn plain_address(address: &str) -> String {
+    let Ok(url) = url::Url::parse(address) else {
+        return address.to_owned();
+    };
+    let path = url.path().trim_end_matches('/');
+    let path = path.strip_suffix("/v1").unwrap_or(path);
+    let path = path.trim_end_matches('/');
+    format!("{}{path}", &url[..url::Position::BeforePath])
+}
+
 /// A word: `automatic`, `none` or a card's id. One that is not in the computer
 /// is kept, as a card can be taken out and put back.
 fn card_problem(card: &str) -> Option<String> {
@@ -819,6 +880,9 @@ pub fn write(
     }
     if let Some(value) = &patch.local_model_program {
         put(LOCAL_MODEL_PROGRAM, value);
+    }
+    if let Some(value) = &patch.local_model_servers {
+        put(LOCAL_MODEL_SERVERS, value);
     }
     let edit = conn.transaction().map_err(sql("write the settings"))?;
     for (key, value) in &values {

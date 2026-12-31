@@ -2000,6 +2000,8 @@ export interface AppSettings {
    * and keeps the program.
    */
   localModelProgram: string | null
+  /** The `http(s)` addresses of model servers the user added, on that computer or another. */
+  localModelServers: string[]
   /** The port of that computer's own SSH server, the one place such a connection ends. */
   reachSshPort: number
   /** The URL of the user's own relay, or empty for the public ones. */
@@ -2365,6 +2367,7 @@ export const HOST_SETTING_KEYS = [
   'localModelMemoryLimit',
   'localModelProgramFolder',
   'localModelProgram',
+  'localModelServers',
   'reachSshPort',
   'reachRelay',
   'pushRelay',
@@ -2374,6 +2377,9 @@ export const HOST_SETTING_KEYS = [
 
 /** The most folders local models are looked for in, as the host checks them. */
 export const LOCAL_MODEL_FOLDERS_MAX = 50
+
+/** The most model servers the user adds, as the host checks them. */
+export const LOCAL_MODEL_SERVERS_MAX = 20
 
 /** What the memory limit of local models may be, as the host checks it. */
 export const LOCAL_MODEL_MEMORY = { min: 2 ** 30, max: 2 ** 50 } as const
@@ -2469,6 +2475,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   localModelMemoryLimit: null,
   localModelProgramFolder: null,
   localModelProgram: null,
+  localModelServers: [],
   reachSshPort: REACH_SSH_PORT.default,
   reachRelay: '',
   pushRelay: 'https://push.floti.dev',

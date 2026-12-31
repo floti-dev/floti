@@ -308,10 +308,12 @@ it is short, and what it says is where the agent sees it.
   is loaded, and says whether llama.cpp is there
   (`desktop_tools/local_models.rs`). It looks through the folders for each
   list. It unloads one, sets its options (what is left out stays), adds or
-  removes a folder, and downloads llama.cpp or deletes it, one thing a call,
+  removes a folder or a model server, and downloads llama.cpp or deletes it, one thing a call,
   through what the page's requests call. The options an agent may add are those
-  the page takes. Each change is a toast, with an Undo for options, folders and
-  a download that began.
+  the page takes. A model of a server the user runs is listed with the server's
+  name, and to unload it or set its options is refused, as that is done there.
+  Each change is a toast, with an Undo for options, folders, servers and a
+  download that began.
 - `desktop_restart` restarts Floti as `floti restart` does, which it runs
   (`restart.rs`, `for_agent`; [PACKAGING.md](PACKAGING.md#floti-restart)). It
   asks first what would end. Where sessions would, it answers with their names

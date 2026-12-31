@@ -699,6 +699,10 @@ impl AgentBackend for CodexBackend {
         true
     }
 
+    fn needs_responses(&self) -> bool {
+        true
+    }
+
     /// Codex reopens a conversation only with the provider it began on.
     fn crosses_to_local_models(&self) -> bool {
         false

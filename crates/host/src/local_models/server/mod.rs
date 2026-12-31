@@ -12,6 +12,10 @@
 //! minutes its options say after that. To take it out of memory the server is
 //! ended whole: that is quick and certain, and the next request starts it.
 //!
+//! A request for a model on a server of the user's goes to that server at once
+//! ([`super::servers`]): it takes no turn, starts nothing here and is held to
+//! no patience.
+//!
 //! No lock is held over a wait, but [`Inner::starting`], and nothing outside is
 //! told anything while one is held. No model's name or path, no key and nothing
 //! a session says is logged.
@@ -40,6 +44,7 @@ use tokio::time::Instant;
 use self::router::{News, Ports, Router, Start, Trouble};
 use self::turns::{May, PAUSE, Place, Turns};
 use super::computer::Hardware;
+use super::servers::{self, ModelServer, Served};
 use crate::agent::ask;
 use crate::agent::launch_folder::write_whole;
 use crate::agent::local::LocalModelGiven;
@@ -48,6 +53,8 @@ use crate::plugins::services::Inherited;
 use crate::plugins::services::launcher::ServiceLauncher;
 
 const PRESET: &str = "models.ini";
+/// How long a server has to take a connection.
+const CONNECTS: Duration = Duration::from_secs(10);
 /// How long llama.cpp may take to list the cards.
 const LIST_PATIENCE: Duration = Duration::from_secs(60);
 
@@ -61,6 +68,8 @@ pub struct Plan {
     /// llama.cpp's server, or why there is none, a sentence.
     pub program: Result<PathBuf, String>,
     pub models: Vec<Planned>,
+    /// The servers of the user's, with their models.
+    pub servers: Vec<ModelServer>,
     pub hardware: Hardware,
     pub settings: HostSettings,
 }
@@ -74,11 +83,22 @@ pub struct Planned {
     pub problem: Option<&'static str>,
     /// As a session is told of it.
     pub given: LocalModelGiven,
+    /// A server of the user's has it too, and lists it. It runs all the same
+    /// for whoever names it.
+    pub listed_by_server: bool,
 }
 
 impl Plan {
     fn model(&self, id: &str) -> Option<&Planned> {
         self.models.iter().find(|model| model.entry.id == id)
+    }
+
+    /// Model `id` of a server of the user's.
+    fn served(&self, id: &str) -> Option<(&ModelServer, &Served)> {
+        self.servers.iter().find_map(|server| {
+            let model = server.models.iter().find(|model| model.id == id)?;
+            Some((server, model))
+        })
     }
 
     fn name(&self, id: &str) -> String {
@@ -315,6 +335,22 @@ impl Server {
         Ok(())
     }
 
+    /// The port llama.cpp listens at, while it runs.
+    pub fn port(&self) -> Option<u16> {
+        let state = lock(&self.0.state);
+        let router = state.router.as_ref();
+        Some(router.filter(|router| !router.has_ended())?.port())
+    }
+
+    /// What asks any model server.
+    ///
+    /// # Errors
+    ///
+    /// A sentence, when this computer cannot make one.
+    pub fn client(&self) -> Result<&reqwest::Client, String> {
+        self.0.client()
+    }
+
     /// Why model `id` last failed is of no use any more: it is run another way
     /// now.
     pub fn forget_problem(&self, id: &str) {
@@ -355,20 +391,25 @@ impl State {
     }
 }
 
+/// What asks llama.cpp's server, and those of the user's. It reaches the
+/// address it is given alone: through no proxy, and nowhere else it is sent.
+pub(super) fn client() -> Result<reqwest::Client, String> {
+    // Every rustls client in the process uses ring; one installed stays.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(CONNECTS)
+        .build()
+        .map_err(|err| format!("A model server cannot be asked: {err}."))
+}
+
 impl Inner {
-    /// What asks llama.cpp's server. It reaches this computer alone: through no
-    /// proxy, and nowhere else it is sent.
     fn client(&self) -> Result<&reqwest::Client, String> {
         if let Some(client) = self.client.get() {
             return Ok(client);
         }
-        // Every rustls client in the process uses ring; one installed stays.
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let client = reqwest::Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|err| format!("llama.cpp cannot be asked: {err}."))?;
+        let client = client()?;
         Ok(self.client.get_or_init(|| client))
     }
 
@@ -660,7 +701,9 @@ struct Asked {
     id: u64,
     who: GrantId,
     model: String,
-    place: Place,
+    /// Its place among those that wait for llama.cpp, or `None` for a model of
+    /// a server of the user's, which is not waited for.
+    place: Option<Place>,
     went: bool,
     /// Whether its session has not ended.
     holds: Holds,
@@ -678,7 +721,7 @@ impl Asked {
         let mut state = lock(&inner.state);
         let id = state.next;
         state.next += 1;
-        let place = state.turns.ask(who, model);
+        let place = (!servers::is_served(model)).then(|| state.turns.ask(who, model));
         state.asking.insert(
             id,
             Asking {
@@ -732,6 +775,9 @@ impl Asked {
 
     /// Waits for its turn, and answers the server to ask then.
     async fn go(&mut self) -> Result<Arc<Router>, String> {
+        let Some(place) = self.place else {
+            return Err(NOT_HERE.to_owned());
+        };
         loop {
             // Before the look, so nothing that changes after it is missed.
             let changed = self.inner.changed.notified();
@@ -742,7 +788,7 @@ impl Asked {
                 if state.closed {
                     return Err(STOPPING.to_owned());
                 }
-                let may = state.turns.may(self.place, Instant::now());
+                let may = state.turns.may(place, Instant::now());
                 if matches!(may, May::Go { .. })
                     && let Some(keeping) = state.keeping.take()
                 {
@@ -786,8 +832,8 @@ impl Drop for Asked {
             state.asking.remove(&self.id);
             if self.went {
                 state.turns.done(self.who, Instant::now());
-            } else {
-                state.turns.give_up(self.place);
+            } else if let Some(place) = self.place {
+                state.turns.give_up(place);
             }
         }
         self.inner.changed.notify_waiters();

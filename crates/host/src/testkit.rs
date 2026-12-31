@@ -25,6 +25,9 @@
 //!   test connects with an endpoint and nothing else; [`record_test_host`]
 //!   does the same for a host started another way, such as the `floti host`
 //!   executable.
+//! - [`FakeModelServer`]: Ollama, LM Studio, llama.cpp's server or another
+//!   as a user runs them, which answers what the real one does and keeps what
+//!   it was asked.
 //! - [`PushRelay`]: a stand-in for the relay a host hands phones' messages to.
 //! - [`tls_config`]: how a TLS server of a test answers.
 //! - [`http_client`]: what a test asks a server on loopback with.
@@ -43,6 +46,9 @@ mod antigravity;
 mod client;
 mod codex;
 mod gguf;
+#[path = "../testkit/local_turn.rs"]
+mod local_turn;
+mod model_servers;
 mod node;
 mod opencode;
 mod other_agent;
@@ -58,6 +64,7 @@ pub use antigravity::{FakeAntigravity, OutsideAntigravity, fake_script as antigr
 pub use client::{PATIENCE, TestClient, eventually, names_unserved_channel};
 pub use codex::{FakeCodex, OutsideCodex};
 pub use gguf::gguf_model;
+pub use model_servers::{FakeModelServer, ModelServerAsked};
 pub use node::node;
 pub use opencode::FakeOpenCode;
 pub use other_agent::{

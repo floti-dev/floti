@@ -128,7 +128,8 @@ export function createWorld(): World {
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined && !LEAKY.test(key)) env[key] = value
   }
-  Object.assign(env, { USERPROFILE: home, HOME: home, PORTABLE_EXECUTABLE_DIR: portableDir })
+  // Its host asks no model server of the user's (`PORTS_VAR` in the host's `local_models/servers`).
+  Object.assign(env, { USERPROFILE: home, HOME: home, PORTABLE_EXECUTABLE_DIR: portableDir, FLOTI_MODEL_SERVER_PORTS: 'none' })
 
   const alpha = gitProject(join(projectsDir, 'alpha'), 'main')
   const beta = gitProject(join(projectsDir, 'beta'), 'feature/beta')

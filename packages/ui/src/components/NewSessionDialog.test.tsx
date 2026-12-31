@@ -109,7 +109,7 @@ function renderDialog(overrides: Partial<NewSessionDialogProps> = {}): NewSessio
     ...overrides
   }
   lastView = render(<NewSessionDialog {...props} />, {
-    wrapper: ({ children }) => <LocalModelsContext.Provider value={{ state: LOCAL_STATE, onSetUp: null }}>{children}</LocalModelsContext.Provider>
+    wrapper: ({ children }) => <LocalModelsContext.Provider value={{ state: LOCAL_STATE, onOpen: () => undefined, onSetUp: null }}>{children}</LocalModelsContext.Provider>
   })
   return props
 }

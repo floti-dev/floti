@@ -92,7 +92,7 @@ use crate::agent_definitions::folder::{
 use crate::agent_definitions::seed::seed_agents;
 use crate::keeper::Keeper;
 use crate::keys::{load_or_create_key_pair, read_key_pair};
-use crate::local_models::LocalModelsFrom;
+use crate::local_models::{LocalModelsFrom, servers};
 use crate::phones::PHONES_FILE;
 use crate::platform::computer_name::{self, ComputerName};
 use crate::platform::folders::{self, Folders, UserEnv};
@@ -417,7 +417,7 @@ impl HostRun {
             tailscale: TailscaleAt::from_env(env),
             speech: SpeechFrom::Published,
             speech_cleanup: SpeechFrom::Published,
-            local_models: LocalModelsFrom::Computer,
+            local_models: LocalModelsFrom::Computer(servers::from_env(env)),
         }
     }
 }

@@ -242,6 +242,7 @@ fn settings() -> HostSettings {
         local_model_memory_limit: Some(8 << 30),
         local_model_program_folder: Some("D:\\programs".into()),
         local_model_program: Some("D:\\llama\\llama-server.exe".into()),
+        local_model_servers: vec!["http://192.168.1.5:11434".into()],
     }
 }
 

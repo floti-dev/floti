@@ -22,6 +22,7 @@ use tokio::time::Instant;
 
 use super::{PATIENCE, TestClient, TestDirs};
 use crate::host_log::{LOG_FILE, TEST_CRASH_MARKER, TEST_LOG_LIMIT_MARKER};
+use crate::local_models::servers;
 use crate::platform::folders::{CONFIG_DIR_VAR, DATA_DIR_VAR, LOG_DIR_VAR, RUNTIME_DIR_VAR};
 use crate::platform::login_env;
 use crate::platform::socket::{Endpoint, LocalSocket, LocalStream, Native as NativeSocket};
@@ -79,8 +80,9 @@ impl TestDirs {
     /// is given, so the host it runs finds no real agent: a `PATH` with no
     /// real agent's folder ([`path_without_agents`]) that finds
     /// [`TestDirs::floti_codex`] first, that fake's own `CODEX_HOME`, and
-    /// [`TestDirs::local_app_data`].
-    pub fn floti_env(&self) -> [(&'static str, OsString); 3] {
+    /// [`TestDirs::local_app_data`]. Nor does it ask a model server of the
+    /// user's.
+    pub fn floti_env(&self) -> [(&'static str, OsString); 4] {
         let codex = self.floti_codex();
         let path = std::env::join_paths(
             std::iter::once(codex.bin_folder().to_path_buf())
@@ -91,6 +93,7 @@ impl TestDirs {
             ("PATH", path),
             ("CODEX_HOME", codex.home().as_os_str().to_owned()),
             ("LOCALAPPDATA", self.local_app_data().into_os_string()),
+            (servers::PORTS_VAR, "none".into()),
         ]
     }
 

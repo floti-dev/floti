@@ -209,6 +209,7 @@ describe('settings over IPC', () => {
       localModelMemoryLimit: 8_589_934_592,
       localModelProgramFolder: dirname(process.execPath),
       localModelProgram: process.execPath,
+      localModelServers: ['http://10.0.0.4:11434'],
       reachSshPort: 2222,
       reachRelay: 'https://relay.example',
       pushRelay: 'https://push.example',

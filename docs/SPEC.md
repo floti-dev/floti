@@ -1163,7 +1163,10 @@ once, and then writes down what you say on that computer. Improved
 dictation, off until you turn it on too, downloads a language model and
 its engine from the same two places once, and runs on that computer.
 llama.cpp, which runs local models, is downloaded from GitHub once, when you
-ask for it, and runs the models on that computer.**
+ask for it, and runs the models on that computer. When it looks for local
+models, Floti asks at ports 11434, 1234 and 8080 of that computer alone
+whether Ollama, LM Studio or llama.cpp runs there, and asks any model server
+whose address you added.**
 
 That replaced "the app's own process opens exactly one outbound connection"
 (decided 2026-08-15). The browser pane made the old claim false, and the answer
@@ -1236,6 +1239,12 @@ about the user's own `gh`: Floti no longer runs it.
   of the user's own, on its `PATH` or located by them, needs none. No model is ever downloaded, and
   what is said to one goes nowhere but between the session and the host
   ([SECURITY.md](SECURITY.md#local-models)).
+- **A model server is asked what models it has** with each look for local
+  models, which a person opening their page or a picker, or an agent listing
+  them, makes, and never on a clock. By itself the host asks only
+  `127.0.0.1`, at the usual ports of Ollama, LM Studio and llama.cpp. Any other
+  address is one the user added (`localModelServers`). What is said to a
+  server's model goes to that server and nowhere else.
 - **No Claude or GitHub credential is stored, read or handled.** Claude's sign-in is
   detected from the *existence* of an artefact, and nothing opens it. The one
   secret store Floti has is the plugins' (below), and it holds only what the user

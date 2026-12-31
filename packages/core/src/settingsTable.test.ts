@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { areModelServers, isSameServer } from './settingsTable'
 import { SETTING_VALIDATORS } from './store/settings'
 import {
   DEFAULT_SETTINGS,
@@ -73,6 +74,21 @@ function samples(values: SettingValues): { good: unknown[]; bad: unknown[] } {
       return { good: [null, values.min, values.max], bad: [...common, values.min - 1, values.max + 1, String(values.min)] }
     case 'folder':
       return { good: [null, OTHER], bad: [...common, '', 'relative', 4] }
+    case 'modelServers':
+      return {
+        good: [[], ['http://localhost:11434'], ['http://10.0.0.4:8000/v1', 'https://models.example/']],
+        bad: [
+          ...common,
+          null,
+          [4],
+          ['localhost:11434'],
+          ['ftp://models.example'],
+          ['http://me:pw@models.example'],
+          ['http://models.example/?key=1'],
+          ['http://models.example', 'HTTP://Models.example/'],
+          Array.from({ length: 21 }, (_, i) => `http://10.0.0.${String(i)}`)
+        ]
+      }
     case 'words': {
       const word = { word: 'Trackr', heard: ['tracker'], what: 'where the work is' }
       return {
@@ -200,5 +216,17 @@ describe('the settings table', () => {
     expect(settingValueWords(settingEntry('speechWords').values, [{ word: 'Trackr', heard: [], what: null }])).toBe('Trackr')
     expect(settingValueWords(settingEntry('agentDepth').values, 3)).toBe('3')
     expect(settingValueWords(settingEntry('defaultBackend').values, 'claude-code')).toBe('Claude Code')
+  })
+})
+
+describe('a model server’s address', () => {
+  it('is taken once, however it is written', () => {
+    const box = 'http://box'
+    for (const same of ['http://box/', 'http://BOX:80', 'http://box/v1', 'http://box:80/v1/']) {
+      expect(isSameServer(box, same), same).toBe(true)
+      expect(areModelServers([box, same]), same).toBe(false)
+    }
+    const others = ['https://box', 'http://box:443', 'http://box/team', 'http://box/Team', 'http://v1']
+    expect(areModelServers([box, ...others])).toBe(true)
   })
 })

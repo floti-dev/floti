@@ -673,15 +673,18 @@ fn a_launch_tells_pi_of_the_local_models_and_keeps_the_key_in_its_own_variable()
         context: 20_000,
         pictures: id == "one",
         thinking,
+        responses: true,
     };
     let (switch, levels) = (
         Thinking {
             switch: true,
             levels: true,
+            by_effort: false,
         },
         Thinking {
             switch: false,
             levels: true,
+            by_effort: false,
         },
     );
     let composition = |on: Option<LocalModelGiven>, effort: Option<&str>| Composition {
@@ -714,13 +717,20 @@ fn a_launch_tells_pi_of_the_local_models_and_keeps_the_key_in_its_own_variable()
             "url": "http://127.0.0.1:9/local/v1",
             "model": {
                 "id": "one", "name": "Model one", "context": 20_000, "pictures": true,
-                "thinking": { "switch": true, "levels": true },
+                "thinking": { "switch": true, "levels": true, "byEffort": false },
             },
         })
     );
 
     let on_two = launch(composition(Some(model("two", levels)), Some("max")));
     assert_eq!(given(&on_two, "--thinking"), ["high"]);
+    let by_effort = Thinking {
+        by_effort: true,
+        ..switch
+    };
+    let on_a_server = launch(composition(Some(model("s/a", by_effort)), Some("max")));
+    assert_eq!(given(&on_a_server, "--model"), ["floti-local/s/a"]);
+    assert_eq!(given(&on_a_server, "--thinking"), ["high"]);
     let on_three = launch(composition(
         Some(model("three", Thinking::default())),
         Some("high"),

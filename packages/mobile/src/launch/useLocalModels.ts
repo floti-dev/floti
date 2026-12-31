@@ -16,3 +16,8 @@ export function useLocalModels(runtime: HostRuntime | null): LocalModelsState | 
   }, [runtime])
   return told !== null && told.host === runtime ? told.state : null
 }
+
+/** Has the host look again, as models and the servers that have them come and go. What it finds is told as any change is. */
+export function lookAtModels(runtime: HostRuntime | null): void {
+  runtime?.request('localModels:look', null).catch(() => undefined)
+}

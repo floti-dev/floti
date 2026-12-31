@@ -48,7 +48,7 @@ use super::plugin_tools::{HostPluginFamilies, HostPluginTools};
 use super::records::ExitNotice;
 use super::session_tools::{SessionTools, SessionsWorld};
 use crate::Result;
-use crate::agent::local::LocalModelGiven;
+use crate::agent::local::{LocalModelGiven, gone};
 use crate::agent_tools::{
     AgentToolsListener, DirectRoute, FamilySource, Grant, GrantId, GrantScope, KeptGrant,
     ToolFamily,
@@ -218,6 +218,20 @@ impl HostAgentTools {
     /// not looked for yet, unless it is to `wait` for that. Blocking then.
     pub fn local_models_given(&self, wait: bool) -> Option<Vec<LocalModelGiven>> {
         self.models.as_ref()?.given(wait)
+    }
+
+    /// Local model `id` as a launch on it is told of it, or why there is none, a
+    /// sentence. Blocking.
+    pub fn find_local_model(&self, id: &str) -> Result<LocalModelGiven, String> {
+        match &self.models {
+            Some(models) => models.find(id),
+            None => Err(gone(id)),
+        }
+    }
+
+    /// The server of the user's that runs local model `id`, where one does.
+    pub fn server_of_local_model(&self, id: &str) -> Option<String> {
+        self.models.as_ref()?.server_of(id)
     }
 
     /// What local model `id` is called.

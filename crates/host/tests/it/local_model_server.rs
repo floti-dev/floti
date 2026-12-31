@@ -1,5 +1,6 @@
 //! llama.cpp's server run for sessions, over the listener they reach it
-//! through: `floti-fake-llama` stands for it, which has no model.
+//! through: `floti-fake-llama` stands for it, which has no model. And the
+//! servers of the user's own, which are only asked.
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -15,7 +16,9 @@ use floti_host::local_models::server::router::free_port;
 use floti_host::local_models::service::{LocalModels, Works};
 use floti_host::local_models::{Given, LocalModelsFrom};
 use floti_host::sha256::hex_digest;
-use floti_host::testkit::{PATIENCE, TestDirs, eventually, gguf_model, http_client};
+use floti_host::testkit::{
+    FakeModelServer, PATIENCE, TestDirs, eventually, gguf_model, http_client,
+};
 use floti_host::update::network::{FetchError, Resume, Stop};
 use floti_protocol::channels::local_models::{
     LocalModelOptions, LocalModelProgramStanding, LocalModelStanding, LocalModelsState,
@@ -778,4 +781,134 @@ async fn a_build_for_cuda_that_finds_no_card_gives_way_to_another() {
     let answer = session.asks(CHAT, &one).await.all().await;
     assert!(answer.contains("load 1 "), "{answer}");
     world.listener.stop().await;
+}
+
+/// A world whose user added `server`, with no llama.cpp in it.
+async fn world_with(server: &FakeModelServer) -> World {
+    let mut world = World::with(ProgramFrom::Nowhere, |_, _| ());
+    world.models.follow(&HostSettings {
+        local_model_servers: vec![server.address()],
+        ..floti_host::workspace::settings::defaults()
+    });
+    world.look().await;
+    world
+        .told("the server's models are listed", |state| {
+            state
+                .models
+                .iter()
+                .any(|model| model.server.is_some())
+                .then_some(())
+        })
+        .await;
+    world
+}
+
+/// The last thing `server` was asked by a session, and its body.
+fn last_asked(server: &FakeModelServer) -> (String, String) {
+    let asked = server.asked().pop().expect("it was asked");
+    assert!(asked.key.is_none());
+    (asked.what, String::from_utf8(asked.body).expect("text"))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_goes_to_the_users_server_word_for_word_but_for_the_models_name() {
+    let ollama = FakeModelServer::ollama();
+    let world = world_with(&ollama).await;
+    let session = world.session();
+    let id = world.id("writer");
+    assert_eq!(id, format!("127.0.0.1:{}/writer:latest", ollama.port()));
+
+    let answer = session.asks(CHAT, &id).await.all().await;
+    assert!(answer.contains("writer:latest answers"), "{answer}");
+    assert!(answer.ends_with("data: [DONE]\n\n"), "{answer}");
+    let (what, body) = last_asked(&ollama);
+    assert_eq!(what, "POST /v1/chat/completions");
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap(),
+        json!({ "model": "writer:latest", "stream": true, "messages": [], "input": [] })
+    );
+
+    let answer = session.asks(RESPONSES, &id).await.all().await;
+    assert!(answer.contains("response.completed"), "{answer}");
+    assert_eq!(last_asked(&ollama).0, "POST /v1/responses");
+    let whole = session.post(CHAT, &json!({ "model": id })).await;
+    assert_eq!(whole.status(), 200);
+    assert!(
+        whole
+            .text()
+            .await
+            .unwrap()
+            .contains("writer:latest answers")
+    );
+
+    // It was asked what it has, and what a session asked: nothing that starts,
+    // loads or sets anything there, and Floti started nothing here.
+    assert_eq!(
+        ollama.questions(),
+        [
+            "GET /",
+            "GET /api/ps",
+            "GET /api/tags",
+            "GET /api/version",
+            "GET /lmstudio-greeting",
+            "GET /v1/models",
+            "POST /api/show",
+            "POST /v1/chat/completions",
+            "POST /v1/responses",
+        ]
+    );
+    assert!(world.ports.lock().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_whose_server_fails_it_is_told_so_by_the_servers_name() {
+    let mut ollama = FakeModelServer::ollama();
+    let world = world_with(&ollama).await;
+    let session = world.session();
+    let id = world.id("writer");
+    let error = |why: &str| json!({ "error": { "message": why, "type": "api_error" } });
+
+    ollama.answer(
+        "POST /v1/chat/completions",
+        400,
+        error("the prompt is too long"),
+    );
+    let answer = session.asks(CHAT, &id).await.all().await;
+    assert!(answer.contains("the prompt is too long"), "{answer}");
+    ollama.answer("POST /v1/chat/completions", 401, error("no key"));
+    let answer = session.asks(CHAT, &id).await.all().await;
+    assert!(answer.contains("Ollama wants a key"), "{answer}");
+    ollama.answer("POST /v1/responses", 404, json!("404 page not found"));
+    let answer = session.asks(RESPONSES, &id).await.all().await;
+    assert!(
+        answer.contains("Ollama does not have the Responses API"),
+        "{answer}"
+    );
+
+    ollama.quit();
+    let answer = session.asks(CHAT, &id).await.all().await;
+    assert!(answer.contains("Ollama does not answer."), "{answer}");
+    // It is back, with no look between.
+    ollama.listen();
+    ollama.answer(
+        "POST /v1/chat/completions",
+        200,
+        json!({ "error": "it is odd" }),
+    );
+    let answer = session.asks(CHAT, &id).await.all().await;
+    assert!(answer.contains("it is odd"), "{answer}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_a_server_breaks_off_is_said_to_be_that() {
+    let other = FakeModelServer::other();
+    let world = world_with(&other).await;
+    let id = world.id("org/model");
+    other.cut();
+    let answer = world.session().asks(CHAT, &id).await.all().await;
+    let name = format!("127.0.0.1:{}", other.port());
+    assert!(
+        answer.contains(&format!("{name} stopped before its answer was whole")),
+        "{answer}"
+    );
 }

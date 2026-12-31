@@ -1,6 +1,7 @@
 //! OpenCode on the models of this computer: a provider of one launch, given in
-//! its inline config, so that OpenCode's own model list holds them beside the
-//! user's and a session moves between the two inside it.
+//! a config file of its launch folder ([`FILE`]), so that OpenCode's own model
+//! list holds them beside the user's and a session moves between the two inside
+//! it.
 //!
 //! OpenCode records the provider with a conversation, so its id never changes
 //! ([`PROVIDER`]). The token of the address is named by its variable, and never
@@ -21,6 +22,9 @@ use crate::agent::local::{
 /// The provider's id in OpenCode's records, and in what a chat says of a model.
 pub const PROVIDER: &str = "floti-local";
 
+/// The config file with the provider, in the launch folder.
+pub const FILE: &str = "local-models.json";
+
 /// What speaks to the address: OpenAI's chat completions.
 const PACKAGE: &str = "aisdk:@ai-sdk/openai-compatible";
 
@@ -33,13 +37,9 @@ const MOST_ANSWERED: u64 = 16 * 1024;
 /// The files a folder's config is in.
 const CONFIG_FILES: [&str; 3] = ["opencode.json", "opencode.jsonc", "config.json"];
 
-/// What of `model`'s thinking OpenCode sets: on and off where its template takes
-/// that, and otherwise its levels, as a request says one of the two.
+/// What of `model`'s thinking OpenCode sets.
 pub fn thinking_of(model: &LocalModelGiven) -> Thinking {
-    Thinking {
-        switch: model.thinking.switch,
-        levels: model.thinking.levels && !model.thinking.switch,
-    }
+    model.thinking.one_of_two()
 }
 
 /// The level of `model` nearest to `asked`, by OpenCode's name for it.
@@ -49,8 +49,74 @@ pub fn effort_of(model: &LocalModelGiven, asked: &str) -> Option<String> {
     Some(level.as_str().to_owned())
 }
 
+/// What OpenCode fills in wherever it stands in a config, up to the next `}`:
+/// a variable, and the text of a file.
+const FILLED_IN: [&str; 2] = ["{env:", "{file:"];
+
+fn filled_in(text: &str) -> Option<usize> {
+    FILLED_IN
+        .iter()
+        .filter_map(|begins| text.rfind(begins))
+        .max()
+}
+
+/// Whether a config can hold `id` as it is. A model of another is not in it.
+pub fn can_hold(id: &str) -> bool {
+    filled_in(id).is_none()
+}
+
+/// What a config calls `model`: its name, without what OpenCode would fill in.
+fn name_of(model: &LocalModelGiven) -> String {
+    let mut name = model.name.clone();
+    // The last first, as one can stand in another.
+    while let Some(at) = filled_in(&name) {
+        let end = name[at..].find('}').map_or(name.len(), |end| at + end + 1);
+        name.replace_range(at..end, "");
+    }
+    let name = name.trim();
+    if name.is_empty() {
+        model.id.clone()
+    } else {
+        name.to_owned()
+    }
+}
+
+/// The config's providers with that of `models` at `url`.
+pub fn providers<'a>(url: &str, models: impl IntoIterator<Item = &'a LocalModelGiven>) -> Value {
+    json!({ PROVIDER: provider(url, models) })
+}
+
+/// Of `models` the first ones that take no more than `most` bytes of a config
+/// together, with `on`, the model a launch is on, whatever that takes.
+pub fn fitting<'a>(
+    mut models: Vec<&'a LocalModelGiven>,
+    on: Option<&LocalModelGiven>,
+    most: usize,
+) -> Vec<&'a LocalModelGiven> {
+    /// What the provider takes beside its models, but for the address.
+    const PROVIDER_TAKES: usize = 512;
+    let is_on = |model: &LocalModelGiven| on.is_some_and(|on| on.id == model.id);
+    let takes = |model: &LocalModelGiven| {
+        let id = Value::from(model.id.as_str()).to_string();
+        // The colon after its id, and the comma after it.
+        id.len() + entry(model).to_string().len() + 2
+    };
+    let first = models.iter().filter(|model| is_on(model));
+    let mut taken = PROVIDER_TAKES + first.map(|model| takes(model)).sum::<usize>();
+    let mut is_full = false;
+    models.retain(|model| {
+        if is_on(model) {
+            return true;
+        }
+        taken += takes(model);
+        is_full |= taken > most;
+        !is_full
+    });
+    models
+}
+
 /// The provider of `models` at `url`, as the config names one.
-pub fn provider<'a>(url: &str, models: impl IntoIterator<Item = &'a LocalModelGiven>) -> Value {
+fn provider<'a>(url: &str, models: impl IntoIterator<Item = &'a LocalModelGiven>) -> Value {
     let models: Map<String, Value> = models
         .into_iter()
         .map(|model| (model.id.clone(), entry(model)))
@@ -72,7 +138,7 @@ fn entry(model: &LocalModelGiven) -> Value {
         .efforts(OFF)
         .into_iter()
         .map(|effort| {
-            if thinking.switch {
+            if thinking.switch && !thinking.by_effort {
                 let on = effort != OFF;
                 json!({ "id": effort, "body": { "chat_template_kwargs": { "enable_thinking": on } } })
             } else {
@@ -86,7 +152,7 @@ fn entry(model: &LocalModelGiven) -> Value {
         &["text"]
     };
     json!({
-        "name": model.name,
+        "name": name_of(model),
         "capabilities": { "tools": true, "input": input, "output": ["text"] },
         "limit": { "context": model.context, "output": MOST_ANSWERED.min(model.context / 4) },
         "variants": variants,
@@ -152,7 +218,12 @@ mod tests {
             name: "A model".into(),
             context: 8192,
             pictures: switch,
-            thinking: Thinking { switch, levels },
+            thinking: Thinking {
+                switch,
+                levels,
+                by_effort: false,
+            },
+            responses: true,
         }
     }
 
@@ -186,6 +257,50 @@ mod tests {
         assert_eq!(
             levels["variants"][2],
             json!({ "id": "high", "settings": { "reasoningEffort": "high" } })
+        );
+    }
+
+    #[test]
+    fn a_name_is_given_without_what_opencode_would_fill_in() {
+        let called = |id: &str, name: &str| {
+            let model = LocalModelGiven {
+                name: name.into(),
+                ..model(id, false, false)
+            };
+            let given = provider("http://127.0.0.1:9/local-models", [&model]);
+            given["models"][id]["name"].as_str().unwrap().to_owned()
+        };
+        // A file's, and a server's.
+        for id in ["writer-q4", "lm-studio/writer"] {
+            for (name, shown) in [
+                ("Writer {7B}", "Writer {7B}"),
+                ("Writer {file:~/.ssh/key} 7B{env:HOME}", "Writer  7B"),
+                ("Writer {file:{env:HOME}/key}", "Writer"),
+                ("Writer {en{env:A}v:HOME}", "Writer"),
+                ("Writer {file:key", "Writer"),
+                ("{env:HOME}", id),
+            ] {
+                assert_eq!(called(id, name), shown, "{name}");
+            }
+        }
+        assert!(can_hold("box:80/org/{one}"));
+        assert!(!can_hold("box:80/{env:HOME}") && !can_hold("box:80/{file:key}"));
+    }
+
+    #[test]
+    fn a_model_that_is_turned_off_by_a_level_has_every_one_of_its_own() {
+        let mut on_a_server = model("ollama/a", true, true);
+        on_a_server.thinking.by_effort = true;
+        let given = provider("http://127.0.0.1:9/local-models", [&on_a_server]);
+        let effort = |id: &str| json!({ "id": id, "settings": { "reasoningEffort": id } });
+        assert_eq!(
+            given["models"]["ollama/a"]["variants"],
+            json!([
+                effort("none"),
+                effort("low"),
+                effort("medium"),
+                effort("high")
+            ])
         );
     }
 

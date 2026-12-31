@@ -10,6 +10,7 @@ import {
   entryFor,
   hasPiOptions,
   isHostModel,
+  needsLlamaCpp,
   NO_PI_OPTIONS,
   PI_BACKEND,
   withEntry,
@@ -340,7 +341,7 @@ export function ProfileEditor({
   // Chosen all the same: leaving for the download would drop what is being edited.
   const local = useContext(LocalModelsContext)
   const needsProgram =
-    local !== null && local.state.program.standing.kind !== 'ready' && isHostModel(model, descriptor, local.state.models)
+    local !== null && model !== null && needsLlamaCpp(local.state, model) && isHostModel(model, descriptor, local.state.models)
   const chooseModel = (next: string | null): void => {
     setModels((current) => withEntry(current, chosen, next))
     if (effort !== '' && descriptor !== null && !effortsOf(descriptor, next).includes(effort)) {

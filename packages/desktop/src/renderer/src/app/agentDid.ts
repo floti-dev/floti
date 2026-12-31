@@ -35,6 +35,7 @@ type AgentDid =
 export type LocalModelsUndo =
   | { do: 'options'; id: string; options: P.LocalModelOptions | null }
   | { do: 'addFolder' | 'removeFolder'; path: string }
+  | { do: 'addServer' | 'removeServer'; address: string }
   | { do: 'stopDownload' }
 
 export interface AgentDidWindow {
@@ -145,6 +146,8 @@ function localModelsUndo(given: unknown): LocalModelsUndo | null {
     return { do: 'options', id: given.id, options: isRecord(given.options) ? (given.options as unknown as P.LocalModelOptions) : null }
   if ((given.do === 'addFolder' || given.do === 'removeFolder') && typeof given.path === 'string')
     return { do: given.do, path: given.path }
+  if ((given.do === 'addServer' || given.do === 'removeServer') && typeof given.address === 'string')
+    return { do: given.do, address: given.address }
   return given.do === 'stopDownload' ? { do: 'stopDownload' } : null
 }
 
@@ -225,7 +228,11 @@ export async function undoLocalModels(connection: Promise<HostConnection>, undo:
     const host = await connection
     if (undo.do === 'options') await host.request('localModels:setOptions', { id: undo.id, options: undo.options })
     else if (undo.do === 'stopDownload') await host.request('localModels:stopDownload', null)
-    else {
+    else if ('address' in undo) {
+      const { localModelServers = [] } = await host.request('settings:read', null)
+      const others = localModelServers.filter((server) => server !== undo.address)
+      await host.request('settings:write', { localModelServers: undo.do === 'addServer' ? [...others, undo.address] : others })
+    } else {
       // The list as it is now, so that what was changed since stays.
       const { localModelFolders = [] } = await host.request('settings:read', null)
       const others = localModelFolders.filter((folder) => folder !== undo.path)

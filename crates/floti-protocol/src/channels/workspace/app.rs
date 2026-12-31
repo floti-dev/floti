@@ -221,6 +221,10 @@ pub struct HostSettings {
     /// in, and kept as the program. A host before protocol 4.49 sends none.
     #[serde(default)]
     pub local_model_program: Option<String>,
+    /// The `http(s)` addresses of model servers the user added, on the host's
+    /// computer or another. A host before protocol 4.50 sends none.
+    #[serde(default)]
+    pub local_model_servers: Vec<String>,
 }
 
 /// A word voice typing writes the user's way, such as a name.
@@ -449,6 +453,9 @@ pub struct HostSettingsPatch {
     #[schemars(with = "Option<String>")]
     #[ts(optional)]
     pub local_model_program: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub local_model_servers: Option<Vec<String>>,
 }
 
 /// What setup found for each agent backend the host can run.

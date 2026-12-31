@@ -62,6 +62,7 @@ use crate::agent::{
 use crate::agent_definitions::{AgentDefinition, is_plain_command};
 use crate::agent_tools::{Grant, GrantScope, KeptGrant};
 use crate::keeper::{HeldKind, Keeper};
+use crate::local_models::servers;
 use crate::platform::launcher::{self, ProgramLauncher as _};
 use crate::platform::process_tree::{self, ProcessTree};
 use crate::session::env::unless_set;
@@ -1729,11 +1730,15 @@ impl Hosted {
         };
         let model = composition.model.as_deref().unwrap_or_default();
         let is_listed = !was_on_one && !is_local_model_of(backend, model);
-        let list = self
-            .agent_tools
-            .get()
-            .and_then(|tools| tools.local_models_given(!is_listed));
+        let tools = self.agent_tools.get();
+        let mut list = tools.and_then(|tools| tools.local_models_given(!is_listed));
         let found = list.iter().flatten().find(|model| model.id == id);
+        let found = match (found, tools) {
+            (Some(found), _) => Ok(found.clone()),
+            // It can be on a server that was away until now.
+            (None, Some(tools)) if !is_listed => tools.find_local_model(id),
+            _ => Err(local::gone(id)),
+        };
         // Its own list may not have been read yet.
         let is_its_own = || {
             is_listed || {
@@ -1741,19 +1746,39 @@ impl Hosted {
                 !was_on_one && !is_local_model_of(backend, model)
             }
         };
+        let was_found = found.is_ok();
         composition.local_model = match found {
-            Some(model) => Some(model.clone()),
-            None if is_its_own() => return Ok(()),
-            None if list.is_none() => return Err(NO_WAY_TO_LOCAL_MODELS.to_owned()),
-            None if asked || resume.is_none() || !backend.crosses_to_local_models() => {
-                return Err(format!("{} Choose another model.", local::gone(id)));
+            Ok(model) => Some(model),
+            Err(_) if is_its_own() => return Ok(()),
+            Err(_) if list.is_none() => return Err(NO_WAY_TO_LOCAL_MODELS.to_owned()),
+            Err(why) if asked || resume.is_none() || !backend.crosses_to_local_models() => {
+                return Err(format!("{why} Choose another model."));
             }
-            None => {
-                warnings.push(local::gone_from_session(id));
+            Err(why) => {
+                warnings.push(format!("{why} Choose another with /model."));
                 Some(LocalModelGiven::gone(id))
             }
         };
+        if backend.needs_responses() {
+            if composition
+                .local_model
+                .as_ref()
+                .is_some_and(|model| !model.responses)
+            {
+                let server = tools.and_then(|tools| tools.server_of_local_model(id));
+                return Err(servers::no_responses(&server.unwrap_or_default()));
+            }
+            list.iter_mut()
+                .for_each(|list| list.retain(|model| model.responses));
+        }
         composition.local_model_list = list.unwrap_or_default();
+        // A file a server has too is not listed, and runs where it is named.
+        if let Some(model) = &composition.local_model
+            && was_found
+            && !composition.local_model_list.contains(model)
+        {
+            composition.local_model_list.push(model.clone());
+        }
         Ok(())
     }
 

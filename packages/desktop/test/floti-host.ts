@@ -50,7 +50,9 @@ export function flotiEnv(root: string, base: Record<string, string>, bin?: strin
     FLOTI_DATA_DIR: join(root, 'host', 'data'),
     FLOTI_LOG_DIR: join(root, 'host', 'logs'),
     FLOTI_CONFIG_DIR: join(root, 'host', 'config'),
-    FLOTI_RUNTIME_DIR: join(root, 'run')
+    FLOTI_RUNTIME_DIR: join(root, 'run'),
+    // It asks no model server of the user's.
+    FLOTI_MODEL_SERVER_PORTS: 'none'
   }
 }
 

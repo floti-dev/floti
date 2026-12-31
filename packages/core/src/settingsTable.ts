@@ -14,6 +14,7 @@ import {
   DEFAULT_SETTINGS,
   LOCAL_MODEL_FOLDERS_MAX,
   LOCAL_MODEL_MEMORY,
+  LOCAL_MODEL_SERVERS_MAX,
   NOTIFY_LEVEL_LABELS,
   NOTIFY_LEVELS,
   PANE_GAP,
@@ -112,6 +113,8 @@ export type SettingValues =
   | { kind: 'microphone' }
   /** A list of absolute paths, at most `most` of them, and each once where `unique` says so. */
   | { kind: 'folders'; most: number | null; unique: boolean }
+  /** The `http(s)` addresses of model servers, each once. */
+  | { kind: 'modelServers' }
   /** Words Speech dictation writes the user's way, each a `SpeechWord`. */
   | { kind: 'words' }
   /** `automatic`, `none` or the id of a graphics card on the host. */
@@ -741,6 +744,16 @@ function build(): readonly SettingEntry[] {
       scope: 'host'
     }),
     plain({
+      key: 'localModelServers',
+      label: 'Servers',
+      description:
+        'Model servers whose models are used as local ones, such as an Ollama on another computer. Ollama, LM Studio and llama.cpp on this computer are found without being added. Nothing is started, loaded or set on a server, and one that wants a key can’t be used.',
+      hint: null,
+      section: 'programs',
+      values: { kind: 'modelServers' },
+      scope: 'host'
+    }),
+    plain({
       key: 'reachRelay',
       label: 'Relay',
       description: 'The https:// address of a relay you run. Leave it empty to use the public ones.',
@@ -858,6 +871,34 @@ export function isRelay(value: string): boolean {
   return value === '' || isBareUrl(value, ['https:', 'http:'])
 }
 
+/** Whether `value` is a list of model servers' addresses as the host checks it: each one bare http or https URL, and once. */
+export function areModelServers(value: unknown): value is string[] {
+  if (!Array.isArray(value) || value.length > LOCAL_MODEL_SERVERS_MAX) return false
+  const known = new Set<string>()
+  return value.every((address: unknown) => {
+    if (typeof address !== 'string' || !isBareUrl(address, ['https:', 'http:'])) return false
+    const plain = plainAddress(address)
+    return !known.has(plain) && known.add(plain) !== undefined
+  })
+}
+
+/** An address as two that name one server are the same. */
+function plainAddress(address: string): string {
+  if (!URL.canParse(address)) return address
+  const { protocol, host, pathname } = new URL(address)
+  // The port its scheme has anyway is not in `host`.
+  return `${protocol}//${host}${pathname.replace(/\/+$/, '').replace(/\/v1$/, '').replace(/\/+$/, '')}`
+}
+
+/** Whether two addresses name one model server. */
+export const isSameServer = (one: string, other: string): boolean => plainAddress(one) === plainAddress(other)
+
+/** A model server's address as it is kept, of what was typed: `localhost:8000` is `http://localhost:8000`. */
+export function modelServerAddress(typed: string): string {
+  const address = typed.trim()
+  return address.includes('://') ? address : `http://${address}`
+}
+
 /** Whether `value` is one bare https URL, as the host checks where it hands a phone's messages. */
 export function isPushRelay(value: string): boolean {
   return isBareUrl(value, ['https:'])
@@ -913,6 +954,8 @@ export function describeSettingValues(values: SettingValues): string {
       return 'null for the system’s own, or a microphone’s name as the system gives it'
     case 'folders':
       return `a list of ${values.most === null ? '' : `at most ${String(values.most)} `}absolute folder paths${values.unique ? ', each once' : ''}`
+    case 'modelServers':
+      return `a list of at most ${String(LOCAL_MODEL_SERVERS_MAX)} http:// or https:// addresses, each once and without a user name, a password or a query`
     case 'words':
       return `a list of at most ${String(SPEECH_WORDS.most)} words, each as {"word": "Trackr", "heard": ["tracker"], "what": null}: the word, what it sounds like, which the word replaces, and its meaning or null, none over ${String(SPEECH_WORDS.letters)} letters`
     case 'card':
@@ -987,6 +1030,8 @@ export function settingValueProblem(values: SettingValues, value: unknown): stri
         }
         return true
       }
+      case 'modelServers':
+        return areModelServers(value)
       case 'words':
         return isSpeechWords(value)
       case 'card':

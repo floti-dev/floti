@@ -306,6 +306,7 @@ describe('settings', () => {
       localModelMemoryLimit: 8_589_934_592,
       localModelProgramFolder: join(dir, 'programs'),
       localModelProgram: join(dir, 'llama-server'),
+      localModelServers: ['http://10.0.0.4:11434'],
       reachSshPort: 2222,
       reachRelay: 'https://relay.example',
       pushRelay: 'https://push.example',
@@ -1152,6 +1153,11 @@ describe('settings validation', () => {
       bad: ['', 'llama-server', 4]
     },
     {
+      key: 'localModelServers',
+      good: [[], ['http://localhost:11434', 'https://models.example/v1']],
+      bad: [null, 'http://localhost:11434', ['localhost:11434'], ['http://a', 'http://a/'], [4]]
+    },
+    {
       key: 'reachSshPort',
       good: [1, 22, 65_535],
       bad: [0, 65_536, 22.5, '22', null, {}]
@@ -1495,6 +1501,7 @@ describe('settings validation', () => {
       localModelMemoryLimit: 8_589_934_592,
       localModelProgramFolder: join(dir, 'programs'),
       localModelProgram: join(dir, 'llama-server'),
+      localModelServers: ['http://10.0.0.4:11434'],
       reachSshPort: 2222,
       reachRelay: 'https://relay.example',
       pushRelay: 'https://push.example',
@@ -1574,6 +1581,7 @@ const DEFAULT_SETTINGS_SHAPE = (dir: string): typeof DEFAULT_SETTINGS => ({
   localModelMemoryLimit: 8_589_934_592,
   localModelProgramFolder: join(dir, 'programs'),
   localModelProgram: join(dir, 'llama-server'),
+  localModelServers: ['http://10.0.0.4:11434'],
   reachSshPort: 2222,
   reachRelay: 'https://relay.example',
   pushRelay: 'https://push.example',

@@ -235,6 +235,11 @@ describe('what an agent did for the user', () => {
     expect([title, detail, none]).toEqual(['buildbox 7 changed local models', 'Added the model folder /models', null])
     expect(await act!()).toBeNull()
     expect(window.undoLocalModels).toHaveBeenCalledExactlyOnceWith(HOST, undo)
+
+    const server = { do: 'removeServer', address: 'http://a:1' }
+    await showAgentDid(told({ did: 'localModelsChanged', what: 'Added the model server http://a:1', undo: server }), window)
+    await (window.raise.mock.calls[2] as Parameters<AgentDidWindow['raise']>)[2]!()
+    expect(window.undoLocalModels).toHaveBeenLastCalledWith(HOST, server)
   })
 
   it('undoes a change of the local models as they are now, and says why it could not', async () => {
@@ -242,15 +247,18 @@ describe('what an agent did for the user', () => {
     const request = (channel: string, payload: unknown): Promise<unknown> => {
       asked.push([channel, payload])
       if (channel === 'localModels:stopDownload') return Promise.reject(new Error('The host is stopping.'))
-      return Promise.resolve(channel === 'settings:read' ? { localModelFolders: ['/models', '/later'] } : null)
+      return Promise.resolve(channel === 'settings:read' ? { localModelFolders: ['/models', '/later'], localModelServers: ['http://a:1'] } : null)
     }
     const host = Promise.resolve({ request } as unknown as HostConnection)
     expect(await undoLocalModels(host, { do: 'removeFolder', path: '/models' })).toBeNull()
+    expect(await undoLocalModels(host, { do: 'addServer', address: 'http://b:2' })).toBeNull()
     expect(await undoLocalModels(host, { do: 'options', id: 'one', options: null })).toBeNull()
     expect(await undoLocalModels(host, { do: 'stopDownload' })).toContain('The host is stopping.')
     expect(asked).toEqual([
       ['settings:read', null],
       ['settings:write', { localModelFolders: ['/later'] }],
+      ['settings:read', null],
+      ['settings:write', { localModelServers: ['http://a:1', 'http://b:2'] }],
       ['localModels:setOptions', { id: 'one', options: null }],
       ['localModels:stopDownload', null]
     ])

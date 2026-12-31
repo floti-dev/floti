@@ -98,6 +98,13 @@ export const ANTIGRAVITY_STATE_ENV = 'FLOTI_ANTIGRAVITY_STATE_DIR'
 export const PI_AGENT_ENV = 'FLOTI_PI_AGENT_DIR'
 
 /**
+ * The variable that names other ports to look for the user's model servers at
+ * (`PORTS_VAR` in the host's `local_models/servers`). A drive's host looks at
+ * none, unless the run was given some: `ollama=11500`, a fake's.
+ */
+export const MODEL_SERVERS_ENV = 'FLOTI_MODEL_SERVER_PORTS'
+
+/**
  * The variable that moves OpenCode's folders (`DIR_ENV` in the host's
  * `agent/opencode`), which the host passes to every run of OpenCode.
  */
@@ -204,7 +211,8 @@ export function prepareDriveAgents(root: string, dataDir: string, options: Drive
       [ANTIGRAVITY_STATE_ENV]: antigravityState,
       [PI_AGENT_ENV]: piAgentDir,
       [OPENCODE_DIR_ENV]: opencodeDir,
-      [DRIVE_AGENT_ENV]: otherAgentHome
+      [DRIVE_AGENT_ENV]: otherAgentHome,
+      [MODEL_SERVERS_ENV]: process.env[MODEL_SERVERS_ENV] ?? 'none'
     }
   }
 }

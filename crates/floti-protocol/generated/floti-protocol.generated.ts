@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 49 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 50 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -2935,7 +2935,12 @@ localModelProgramFolder: string | null,
  * and a downloaded one, or null. Written as the program or a folder it is
  * in, and kept as the program. A host before protocol 4.49 sends none.
  */
-localModelProgram: string | null, };
+localModelProgram: string | null, 
+/**
+ * The `http(s)` addresses of model servers the user added, on the host's
+ * computer or another. A host before protocol 4.50 sends none.
+ */
+localModelServers: Array<string>, };
 
 /**
  * A change to some settings. A field left out is unchanged; a nullable
@@ -2945,7 +2950,7 @@ export type HostSettingsPatch = { scanRoots?: Array<string>, pinnedProjects?: Ar
 /**
  * Replaces the whole map.
  */
-backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, artifacts?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, defaultBackend?: BackendId, reachAnywhere?: boolean, reachSshPort?: number, reachRelay?: string, pushRelay?: string, notifyDefault?: NotifyLevel, notifyFromComputer?: boolean, sharePages?: boolean, speech?: boolean, speechCleanup?: boolean, speechWords?: Array<SpeechWord>, localModelFolders?: Array<string>, localModelCard?: string, localModelMemoryLimit?: number | null, localModelProgramFolder?: string | null, localModelProgram?: string | null, };
+backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, artifacts?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, defaultBackend?: BackendId, reachAnywhere?: boolean, reachSshPort?: number, reachRelay?: string, pushRelay?: string, notifyDefault?: NotifyLevel, notifyFromComputer?: boolean, sharePages?: boolean, speech?: boolean, speechCleanup?: boolean, speechWords?: Array<SpeechWord>, localModelFolders?: Array<string>, localModelCard?: string, localModelMemoryLimit?: number | null, localModelProgramFolder?: string | null, localModelProgram?: string | null, localModelServers?: Array<string>, };
 
 /**
  * Why the host is being stopped, which decides what its sessions become.
@@ -3337,7 +3342,8 @@ id: string,
  */
 name: string, quantization: string | null, 
 /**
- * All its files together.
+ * All its files together. 0 where a server of the user's has it and does
+ * not say.
  */
 bytes: number, fit: LocalModelFit, standing: LocalModelStanding, 
 /**
@@ -3357,7 +3363,12 @@ contextMax: number | null,
 /**
  * What the user set for it. Null while all of it is automatic.
  */
-options: LocalModelOptions | null, };
+options: LocalModelOptions | null, 
+/**
+ * The name of the user's server that runs it. Absent for one Floti runs.
+ * Its `fit` is `unknown`, as that is not the host's to say. Added in 4.50.
+ */
+server?: string, };
 
 export type LocalModelCard = { 
 /**
@@ -3493,6 +3504,35 @@ export type LocalModelProgramStanding = { "kind": "missing" } | { "kind": "downl
  */
 export type LocalModelRequest = { id: string, };
 
+/**
+ * A server of the user's that runs models: Ollama, LM Studio, llama.cpp or any
+ * other that speaks OpenAI's chat completions.
+ */
+export type LocalModelServer = { 
+/**
+ * The program's name, or the host and port where it does not tell which
+ * it is.
+ */
+name: string, 
+/**
+ * As the user wrote it, for one they added.
+ */
+address: string, 
+/**
+ * The user added it (`localModelServers`). The others were found at the
+ * usual ports of the host's computer.
+ */
+own: boolean, 
+/**
+ * How many of its models can be used.
+ */
+models: number, standing: LocalModelServerStanding, };
+
+/**
+ * What a server said when the host last asked it.
+ */
+export type LocalModelServerStanding = "looking" | "answers" | "silent" | "wantsKey";
+
 export type LocalModelSetOptionsRequest = { id: string, 
 /**
  * All of them, in place of those there were. Null makes all automatic.
@@ -3510,6 +3550,11 @@ models: Array<LocalModel>,
  * Those that are there, and every one the user added.
  */
 folders: Array<LocalModelFolder>, 
+/**
+ * The model servers that answered when the host last looked, and every one
+ * the user added. Added in 4.50.
+ */
+servers: Array<LocalModelServer>, 
 /**
  * The look stopped at its limit of files, so there may be more models.
  */

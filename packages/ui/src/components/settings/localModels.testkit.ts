@@ -33,6 +33,10 @@ export const LOCAL_STATE: LocalModelsState = {
     { path: 'C:\\shared\\models', name: 'LM Studio', own: false, models: 2, readable: true },
     { path: 'D:\\gone', name: 'gone', own: true, models: 0, readable: false }
   ],
+  servers: [
+    { name: 'Ollama', address: 'http://127.0.0.1:11434', own: false, models: 1, standing: 'answers' },
+    { name: '10.0.0.4:8000', address: 'http://10.0.0.4:8000', own: true, models: 0, standing: 'silent' }
+  ],
   partial: false,
   looking: false
 }
@@ -40,7 +44,7 @@ export const LOCAL_STATE: LocalModelsState = {
 export function localModels(patch: Partial<LocalModelsData> = {}): LocalModelsData {
   return {
     state: LOCAL_STATE,
-    values: { localModelFolders: ['D:\\gone'], localModelCard: 'automatic', localModelMemoryLimit: null, localModelProgramFolder: null, localModelProgram: null },
+    values: { localModelFolders: ['D:\\gone'], localModelCard: 'automatic', localModelMemoryLimit: null, localModelProgramFolder: null, localModelProgram: null, localModelServers: ['http://10.0.0.4:8000'] },
     problem: null,
     onLook: vi.fn(),
     onDownload: vi.fn(),

@@ -375,9 +375,10 @@ function filled(value) {
 }
 
 const given = (name) => (process.env[name] === undefined ? {} : JSON.parse(process.env[name]))
-/** The user's config and the project's, then the one given inline. */
+/** The user's config, the file `OPENCODE_CONFIG` names and the project's, then the one given inline. */
 const configs = [
   readJson(join(process.env.XDG_CONFIG_HOME, 'opencode', 'opencode.json')) ?? {},
+  (process.env.OPENCODE_CONFIG && readJson(process.env.OPENCODE_CONFIG)) || {},
   readJson(join(cwd, 'opencode.json')) ?? {},
   given('OPENCODE_CONFIG_CONTENT')
 ].map(filled)

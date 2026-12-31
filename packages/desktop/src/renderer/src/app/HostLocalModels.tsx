@@ -42,8 +42,15 @@ export function HostLocalModels({ host, onSetUp, onConnect, children, bridges = 
     }),
     [host, onConnect, bridges]
   )
+  const local = useMemo(
+    () =>
+      state === undefined
+        ? null
+        : { state, onSetUp, onOpen: () => void bridges(host).invoke('localModels:look').catch(() => undefined) },
+    [state, host, onSetUp, bridges]
+  )
   return (
-    <LocalModelsContext.Provider value={state === undefined ? null : { state, onSetUp }}>
+    <LocalModelsContext.Provider value={local}>
       <ModelProvidersContext.Provider value={providers}>{children}</ModelProvidersContext.Provider>
     </LocalModelsContext.Provider>
   )

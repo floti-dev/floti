@@ -172,7 +172,7 @@ secret-service = { version = "=5.2.0", features = ["rt-tokio-crypto-rust"] }
 security-framework = "=3.7.0"
 serde = { version = "1", features = ["derive"] }
 serde_bytes = "0.11"
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value"] }
 # Profiles, templates and workspace manifests are YAML. A maintained fork of
 # serde_yaml, which is no longer maintained.
 serde_yaml_ng = "0.10"
