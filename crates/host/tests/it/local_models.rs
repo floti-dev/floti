@@ -164,8 +164,8 @@ async fn a_session_on_a_local_model_is_given_the_way_to_it_and_shows_what_it_wai
     let gate = world.dirs.root().join("loaded");
     let options = LocalModelOptions {
         extra: Some(vec![
-            "--fake-loads-at".to_owned(),
-            gate.to_string_lossy().into_owned(),
+            "--chat-template-kwargs".to_owned(),
+            serde_json::json!({ "fake-loads-at": gate }).to_string(),
         ]),
         ..LocalModelOptions::default()
     };

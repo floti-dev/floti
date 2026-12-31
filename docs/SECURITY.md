@@ -494,9 +494,11 @@ A session on a model of the host's own computer reaches it through the host
   given. The host asks it directly, through no proxy, and follows no redirect.
 - **Its options are Floti's.** It is started with a fixed command line, with every
   `LLAMA_` variable taken out of its environment. The further options a user
-  sets for a model go into its file one to a line, after a check: one that would
-  open the server to others, have it fetch something, run tools or write a log is
-  refused (`server/preset.rs`).
+  sets for a model go into its file one to a line, after a check: only those on a
+  list of what tunes a model are taken (`TUNING` in `server/preset.rs`), so one
+  a newer llama.cpp adds is refused until it is put there. None on it fetches
+  something, writes a file, runs a program or opens an address, and a file one
+  of them names has to be on this computer.
 - **What is downloaded is checked**, as for Speech dictation. Each file of an
   archive is unpacked by its name alone into a folder of Floti's, so none can
   lead out of it, and a link in one that names another folder is left out.

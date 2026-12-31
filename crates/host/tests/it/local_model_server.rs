@@ -122,10 +122,10 @@ impl World {
         model.expect("the model is listed").id.clone()
     }
 
-    /// Runs the model called `name` with these further words.
-    fn run_with(&self, name: &str, words: &[&str]) {
+    /// Has the fake do what `told` says with the model called `name`.
+    fn run_with(&self, name: &str, told: &Value) {
         let options = LocalModelOptions {
-            extra: Some(words.iter().map(|word| (*word).to_owned()).collect()),
+            extra: Some(vec!["--chat-template-kwargs".to_owned(), told.to_string()]),
             ..LocalModelOptions::default()
         };
         self.models
@@ -295,7 +295,7 @@ async fn two_sessions_with_two_models_take_turns_and_none_loses_its_model() {
     world.look().await;
     let (one, two) = (world.id("One"), world.id("Two"));
     let (gate, word) = world.gate("answered");
-    world.run_with("One", &["--fake-answers-at", &word]);
+    world.run_with("One", &json!({ "fake-answers-at": word }));
     let (first, second) = (world.session(), world.session());
 
     let mut answers = first.asks(CHAT, &one).await;
@@ -330,7 +330,7 @@ async fn a_session_is_told_how_far_its_model_is_loaded_and_its_message_read() {
     let (read, reads_at) = world.gate("read");
     world.run_with(
         "One",
-        &["--fake-loads-at", &loads_at, "--fake-reads-at", &reads_at],
+        &json!({ "fake-loads-at": loads_at, "fake-reads-at": reads_at }),
     );
     let session = world.session();
     // The answer has begun, though nothing of it is there.
@@ -366,7 +366,7 @@ async fn a_failure_is_said_in_the_answer_and_the_next_request_starts_anew() {
     let one = world.id("One");
     let session = world.session();
 
-    world.run_with("One", &["--fake-load", "room"]);
+    world.run_with("One", &json!({ "fake-load": "room" }));
     let answer = session.asks(CHAT, &one).await.all().await;
     assert!(answer.contains("One did not fit in memory."), "{answer}");
     let problem = world
@@ -376,22 +376,22 @@ async fn a_failure_is_said_in_the_answer_and_the_next_request_starts_anew() {
     let whole = session.post(CHAT, &json!({ "model": one })).await;
     assert_eq!(whole.status(), 500);
 
-    world.run_with("One", &["--fake-dies", "loading"]);
+    world.run_with("One", &json!({ "fake-dies": "loading" }));
     let answer = session.asks(RESPONSES, &one).await.all().await;
     assert!(answer.contains("response.failed"), "{answer}");
     assert!(answer.contains("invalid_prompt"), "{answer}");
     assert!(answer.contains("One could not be loaded."), "{answer}");
 
-    world.run_with("One", &["--fake-dies", "answering"]);
+    world.run_with("One", &json!({ "fake-dies": "answering" }));
     let died = session.asks(CHAT, &one).await.all().await;
     assert!(died.contains("llama.cpp stopped while One"), "{died}");
 
-    world.run_with("One", &["--fake-cuts"]);
+    world.run_with("One", &json!({ "fake-cuts": "yes" }));
     let cut = session.asks(CHAT, &one).await.all().await;
     assert!(cut.contains("llama.cpp stopped while One"), "{cut}");
     assert_ne!(pid(&died), pid(&cut), "it was started again");
 
-    world.run_with("One", &["--fake-fine"]);
+    world.run_with("One", &json!({}));
     let answer = session.asks(CHAT, &one).await.all().await;
     assert!(answer.ends_with("data: [DONE]\n\n"), "{answer}");
     world

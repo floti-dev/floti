@@ -2,14 +2,14 @@
 //! is given the same words and the same preset file, and answers what the
 //! local models tests' host asks as the real one does.
 //!
-//! What a model of it does is said by further options in its section of the
-//! preset file, which a test sets as a user would:
+//! What a model of it does is said by its `chat-template-kwargs`, a JSON object
+//! a test sets as a user would:
 //!
-//! - `fake-loads-at FILE`, `fake-reads-at FILE`, `fake-answers-at FILE`: it is
-//!   half done with that, and does the rest once FILE is there.
-//! - `fake-load room`: it does not fit.
-//! - `fake-dies loading` or `answering`: the whole program ends there.
-//! - `fake-cuts true`: its answer ends in the middle.
+//! - `fake-loads-at`, `fake-reads-at`, `fake-answers-at`: it is half done with
+//!   that, and does the rest once the file named is there.
+//! - `fake-load`, `room`: it does not fit.
+//! - `fake-dies`, `loading` or `answering`: the whole program ends there.
+//! - `fake-cuts`: its answer ends in the middle.
 //!
 //! It answers with its model's id, how many loads this run made, its process
 //! id and whether it was asked how far it read.
@@ -129,6 +129,10 @@ impl Fake {
             } else if let Some((key, value)) = line.split_once(" = ") {
                 let section = sections.entry(name.clone()).or_default();
                 section.insert(key.to_owned(), value.to_owned());
+                if key == "chat-template-kwargs" {
+                    let told: Section = serde_json::from_str(value).expect("it is JSON");
+                    section.extend(told);
+                }
             }
         }
         let mut state = self.state.lock().unwrap();

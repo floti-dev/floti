@@ -5,7 +5,7 @@
 //! before anything of ours.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use floti_protocol::channels::local_models::{LocalModelFit, LocalModelOptions};
 use floti_protocol::channels::workspace::{
@@ -135,84 +135,92 @@ fn meaning(key: &str) -> &str {
         "cram" => "cache-ram",
         "t" => "threads",
         "dev" => "device",
-        "lm" | "mmap" | "no-mmap" | "mlock" => "load-mode",
+        "lm" => "load-mode",
         _ => key,
     }
 }
 
-/// Options that are Floti's to give, and those that would open the server to
-/// others, have it reach out, fetch a model, run another program or write a
-/// file.
-fn is_reserved(key: &str) -> bool {
-    const NAMES: [&str; 38] = [
-        "a",
-        "alias",
-        "api-key",
-        "api-key-file",
-        "api-prefix",
-        "cache-list",
-        "cl",
-        "completion-bash",
-        "config",
-        "connect",
-        "connect-code",
-        "docker-repo",
-        "dr",
-        "h",
-        "help",
-        "host",
-        "lcd",
-        "license",
-        "list-devices",
-        "load-on-startup",
-        "log-file",
-        "lookup-cache-dynamic",
-        "m",
-        "mm",
-        "mmproj",
-        "mmproj-url",
-        "mmu",
-        "model",
-        "model-url",
-        "mu",
-        "no-models-autoload",
-        "path",
-        "port",
-        "reuse-port",
-        "rpc",
-        "usage",
-        "version",
-        "video-ffmpeg-dir",
-    ];
-    const BEGINNINGS: [&str; 24] = [
-        "ag",
-        "allow-",
-        "cors-",
-        "embd-gemma",
-        "fim-",
-        "gpt-oss-",
-        "hf",
-        "llama-",
-        "log-prompts",
-        "mcp",
-        "media-",
-        "models-",
-        "no-ag",
-        "no-cors-",
-        "no-ui",
-        "no-webui",
-        "service-",
-        "slot-save-path",
-        "spec-draft-hf",
-        "ssl-",
-        "tools",
-        "ui",
-        "vision-",
-        "webui",
-    ];
-    // llama.cpp takes a `_` for a `-`, and the names of its variables too.
-    let key = key.to_ascii_lowercase().replace('_', "-");
-    NAMES.contains(&key.as_str()) || BEGINNINGS.iter().any(|start| key.starts_with(start))
+/// The options a user can set: those that tune how the model runs, as build
+/// 13368 of llama.cpp has them. Any other is refused, so one a newer build adds
+/// is until it is looked at. None that fetches something, writes a file, runs a
+/// program or opens an address belongs here, nor one that is Floti's to give.
+#[rustfmt::skip]
+const TUNING: [&str; 259] = [
+    // The context, batches and the threads that work on them.
+    "b", "batch-size", "C", "c", "cache-prompt", "cache-reuse", "Cb", "cb",
+    "checkpoint-min-step", "cms", "cont-batching", "context-shift", "cpu-mask",
+    "cpu-mask-batch", "cpu-range", "cpu-range-batch", "cpu-strict", "cpu-strict-batch", "Cr",
+    "Crb", "ctx-checkpoints", "ctx-size", "ctxcp", "image-max-tokens", "image-min-tokens",
+    "keep", "kv-unified", "kv-unified-per-slot", "kvu", "mtmd-batch-max-tokens",
+    "no-cache-prompt", "no-cont-batching", "no-context-shift", "no-kv-unified", "no-kvu",
+    "nocb", "np", "numa", "parallel", "poll", "poll-batch", "prio", "prio-batch",
+    "slot-prompt-similarity", "sps", "swa-checkpoints", "swa-full", "t", "tb", "threads",
+    "threads-batch", "ub", "ubatch-size",
+    // What goes to the card, and what stays in memory and how.
+    "cache-idle-slots", "cache-ram", "cache-type-k", "cache-type-v", "cmoe", "cpu-moe", "cram",
+    "ctk", "ctv", "dev", "device", "fa", "fit", "fit-ctx", "fit-target", "fitc", "fitt",
+    "flash-attn", "gpu-layers", "kv-offload", "kvo", "lazy-mode", "lm", "load-mode", "lzm",
+    "main-gpu", "mg", "mmdev", "mmproj-device", "mmproj-offload", "moe-cache-cpu-share",
+    "moe-cache-mib", "n-cpu-ffn", "n-cpu-moe", "n-gpu-layers", "ncffn", "ncmoe", "ngl", "nkvo",
+    "no-cache-idle-slots", "no-host", "no-kv-offload", "no-mmproj-offload", "no-op-offload",
+    "no-repack", "nr", "op-offload", "ot", "override-tensor", "repack", "sm", "split-mode",
+    "tensor-split", "ts",
+    // Positions beyond the context it was trained for.
+    "rope-freq-base", "rope-freq-scale", "rope-scale", "rope-scaling", "yarn-attn-factor",
+    "yarn-beta-fast", "yarn-beta-slow", "yarn-ext-factor", "yarn-orig-ctx",
+    // Speculative decoding.
+    "cache-type-k-draft", "cache-type-v-draft", "Cbd", "Cd", "cmoed", "cpu-mask-batch-draft",
+    "cpu-mask-draft", "cpu-moe-draft", "cpu-range-draft", "cpu-strict-batch-draft",
+    "cpu-strict-draft", "Crd", "ctkd", "ctvd", "devd", "device-draft", "draft", "draft-max",
+    "draft-min", "draft-n", "draft-n-min", "draft-p-min", "draft-p-split", "gpu-layers-draft",
+    "lcs", "lookup-cache-static", "md", "model-draft", "n-cpu-moe-draft", "n-gpu-layers-draft",
+    "ncmoed", "ngld", "no-spec-draft-backend-sampling", "otd", "override-tensor-draft",
+    "poll-batch-draft", "poll-draft", "prio-batch-draft", "prio-draft",
+    "spec-draft-backend-sampling", "spec-draft-cpu-mask", "spec-draft-cpu-mask-batch",
+    "spec-draft-cpu-moe", "spec-draft-cpu-range", "spec-draft-cpu-strict",
+    "spec-draft-cpu-strict-batch", "spec-draft-device", "spec-draft-model",
+    "spec-draft-n-cpu-moe", "spec-draft-n-max", "spec-draft-n-min", "spec-draft-n-ubatch",
+    "spec-draft-ncmoe", "spec-draft-ngl", "spec-draft-override-tensor", "spec-draft-p-min",
+    "spec-draft-p-split", "spec-draft-poll", "spec-draft-poll-batch", "spec-draft-prio",
+    "spec-draft-prio-batch", "spec-draft-sampling", "spec-draft-threads",
+    "spec-draft-threads-batch", "spec-draft-type-k", "spec-draft-type-v",
+    "spec-ngram-map-k-min-hits", "spec-ngram-map-k-size-m", "spec-ngram-map-k-size-n",
+    "spec-ngram-map-k4v-min-hits", "spec-ngram-map-k4v-size-m", "spec-ngram-map-k4v-size-n",
+    "spec-ngram-min-hits", "spec-ngram-mod-n-match", "spec-ngram-mod-n-max",
+    "spec-ngram-mod-n-min", "spec-ngram-simple-min-hits", "spec-ngram-simple-size-m",
+    "spec-ngram-simple-size-n", "spec-ngram-size-m", "spec-ngram-size-n", "spec-type", "tbd",
+    "td", "threads-batch-draft", "threads-draft",
+    // How words are chosen, where the program does not say.
+    "adaptive-decay", "adaptive-target", "backend-sampling", "bs", "dry-allowed-length",
+    "dry-base", "dry-multiplier", "dry-penalty-last-n", "dry-sequence-breaker", "dynatemp-exp",
+    "dynatemp-range", "frequency-penalty", "ignore-eos", "l", "logit-bias", "min-p", "mirostat",
+    "mirostat-ent", "mirostat-lr", "n", "n-predict", "predict", "presence-penalty",
+    "repeat-last-n", "repeat-penalty", "s", "sampler-seq", "samplers", "sampling-seq", "seed",
+    "temp", "temperature", "top-k", "top-n-sigma", "top-nsigma", "top-p", "typical",
+    "typical-p", "xtc-probability", "xtc-threshold",
+    // Templates and reasoning.
+    "chat-template", "chat-template-file", "chat-template-kwargs", "jinja", "no-jinja",
+    "no-prefill-assistant", "no-reasoning-preserve", "no-skip-chat-parsing",
+    "prefill-assistant", "rea", "reasoning", "reasoning-budget", "reasoning-budget-message",
+    "reasoning-effort", "reasoning-format", "reasoning-preserve", "skip-chat-parsing",
+];
+
+/// Those of them that name a file.
+const FILES: [&str; 6] = [
+    "chat-template-file",
+    "lcs",
+    "lookup-cache-static",
+    "md",
+    "model-draft",
+    "spec-draft-model",
+];
+
+/// Whether `value` is the full path of a file on this computer: a network path
+/// has llama.cpp open an address.
+fn is_here(value: &str) -> bool {
+    let is_slash = |c: char| c == '/' || c == '\\';
+    let begins_with_two = value.chars().take(2).filter(|c| is_slash(*c)).count() == 2;
+    Path::new(value).is_absolute() && !begins_with_two
 }
 
 /// The user's further words, as they would be typed after `llama-server`, as
@@ -229,11 +237,18 @@ pub fn extra(words: &[String]) -> Result<Vec<Line>, String> {
             Some((key, value)) => (key, Some(value)),
             None => (name, words.next_if(|next| !is_option(next))),
         };
-        if is_reserved(key) {
-            let option = word.split('=').next().unwrap_or(word);
+        let option = word.split('=').next().unwrap_or(word);
+        // llama.cpp takes a `_` for a `-`.
+        let key = key.replace('_', "-");
+        if !TUNING.contains(&key.as_str()) {
             return Err(format!("{option} can't be set here."));
         }
-        lines.push((key.to_owned(), value.unwrap_or("true").to_owned()));
+        if FILES.contains(&key.as_str()) && !value.is_some_and(is_here) {
+            return Err(format!(
+                "{option} takes the full path of a file on this computer."
+            ));
+        }
+        lines.push((key, value.unwrap_or("true").to_owned()));
     }
     Ok(lines)
 }
@@ -406,55 +421,61 @@ mod tests {
     }
 
     #[test]
-    fn options_that_are_flotis_or_reach_out_are_refused() {
+    fn an_option_that_does_not_tune_the_model_is_refused_by_its_name() {
         for word in [
             "--host",
             "--port=1",
             "--api-key",
-            "--api-key-file=k",
             "-m",
-            "--model=x",
-            "--path",
-            "--cors-origins",
-            "--no-cors-credentials",
             "--models-dir",
-            "--models-preset=x",
             "--tools",
-            "--no-ui",
-            "--webui-mcp-proxy",
             "--hf-repo",
             "--hf_repo",
-            "--SSL-key-file",
+            "--spec-draft-hf",
+            "--mmproj-url",
             "--LLAMA_ARG_HOST",
             "--connect",
-            "--connect-code",
             "--rpc",
-            "--gpt-oss-20b-default",
-            "--fim-qwen-7b-spec",
             "--log-file",
-            "--log-prompts-dir",
             "-lcd",
-            "--video-ffmpeg-dir",
             "--slot-save-path",
-            "--media-path",
+            "--video-ffmpeg-dir",
+            // Another option than `-c`, and one nobody has looked at.
+            "-CTX-SIZE",
+            "--of-a-newer-build",
         ] {
-            let refused = extra(&words(&[word, "x"])).unwrap_err();
-            assert!(refused.ends_with(" can't be set here."), "{refused}");
+            let option = word.split('=').next().unwrap();
+            assert_eq!(
+                extra(&words(&[word, "x"])).unwrap_err(),
+                format!("{option} can't be set here.")
+            );
         }
         for word in ["top-k", "[x]", "--", "--a]b", ""] {
             assert!(extra(&words(&[word])).is_err(), "{word}");
         }
-        // Near to one of them, and no more than that.
-        for word in [
-            "--no-host",
-            "--no-mmproj",
-            "--mtmd-batch-max-tokens",
-            "--spec-default",
+        let taken = extra(&words(&["-C", "0xff", "--flash_attn", "on"])).unwrap();
+        let line = |key: &str, value: &str| (key.to_owned(), value.to_owned());
+        assert_eq!(taken, [line("C", "0xff"), line("flash-attn", "on")]);
+    }
+
+    #[test]
+    fn a_file_has_to_be_on_this_computer() {
+        let here = std::env::temp_dir().join("a draft.gguf");
+        let here = here.to_string_lossy();
+        assert_eq!(
+            extra(&words(&["-md", &here])).unwrap(),
+            [("md".to_owned(), here.into_owned())]
+        );
+        for value in [
+            r"\\server\share\draft.gguf",
+            "//server/share/draft.gguf",
+            r"\/server/share/draft.gguf",
+            "https://example.com/draft.gguf",
+            "draft.gguf",
         ] {
-            assert!(extra(&words(&[word])).is_ok(), "{word}");
+            assert!(extra(&words(&["-md", value])).is_err(), "{value}");
         }
-        let mask = extra(&words(&["-C", "0xff"])).unwrap();
-        assert_eq!(mask, [("C".to_owned(), "0xff".to_owned())]);
+        assert!(extra(&words(&["--chat-template-file"])).is_err());
     }
 
     #[test]
