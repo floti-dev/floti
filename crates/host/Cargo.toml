@@ -25,6 +25,14 @@ path = "testkit/fake_agent.rs"
 test = false
 doc = false
 
+# llama.cpp's server as a router with no model, for the local models tests.
+# Built beside the fake agent for the same tests; nothing ships it.
+[[bin]]
+name = "floti-fake-llama"
+path = "testkit/fake_llama.rs"
+test = false
+doc = false
+
 # A program with no console on Windows, which the fake agent starts as a
 # child for `--fake-gui-child`. Built beside it for the same tests; nothing
 # ships it.
@@ -116,6 +124,7 @@ serde_json.workspace = true
 serde_yaml_ng.workspace = true
 subtle.workspace = true
 syntect.workspace = true
+tar.workspace = true
 tempfile = { workspace = true, optional = true }
 thiserror.workspace = true
 tokio.workspace = true
@@ -125,6 +134,7 @@ two-face.workspace = true
 unicode-normalization.workspace = true
 url.workspace = true
 zeroize.workspace = true
+zip.workspace = true
 
 # Only the per-OS implementations under src/platform use these.
 [target.'cfg(windows)'.dependencies]

@@ -1161,7 +1161,9 @@ phone can read it. Speech dictation, which is off until you turn it on,
 downloads its speech model from Hugging Face and its engine from GitHub
 once, and then writes down what you say on that computer. Improved
 dictation, off until you turn it on too, downloads a language model and
-its engine from the same two places once, and runs on that computer.**
+its engine from the same two places once, and runs on that computer.
+llama.cpp, which runs local models, is downloaded from GitHub once, when you
+ask for it, and runs the models on that computer.**
 
 That replaced "the app's own process opens exactly one outbound connection"
 (decided 2026-08-15). The browser pane made the old claim false, and the answer
@@ -1228,6 +1230,12 @@ about the user's own `gh`: Floti no longer runs it.
   is asked. A download that broke off goes on when the host starts again. No
   sound and no text goes anywhere but between the client and the host
   ([SECURITY.md](SECURITY.md#speech-dictation)).
+- **GitHub** is contacted for llama.cpp, which runs local models, only when the
+  user presses Download for it: the publisher's own build for that computer, 17
+  to 850 MB, each file pinned by size and SHA-256. A computer with a llama.cpp
+  of the user's own on its `PATH` needs none. No model is ever downloaded, and
+  what is said to one goes nowhere but between the session and the host
+  ([SECURITY.md](SECURITY.md#local-models)).
 - **No Claude or GitHub credential is stored, read or handled.** Claude's sign-in is
   detected from the *existence* of an artefact, and nothing opens it. The one
   secret store Floti has is the plugins' (below), and it holds only what the user
@@ -1259,12 +1267,14 @@ about the user's own `gh`: Floti no longer runs it.
   `browserReach` can confine the whole pane to `localhost`.
 - **Floti listens only on this machine.** Its windows reach the local host over
   the host's local socket, which only your OS account can open. The local host
-  listens on `127.0.0.1` for its sessions' agent tools, behind a token minted
-  for each session and revoked when it ends, and holds no port for them while
-  no tool family is on. Floti's own process listens on `127.0.0.1` only for a
-  port you forwarded from a session on another computer, and closes it when
-  that session ends. With Allow phone access from any network on, the host also
-  has a UDP port other computers can send to, so that your phone can connect
+  listens on `127.0.0.1` for its sessions' agent tools and local models, behind
+  a token minted for each session and revoked when it ends, and holds no port
+  for them while no session can use either. llama.cpp's server listens there
+  too while a model is in use, and answers the host alone. Floti's own process
+  listens on `127.0.0.1` only for a port you forwarded from a session on another
+  computer, and closes it when that session ends. With Allow phone access from
+  any network on, the host also has a UDP port other computers can send to, so
+  that your phone can connect
   directly: it leads to this computer's own SSH server, only for a phone that
   has the address the host gave it, and to the host itself, only for a phone
   you added with a code the host showed. With Share web pages on, which it is

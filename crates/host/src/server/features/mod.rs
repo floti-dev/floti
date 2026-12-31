@@ -351,6 +351,7 @@ pub(crate) struct Features {
     projects: ProjectsHandle,
     profiles: ProfilesHandle,
     pi: PiSetupHandle,
+    local_models: Arc<crate::local_models::service::LocalModels>,
     workspaces: WorkspacesHandle,
 }
 
@@ -479,12 +480,16 @@ impl Features {
             &speech_from,
             names,
         )?));
-        features.push(Box::new(local_models::LocalModelsFeature::new(
+        let moved = changes.clone();
+        let local_models = local_models::LocalModelsFeature::new(
             &context,
             models_from,
             home,
             &data,
-        )?));
+            Box::new(move || moved.moved()),
+        )?;
+        let models = Arc::clone(local_models.models());
+        features.push(Box::new(local_models));
         Ok(Self {
             features,
             events: context.events,
@@ -510,12 +515,18 @@ impl Features {
             profiles,
             workspaces,
             pi,
+            local_models: models,
         })
     }
 
     /// The links plugins left in sessions, for the tools that open one.
     pub(crate) fn links(&self) -> &Arc<LinkBook> {
         &self.links
+    }
+
+    /// The models of this computer, for the sessions that run on them.
+    pub(crate) fn local_models(&self) -> &Arc<crate::local_models::service::LocalModels> {
+        &self.local_models
     }
 
     /// The plugin registry, for the host to shut down as it stops.

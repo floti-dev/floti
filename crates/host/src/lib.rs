@@ -54,8 +54,10 @@
 //!   key they prove, on a door of its own at that relay.
 //! - [`phone_cli`]: `floti phone`, which adds, lists and removes them from a
 //!   terminal.
-//! - [`local_models`]: the GGUF models on this computer, found in the
-//!   folders the programs that download them keep them in.
+//! - [`downloads`]: files brought from the network, each pinned by its size and
+//!   SHA-256.
+//! - [`local_models`]: the GGUF models on this computer, what of it they run
+//!   on, and llama.cpp's server, which runs them for sessions.
 //! - [`keys`]: the key pairs Floti keeps on disk, the host's and a
 //!   client's, each in an owner-only file; never printed, logged or sent.
 //! - [`client`]: a client's side, for the clients that link this crate: its
@@ -74,8 +76,6 @@
 //! - [`update`]: `floti update`, which replaces floti, then the desktop app,
 //!   with its channel's newest release once every download has passed its
 //!   signature and SHA-256 checks.
-//! - [`local_models`]: the language models on this computer, and what of it
-//!   they run on.
 //! - [`speech`]: voice typing, whose model it downloads and whose engine it
 //!   runs as a program of its own.
 //! - [`qr`]: the modules of a QR code, and one drawn in a terminal.
@@ -106,6 +106,7 @@ pub mod connect;
 pub mod conversation;
 pub mod desktop_cli;
 pub mod doctor;
+pub mod downloads;
 pub mod error;
 pub mod history;
 pub mod host_log;

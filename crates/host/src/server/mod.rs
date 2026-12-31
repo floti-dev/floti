@@ -918,6 +918,7 @@ fn start_agent_tools(
         Arc::clone(features.browser()),
         Arc::clone(features.desktop()),
         Arc::clone(features.host_plugin_tools()),
+        Some(Arc::clone(features.local_models())),
     ));
     // A plugin switched off can leave nothing to serve: the port goes then.
     let own_plugins = Arc::downgrade(&tools);

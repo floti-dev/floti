@@ -505,7 +505,7 @@ const vendoredText = (file) => [{ text: normalizeText(readFileSync(join(VENDORED
  * `crates/speech-text`, with SCOWL's copyright file, and the models it
  * downloads when Basic dictation and Improved dictation are turned on, with the
  * credit their licences ask for, and the libraries in the engines it downloads
- * then too. The few crates in those programs are listed in their own releases.
+ * then too. llama.cpp is also what it downloads to run local models. The few crates in those programs are listed in their own releases.
  */
 function bundledForSpeech() {
   const sherpa = lockedVersion('sherpa-onnx-sys')
@@ -515,7 +515,7 @@ function bundledForSpeech() {
     { pkg: { name: 'Parakeet TDT', version: '0.6B v3', license: 'CC-BY-4.0, a speech model' }, texts: vendoredText('parakeet.txt') },
     { pkg: { name: 'sherpa-onnx', version: sherpa, license: 'Apache-2.0, in the speech engine, with the libraries it links' }, texts: vendoredText(sherpaVendoredName(sherpa)) },
     { pkg: { name: 'Gemma 4', version: 'E2B', license: 'Apache-2.0, a language model' }, texts: vendoredText('gemma.txt') },
-    { pkg: { name: 'llama.cpp', version: llama, license: 'MIT, in the cleanup engine, with the code by others in it' }, texts: vendoredText(llamaVendoredName(llama)) }
+    { pkg: { name: 'llama.cpp', version: llama, license: 'MIT, in the cleanup engine and downloaded for local models, with the code by others in it' }, texts: vendoredText(llamaVendoredName(llama)) }
   ]
 }
 

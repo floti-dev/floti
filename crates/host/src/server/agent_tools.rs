@@ -26,11 +26,15 @@
 //! module runs in the host's engine, served by the host itself from its
 //! manifest with no client attached ([`HostPluginFamilies`]), given to every
 //! launch while the plugin is on.
+//!
+//! Beside them it serves the local models ([`LocalModels`]), to every launch on
+//! a backend that runs on them.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
+use floti_protocol::channels::sessions::SessionDoing;
 use floti_protocol::channels::workspace::HostSettings;
 use tokio::sync::broadcast::{self, error::RecvError};
 
@@ -45,8 +49,10 @@ use super::records::ExitNotice;
 use super::session_tools::{SessionTools, SessionsWorld};
 use crate::Result;
 use crate::agent_tools::{
-    AgentToolsListener, FamilySource, Grant, GrantId, GrantScope, KeptGrant, ToolFamily,
+    AgentToolsListener, DirectRoute, FamilySource, Grant, GrantId, GrantScope, KeptGrant,
+    ToolFamily,
 };
+use crate::local_models::service::LocalModels;
 use crate::session::SessionId;
 use crate::status::ToolFamiliesStatus;
 
@@ -57,6 +63,7 @@ pub(crate) struct HostAgentTools {
     sessions: Arc<SessionTools>,
     artifacts: Arc<ArtifactTools>,
     agents: Arc<FlotiAgents>,
+    models: Option<Arc<LocalModels>>,
     held: Mutex<Held>,
     /// Set by the first stop: from then on nothing is granted.
     stopped: AtomicBool,
@@ -78,11 +85,13 @@ impl HostAgentTools {
     /// The listener with every family, each off until [`Self::follow`] reads
     /// the settings, the browser tools carried through `relay`, the desktop
     /// tools through `desktop`, and the plugins' answered by the host
-    /// through `hosted`. Call it inside the host's runtime.
+    /// through `hosted`, and beside them the local `models`. Call it inside
+    /// the host's runtime.
     pub fn new(
         relay: Arc<BrowserRelay>,
         desktop: Arc<DesktopRelay>,
         hosted: Arc<HostPluginTools>,
+        models: Option<Arc<LocalModels>>,
     ) -> Self {
         let browser = Arc::new(BrowserTools::new(relay));
         let artifacts = Arc::new(ArtifactTools::new(Arc::clone(&desktop)));
@@ -97,15 +106,17 @@ impl HostAgentTools {
             Arc::clone(&agents) as Arc<dyn ToolFamily>,
         ];
         Self {
-            listener: AgentToolsListener::with_source(
+            listener: AgentToolsListener::with_route(
                 families,
                 Some(Arc::new(HostPluginFamilies::new(hosted)) as Arc<dyn FamilySource>),
+                models.clone().map(|models| models as Arc<dyn DirectRoute>),
             ),
             browser,
             desktop,
             sessions,
             artifacts,
             agents,
+            models,
             held: Mutex::new(Held::default()),
             stopped: AtomicBool::new(false),
         }
@@ -193,6 +204,13 @@ impl HostAgentTools {
         if held.launching == 0 {
             held.ended_early.clear();
         }
+    }
+
+    /// What `session` waits for of a local model, and how far that is.
+    pub fn local_model_doing(&self, session: SessionId) -> Option<(SessionDoing, Option<u8>)> {
+        let models = self.models.as_ref()?;
+        let grant = *self.held().by_session.get(&session)?;
+        models.doing(grant)
     }
 
     /// What to keep of `grant` in its session's row.
@@ -329,6 +347,7 @@ mod tests {
                 |_| None,
             )),
             Arc::new(HostPluginTools::new(|_| None)),
+            None,
         )
     }
 

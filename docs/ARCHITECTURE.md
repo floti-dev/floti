@@ -753,6 +753,58 @@ and the sound goes to the host of the session on show, as IMA ADPCM.
   the pieces wait in the phone's memory; once there is another, what was said is
   lost, and the box says so.
 
+## Local models
+
+`crates/host/src/local_models` runs the GGUF models already on the host's
+computer for its sessions, with llama.cpp's server. Clients are told of them on
+`localModels:*` (`server/features/local_models.rs`); a launch names one as
+`local/<id>`, on a backend whose `local_models` says it runs on them.
+
+- `models.rs` finds the models, in the folders of Hugging Face, LM Studio and
+  llama.cpp and in those the user added. `computer.rs` says which card is used
+  and estimates what fits. Nothing is looked at before a client or a session
+  asks.
+- `program.rs` is llama.cpp itself: the user's own `llama-server` on the `PATH`
+  where it is new enough, else the publisher's build for the card, which is
+  downloaded only when a user asks. The build, and each of its files by size and
+  SHA-256, is named there. It goes into a folder of Floti's own, `Floti
+  llama.cpp` in one the user chose. Each unpacked build has a list of its files
+  in it, which says when it is whole, and only those files are deleted.
+  `downloads.rs` brings the files, as it does for Speech dictation.
+- `server/router.rs` runs one server for the whole host, as a router with one
+  model at a time (`--models-preset`, `--models-max 1`), on a loopback port and
+  with a key of its own, in a tree tied to the host. The first request starts
+  it, and one after a crash starts it again. `server/preset.rs` writes the file
+  it reads its models from, with only what llama.cpp cannot work out by itself
+  and the user's own options, which win.
+- A session reaches the models at `/local-models` on the agent tools' listener
+  ([AGENT-TOOLS.md](AGENT-TOOLS.md#the-listener)), with its own token:
+  `/v1/models`, `/v1/chat/completions` and `/v1/responses`. `Composition`
+  gives a launch the address and the token (`local_models`). Both hold for as
+  long as the session does, a restart of the host included.
+- `server/route.rs` answers. A streamed answer begins at once and says every 5
+  seconds that it goes on, in the way the program counts as life, since programs
+  give up after minutes of silence and a model can take longer to load. So a
+  failure after that is an event of the stream. What one program needs changed
+  on the way is done by its `Translator`, in that file.
+- `server/turns.rs` decides whose request goes to the model. A session's turn
+  lasts until it has asked nothing for 15 seconds, so a tool between two
+  requests costs no load. Until it is over the model is not unloaded, nor
+  llama.cpp deleted or told of other options. Whoever wants another model waits
+  in the order they asked, and an answer is never cut off for one. A tool that
+  takes longer than that can lose the model to a session that waits, and the
+  next request loads it again: a parent waiting for its child would otherwise
+  keep the child from its model for ever.
+- What a session waits for (its turn, the load, its message being read) and how
+  far it is comes from the server's own events, and goes out with the session's
+  activity as `doing` and `progress`.
+- A model that stands still is given up: 15 minutes without loading further or
+  reading, or 10 without a part of an answer (`Patience` in `server/mod.rs`).
+  How long a load or an answer takes in all has no limit.
+- A model stays loaded while a session it answered is open, and for the minutes
+  its options say after that. Then the server is ended whole, which frees the
+  memory for certain.
+
 ## Artifacts
 
 `crates/host/src/server/features/artifacts` keeps the pages agents made: a page

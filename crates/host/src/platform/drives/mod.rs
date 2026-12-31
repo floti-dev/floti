@@ -1,6 +1,4 @@
 //! What kind of drive a folder is on, for what reads a lot from it.
-//!
-//! Nothing calls this yet but its tests.
 
 pub mod linux;
 #[cfg(target_os = "macos")]

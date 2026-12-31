@@ -99,7 +99,7 @@ pub fn chosen(cards: &[Card], setting: &str) -> Option<usize> {
 
 /// The most of the computer's memory models take where nothing is set: a
 /// quarter stays for everything else.
-fn memory_by_itself(total: u64) -> u64 {
+pub(super) fn memory_by_itself(total: u64) -> u64 {
     total / 4 * 3
 }
 
