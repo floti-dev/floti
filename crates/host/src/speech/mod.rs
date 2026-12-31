@@ -1,7 +1,7 @@
 //! Voice typing: what is said to a client, written down on this computer.
 //!
 //! - [`pieces`]: what it needs, which this build of Floti names.
-//! - [`download`]: how that comes onto the disk, once it is turned on.
+//! - [`crate::downloads`]: how that comes onto the disk, once it is turned on.
 //! - `adpcm`: the sound of a phone, made as large again as the engine takes it.
 //! - [`engine`]: the program with the speech model in it.
 //! - [`talks`]: who talks now, and which text the engine is at.
@@ -16,7 +16,6 @@
 
 mod adpcm;
 pub mod cleanup;
-pub mod download;
 pub mod engine;
 pub mod pieces;
 pub mod samples;

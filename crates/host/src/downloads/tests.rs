@@ -148,7 +148,7 @@ impl World {
     fn new() -> Self {
         let dirs = TestDirs::new();
         Self {
-            files: Files::new(dirs.root().join("speech files")),
+            files: Files::new(dirs.root().join("speech files"), "a test"),
             disk: Disk(None, Mutex::default(), Flushes::default()),
             came: Vec::new(),
             patience: 0,

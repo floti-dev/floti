@@ -24,11 +24,11 @@ use tokio::sync::{Mutex, MutexGuard, oneshot, watch};
 use tokio::time::{Instant, sleep_until, timeout};
 
 use super::SpeechFrom;
-use super::download::Files;
 use super::engine::{Engines, Frames, Next, Program, Running};
 use super::pieces::Piece;
-use super::service::{Made, PAUSES, Part, Reports, Speech, Tell, Uses, https, program_in, takes};
+use super::service::{Made, Part, Reports, Speech, Tell, Uses, program_in, takes};
 use super::talks::IDLE;
+use crate::downloads::{Files, PAUSES, https};
 use crate::platform::memory::{self, Memory as _};
 use crate::platform::private_files::{self, PrivateFiles as _};
 use crate::update::network::Stop;
@@ -160,7 +160,7 @@ impl Cleaning {
         let made = Made {
             pieces: Some(pieces),
             unfit: processor::lacks().or_else(|| too_small(memory::Native.total(), needed)),
-            files: Files::new(folder),
+            files: Files::new(folder, "voice typing"),
             networks: https(),
             pauses: &PAUSES,
             tell,

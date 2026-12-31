@@ -1,4 +1,6 @@
-//! Getting the pieces voice typing needs onto the disk.
+//! Getting files from the network onto the disk, each pinned by its size and
+//! SHA-256: what voice typing, the cleanup and local models need. Nothing
+//! begins a download but what a user asked for.
 //!
 //! Each file comes in under a name of its own, `<name>.<hash>.part`, so a
 //! download that broke off goes on where it stopped, after a restart of the
@@ -22,13 +24,47 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::thread;
+use std::time::Duration;
 
-use super::pieces::Piece;
+use url::Url;
+
 use crate::platform::downloads::Downloads;
 use crate::platform::held_files::{self, HeldFiles};
 use crate::platform::links;
 use crate::sha256::Sha256;
-use crate::update::network::{FetchError, Resume, Stop};
+use crate::update::network::{FetchError, Https, Resume, Stop};
+
+/// One file to download.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Piece {
+    /// What it is called on the disk, beside the others.
+    pub name: String,
+    pub url: Url,
+    pub bytes: u64,
+    /// Its SHA-256, in lowercase hex.
+    pub sha256: String,
+    /// Whether it is a program the host runs.
+    pub program: bool,
+}
+
+/// How long a download that gets nowhere waits before each further try.
+pub const PAUSES: [Duration; 4] = [
+    Duration::from_secs(1),
+    Duration::from_secs(5),
+    Duration::from_secs(15),
+    Duration::from_secs(30),
+];
+
+/// How finely a download is told: in this many steps.
+pub const STEPS: u64 = 200;
+
+/// Makes the network, once there is something to download.
+pub type Networks = Box<dyn Fn() -> Result<Box<dyn Resume>, String> + Send + Sync>;
+
+/// The network a host downloads from.
+pub fn https() -> Networks {
+    Box::new(|| Https::new().map(|network| Box::new(network) as Box<dyn Resume>))
+}
 
 /// The file that says which pieces are in place, each with its hash. A part is
 /// in it too from before it begins to come, so that one no piece wants any more
@@ -62,6 +98,8 @@ pub enum Ended {
 #[derive(Debug, Clone)]
 pub struct Files {
     folder: PathBuf,
+    /// What the pieces are of, for the log.
+    of: &'static str,
 }
 
 /// What a download goes by.
@@ -77,8 +115,8 @@ pub struct Means<'a> {
 }
 
 impl Files {
-    pub fn new(folder: PathBuf) -> Self {
-        Self { folder }
+    pub fn new(folder: PathBuf, of: &'static str) -> Self {
+        Self { folder, of }
     }
 
     pub fn folder(&self) -> &Path {
@@ -171,7 +209,10 @@ impl Files {
             self.write_down(&record).map_err(|err| unwritten(&err))?;
         }
         if let Err(err) = self.clear_old(pieces, record) {
-            log_line!("floti host: old files of voice typing could not be deleted: {err}");
+            log_line!(
+                "floti host: old files of {} could not be deleted: {err}",
+                self.of
+            );
         }
         Ok(())
     }
@@ -205,8 +246,9 @@ impl Files {
             // One that cannot be read is as good as damaged.
             if hash_of(&self.folder.join(&piece.name), stop)?.as_ref() != Some(&piece.sha256) {
                 log_line!(
-                    "floti host: {} of voice typing is damaged and is downloaded again",
-                    piece.name
+                    "floti host: {} of {} is damaged and is downloaded again",
+                    piece.name,
+                    self.of
                 );
                 record.remove(&piece.name);
                 damaged = true;

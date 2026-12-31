@@ -15,14 +15,14 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
-use super::download::{Ended, Files, Means};
 use super::engine::{Engines, Program};
 use super::pieces::Piece;
 use super::samples::Recording;
 use super::talks::{TURNED_OFF, Talks};
+use crate::downloads::{Ended, Files, Means, Networks, PAUSES, STEPS, https};
 use crate::platform::downloads;
 use crate::session::ClientId;
-use crate::update::network::{Https, Resume, Stop};
+use crate::update::network::Stop;
 use floti_protocol::channel::Later;
 use floti_protocol::channels::speech::{SoundEncoding, SpeechPart, SpeechStanding};
 use tokio::sync::oneshot;
@@ -38,20 +38,6 @@ fn unavailable<U: Uses>(now: &Now) -> String {
 
 /// What whoever talked is told while the files are looked at.
 const LOOKING: &str = "Speech dictation is checking its files. Try again in a moment.";
-
-/// How long a download that gets nowhere waits before each further try.
-pub const PAUSES: [Duration; 4] = [
-    Duration::from_secs(1),
-    Duration::from_secs(5),
-    Duration::from_secs(15),
-    Duration::from_secs(30),
-];
-
-/// How finely a download is told: in this many steps.
-const STEPS: u64 = 200;
-
-/// Makes the network, once there is something to download.
-pub type Networks = Box<dyn Fn() -> Result<Box<dyn Resume>, String> + Send + Sync>;
 
 pub type Tell = Box<dyn Fn(&SpeechPart) + Send + Sync>;
 
@@ -183,11 +169,6 @@ const fn speech_takes(model: u64) -> u64 {
     model / 9 * 20
 }
 
-/// The network a host downloads from.
-pub fn https() -> Networks {
-    Box::new(|| Https::new().map(|network| Box::new(network) as Box<dyn Resume>))
-}
-
 /// Finds the program among the pieces, and says where it is in `folder`.
 /// Nothing starts it where there are none.
 pub fn program_in(folder: &Path, pieces: Option<&[Piece]>) -> std::path::PathBuf {
@@ -217,7 +198,7 @@ impl Speech {
     ) -> Self {
         let made = Made {
             pieces,
-            files: Files::new(data.join(SPEECH_FOLDER)),
+            files: Files::new(data.join(SPEECH_FOLDER), "voice typing"),
             networks,
             pauses,
             unfit: None,

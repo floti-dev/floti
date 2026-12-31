@@ -90,7 +90,7 @@ impl World {
         let read = folder.join(READ_FOLDER);
         let made = Made {
             pieces: Some(Vec::new()),
-            files: Files::new(folder),
+            files: Files::new(folder, "voice typing"),
             networks: Box::new(|| unreachable!("nothing is downloaded")),
             pauses: &[],
             unfit: None,

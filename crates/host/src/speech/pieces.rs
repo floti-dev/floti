@@ -4,18 +4,7 @@
 
 use url::Url;
 
-/// One file to download.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Piece {
-    /// What it is called on the disk, beside the others.
-    pub name: String,
-    pub url: Url,
-    pub bytes: u64,
-    /// Its SHA-256, in lowercase hex.
-    pub sha256: String,
-    /// Whether it is the engine, which the host runs.
-    pub program: bool,
-}
+pub use crate::downloads::Piece;
 
 /// Where a host's voice typing comes from.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

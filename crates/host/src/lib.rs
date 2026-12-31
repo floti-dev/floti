@@ -54,6 +54,8 @@
 //!   key they prove, on a door of its own at that relay.
 //! - [`phone_cli`]: `floti phone`, which adds, lists and removes them from a
 //!   terminal.
+//! - [`downloads`]: files brought from the network, each pinned by its size and
+//!   SHA-256.
 //! - [`local_models`]: the GGUF models on this computer, found in the
 //!   folders the programs that download them keep them in.
 //! - [`keys`]: the key pairs Floti keeps on disk, the host's and a
@@ -106,6 +108,7 @@ pub mod connect;
 pub mod conversation;
 pub mod desktop_cli;
 pub mod doctor;
+pub mod downloads;
 pub mod error;
 pub mod history;
 pub mod host_log;

@@ -10,7 +10,7 @@ use super::*;
 use crate::sha256::hex_digest;
 use crate::speech::engine::Running;
 use crate::testkit::{PATIENCE, TestDirs};
-use crate::update::network::FetchError;
+use crate::update::network::{FetchError, Resume};
 
 const ENGINE: &[u8] = b"an engine";
 
@@ -253,7 +253,7 @@ async fn where_it_cannot_run_nothing_is_downloaded_and_what_is_there_can_be_dele
     let made = Made {
         pieces: Some(vec![engine_piece()]),
         unfit: Some(WHY),
-        files: Files::new(folder.clone()),
+        files: Files::new(folder.clone(), "voice typing"),
         networks: Box::new(|| unreachable!("nothing is downloaded")),
         pauses: &[],
         tell: Box::new(move |state| tell.send(state.clone()).unwrap()),
