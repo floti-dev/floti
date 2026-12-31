@@ -443,6 +443,7 @@ fn local_models_are_automatic_until_something_is_set_and_can_be_so_again() {
     assert!(settings.local_model_folders.is_empty());
     assert_eq!(settings.local_model_card, "automatic");
     assert_eq!(settings.local_model_memory_limit, None);
+    assert!(settings.local_model_servers.is_empty());
     let folder = std::env::temp_dir().to_string_lossy().into_owned();
     let written = world
         .service
@@ -452,6 +453,7 @@ fn local_models_are_automatic_until_something_is_set_and_can_be_so_again() {
             local_model_memory_limit: Some(Some(8 << 30)),
             local_model_program_folder: Some(Some(folder.clone())),
             local_model_program: Some(Some(folder.clone())),
+            local_model_servers: Some(vec!["http://10.0.0.4:8000/v1".into()]),
             ..Default::default()
         })
         .unwrap();
@@ -498,6 +500,32 @@ fn local_models_are_automatic_until_something_is_set_and_can_be_so_again() {
     assert_eq!(cleared.local_model_memory_limit, None);
     assert_eq!(cleared.local_model_program_folder, None);
     assert_eq!(cleared.local_model_program, None);
+}
+
+#[test]
+fn a_model_servers_address_is_bare_and_there_once_and_is_not_repeated_when_refused() {
+    let world = World::new();
+    let write = |servers: &[&str]| {
+        let patch = HostSettingsPatch {
+            local_model_servers: Some(servers.iter().map(|&server| server.into()).collect()),
+            ..Default::default()
+        };
+        world.service.write(&patch).map_err(|err| err.to_string())
+    };
+    let taken = ["http://localhost:8000", "https://models.example/v1/"];
+    assert_eq!(write(&taken).unwrap().local_model_servers, taken);
+    for refused in [
+        &["localhost:8000"][..],
+        &["ftp://models.example"],
+        &["http://me:secret@models.example"],
+        &["http://models.example/?key=secret"],
+        &[" http://models.example"],
+        &["http://models.example", "HTTP://Models.example/"],
+    ] {
+        let why = write(refused).unwrap_err();
+        assert!(!why.contains("secret"), "{why}");
+    }
+    assert_eq!(world.stored().local_model_servers, taken);
 }
 
 #[test]

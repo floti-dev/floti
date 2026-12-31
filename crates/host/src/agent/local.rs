@@ -21,7 +21,7 @@ pub const LOCAL_KEY_ENV: &str = "FLOTI_LOCAL_KEY";
 pub const RECORDED_PREFIX: &str = "floti-local/";
 
 /// The tokens a model's context holds at the least where nothing is known of it.
-const CONTEXT_UNKNOWN: u64 = 32 * 1024;
+pub const CONTEXT_UNKNOWN: u64 = 32 * 1024;
 
 /// One local model as a launch is told of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +35,9 @@ pub struct LocalModelGiven {
     /// Whether it reads pictures.
     pub pictures: bool,
     pub thinking: Thinking,
+    /// Whether it answers OpenAI's responses beside its chat completions. Only
+    /// a server of the user's may not.
+    pub responses: bool,
 }
 
 impl LocalModelGiven {
@@ -47,6 +50,7 @@ impl LocalModelGiven {
             context: CONTEXT_UNKNOWN,
             pictures: false,
             thinking: Thinking::default(),
+            responses: true,
         }
     }
 
@@ -57,12 +61,17 @@ impl LocalModelGiven {
             "name": self.name,
             "context": self.context,
             "pictures": self.pictures,
-            "thinking": { "switch": self.thinking.switch, "levels": self.thinking.levels },
+            "thinking": {
+                "switch": self.thinking.switch,
+                "levels": self.thinking.levels,
+                "byEffort": self.thinking.by_effort,
+            },
         })
     }
 }
 
-/// What of a model's thinking a request sets, as its chat template reads it.
+/// What of a model's thinking a request sets, as its chat template reads it, or
+/// the server of the user's that runs it.
 /// A model that thinks whatever is asked has neither.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Thinking {
@@ -70,6 +79,9 @@ pub struct Thinking {
     pub switch: bool,
     /// It takes low, medium and high.
     pub levels: bool,
+    /// It is turned off by the level `none` too, and not by a word of its
+    /// template's: so it is in a server of the user's.
+    pub by_effort: bool,
 }
 
 impl Thinking {
@@ -79,6 +91,17 @@ impl Thinking {
         Self {
             switch: has(b"enable_thinking"),
             levels: has(b"reasoning_effort"),
+            by_effort: false,
+        }
+    }
+
+    /// Itself, for a program that says one of the two to a model: on and off
+    /// where a template takes that, and otherwise its levels. One that is turned
+    /// off by a level has both.
+    pub fn one_of_two(self) -> Self {
+        Self {
+            levels: self.levels && (self.by_effort || !self.switch),
+            ..self
         }
     }
 

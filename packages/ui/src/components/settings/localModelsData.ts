@@ -1,7 +1,7 @@
 import type { AppSettings, LocalModelOptions, LocalModelsState } from '@floti/core/types'
 
 /** The settings a computer keeps of its local models. */
-export type LocalModelSettings = Pick<AppSettings, 'localModelFolders' | 'localModelCard' | 'localModelMemoryLimit' | 'localModelProgramFolder' | 'localModelProgram'>
+export type LocalModelSettings = Pick<AppSettings, 'localModelFolders' | 'localModelCard' | 'localModelMemoryLimit' | 'localModelProgramFolder' | 'localModelProgram' | 'localModelServers'>
 
 /** What Settings > Programs > Local models shows of the picked computer, and what it asks of it. */
 export interface LocalModelsData {

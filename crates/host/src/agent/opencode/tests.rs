@@ -295,7 +295,9 @@ fn beside_local(on_it: bool) -> Composition {
         thinking: Thinking {
             switch: true,
             levels: false,
+            by_effort: false,
         },
+        responses: true,
     };
     Composition {
         model: on_it.then(|| format!("local/{}", one.id)),

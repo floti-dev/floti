@@ -6843,6 +6843,14 @@
             "null"
           ]
         },
+        "localModelServers": {
+          "default": [],
+          "description": "The `http(s)` addresses of model servers the user added, on the host's\ncomputer or another. A host before protocol 4.50 sends none.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "notifyDefault": {
           "$ref": "#/$defs/NotifyLevel",
           "default": "every",
@@ -7082,6 +7090,15 @@
         "localModelProgramFolder": {
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "localModelServers": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
             "null"
           ]
         },
@@ -8039,7 +8056,7 @@
     "LocalModel": {
       "properties": {
         "bytes": {
-          "description": "All its files together.",
+          "description": "All its files together. 0 where a server of the user's has it and does\nnot say.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
@@ -8093,6 +8110,13 @@
           ]
         },
         "quantization": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "server": {
+          "description": "The name of the user's server that runs it. Absent for one Floti runs.\nIts `fit` is `unknown`, as that is not the host's to say. Added in 4.50.",
           "type": [
             "string",
             "null"
@@ -8434,6 +8458,61 @@
       ],
       "type": "object"
     },
+    "LocalModelServer": {
+      "description": "A server of the user's that runs models: Ollama, LM Studio, llama.cpp or any\nother that speaks OpenAI's chat completions.",
+      "properties": {
+        "address": {
+          "description": "As the user wrote it, for one they added.",
+          "type": "string"
+        },
+        "models": {
+          "description": "How many of its models can be used.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "description": "The program's name, or the host and port where it does not tell which\nit is.",
+          "type": "string"
+        },
+        "own": {
+          "description": "The user added it (`localModelServers`). The others were found at the\nusual ports of the host's computer.",
+          "type": "boolean"
+        },
+        "standing": {
+          "$ref": "#/$defs/LocalModelServerStanding"
+        }
+      },
+      "required": [
+        "name",
+        "address",
+        "own",
+        "models",
+        "standing"
+      ],
+      "type": "object"
+    },
+    "LocalModelServerStanding": {
+      "description": "What a server said when the host last asked it.",
+      "oneOf": [
+        {
+          "enum": [
+            "answers"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "silent",
+          "description": "Nothing, or nothing a model server says.",
+          "type": "string"
+        },
+        {
+          "const": "wantsKey",
+          "description": "It wants a key, and the host keeps none for a server.",
+          "type": "string"
+        }
+      ]
+    },
     "LocalModelSetOptionsRequest": {
       "properties": {
         "id": {
@@ -8493,6 +8572,14 @@
         },
         "program": {
           "$ref": "#/$defs/LocalModelProgram"
+        },
+        "servers": {
+          "default": [],
+          "description": "The model servers that answered when the host last looked, and every one\nthe user added. Added in 4.50.",
+          "items": {
+            "$ref": "#/$defs/LocalModelServer"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -20358,5 +20445,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.49"
+  "x-protocolVersion": "4.50"
 }

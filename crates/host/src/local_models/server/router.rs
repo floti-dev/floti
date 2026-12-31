@@ -120,6 +120,7 @@ impl Moved {
 }
 
 pub struct Router {
+    port: u16,
     origin: String,
     key: String,
     /// The file it was started from.
@@ -205,6 +206,7 @@ impl Router {
         });
         let news = Arc::new(watch::Sender::new(News::default()));
         let router = Self {
+            port,
             origin: format!("http://127.0.0.1:{port}"),
             key,
             program: start.program.to_owned(),
@@ -339,6 +341,10 @@ impl Router {
             *news = loaded;
             changes
         });
+    }
+
+    pub fn port(&self) -> u16 {
+        self.port
     }
 
     pub fn has_ended(&self) -> bool {

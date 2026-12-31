@@ -14,8 +14,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use floti_protocol::channels::local_models::{
-    LocalModel, LocalModelFolder, LocalModelOptions, LocalModelProgram, LocalModelProgramStanding,
-    LocalModelStanding, LocalModelsState,
+    LocalModel, LocalModelFit, LocalModelFolder, LocalModelOptions, LocalModelProgram,
+    LocalModelProgramStanding, LocalModelStanding, LocalModelsState,
 };
 use floti_protocol::channels::sessions::SessionDoing;
 use floti_protocol::channels::workspace::HostSettings;
@@ -27,8 +27,9 @@ use super::program::{self, Downloaded, Own, ProgramFrom};
 use super::server::route::{Ask, LookOnce};
 use super::server::router::{Ports, free_port};
 use super::server::{self, NOT_HERE, Patience, Plan, Planned, Server, preset};
+use super::servers::{self, ModelServer, Usual};
 use super::{Finder, Found, Model, Source, folders};
-use crate::agent::local::LocalModelGiven;
+use crate::agent::local::{self, LocalModelGiven};
 use crate::agent_tools::{AnswerFuture, DirectRequest, DirectRoute, GrantId};
 use crate::downloads::{self, Ended, Networks, PAUSES, Piece, STEPS};
 use crate::platform::downloads::Native as Disk;
@@ -45,6 +46,10 @@ const PROGRAM_FOLDER: &str = "llama.cpp";
 const OPTIONS_FILE: &str = "options.json";
 /// What each model's context held when it was last loaded.
 const CONTEXTS_FILE: &str = "contexts.json";
+
+/// The longest the user's servers are waited for: each question has a shorter
+/// time of its own, so this is for a host that is stopping.
+const SERVERS_ANSWER: Duration = Duration::from_secs(20);
 
 const NO_PROGRAM: &str = "llama.cpp cannot be downloaded for this computer.";
 const NOT_DOWNLOADED: &str = "llama.cpp is not on this computer. Download it in Settings.";
@@ -64,8 +69,9 @@ pub enum LocalModelsFrom {
     /// what a test's host is.
     #[default]
     Nowhere,
-    /// This computer, and the folders of the programs on it.
-    Computer,
+    /// This computer, the folders of the programs on it, and the model servers
+    /// at these ports of it.
+    Computer(Vec<Usual>),
     Given(Box<Given>),
 }
 
@@ -75,6 +81,8 @@ pub struct Given {
     pub env: UserEnv,
     pub hardware: Hardware,
     pub program: ProgramFrom,
+    /// The ports asked for model servers.
+    pub servers: Vec<Usual>,
 }
 
 /// What the work is done with.
@@ -112,7 +120,7 @@ impl LocalModelsFrom {
     fn hardware(&self) -> Hardware {
         match self {
             Self::Nowhere => Hardware::default(),
-            Self::Computer => Hardware::read(),
+            Self::Computer(_) => Hardware::read(),
             Self::Given(given) => given.hardware.clone(),
         }
     }
@@ -120,20 +128,29 @@ impl LocalModelsFrom {
     fn program(&self) -> ProgramFrom {
         match self {
             Self::Nowhere => ProgramFrom::Nowhere,
-            Self::Computer => ProgramFrom::Published,
+            Self::Computer(_) => ProgramFrom::Published,
             Self::Given(given) => given.program.clone(),
         }
     }
 
+    /// The ports of this computer that are asked for model servers.
+    fn servers(&self) -> &[Usual] {
+        match self {
+            Self::Nowhere => &[],
+            Self::Computer(servers) => servers,
+            Self::Given(given) => &given.servers,
+        }
+    }
+
     fn is_on_hard_disk(&self, folder: &Path) -> bool {
-        matches!(self, Self::Computer) && drives::Native.medium(folder) == Some(Medium::HardDisk)
+        matches!(self, Self::Computer(_)) && drives::Native.medium(folder) == Some(Medium::HardDisk)
     }
 
     /// The user whose programs' folders are looked in. `home` is theirs.
     fn env(&self, home: Option<PathBuf>) -> UserEnv {
         match self {
             Self::Nowhere => UserEnv::default(),
-            Self::Computer => UserEnv {
+            Self::Computer(_) => UserEnv {
                 home,
                 ..UserEnv::from_process()
             },
@@ -156,6 +173,11 @@ struct Inner {
     now: Mutex<Now>,
     looks: Mutex<Looks>,
     looked: Condvar,
+    runtime: Handle,
+    /// The times the user's servers were asked, apart from the looks: neither
+    /// waits for the other.
+    server_asks: Mutex<ServerAsks>,
+    servers_answered: Condvar,
     give_up: AtomicBool,
     program: ProgramFrom,
     asked: program::Asked,
@@ -176,6 +198,8 @@ struct Now {
     /// `None` until the first look is done.
     found: Option<Found>,
     folders: Vec<LocalModelFolder>,
+    /// The user's servers as they last answered.
+    servers: Vec<ModelServer>,
     looking: bool,
     options: options::ById,
     contexts: Contexts,
@@ -210,6 +234,13 @@ struct Looks {
     done: u64,
 }
 
+#[derive(Default)]
+struct ServerAsks {
+    count: Looks,
+    /// They are to be asked once more after this.
+    again: bool,
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -232,6 +263,7 @@ impl LocalModels {
             hardware: Hardware::default(),
             found: None,
             folders: Vec::new(),
+            servers: Vec::new(),
             looking: true,
             options: options::read(&options_file),
             contexts: options::read_entries(&contexts_file),
@@ -251,6 +283,9 @@ impl LocalModels {
             now: Mutex::new(now),
             looks: Mutex::default(),
             looked: Condvar::new(),
+            runtime: works.runtime.clone(),
+            server_asks: Mutex::default(),
+            servers_answered: Condvar::new(),
             give_up: AtomicBool::new(false),
             asked: program::Asked::default(),
             finding: Mutex::default(),
@@ -290,10 +325,13 @@ impl LocalModels {
         self.0.state(&lock(&self.0.now))
     }
 
-    /// Looks at the computer and in the folders, and answers once a look that
-    /// began after this was asked is done. It can take long.
+    /// Looks at the computer and in the folders and asks the user's servers,
+    /// and answers once a look that began after this was asked is done. What
+    /// each finds is told as it is found. It can take long.
     pub fn look(&self) {
+        let asked = self.0.ask_servers();
         self.0.look();
+        self.0.servers_answer(asked);
     }
 
     /// The first look, on a thread of its own, unless one was made.
@@ -308,6 +346,7 @@ impl LocalModels {
         let models = Arc::downgrade(&self.0);
         std::thread::spawn(move || {
             if let Some(models) = models.upgrade() {
+                models.ask_servers();
                 models.look();
             }
         });
@@ -323,20 +362,25 @@ impl LocalModels {
     }
 
     /// Follows a change of the settings, looking again where the folders are
-    /// others.
+    /// others, and asking the servers where those are.
     pub fn follow(&self, settings: &HostSettings) {
         let looked = lock(&self.0.looks).begun > 0;
-        let (folders_changed, program_changed) = {
+        let (folders_changed, servers_changed, program_changed) = {
             let mut now = lock(&self.0.now);
             let before = std::mem::replace(&mut now.settings, settings.clone());
+            servers::keep_added(&mut now.servers, &settings.local_model_servers);
             self.0.plan_changed(&mut now);
             (
                 before.local_model_folders != settings.local_model_folders,
+                before.local_model_servers != settings.local_model_servers,
                 before.local_model_program_folder != settings.local_model_program_folder
                     || before.local_model_program != settings.local_model_program
                     || before.local_model_card != settings.local_model_card,
             )
         };
+        if servers_changed && looked {
+            self.0.ask_servers();
+        }
         if folders_changed && looked {
             self.look_in_its_own_time();
         } else if program_changed && looked {
@@ -351,6 +395,12 @@ impl LocalModels {
             return Err(problem);
         }
         let mut now = lock(&self.0.now);
+        if servers::is_served(id) {
+            let server = servers::name_of_server(&now.servers, id);
+            return Err(format!(
+                "{server} runs this model, so its options are set there."
+            ));
+        }
         now.model(id)?;
         let mut all = now.options.clone();
         match set {
@@ -371,30 +421,72 @@ impl LocalModels {
         Ok(())
     }
 
-    /// Every model llama.cpp can open, as a launch is told of it, once they were looked for:
-    /// `wait` for that, or `None` where it was not done yet, and then it
-    /// begins.
+    /// Every model llama.cpp can open and those of the user's servers, as a
+    /// launch is told of them, once they were looked for: `wait` for that, or
+    /// `None` where it was not done yet, and then it begins.
     pub fn given(&self, wait: bool) -> Option<Vec<LocalModelGiven>> {
         if wait {
+            let asked = self.0.ask_servers_first();
             self.0.look_first();
+            self.0.servers_answer(asked);
         } else if lock(&self.0.looks).done == 0 {
             self.look_once();
             return None;
         }
         let now = lock(&self.0.now);
         now.found.as_ref()?;
+        let twins = now.twins();
         let models = now.models().iter().zip(names(now.models()));
-        Some(
-            models
-                .filter(|(model, name)| problem_of(model, name).is_none())
-                .map(|(model, name)| now.given(model, name))
-                .collect(),
-        )
+        let mut given: Vec<LocalModelGiven> = models
+            .filter(|(model, name)| problem_of(model, name).is_none() && !twins.contains(&model.id))
+            .map(|(model, name)| now.given(model, name))
+            .chain(now.served().map(|(_, model)| model.given.clone()))
+            .collect();
+        given.sort_by_cached_key(|model| model.name.to_lowercase());
+        Some(given)
+    }
+
+    /// Model `id` as a launch on it is told of it, though it may be one
+    /// [`Self::given`] leaves to a server that has it too. One of a server that
+    /// was not there at the last look is asked for again. Blocking.
+    ///
+    /// # Errors
+    ///
+    /// Why it cannot be used, a sentence.
+    pub fn find(&self, id: &str) -> Result<LocalModelGiven, String> {
+        if servers::is_served(id) {
+            let served = |now: &Now| {
+                let mut all = now.served();
+                all.find_map(|(_, model)| (model.id == id).then(|| model.given.clone()))
+            };
+            if let Some(given) = served(&lock(&self.0.now)) {
+                return Ok(given);
+            }
+            self.0.servers_answer(self.0.ask_servers());
+            let now = lock(&self.0.now);
+            return served(&now).ok_or_else(|| servers::why_gone(&now.servers, id));
+        }
+        self.0.look_first();
+        let now = lock(&self.0.now);
+        let mut models = now.models().iter().zip(names(now.models()));
+        models
+            .find(|(model, name)| model.id == id && problem_of(model, name).is_none())
+            .map(|(model, name)| now.given(model, name))
+            .ok_or_else(|| local::gone(id))
+    }
+
+    /// What the server of the user's that has model `id` is called, or `None`
+    /// for a model Floti runs.
+    pub fn server_of(&self, id: &str) -> Option<String> {
+        servers::is_served(id).then(|| servers::name_of_server(&lock(&self.0.now).servers, id))
     }
 
     /// What model `id` is called, or `None` for one that is not here.
     pub fn name_of(&self, id: &str) -> Option<String> {
         let now = lock(&self.0.now);
+        if let Some((_, model)) = now.served().find(|(_, model)| model.id == id) {
+            return Some(model.given.name.clone());
+        }
         let at = now.models().iter().position(|model| model.id == id)?;
         names(now.models()).into_iter().nth(at)
     }
@@ -463,6 +555,11 @@ impl LocalModels {
 
     /// Takes model `id` out of memory.
     pub fn unload(&self, id: &str) -> Result<(), String> {
+        if let Some(server) = self.server_of(id) {
+            return Err(format!(
+                "{server} runs this model, so it is unloaded there."
+            ));
+        }
         lock(&self.0.now).model(id)?;
         self.0
             .server
@@ -503,10 +600,12 @@ impl DirectRoute for LocalModels {
             let models = Arc::clone(&self.0);
             Arc::new(move || models.look_first()) as LookOnce
         });
+        let models = Arc::clone(&self.0);
+        let ask_servers: LookOnce = Arc::new(move || models.servers_answer(models.ask_servers()));
         let server = self.0.server.get();
         Box::pin(async move {
             match server {
-                Some(server) => server.answer(ask, look).await,
+                Some(server) => server.answer(ask, look, ask_servers).await,
                 None => server::route::not_found(),
             }
         })
@@ -566,6 +665,79 @@ impl Inner {
             }
             looks = lock(&self.looks);
         }
+    }
+
+    /// Has the user's servers asked, unless there is nowhere to ask, and
+    /// answers what to wait for with [`Self::servers_answer`].
+    fn ask_servers(self: &Arc<Self>) -> u64 {
+        let mut asks = lock(&self.server_asks);
+        let mine = asks.count.begun + 1;
+        if asks.count.begun > asks.count.done {
+            asks.again = true;
+            return mine;
+        }
+        asks.count.begun = mine;
+        if self.from.servers().is_empty() && lock(&self.now).settings.local_model_servers.is_empty()
+        {
+            asks.count.done = mine;
+            return mine;
+        }
+        let models = Arc::downgrade(self);
+        self.runtime.spawn(async move {
+            while let Some(models) = models.upgrade() {
+                models.ask_servers_now().await;
+                let mut asks = lock(&models.server_asks);
+                asks.count.done = asks.count.begun;
+                models.servers_answered.notify_all();
+                if !std::mem::take(&mut asks.again) {
+                    return;
+                }
+                asks.count.begun += 1;
+            }
+        });
+        mine
+    }
+
+    /// Has them asked, unless they were: then what to wait for is that.
+    fn ask_servers_first(self: &Arc<Self>) -> u64 {
+        if lock(&self.server_asks).count.begun == 0 {
+            self.ask_servers();
+        }
+        1
+    }
+
+    /// Waits until the servers were asked as often as `mine` says. Blocking.
+    fn servers_answer(&self, mine: u64) {
+        let asks = lock(&self.server_asks);
+        let _ = self
+            .servers_answered
+            .wait_timeout_while(asks, SERVERS_ANSWER, |asks| asks.count.done < mine);
+    }
+
+    async fn ask_servers_now(&self) {
+        let Some(server) = self.server.get() else {
+            return;
+        };
+        let client = match server.client() {
+            Ok(client) => client,
+            Err(why) => {
+                log_line!("floti host: no model server was asked: {why}");
+                return;
+            }
+        };
+        let (own, before) = {
+            let now = lock(&self.now);
+            (
+                now.settings.local_model_servers.clone(),
+                now.servers.clone(),
+            )
+        };
+        let usual = self.from.servers();
+        let mut found = servers::look(client, usual, &own, server.port(), &before).await;
+        let mut now = lock(&self.now);
+        servers::keep_added(&mut found, &now.settings.local_model_servers);
+        now.servers = found;
+        self.plan_changed(&mut now);
     }
 
     fn look_now(&self) {
@@ -768,6 +940,17 @@ impl Now {
             .map_or(&[], |found| found.models.as_slice())
     }
 
+    /// The models of the user's servers, each with its server.
+    fn served(&self) -> impl Iterator<Item = (&ModelServer, &servers::Served)> {
+        let servers = self.servers.iter();
+        servers.flat_map(|server| server.models.iter().map(move |model| (server, model)))
+    }
+
+    /// The files a server has too, and lists.
+    fn twins(&self) -> HashSet<String> {
+        servers::twins(self.models(), &self.servers)
+    }
+
     fn model(&self, id: &str) -> Result<&Model, String> {
         let model = self.models().iter().find(|model| model.id == id);
         model.ok_or_else(|| NOT_HERE.to_owned())
@@ -780,6 +963,7 @@ impl Now {
             context: self.context_of(model),
             pictures: model.projector.is_some(),
             thinking: model.thinking,
+            responses: true,
         }
     }
 
@@ -859,6 +1043,7 @@ fn plan(now: &Now) -> Plan {
         (None, None) => Err(NOT_DOWNLOADED.to_owned()),
     };
     let models = now.models().iter().zip(names(now.models()));
+    let twins = now.twins();
     Plan {
         program,
         models: models
@@ -876,12 +1061,14 @@ fn plan(now: &Now) -> Plan {
                 Planned {
                     problem: problem_of(model, &name),
                     given: now.given(model, name.clone()),
+                    listed_by_server: twins.contains(&model.id),
                     entry,
                     name,
                     fit: computer::fit(model.bytes, options, &now.hardware, &now.settings),
                 }
             })
             .collect(),
+        servers: now.servers.clone(),
         hardware: now.hardware.clone(),
         settings: now.settings.clone(),
     }
@@ -903,31 +1090,50 @@ fn state(now: &Now, program: &Path, standing: &server::Standing) -> LocalModelsS
         _ if standing.loaded.as_deref() == Some(id) => (LocalModelStanding::Loaded, None),
         _ => (LocalModelStanding::Unloaded, None),
     };
+    let twins = now.twins();
+    let files = now
+        .models()
+        .iter()
+        .zip(names)
+        .filter(|(model, _)| !twins.contains(&model.id))
+        .map(|(model, name)| {
+            let options = now.options.get(&model.id);
+            let (stands, progress) = stands(&model.id);
+            LocalModel {
+                id: model.id.clone(),
+                name,
+                quantization: model.quantization.map(str::to_owned),
+                bytes: model.bytes,
+                fit: computer::fit(model.bytes, options, &now.hardware, &now.settings),
+                standing: stands,
+                progress,
+                problem: standing.problems.get(&model.id).cloned(),
+                context_max: model.context_length,
+                options: options.cloned(),
+                server: None,
+            }
+        });
+    let served = now.served().map(|(server, model)| LocalModel {
+        id: model.id.clone(),
+        name: model.given.name.clone(),
+        quantization: model.quantization.clone(),
+        bytes: model.bytes,
+        fit: LocalModelFit::Unknown,
+        standing: LocalModelStanding::Unloaded,
+        progress: None,
+        problem: None,
+        context_max: model.context_max,
+        options: None,
+        server: Some(server.name.clone()),
+    });
+    let mut models: Vec<LocalModel> = files.chain(served).collect();
+    models.sort_by_cached_key(|model| model.name.to_lowercase());
     LocalModelsState {
         program: now.program.told(program),
         computer: computer::told(&now.hardware, &now.settings),
-        models: now
-            .models()
-            .iter()
-            .zip(names)
-            .map(|(model, name)| {
-                let options = now.options.get(&model.id);
-                let (stands, progress) = stands(&model.id);
-                LocalModel {
-                    id: model.id.clone(),
-                    name,
-                    quantization: model.quantization.map(str::to_owned),
-                    bytes: model.bytes,
-                    fit: computer::fit(model.bytes, options, &now.hardware, &now.settings),
-                    standing: stands,
-                    progress,
-                    problem: standing.problems.get(&model.id).cloned(),
-                    context_max: model.context_length,
-                    options: options.cloned(),
-                }
-            })
-            .collect(),
+        models,
         folders: now.folders.clone(),
+        servers: now.servers.iter().map(ModelServer::told).collect(),
         partial: now.found.as_ref().is_some_and(|found| found.partial),
         looking: now.looking,
     }

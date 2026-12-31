@@ -62,14 +62,9 @@ pub const FAMILIES_ENV: &str = "FLOTI_PI_FAMILIES";
 /// object. The token is in [`LOCAL_KEY_ENV`].
 pub const LOCAL_ENV: &str = "FLOTI_PI_LOCAL";
 
-/// What of `model`'s thinking Pi can set: on and off where its template takes
-/// that, and otherwise its levels. Pi speaks one of the two to a model, and the
-/// extension tells it the same.
+/// What of `model`'s thinking Pi can set. The extension tells it the same.
 pub fn thinking_of(model: &LocalModelGiven) -> Thinking {
-    Thinking {
-        levels: model.thinking.levels && !model.thinking.switch,
-        ..model.thinking
-    }
+    model.thinking.one_of_two()
 }
 
 /// Tells the extension where the local models are and of the one the launch runs

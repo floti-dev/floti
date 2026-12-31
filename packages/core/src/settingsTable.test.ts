@@ -73,6 +73,21 @@ function samples(values: SettingValues): { good: unknown[]; bad: unknown[] } {
       return { good: [null, values.min, values.max], bad: [...common, values.min - 1, values.max + 1, String(values.min)] }
     case 'folder':
       return { good: [null, OTHER], bad: [...common, '', 'relative', 4] }
+    case 'modelServers':
+      return {
+        good: [[], ['http://localhost:11434'], ['http://10.0.0.4:8000/v1', 'https://models.example/']],
+        bad: [
+          ...common,
+          null,
+          [4],
+          ['localhost:11434'],
+          ['ftp://models.example'],
+          ['http://me:pw@models.example'],
+          ['http://models.example/?key=1'],
+          ['http://models.example', 'HTTP://Models.example/'],
+          Array.from({ length: 21 }, (_, i) => `http://10.0.0.${String(i)}`)
+        ]
+      }
     case 'words': {
       const word = { word: 'Trackr', heard: ['tracker'], what: 'where the work is' }
       return {

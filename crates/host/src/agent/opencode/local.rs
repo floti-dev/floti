@@ -33,13 +33,9 @@ const MOST_ANSWERED: u64 = 16 * 1024;
 /// The files a folder's config is in.
 const CONFIG_FILES: [&str; 3] = ["opencode.json", "opencode.jsonc", "config.json"];
 
-/// What of `model`'s thinking OpenCode sets: on and off where its template takes
-/// that, and otherwise its levels, as a request says one of the two.
+/// What of `model`'s thinking OpenCode sets.
 pub fn thinking_of(model: &LocalModelGiven) -> Thinking {
-    Thinking {
-        switch: model.thinking.switch,
-        levels: model.thinking.levels && !model.thinking.switch,
-    }
+    model.thinking.one_of_two()
 }
 
 /// The level of `model` nearest to `asked`, by OpenCode's name for it.
@@ -72,7 +68,7 @@ fn entry(model: &LocalModelGiven) -> Value {
         .efforts(OFF)
         .into_iter()
         .map(|effort| {
-            if thinking.switch {
+            if thinking.switch && !thinking.by_effort {
                 let on = effort != OFF;
                 json!({ "id": effort, "body": { "chat_template_kwargs": { "enable_thinking": on } } })
             } else {
@@ -152,7 +148,12 @@ mod tests {
             name: "A model".into(),
             context: 8192,
             pictures: switch,
-            thinking: Thinking { switch, levels },
+            thinking: Thinking {
+                switch,
+                levels,
+                by_effort: false,
+            },
+            responses: true,
         }
     }
 
@@ -186,6 +187,23 @@ mod tests {
         assert_eq!(
             levels["variants"][2],
             json!({ "id": "high", "settings": { "reasoningEffort": "high" } })
+        );
+    }
+
+    #[test]
+    fn a_model_that_is_turned_off_by_a_level_has_every_one_of_its_own() {
+        let mut on_a_server = model("ollama/a", true, true);
+        on_a_server.thinking.by_effort = true;
+        let given = provider("http://127.0.0.1:9/local-models", [&on_a_server]);
+        let effort = |id: &str| json!({ "id": id, "settings": { "reasoningEffort": id } });
+        assert_eq!(
+            given["models"]["ollama/a"]["variants"],
+            json!([
+                effort("none"),
+                effort("low"),
+                effort("medium"),
+                effort("high")
+            ])
         );
     }
 

@@ -5,7 +5,7 @@ use floti_protocol::channels::workspace::{LOCAL_MODEL_CARD_AUTOMATIC, LOCAL_MODE
 
 use super::*;
 use crate::platform::graphics::{Card, Cuda, Maker};
-use crate::testkit::{TestDirs, gguf_model};
+use crate::testkit::{FakeModelServer, TestDirs, gguf_model};
 use crate::workspace::settings::defaults;
 
 const GB: u64 = 1 << 30;
@@ -57,6 +57,11 @@ impl World {
     /// A computer with a card of 12 GB and 32 GB of memory, whose user added
     /// a folder.
     fn new() -> Self {
+        Self::with_servers(Vec::new())
+    }
+
+    /// With these ports to look for the user's model servers at.
+    fn with_servers(usual: Vec<Usual>) -> Self {
         let dirs = TestDirs::new();
         let folder = dirs.folder("my models");
         let settings = HostSettings {
@@ -65,7 +70,7 @@ impl World {
         };
         let told = Arc::new(Mutex::new(Vec::new()));
         let runtime = tokio::runtime::Runtime::new().expect("a runtime");
-        let models = Self::models(&runtime, &dirs, &settings, &told);
+        let models = Self::models(&runtime, &dirs, &settings, &told, usual);
         Self {
             models,
             settings,
@@ -81,12 +86,14 @@ impl World {
         dirs: &TestDirs,
         settings: &HostSettings,
         told: &Arc<Mutex<Vec<LocalModelsState>>>,
+        servers: Vec<Usual>,
     ) -> LocalModels {
         let cards = vec![sharing("Graphics", false), card("A Card 12", Some(12 * GB))];
         let given = Given {
             env: UserEnv::default(),
             hardware: hardware(Some(cards), Some(32 * GB)),
             program: ProgramFrom::Nowhere,
+            servers,
         };
         let _inside = runtime.enter();
         let told = Arc::clone(told);
@@ -197,7 +204,13 @@ fn a_models_options_are_kept_and_change_whether_it_fits() {
         .unwrap();
     assert_eq!(world.last_told().models[0].options, Some(options.clone()));
 
-    let again = World::models(&world.runtime, &world.dirs, &world.settings, &world.told);
+    let again = World::models(
+        &world.runtime,
+        &world.dirs,
+        &world.settings,
+        &world.told,
+        Vec::new(),
+    );
     again.look();
     assert_eq!(again.state().models[0].options, Some(options));
     // All automatic is none.
@@ -246,7 +259,13 @@ fn a_launch_is_told_the_models_and_what_each_holds() {
     assert_eq!(holds(&world.models), [32768, 32768]);
 
     world.models.0.holds(&one, 12345);
-    let again = World::models(&world.runtime, &world.dirs, &world.settings, &world.told);
+    let again = World::models(
+        &world.runtime,
+        &world.dirs,
+        &world.settings,
+        &world.told,
+        Vec::new(),
+    );
     assert_eq!(holds(&again), [12345, 32768]);
     let options = |size| {
         Some(LocalModelOptions {
@@ -331,4 +350,103 @@ fn a_model_fits_the_card_the_memory_or_neither() {
     assert_eq!(fit(1, &hardware(Some(vec![]), None), &automatic), Unknown);
     let silent = hardware(Some(vec![card("Card", None)]), Some(32 * GB));
     assert_eq!(fit(1, &silent, &automatic), Unknown);
+}
+
+fn is_told(world: &World, wanted: impl Fn(&LocalModelsState) -> bool) {
+    let deadline = std::time::Instant::now() + crate::testkit::PATIENCE;
+    while !lock(&world.told).last().is_some_and(&wanted) {
+        assert!(std::time::Instant::now() < deadline, "it was not told");
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn a_servers_models_are_listed_with_the_files_and_need_no_program() {
+    let ollama = FakeModelServer::ollama();
+    let world = World::with_servers(vec![Usual {
+        kind: servers::Kind::Ollama,
+        port: ollama.port(),
+    }]);
+    world.put("one.gguf", "One", 15);
+    world.models.look();
+    let state = world.models.state();
+    let listed: Vec<_> = state
+        .models
+        .iter()
+        .map(|model| (model.name.as_str(), model.server.as_deref(), model.fit))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("One", None, LocalModelFit::Card),
+            ("plain:8b", Some("Ollama"), LocalModelFit::Unknown),
+            ("writer", Some("Ollama"), LocalModelFit::Unknown),
+        ]
+    );
+    assert_eq!(state.servers.len(), 1);
+    let given = world.models.given(true).unwrap();
+    let ids: Vec<_> = given.iter().map(|model| model.id.as_str()).collect();
+    assert_eq!(ids[1..], ["ollama/plain:8b", "ollama/writer:latest"]);
+
+    let refused = world.models.set_options("ollama/plain:8b", None);
+    assert_eq!(
+        refused.unwrap_err(),
+        "Ollama runs this model, so its options are set there."
+    );
+    assert_eq!(
+        world.models.unload("ollama/plain:8b").unwrap_err(),
+        "Ollama runs this model, so it is unloaded there."
+    );
+}
+
+#[test]
+fn servers_are_asked_with_a_look_or_a_change_of_them_and_never_otherwise() {
+    let (ollama, other) = (FakeModelServer::ollama(), FakeModelServer::other());
+    let mut world = World::with_servers(vec![Usual {
+        kind: servers::Kind::Ollama,
+        port: ollama.port(),
+    }]);
+    world.models.look();
+    let looks = || {
+        let asked = ollama.asked();
+        asked.iter().filter(|asked| asked.what == "GET /").count()
+    };
+    assert_eq!(looks(), 1);
+    world.models.given(true).unwrap();
+    world.models.follow(&world.settings);
+    assert_eq!(looks(), 1);
+
+    world.settings.local_model_servers = vec![other.address()];
+    world.models.follow(&world.settings);
+    is_told(&world, |state| {
+        let servers = &state.servers;
+        servers.len() == 2 && servers[1].own && servers[1].models == 1
+    });
+    // One that is taken away is gone at once.
+    world.settings.local_model_servers = Vec::new();
+    world.models.follow(&world.settings);
+    let state = world.models.state();
+    assert_eq!((state.servers.len(), state.models.len()), (1, 2));
+}
+
+#[test]
+fn a_launch_asks_a_server_that_was_away_again() {
+    let mut ollama = FakeModelServer::ollama();
+    let world = World::with_servers(vec![Usual {
+        kind: servers::Kind::Ollama,
+        port: ollama.port(),
+    }]);
+    ollama.quit();
+    world.models.look();
+    assert_eq!(
+        world.models.find("ollama/writer:latest").unwrap_err(),
+        "Ollama does not answer."
+    );
+    ollama.listen();
+    let found = world.models.find("ollama/writer:latest").unwrap();
+    assert_eq!(found.name, "writer");
+    assert_eq!(
+        world.models.name_of("ollama/writer:latest").as_deref(),
+        Some("writer")
+    );
 }

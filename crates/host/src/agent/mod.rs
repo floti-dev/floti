@@ -481,6 +481,12 @@ pub trait AgentBackend: Send + Sync {
         false
     }
 
+    /// Whether it speaks OpenAI's responses to a local model, and no chat
+    /// completions: a server of the user's may lack them. The default is no.
+    fn needs_responses(&self) -> bool {
+        false
+    }
+
     /// How a provider of models is connected in it, where it can be.
     fn provider_sign_in(&self) -> Option<&dyn ProviderSignIn> {
         None

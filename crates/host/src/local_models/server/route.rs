@@ -6,7 +6,9 @@
 //! Asked for as `/v1/models/after/<version>` with the `version` of one a program
 //! has, it is held back until there is another, or for [`LIST_HELD`]. The two others are passed on to the
 //! server Floti runs, with nothing taken out: a field that asks for how far a
-//! long message was read is added.
+//! long message was read is added. For a model of a server of the user's they
+//! go to that server, word for word but for the model's name, which is the
+//! server's own.
 //!
 //! **A streamed answer begins at once**, however long the model takes to be
 //! its turn, to load and to read, as programs give up on an address that says
@@ -32,13 +34,14 @@ use http_body_util::{BodyExt, Full};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::json;
+use serde_json::value::RawValue;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Interval;
 
 use super::codex::Codex;
 use super::events::{Events, data};
 use super::router::Router;
-use super::{Asked, Does, ENDED, STOPPING, Server, hundredths, lock, media};
+use super::{Asked, Does, ENDED, STOPPING, Server, hundredths, lock, media, servers};
 use crate::agent::local::gone_from_session;
 use crate::agent_tools::{Answer, GrantId, Holds, StreamBody};
 use floti_protocol::channels::local_models::LocalModelFit;
@@ -226,6 +229,23 @@ fn with_progress(body: &Bytes) -> Bytes {
     Bytes::from(with)
 }
 
+/// `body` with `name` for its model, and every other byte as it is.
+fn with_model(body: &Bytes, name: &str) -> Option<Bytes> {
+    #[derive(Deserialize)]
+    struct Named<'a> {
+        #[serde(borrow)]
+        model: &'a RawValue,
+    }
+    let text = std::str::from_utf8(body).ok()?;
+    let named: Named = serde_json::from_str(text).ok()?;
+    let given = named.model.get();
+    // It is a part of `text` itself.
+    let at = given.as_ptr() as usize - text.as_ptr() as usize;
+    let name = serde_json::to_string(name).ok()?;
+    let with = [&text[..at], &name, &text[at + given.len()..]].concat();
+    Some(Bytes::from(with))
+}
+
 /// Has the models looked for if they never were. It can take long.
 pub type LookOnce = Arc<dyn Fn() + Send + Sync>;
 
@@ -241,8 +261,8 @@ pub struct Ask {
 
 impl Server {
     /// Answers one request of a session. `look` is `None` once the models were
-    /// looked for.
-    pub async fn answer(&self, ask: Ask, look: Option<LookOnce>) -> Answer {
+    /// looked for. `ask_servers` has the user's servers asked for theirs again.
+    pub async fn answer(&self, ask: Ask, look: Option<LookOnce>, ask_servers: LookOnce) -> Answer {
         let Ask {
             who,
             holds,
@@ -276,7 +296,9 @@ impl Server {
             return refused(StatusCode::BAD_REQUEST, REFUSED, why);
         }
         // What is known now is refused as itself, before anything is begun.
+        let is_served = servers::is_served(&request.model);
         if look.is_none()
+            && !is_served
             && let Err(why) = self.takes(&request.model)
         {
             return refused(StatusCode::BAD_REQUEST, REFUSED, &why);
@@ -289,13 +311,14 @@ impl Server {
             model: request.model,
             dialect,
             path,
-            body: if streams && request.return_progress.is_none() {
+            body: if streams && !is_served && request.return_progress.is_none() {
                 with_progress(&body)
             } else {
                 body
             },
+            streams,
             back,
-            look,
+            look: if is_served { Some(ask_servers) } else { look },
         };
         if streams {
             one.stream()
@@ -330,10 +353,14 @@ impl Server {
     /// The models, and what tells this list from another.
     fn listed(&self) -> (String, Vec<serde_json::Value>) {
         let plan = Arc::clone(&lock(&self.0.state).plan);
-        let models = plan.models.iter().filter(|model| model.problem.is_none());
+        let models = plan.models.iter();
+        let models = models.filter(|model| model.problem.is_none() && !model.listed_by_server);
+        let served = plan.servers.iter().flat_map(|server| &server.models);
         let models: Vec<_> = models
-            .map(|model| {
-                let mut told = model.given.told();
+            .map(|model| &model.given)
+            .chain(served.map(|model| &model.given))
+            .map(|given| {
+                let mut told = given.told();
                 told["object"] = "model".into();
                 told["owned_by"] = "local".into();
                 told
@@ -387,8 +414,26 @@ struct One {
     dialect: Dialect,
     path: &'static str,
     body: Bytes,
+    streams: bool,
     back: Option<Box<dyn AnswerTranslator>>,
+    /// How its model is looked for, where it was not found yet.
     look: Option<LookOnce>,
+}
+
+/// What answers a request.
+enum Source {
+    LlamaCpp(Arc<Router>),
+    /// A server of the user's, by its name.
+    Theirs(String),
+}
+
+impl Source {
+    /// Something of an answer came from it.
+    fn moves(&self) {
+        if let Self::LlamaCpp(router) = self {
+            router.moves();
+        }
+    }
 }
 
 /// Why a request failed: its kind and a sentence.
@@ -412,12 +457,12 @@ enum Broken {
 async fn read(
     mut response: reqwest::Response,
     most: usize,
-    router: &Router,
+    source: &Source,
     patience: Duration,
 ) -> Result<Bytes, Broken> {
     let mut whole = Vec::new();
-    while let Some(piece) = next(&mut response, router, patience).await? {
-        router.moves();
+    while let Some(piece) = next(&mut response, source, patience).await? {
+        source.moves();
         if whole.len() + piece.len() > most {
             return Err(Broken::TooLong);
         }
@@ -428,9 +473,12 @@ async fn read(
 
 async fn next(
     response: &mut reqwest::Response,
-    router: &Router,
+    source: &Source,
     patience: Duration,
 ) -> Result<Option<Bytes>, Broken> {
+    let Source::LlamaCpp(router) = source else {
+        return response.chunk().await.map_err(|_| Broken::Off);
+    };
     tokio::select! {
         piece = response.chunk() => piece.map_err(|_| Broken::Off),
         () = router.stands_still(patience) => Err(Broken::Still),
@@ -476,22 +524,27 @@ impl Out {
 
 impl super::Inner {
     /// Why nothing more of an answer of `model` comes.
-    async fn broken(&self, model: &str, how: Broken, router: &Arc<Router>) -> Failure {
-        Failure::new(match how {
-            Broken::Off => self.broke_off(model, router).await,
-            Broken::Still => self.stands_still(model, router, "answering"),
-            Broken::TooLong => "The answer was too long.".to_owned(),
+    async fn broken(&self, model: &str, how: Broken, source: &Source) -> Failure {
+        Failure::new(match (how, source) {
+            (Broken::TooLong, _) => "The answer was too long.".to_owned(),
+            (Broken::Off, Source::LlamaCpp(router)) => self.broke_off(model, router).await,
+            (Broken::Still, Source::LlamaCpp(router)) => {
+                self.stands_still(model, router, "answering")
+            }
+            (_, Source::Theirs(name)) => {
+                format!("{name} stopped before its answer was whole. Try again.")
+            }
         })
     }
 }
 
 impl One {
     /// Its turn, and what llama.cpp answers.
-    async fn ask(
-        &mut self,
-        asked: &mut Asked,
-    ) -> Result<(Arc<Router>, reqwest::Response), Failure> {
+    async fn ask(&mut self, asked: &mut Asked) -> Result<(Source, reqwest::Response), Failure> {
         asked.holds().map_err(Failure::new)?;
+        if servers::is_served(&self.model) {
+            return self.ask_theirs(asked).await;
+        }
         looked(self.look.take()).await;
         let plan = Arc::clone(&lock(&self.server.state).plan);
         takes(&plan, &self.model).map_err(|why| Failure(REFUSED.to_owned(), why))?;
@@ -514,12 +567,13 @@ impl One {
             router.has_loaded(&self.model);
             asked.is_taken();
             self.server.has_problem(&self.model, None);
-            return Ok((router, response));
+            return Ok((Source::LlamaCpp(router), response));
         }
         let status = response.status();
-        let said = read(response, ERROR_MAX, &router, patience.answer).await;
-        let said = said.unwrap_or_default();
-        let (kind, message) = said_error(&said);
+        let source = Source::LlamaCpp(Arc::clone(&router));
+        let said = read(response, ERROR_MAX, &source, patience.answer).await;
+        let (kind, message) = said_error(&said.unwrap_or_default());
+        let message = message.unwrap_or_else(|| "llama.cpp refused the request.".to_owned());
         if status.is_server_error() && message.contains("failed to load") {
             let why = self.server.not_loaded(&self.model, &router).await;
             return Err(Failure::new(why));
@@ -528,16 +582,87 @@ impl One {
         Err(Failure(kind, message))
     }
 
+    /// What the server of the user's that has the model answers.
+    async fn ask_theirs(&mut self, asked: &Asked) -> Result<(Source, reqwest::Response), Failure> {
+        let refused = |why: String| Failure(REFUSED.to_owned(), why);
+        let mut plan = Arc::clone(&lock(&self.server.state).plan);
+        if plan.served(&self.model).is_none() {
+            // It may be back since the last look, as this may be the first.
+            looked(self.look.take()).await;
+            plan = Arc::clone(&lock(&self.server.state).plan);
+        }
+        let Some((server, model)) = plan.served(&self.model) else {
+            let why = servers::why_gone(&plan.servers, &self.model);
+            return Err(refused(format!("{why} Choose another model with /model.")));
+        };
+        let name = &server.name;
+        let no_responses = || refused(servers::no_responses(name));
+        if self.dialect == Dialect::Responses && !model.given.responses {
+            return Err(no_responses());
+        }
+        let body = with_model(&self.body, &model.its_id)
+            .ok_or_else(|| refused("The request can't be read.".to_owned()))?;
+        asked.holds().map_err(Failure::new)?;
+        let sent = self
+            .server
+            .client()
+            .map_err(Failure::new)?
+            .post(format!("{}{}", model.root, self.path))
+            .header(CONTENT_TYPE, "application/json")
+            .body(body)
+            .send()
+            .await;
+        let Ok(response) = sent else {
+            let why = servers::silent(name);
+            return Err(Failure::new(format!(
+                "{why} Start it again, or choose another model with /model."
+            )));
+        };
+        let status = response.status();
+        let source = Source::Theirs(name.clone());
+        // LM Studio answers what it does not know as if all were well.
+        let is_no_stream = || {
+            let kind = response.headers().get(CONTENT_TYPE);
+            kind.is_some_and(|kind| kind.as_bytes().starts_with(b"application/json"))
+        };
+        if status.is_success() && !(self.streams && is_no_stream()) {
+            asked.is_taken();
+            return Ok((source, response));
+        }
+        if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
+            return Err(refused(servers::wants_key(name)));
+        }
+        let said = read(response, ERROR_MAX, &source, Duration::ZERO).await;
+        let (kind, message) = said_error(&said.unwrap_or_default());
+        let is_unknown = match &message {
+            Some(message) if message.to_lowercase().contains("model") => false,
+            Some(message) if message.starts_with("Unexpected endpoint") => true,
+            _ => matches!(
+                status,
+                StatusCode::NOT_FOUND
+                    | StatusCode::METHOD_NOT_ALLOWED
+                    | StatusCode::NOT_IMPLEMENTED
+            ),
+        };
+        if self.dialect == Dialect::Responses && is_unknown {
+            return Err(no_responses());
+        }
+        Err(Failure(
+            kind.unwrap_or_else(|| REFUSED.to_owned()),
+            message.unwrap_or_else(|| format!("{name} refused the request.")),
+        ))
+    }
+
     /// The answer as one body, sent once it is whole.
     async fn whole(mut self) -> Answer {
         let holds = Arc::clone(&self.holds);
         let (mut asked, cut) = Asked::new(&self.server, self.who, holds, &self.model);
         let patience = self.server.means.patience.answer;
         let work = async {
-            let (router, response) = self.ask(&mut asked).await?;
-            match read(response, WHOLE_MAX, &router, patience).await {
+            let (source, response) = self.ask(&mut asked).await?;
+            match read(response, WHOLE_MAX, &source, patience).await {
                 Ok(body) => Ok(body),
-                Err(how) => Err(self.server.broken(&self.model, how, &router).await),
+                Err(how) => Err(self.server.broken(&self.model, how, &source).await),
             }
         };
         let done = tokio::select! {
@@ -598,12 +723,12 @@ impl One {
     }
 
     async fn pass_on(&mut self, asked: &mut Asked, out: &mut Out) -> Result<(), Failure> {
-        let (router, mut response) = out.during(self.ask(asked)).await?;
+        let (source, mut response) = out.during(self.ask(asked)).await?;
         let mut events = Events::default();
         let mut is_over = false;
         let patience = self.server.means.patience.answer;
         let how = loop {
-            let piece = match out.during(next(&mut response, &router, patience)).await {
+            let piece = match out.during(next(&mut response, &source, patience)).await {
                 Ok(Some(piece)) => piece,
                 Ok(None) => break Broken::Off,
                 Err(how) => break how,
@@ -612,10 +737,12 @@ impl One {
             // llama.cpp's own signs of life are comments, and say nothing of
             // the model.
             if events.is_empty() || events.iter().any(|event| data(event).is_some()) {
-                router.moves();
+                source.moves();
             }
             for event in events {
-                if let Some(does) = does(&event) {
+                if matches!(source, Source::LlamaCpp(_))
+                    && let Some(does) = does(&event)
+                {
                     asked.does(does);
                 }
                 is_over |= self.dialect.is_last(&event);
@@ -631,7 +758,7 @@ impl One {
         if is_over {
             return Ok(());
         }
-        Err(self.server.broken(&self.model, how, &router).await)
+        Err(self.server.broken(&self.model, how, &source).await)
     }
 }
 
@@ -669,11 +796,15 @@ fn does(event: &[u8]) -> Option<Does> {
     Some(Does::Nothing)
 }
 
-/// What an error of llama.cpp's says: its kind, and its message.
-fn said_error(body: &[u8]) -> (Option<String>, String) {
+/// What an error says: its kind and its message, as OpenAI's API has them, or a
+/// message alone.
+fn said_error(body: &[u8]) -> (Option<String>, Option<String>) {
     #[derive(Deserialize)]
-    struct Said {
-        error: Told,
+    #[serde(untagged)]
+    enum Said {
+        Error { error: Told },
+        Text { error: String },
+        Bare(Told),
     }
     #[derive(Deserialize)]
     struct Told {
@@ -683,8 +814,11 @@ fn said_error(body: &[u8]) -> (Option<String>, String) {
         kind: Option<String>,
     }
     match serde_json::from_slice(body) {
-        Ok(Said { error }) if !error.message.is_empty() => (error.kind, error.message),
-        _ => (None, "llama.cpp refused the request.".to_owned()),
+        Ok(Said::Error { error: told } | Said::Bare(told)) if !told.message.is_empty() => {
+            (told.kind, Some(told.message))
+        }
+        Ok(Said::Text { error }) if !error.is_empty() => (None, Some(error)),
+        _ => (None, None),
     }
 }
 
@@ -699,6 +833,34 @@ mod tests {
             with_progress(&body),
             &br#" {"return_progress":true,"model":"a","b":{"z":1,"a":2},"stream":true}"#[..]
         );
+    }
+
+    #[test]
+    fn a_model_is_named_as_its_server_does_and_nothing_else_changes() {
+        let body = Bytes::from_static(
+            br#" {"b":{"model":"a","z":1.0,"a":2},  "model" : "ollama\/a","said":"\u00e9"}"#,
+        );
+        assert_eq!(
+            with_model(&body, "org/a\"b").unwrap(),
+            &br#" {"b":{"model":"a","z":1.0,"a":2},  "model" : "org/a\"b","said":"\u00e9"}"#[..]
+        );
+        assert_eq!(with_model(&Bytes::from_static(b"{}"), "a"), None);
+    }
+
+    #[test]
+    fn an_error_is_read_however_a_server_says_it() {
+        let read = |body: &str| said_error(body.as_bytes());
+        let says = |kind: Option<&str>, why: &str| (kind.map(str::to_owned), Some(why.to_owned()));
+        assert_eq!(
+            read(r#"{"error":{"message":"No.","type":"a_kind","code":400}}"#),
+            says(Some("a_kind"), "No.")
+        );
+        assert_eq!(read(r#"{"error":"No."}"#), says(None, "No."));
+        assert_eq!(
+            read(r#"{"object":"error","message":"No."}"#),
+            says(None, "No.")
+        );
+        assert_eq!(read("404 page not found"), (None, None));
     }
 
     #[test]

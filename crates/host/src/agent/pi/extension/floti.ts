@@ -395,18 +395,20 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
 /** One of the host's models as Pi is told of it, or nothing for what is none. */
 function localModel(model: Record<string, unknown> | undefined): Record<string, unknown>[] {
   if (typeof model?.id !== 'string' || typeof model.context !== 'number') return []
-  // Pi speaks one of the two to a model.
+  // Pi speaks one of the two to a model: a switch of its template's, or a level, of which one server's `none` is off.
   const thinking = record(model.thinking)
-  const isSwitch = thinking?.switch === true
+  const byEffort = thinking?.byEffort === true
+  const isOffered = thinking?.switch === true
+  const isSwitch = isOffered && !byEffort
   const hasLevels = thinking?.levels === true && !isSwitch
-  const takes = isSwitch ? ['off', 'medium'] : hasLevels ? ['low', 'medium', 'high'] : []
+  const takes = [...(isOffered ? ['off'] : []), ...(hasLevels ? ['low', 'medium', 'high'] : isOffered ? ['medium'] : [])]
   return [
     {
       id: model.id,
       name: String(model.name ?? model.id),
       reasoning: takes.length > 0,
       // A level that is not named here is shown; `null` hides it.
-      thinkingLevelMap: Object.fromEntries(LEVELS.map((level) => [level, takes.includes(level) ? level : null])),
+      thinkingLevelMap: Object.fromEntries(LEVELS.map((level) => [level, takes.includes(level) ? (level === 'off' && byEffort ? 'none' : level) : null])),
       input: model.pictures === true ? ['text', 'image'] : ['text'],
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       contextWindow: model.context,
@@ -416,7 +418,7 @@ function localModel(model: Record<string, unknown> | undefined): Record<string, 
         supportsUsageInStreaming: true,
         supportsStrictMode: false,
         maxTokensField: 'max_tokens',
-        supportsReasoningEffort: hasLevels,
+        supportsReasoningEffort: hasLevels || (isOffered && byEffort),
         ...(isSwitch ? { thinkingFormat: 'qwen-chat-template' } : {})
       }
     }

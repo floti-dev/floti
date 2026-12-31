@@ -182,10 +182,12 @@ mod tests {
             context: 20_000,
             pictures: id == "one",
             thinking,
+            responses: true,
         };
         let switch = Thinking {
             switch: true,
             levels: false,
+            by_effort: false,
         };
         let told = catalog(&[model("one", switch), model("two", Thinking::default())]);
         let one = &told["models"][0];
