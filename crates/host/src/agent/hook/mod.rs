@@ -33,16 +33,21 @@
 //! agent takes as a refusal, where it has one
 //! ([`EventFormat::refusal_code`]): printing nothing would be no answer.
 //!
+//! An input that stays open after the process the hook answers to has ended,
+//! the agent or else what started the hook, is given up on ([`input`]), and
+//! fails closed like any other event it cannot read.
+//!
 //! It runs once per tool call, so it starts nothing: no runtime, no log, no
 //! configuration beyond the launch folder, no process and no network. It
 //! shows no window: it is a console program the agent starts, and it uses the
 //! agent's own console.
 
 mod floti;
+mod input;
 mod launch;
 pub mod request;
 
-use std::io::{Read, Write};
+use std::io::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
@@ -206,6 +211,12 @@ pub trait EventFormat: Send + Sync {
     /// the session's context. `None`, the default, for an agent whose records
     /// say it all.
     fn context(&self, _input: &[u8], _env: &dyn Fn(&str) -> Option<String>) -> Option<ContextTold> {
+        None
+    }
+
+    /// The agent's own process, for an agent whose environment names it: the
+    /// hook gives up on its input once that process has ended.
+    fn agent_pid(&self, _env: &dyn Fn(&str) -> Option<String>) -> Option<u32> {
         None
     }
 
@@ -502,12 +513,8 @@ pub fn run(args: &[String]) -> u8 {
     let folder: Option<PathBuf> = std::env::var_os(LAUNCH_DIR_ENV)
         .filter(|value| !value.is_empty())
         .map(PathBuf::from);
-    let mut input = Vec::new();
-    if std::io::stdin().lock().read_to_end(&mut input).is_err() {
-        // Half an event is no event.
-        input.clear();
-    }
     let env = |name: &str| std::env::var(name).ok();
+    let input = input::read(format.agent_pid(&env), &mut std::io::stderr());
     let now = now_ms();
     let outcome = handle_guarded(format, &input, || Rules::read(folder.as_deref()), &env, now);
     if let Some(problem) = &outcome.problem {

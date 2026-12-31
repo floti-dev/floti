@@ -39,6 +39,7 @@ pub mod shell_folders;
 pub mod socket;
 pub mod standalone;
 pub mod standard_error;
+pub mod starter;
 pub mod startup;
 pub mod terminal_size;
 pub mod tray;
