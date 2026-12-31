@@ -344,12 +344,8 @@ async fn the_first_request_starts_the_server_loads_the_model_and_streams_its_ans
         assert_eq!(session.post(path, &json!({})).await.status(), 404, "{path}");
     }
 
-    // The session can be at work with a tool, and has the model until then.
-    let busy = world.models.unload(&one).unwrap_err();
-    assert!(busy.contains("using this model"), "{busy}");
-    world.listener.revoke(session.grant);
-    world.models.unload(&one).expect("it goes");
-    let session = world.session();
+    // The session can be at work with a tool: its next request loads it again.
+    eventually("the unload", || world.models.unload(&one).ok()).await;
     let answer = session.asks(CHAT, &one).await.all().await;
     assert!(answer.contains("load 1 "), "another run of it: {answer}");
     world.listener.stop().await;

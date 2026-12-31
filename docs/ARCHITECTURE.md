@@ -796,9 +796,10 @@ computer for its sessions, with llama.cpp's server. Clients are told of them on
   itself, encrypted reasoning and Codex's own notes. Pi needs none.
 - `server/turns.rs` decides whose request goes to the model. A session's turn
   lasts until it has asked nothing for 15 seconds, so a tool between two
-  requests costs no load. Until it is over the model is not unloaded, nor
-  llama.cpp deleted or told of other options. Whoever wants another model waits
-  in the order they asked, and an answer is never cut off for one. A tool that
+  requests costs no load. Until it is over llama.cpp is not deleted, nor told of
+  other options. The user can unload the model whenever no request is being
+  answered, and a turn that goes on loads it again. Whoever wants another model
+  waits in the order they asked, and an answer is never cut off for one. A tool that
   takes longer than that can lose the model to a session that waits, and the
   next request loads it again: a parent waiting for its child would otherwise
   keep the child from its model for ever.
