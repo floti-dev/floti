@@ -57,7 +57,8 @@
 // - A session's first message has a title made, by a small model of the same
 //   provider. That one, a summary's and a subagent's go to the model the config
 //   has for them (`agents.<name>.model`), and a subagent's before that to the
-//   one its call names, which `/child` has the cloud's.
+//   one its call names, which `/child` has the cloud's. A summary with none, or
+//   with one the plugins move to another provider, goes to the session's.
 // - It asks a tool server what it is (`server/discover`), and where that is not
 //   known there begins with `initialize`, before it lists its tools. A turn
 //   does not wait for one that is late: while `hold-mcp` is in the folder every
@@ -932,11 +933,21 @@ async function askAside(sessionID, kind, asked, made) {
 const entitle = (sessionID, chosen) =>
   askAside(sessionID, 'title', modelNamed(config.agents.title?.model) ?? { providerID: chosen.providerID, id: 'small' }, log.titles)
 
-/** Has a session summed up. */
+/** Has a session summed up, on the model its config has for that where there is one to be had, else its own. */
 async function compact(sessionID) {
   await pluginsReady
-  const asked = modelNamed(config.agents.compaction?.model) ?? sessionOf(sessionID).model ?? CLOUD_MODEL
-  if (!(await askAside(sessionID, 'compaction', asked, log.summaries))) return
+  const own = sessionOf(sessionID).model ?? CLOUD_MODEL
+  const { model: context } = await askHooks('experimental.model.resolve', { sessionID, agent: 'build', kind: 'primary', model: own })
+  const named = modelNamed(config.agents.compaction?.model)
+  let model = context
+  if (named !== undefined) {
+    const { providerID, id } = named
+    const given = (await askHooks('experimental.model.resolve', { sessionID, agent: 'compaction', kind: 'compaction', model: { providerID, id } })).model
+    if (given.providerID === providerID) model = given
+  }
+  if (model.providerID !== own.providerID) return notice(`Model unavailable: ${model.providerID}/${model.id}`)
+  log.summaries.push({ sessionID, model: `${model.providerID}/${model.id}` })
+  saveLog()
   const summary = 'What there was.'
   const id = emit('session.compaction.ended', { sessionID, text: summary, tokens: 100 })
   change(sessionID, ({ messages }) => messages.push({ id, type: 'compaction', status: 'completed', summary, time: { created: Date.now() } }))

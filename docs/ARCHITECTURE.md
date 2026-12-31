@@ -1947,9 +1947,11 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     stands. A subagent works on the model of the session it works for, unless
     its definition names one, whatever its call asks for, and a title or a
     summary is made by the session's own model, so nothing goes to a model
-    nobody chose. The launch's config names the model for those two as well, as
-    the plugin can only keep a request with its provider: with a model of
-    another provider picked in OpenCode later, a title or a summary is not made.
+    nobody chose. Where the user's config names another provider's for one,
+    the plugin's answer is refused: for a summary OpenCode then takes the
+    session's model, so the launch's config names none, and `/compact` works
+    after a move to another provider. For a title it names the launch's, which
+    the plugin replaces with the session's own where it can.
     An effort the model does not have leaves it its own. That, and tools of
     Floti's that did not start in time, the session is told in one line once it
     rests, as the model answers what it is told during a turn. While

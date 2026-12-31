@@ -589,15 +589,10 @@ impl OpenCodeBackend {
         // The screen may still begin with another, which the plugin sets right.
         if let Some(model) = &model {
             let name = format!("{}/{}", model.provider, model.id);
-            // A title and a summary go to the same one, whatever the user's own
-            // config has for them.
-            let with_effort = options
-                .effort
-                .map_or_else(|| name.clone(), |effort| format!("{name}#{effort}"));
-            config["agents"] = json!({
-                "title": { "model": name },
-                "compaction": { "model": with_effort },
-            });
+            // A title goes to the same one, whatever the user's own config has
+            // for it. A summary has none here: OpenCode makes it on the model
+            // the session is on by then, to which the plugin holds it.
+            config["agents"] = json!({ "title": { "model": name } });
             config["model"] = name.into();
         }
         let local_token = local_provider.map(|(provider, token)| {

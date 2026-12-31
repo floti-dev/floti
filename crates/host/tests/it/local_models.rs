@@ -1115,6 +1115,21 @@ async fn an_opencode_session_works_on_a_local_model_moves_off_it_and_back_and_re
         "{said}"
     );
     assert_eq!(world.model_shown(session).await.as_deref(), Some("One"));
+    // A summary is on the model the session is on by then.
+    let summed_on = |count: usize, model: String| {
+        move |log: &Value| {
+            let made = log["summaries"].as_array();
+            made.is_some_and(|made| made.len() == count && made[count - 1]["model"] == model)
+        }
+    };
+    world.client.type_into(1, b"/compact\r").await;
+    let logs = || world.opencode.logs();
+    run_of(
+        "a summary on the local one",
+        logs,
+        summed_on(1, local.clone()),
+    )
+    .await;
 
     world
         .client
@@ -1128,6 +1143,12 @@ async fn an_opencode_session_works_on_a_local_model_moves_off_it_and_back_and_re
     )
     .await;
     assert_eq!(ran["turns"][2]["model"], CLOUD);
+    world.client.type_into(1, b"/compact\r").await;
+    let logs = || world.opencode.logs();
+    run_of("a summary on the cloud's", logs, summed_on(2, CLOUD.into())).await;
+    // The one title was made on the model the session began with.
+    assert_eq!(ran["titles"].as_array().unwrap().len(), 1);
+    assert_eq!(ran["titles"][0]["model"], CLOUD);
     world.client.type_into(1, pick.as_bytes()).await;
     world.client.type_into(1, b"once more\r").await;
     let ran = run_of(

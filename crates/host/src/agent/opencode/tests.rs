@@ -106,10 +106,7 @@ fn a_launch_is_a_config_and_a_plugin_of_its_own_and_writes_nothing_of_the_users(
     );
     assert_eq!(
         json_env(&launch, CONFIG_ENV)["agents"],
-        json!({
-            "title": { "model": "openrouter/anthropic/claude-demo" },
-            "compaction": { "model": "openrouter/anthropic/claude-demo#high" },
-        })
+        json!({ "title": { "model": "openrouter/anthropic/claude-demo" } })
     );
     assert_eq!(
         json_env(&launch, SCREEN_CONFIG_ENV),
@@ -342,10 +339,7 @@ fn every_launch_has_the_local_models_and_one_on_them_names_it_for_all_it_asks() 
             );
             assert_eq!(options["effort"], "medium");
             assert_eq!(config["agents"]["title"]["model"], named);
-            assert_eq!(
-                config["agents"]["compaction"]["model"],
-                format!("{named}#medium")
-            );
+            assert!(config["agents"].get("compaction").is_none());
         } else {
             assert!(options.get("model").is_none() && config.get("agents").is_none());
         }
