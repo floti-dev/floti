@@ -259,7 +259,7 @@ describe('ModelPicker with local models', () => {
 
   it('lists them with their fit under Local, and chooses one by keyboard', async () => {
     const onSetUp = vi.fn()
-    const onChange = showLocal({ state: ready, onSetUp })
+    const onChange = showLocal({ state: ready, onOpen: vi.fn(), onSetUp })
     field().focus()
     await userEvent.keyboard('{ArrowDown}')
     const group = within(screen.getByRole('group', { name: 'Local' }))
@@ -271,21 +271,35 @@ describe('ModelPicker with local models', () => {
 
   it('leads to their page instead of choosing while llama.cpp is not there', async () => {
     const onSetUp = vi.fn()
-    const onChange = showLocal({ state: missing, onSetUp })
+    const onChange = showLocal({ state: missing, onOpen: vi.fn(), onSetUp })
     await userEvent.click(field())
     await userEvent.click(screen.getByRole('option', { name: /Finch/ }))
     expect(onSetUp).toHaveBeenCalledOnce()
     expect(onChange).not.toHaveBeenCalled()
   })
 
+  it('has the host look again as it opens, and takes a server’s model without llama.cpp', async () => {
+    const [onSetUp, onOpen] = [vi.fn(), vi.fn()]
+    const writer = localModel('ollama/writer:latest', 'writer', { fit: 'unknown', server: 'Ollama' })
+    const onChange = showLocal({ state: { ...missing, models: [writer] }, onOpen, onSetUp })
+    expect(onOpen).not.toHaveBeenCalled()
+    await userEvent.click(field())
+    expect(onOpen).toHaveBeenCalledOnce()
+    const option = screen.getByRole('option', { name: /writer/ })
+    expect(option.textContent).toBe('writerOllama')
+    await userEvent.click(option)
+    expect(onChange).toHaveBeenCalledWith('local/ollama/writer:latest')
+    expect(onSetUp).not.toHaveBeenCalled()
+  })
+
   it('says it is looking before the first look is done', async () => {
-    showLocal({ state: { ...ready, models: [], looking: true }, onSetUp: null })
+    showLocal({ state: { ...ready, models: [], looking: true }, onOpen: vi.fn(), onSetUp: null })
     await userEvent.click(field())
     expect(screen.getByRole('listbox').textContent).toContain('Looking…')
   })
 
   it('has no Local section where the host says nothing of them, or the program takes none', async () => {
-    showLocal({ state: ready, onSetUp: null }, SHORT)
+    showLocal({ state: ready, onOpen: vi.fn(), onSetUp: null }, SHORT)
     await userEvent.click(field())
     expect(screen.queryByRole('group', { name: 'Local' })).toBeNull()
   })

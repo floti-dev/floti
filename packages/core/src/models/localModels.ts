@@ -3,10 +3,9 @@
  * `channels/local_models.rs`), and the words and sizes both clients show of
  * them.
  */
-import type { LocalModelFit } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { LocalModelFit, LocalModelsState as ToldOfLocalModels } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { downloadSize } from '../speech/size'
-import type { LocalModelsState } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import type { ListedLocal } from './modelList'
+import { LOCAL_MODEL_PREFIX, type ListedLocal } from './modelList'
 
 export type {
   LocalModel,
@@ -16,8 +15,11 @@ export type {
   LocalModelFolder,
   LocalModelOptions,
   LocalModelProgram,
-  LocalModelsState
+  LocalModelServer
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+
+/** What a host says of its local models. One of an earlier version than 4.50 says nothing of servers, and takes none. */
+export type LocalModelsState = Omit<ToldOfLocalModels, 'servers'> & Partial<Pick<ToldOfLocalModels, 'servers'>>
 
 /** Where a model would run, as it is said beside its name. */
 export const LOCAL_MODEL_FIT: Readonly<Record<LocalModelFit, string>> = {
@@ -37,8 +39,12 @@ export const localModelSize = (bytes: number): string => downloadSize(bytes).rep
 export const installedMemory = (bytes: number): string =>
   bytes < 1024 ** 3 ? `${String(Math.round(bytes / 1024 ** 2))} MB` : `${String(Math.round(bytes / 1024 ** 3))} GB`
 
+/** Whether `model`, as a launch names it, waits for llama.cpp to be there: a server of the user's needs none. */
+export const needsLlamaCpp = ({ program, models }: LocalModelsState, model: string): boolean =>
+  program.standing.kind !== 'ready' && models.find(({ id }) => `${LOCAL_MODEL_PREFIX}${id}` === model)?.server === undefined
+
 /** What a model picker lists of a host's local models. */
 export const listedLocalModels = ({ models, looking }: LocalModelsState): ListedLocal => ({
-  models: models.map(({ id, name, fit, bytes }) => ({ id, name, fit: LOCAL_MODEL_FIT[fit], size: localModelSize(bytes) })),
+  models: models.map(({ id, name, fit, bytes, server }) => ({ id, name, fit: server ?? LOCAL_MODEL_FIT[fit], ...(bytes > 0 && { size: localModelSize(bytes) }) })),
   looking
 })

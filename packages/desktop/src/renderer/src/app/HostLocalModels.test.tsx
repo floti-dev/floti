@@ -55,6 +55,32 @@ it('asks a session’s host only when its model is a local one', () => {
   expect(followed).toEqual(['build-box localModels:status'])
 })
 
+it('has its host look again when a picker with local models opens', () => {
+  const asked: string[] = []
+  const bridges = (host: string): DesktopBridge =>
+    ({
+      on: (_channel: string, listener: (state: LocalModelsState) => void) => {
+        listener({ looking: false } as LocalModelsState)
+        return () => undefined
+      },
+      invoke: (channel: string) => {
+        asked.push(`${host} ${channel}`)
+        return Promise.reject(new Error('gone'))
+      }
+    }) as unknown as DesktopBridge
+  function Opener(): React.JSX.Element {
+    return <button onClick={useContext(LocalModelsContext)?.onOpen}>open</button>
+  }
+  render(
+    <HostLocalModels host="build-box" onSetUp={null} bridges={bridges}>
+      <Opener />
+    </HostLocalModels>
+  )
+  expect(asked).toEqual([])
+  act(() => screen.getByRole('button').click())
+  expect(asked).toEqual(['build-box localModels:look'])
+})
+
 it('has its host asked for what there is when a picker inside opens', () => {
   const asked: string[] = []
   const bridges = (host: string): DesktopBridge =>

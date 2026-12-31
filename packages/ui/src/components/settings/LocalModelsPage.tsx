@@ -6,15 +6,19 @@ import {
   LOCAL_MODEL_FOLDERS_MAX,
   LOCAL_MODEL_KEEP_MINUTES,
   LOCAL_MODEL_MEMORY,
+  LOCAL_MODEL_SERVERS_MAX,
+  isSameServer,
   localModelSize,
+  modelServerAddress,
   type LocalModel,
   type LocalModelOptions,
+  type LocalModelServer,
   type LocalModelsState
 } from '@floti/core/types'
 import { cn } from '../../lib/cn'
 import { Button } from '../Button'
 import { TextInput } from '../Field'
-import { BackIcon, CheckIcon, FolderIcon, PlusIcon } from '../icons'
+import { BackIcon, CheckIcon, FolderIcon, PlusIcon, ServerIcon } from '../icons'
 import { Menu } from '../Menu'
 import { Group, Row, SettingsSheet, Stepper, useDraft, Verdict } from '../SettingsKit'
 import { Switch } from '../Switch'
@@ -26,7 +30,8 @@ import { TypedPathField } from './TypedPathField'
 
 /**
  * Settings > Programs > Local models, of the picked computer: llama.cpp, the
- * computer it runs on, the models found and the folders they are looked for in.
+ * computer it runs on, the models found, the folders they are looked for in and
+ * the model servers the user runs.
  * A model's options take the page's place.
  */
 export function LocalModelsPage({ data }: { data: SettingsPaneProps }): JSX.Element {
@@ -86,11 +91,14 @@ interface OverviewProps {
 }
 
 /** Whether nothing is known yet: the host's first look is not done. */
-const isFirstLook = ({ looking, models, folders }: LocalModelsState): boolean => looking && models.length === 0 && folders.length === 0
+const isFirstLook = ({ looking, models, folders, servers }: LocalModelsState): boolean =>
+  looking && models.length === 0 && folders.length === 0 && (servers ?? []).length === 0
 
 function Overview({ models, hostName, returning, onReturned, onOptions }: OverviewProps): JSX.Element {
   const { state, problem } = models
   const ready = state.program.standing.kind === 'ready'
+  // A server's are run there: here it only says how many it has.
+  const files = state.models.filter((model) => model.server === undefined)
   return (
     <>
       {problem !== null && <Problem text={problem} />}
@@ -102,13 +110,13 @@ function Overview({ models, hostName, returning, onReturned, onOptions }: Overvi
         <>
           {ready ? <Computer models={models} /> : <Download models={models} />}
           <Group name="local-found" title={ready ? 'Models' : 'Models found'}>
-            {state.models.length === 0 ? (
+            {files.length === 0 ? (
               <p data-local-no-models className="flex min-h-[38px] items-center text-body text-fg-muted">
                 No models found. Add a folder that has GGUF files.
               </p>
             ) : (
               <ul aria-label="Models" className="@container m-0 list-none p-0">
-                {state.models.map((model) => (
+                {files.map((model) => (
                   <ModelRow
                     key={model.id}
                     model={model}
@@ -124,6 +132,7 @@ function Overview({ models, hostName, returning, onReturned, onOptions }: Overvi
             {state.partial && <p className="text-secondary text-fg-muted">Too many files. Some models may be missing.</p>}
           </Group>
           <Folders models={models} hostName={hostName} />
+          {state.servers !== undefined && <Servers models={models} servers={state.servers} />}
         </>
       )}
     </>
@@ -202,7 +211,7 @@ function Download({ models }: { models: LocalModelsData }): JSX.Element {
             <>
               {gone}
               <span className="flex flex-wrap items-center gap-x-3">
-                <span>Needed to run local models.</span>
+                <span>Needed to run model files.</span>
                 {downloading ? (
                   <span className="flex items-center gap-2.5 tabular-nums">
                     <span
@@ -551,6 +560,80 @@ function Folders({ models, hostName }: { models: LocalModelsData; hostName: stri
       {onChooseFolder === undefined && !full && (
         <div className="py-1.5">
           <TypedPathField label={`Model folder on ${hostName}`} placeholder="Full folder path" action="Add" mark="data-local-add-folder" onPath={add} />
+        </div>
+      )}
+    </Group>
+  )
+}
+
+const SERVER_STANDING = { silent: 'Doesn’t answer', wantsKey: 'Wants a key' } as const
+
+/** The model servers the user runs: those found on this computer, and every one the user added. */
+function Servers({ models, servers }: { models: LocalModelsData; servers: readonly LocalModelServer[] }): JSX.Element {
+  const { values, onChange } = models
+  const [typing, setTyping] = useState(false)
+  const added = values.localModelServers
+  const full = added.length >= LOCAL_MODEL_SERVERS_MAX
+  const add = async (typed: string): Promise<string | null> => {
+    const address = modelServerAddress(typed)
+    const refused = added.some((each) => isSameServer(each, address)) ? null : await onChange({ localModelServers: [...added, address] })
+    if (refused === null) setTyping(false)
+    return refused
+  }
+  return (
+    <Group
+      name="local-servers"
+      title={labelOf('localModelServers')}
+      aside={
+        <Button
+          kind="quiet"
+          className="-mr-2"
+          disabled={full}
+          icon={<PlusIcon width={14} height={14} />}
+          aria-expanded={typing}
+          onClick={() => setTyping((now) => !now)}
+        >
+          Add server
+        </Button>
+      }
+    >
+      {servers.length > 0 && (
+        <ul aria-label={labelOf('localModelServers')} className="m-0 list-none p-0">
+          {servers.map(({ name, address, own, models: has, standing }) => (
+            <li key={address} data-local-server={address} className="flex min-h-[38px] items-center gap-2.5">
+              <ServerIcon width={15} height={15} className="shrink-0 text-fg-muted" />
+              <span className="flex min-w-0 flex-1 items-baseline gap-3">
+                <span title={name} className="min-w-0 truncate text-body text-fg">
+                  {name}
+                </span>
+                {!address.endsWith(`//${name}`) && (
+                  <span title={address} className="min-w-0 truncate font-mono text-code text-fg-muted">
+                    {address}
+                  </span>
+                )}
+              </span>
+              {standing === 'answers' ? (
+                <span className="shrink-0 text-secondary text-fg-muted">{count(has, 'model')}</span>
+              ) : (
+                <span className="shrink-0 text-secondary text-warn">{SERVER_STANDING[standing]}</span>
+              )}
+              {own && (
+                <Button
+                  kind="quiet"
+                  className="-mr-2"
+                  aria-label={`Remove ${name}`}
+                  onClick={() => void onChange({ localModelServers: added.filter((each) => each !== address) })}
+                >
+                  Remove
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {typing && !full && (
+        <div className="py-1.5">
+          <TypedPathField label="Server address" placeholder="http://localhost:8000" action="Add" mark="data-local-add-server" onPath={add} />
         </div>
       )}
     </Group>

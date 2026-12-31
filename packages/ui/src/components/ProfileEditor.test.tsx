@@ -635,7 +635,7 @@ describe('ProfileEditor with a local model', () => {
   it('keeps the choice and says llama.cpp is needed, so nothing edited is lost', () => {
     const missing = { ...LOCAL_STATE, program: { ...LOCAL_STATE.program, standing: { kind: 'missing' as const } } }
     render(
-      <LocalModelsContext.Provider value={{ state: missing, onSetUp: null }}>
+      <LocalModelsContext.Provider value={{ state: missing, onOpen: () => undefined, onSetUp: null }}>
         <ProfileEditor
           initial={BLANK}
           backends={[{ ...CLAUDE, localModels: true }]}

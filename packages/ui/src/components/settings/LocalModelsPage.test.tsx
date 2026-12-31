@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { LocalModelsState } from '@floti/core/types'
@@ -203,10 +203,61 @@ describe('folders', () => {
   })
 
   it('shows nothing as final while the first look is made', () => {
-    page({ state: { ...program({ standing: { kind: 'unavailable' } }), models: [], folders: [], looking: true } })
+    page({ state: { ...program({ standing: { kind: 'unavailable' } }), models: [], folders: [], servers: [], looking: true } })
     expect(screen.getByRole('status').textContent).toBe('Looking…')
     expect(document.body.textContent).not.toContain('No download')
     expect(document.body.textContent).not.toContain('No models')
+  })
+})
+
+describe('servers', () => {
+  const servers = (): HTMLElement[] => within(screen.getByRole('list', { name: 'Servers' })).getAllByRole('listitem')
+
+  it('says each one’s name, address and models, or why it has none, and removes only the user’s', async () => {
+    const models = page()
+    const [ollama, added] = servers()
+    expect(ollama!.textContent).toBe('Ollamahttp://127.0.0.1:114341 model')
+    expect(within(ollama!).queryByRole('button')).toBeNull()
+    // Its name is its address, which stands there once.
+    expect(added!.textContent).toBe('10.0.0.4:8000Doesn’t answerRemove')
+    await userEvent.click(button('Remove 10.0.0.4:8000'))
+    expect(models.onChange).toHaveBeenCalledWith({ localModelServers: [] })
+  })
+
+  it('says one wants a key', () => {
+    page({ state: state({ servers: [{ name: 'LM Studio', address: 'http://10.0.0.4:1234', own: true, models: 0, standing: 'wantsKey' }] }) })
+    expect(servers()[0]!.textContent).toContain('Wants a key')
+  })
+
+  it('adds a typed address, says why one was refused, and adds none twice', async () => {
+    const onChange = vi.fn<(patch: object) => Promise<string | null>>(async () => 'expected an address')
+    page({ onChange })
+    await userEvent.click(button('Add server'))
+    const field = screen.getByRole('textbox', { name: 'Server address' })
+    await userEvent.type(field, 'localhost:9000{Enter}')
+    expect(onChange).toHaveBeenCalledWith({ localModelServers: ['http://10.0.0.4:8000', 'http://localhost:9000'] })
+    expect((await screen.findByRole('alert')).textContent).toBe('expected an address')
+    await userEvent.clear(field)
+    await userEvent.type(field, 'http://10.0.0.4:8000/{Enter}')
+    expect(onChange).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('textbox', { name: 'Server address' })).toBeNull()
+  })
+
+  it('is a heading and Add server where there is none, and nothing for a host that knows none', () => {
+    page({ state: state({ servers: [] }) })
+    expect(screen.queryByRole('list', { name: 'Servers' })).toBeNull()
+    expect(button('Add server')).toBeTruthy()
+    cleanup()
+    const { servers: _, ...older } = state({})
+    page({ state: older })
+    expect(screen.queryByRole('button', { name: 'Add server' })).toBeNull()
+  })
+
+  it('keeps their models out of the list of files', () => {
+    const { models } = state({})
+    page({ state: state({ models: [...models, localModel('ollama/writer', 'writer', { server: 'Ollama' })] }) })
+    expect(row('oriole')).toBeTruthy()
+    expect(row('ollama/writer')).toBeNull()
   })
 })
 

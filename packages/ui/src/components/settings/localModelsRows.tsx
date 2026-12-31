@@ -40,6 +40,7 @@ export const LOCAL_MODELS_ROWS: readonly SettingRow[] = [
     )
   },
   found('localModelFolders', ['models'], ({ values }) => count(values.localModelFolders.length, 'folder')),
+  found('localModelServers', ['Ollama', 'LM Studio', 'llama.cpp', 'model server'], ({ state }) => count(state.servers?.length ?? 0, 'server')),
   found('localModelCard', ['GPU', 'local models'], ({ state, values }) =>
     values.localModelCard === 'automatic'
       ? 'Automatic'

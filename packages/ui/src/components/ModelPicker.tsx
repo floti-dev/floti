@@ -6,6 +6,7 @@ import {
   foldGroups,
   listedLocalModels,
   LOCAL_GROUP,
+  needsLlamaCpp,
   isHostModel,
   modelList,
   modelName,
@@ -85,9 +86,10 @@ export function ModelPicker({ value, onChange, ...rest }: ModelPickerProps): JSX
       local={local === null ? null : listedLocalModels(local.state)}
       chosen={value === null ? [] : [value]}
       several={false}
+      {...(rest.program?.localModels === true && local !== null && { onOpen: local.onOpen })}
       onTake={(model) => {
-        // Without llama.cpp a local model cannot run: its page is where that is fetched.
-        const onSetUp = local?.state.program.standing.kind === 'ready' ? null : (local?.onSetUp ?? null)
+        // Without llama.cpp a model of a file cannot run: its page is where that is fetched.
+        const onSetUp = local !== null && model !== null && needsLlamaCpp(local.state, model) ? local.onSetUp : null
         if (onSetUp !== null && rest.program?.localModels === true && isHostModel(model, rest.program, local?.state.models)) onSetUp()
         else if (model !== value) onChange(model)
       }}
@@ -120,6 +122,7 @@ function PickerField({
   local = null,
   chosen,
   several,
+  onOpen,
   onTake,
   size = 'md',
   disabled = false,
@@ -131,6 +134,7 @@ function PickerField({
   local?: ListedLocal | null
   chosen: readonly string[]
   several: boolean
+  onOpen?: () => void
   onTake: (model: string | null) => void
 }): JSX.Element {
   const view = useOwnWindow()
@@ -146,6 +150,7 @@ function PickerField({
     const field = fieldRef.current
     if (field === null) return
     providers?.onOpen()
+    onOpen?.()
     const viewport = { width: view.innerWidth, height: view.innerHeight }
     setOpened({ below: field.getBoundingClientRect(), viewport, typed })
   }
