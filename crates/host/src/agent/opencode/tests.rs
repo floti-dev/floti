@@ -443,6 +443,61 @@ fn it_is_asked_nothing_but_its_version_before_version_2_has_run() {
     assert_eq!(lists.count(), 1, "{asked:?}");
 }
 
+/// How many times it was asked for its models.
+fn lists(fake: &FakeOpenCode) -> usize {
+    let asked = fake.asked();
+    asked
+        .iter()
+        .filter(|line| line.starts_with("models"))
+        .count()
+}
+
+#[test]
+fn its_models_are_read_again_once_the_database_changed_and_not_before() {
+    let dirs = TestDirs::new();
+    let fake = FakeOpenCode::install(&dirs);
+    fake.write("state/opencode/latest/tui/kept.json", "{}");
+    fake.write("data/opencode/opencode.db", "before");
+    fake.list_models(&["opencode/demo"]);
+    let backend = fake.backend();
+    let look = || {
+        backend.read_choices_ahead();
+        backend.choices_read_within(crate::testkit::PATIENCE);
+        backend.capabilities().models
+    };
+    assert_eq!(look(), ["opencode/demo"]);
+    assert_eq!(look(), ["opencode/demo"]);
+    assert_eq!(lists(&fake), 1);
+
+    fake.list_models(&["opencode/demo", "openrouter/x/demo"]);
+    fake.write("data/opencode/opencode.db-wal", "a sign-in");
+    assert_eq!(look(), ["opencode/demo", "openrouter/x/demo"]);
+    look();
+    assert_eq!(lists(&fake), 2);
+}
+
+#[test]
+fn its_sign_in_is_the_users_own_run_and_its_models_are_read_again_after_it() {
+    let dirs = TestDirs::new();
+    let fake = FakeOpenCode::install(&dirs);
+    fake.list_models(&["opencode/demo"]);
+    fake.write("data/opencode/opencode.db", "version 1's");
+    let backend = fake.backend();
+    assert!(backend.capabilities().connects_providers);
+
+    let sign_in = backend.provider_sign_in().expect("it has one");
+    let command = sign_in.command().unwrap();
+    let tail: Vec<_> = command.args.iter().rev().take(2).rev().collect();
+    assert_eq!(tail, ["auth", "login"]);
+    assert_eq!(command.folder, dirs.home);
+    assert!(command.env.iter().all(|(name, _)| name != CONFIG_ENV));
+    assert_eq!(lists(&fake), 0, "nothing is run for the command alone");
+
+    sign_in.ended();
+    backend.choices_read_within(crate::testkit::PATIENCE);
+    assert_eq!(backend.capabilities().models, ["opencode/demo"]);
+}
+
 /// Version 1 has the same commands, and is asked neither.
 #[test]
 fn version_1_is_asked_for_neither_its_models_nor_its_sign_ins() {

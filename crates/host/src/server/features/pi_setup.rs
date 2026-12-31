@@ -19,7 +19,6 @@ use floti_protocol::channels::pi_setup::{
     PiSetupWrote, PiTerminal,
 };
 use tokio::runtime::Handle;
-use tokio::sync::broadcast::error::RecvError;
 
 use super::blocking::{BlockingRoutes, Ordered};
 use super::{Caller, Feature, FeatureContext};
@@ -32,7 +31,6 @@ use crate::plugins::net::transport::Transport;
 use crate::server::events::Events;
 use crate::server::hosted::Hosted;
 use crate::session::{ClientId, ShownCommand, TermSize};
-use crate::shown_command;
 
 /// How long a command nobody watches may take: a package is fetched and
 /// installed in it.
@@ -303,7 +301,7 @@ impl PiSetupHandle {
         self.with(|hosted, pi| {
             let args = self.arguments(run)?;
             let command = pi.own_command(&args).map_err(|err| err.to_string())?;
-            let mut shown = ShownCommand {
+            let shown = ShownCommand {
                 name: "pi".to_owned(),
                 program: command.program,
                 args: command.args,
@@ -311,32 +309,10 @@ impl PiSetupHandle {
                 folder: pi.home().to_path_buf(),
                 size,
             };
-            // Through `floti`, what a command that failed said stays to read.
-            if let Some(floti) = hosted.floti_program().filter(|floti| floti.is_file()) {
-                let program = std::mem::replace(&mut shown.program, floti.into_os_string());
-                shown
-                    .args
-                    .splice(0..0, [shown_command::SUBCOMMAND.into(), program]);
-            }
-            let mut exits = hosted.terminals().exits();
-            let terminal = hosted.show_command(client, shown)?;
+            let (terminal, ended) = hosted.show_to_its_end(client, shown)?;
             let shared = Arc::clone(&self.0);
-            let id = terminal.id;
             self.0.runtime.spawn(async move {
-                loop {
-                    let ended = match exits.recv().await {
-                        Ok(exit) => u64::try_from(exit.id.0) == Ok(id),
-                        // Ones missed may have been this one.
-                        Err(RecvError::Lagged(_)) => shared
-                            .hosted
-                            .upgrade()
-                            .is_none_or(|hosted| hosted.terminals().get(id).is_none()),
-                        Err(RecvError::Closed) => true,
-                    };
-                    if ended {
-                        break;
-                    }
-                }
+                ended.await;
                 let _ = tokio::task::spawn_blocking(move || {
                     let handle = Self(shared);
                     let _ = handle.with(|_, pi| {

@@ -6,6 +6,8 @@
 
 /** What a program's descriptor says of its models. */
 export interface ListedModels {
+  /** The program's id, where a picker asks something of the host by it. */
+  readonly id?: string
   /** The ids a launch can name, in the program's order. */
   readonly models: readonly string[]
   /** Who provides each model. Absent from a host before protocol 4.39, and for a program that does not say. */
@@ -14,6 +16,8 @@ export interface ListedModels {
   readonly favoriteModels?: readonly string[]
   /** Whether it runs on the models of the host's computer, which a picker then lists under Local. */
   readonly localModels?: boolean
+  /** Whether a provider of models is connected in its own program, which a desktop picker then offers. */
+  readonly connectsProviders?: boolean
 }
 
 /** One model of the host's computer, as a picker lists it. */

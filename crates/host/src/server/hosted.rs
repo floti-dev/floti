@@ -70,11 +70,13 @@ use crate::session::{
     SessionId, SessionOrigin, ShownCommand, StartSession, TermSize, Terminals, allow_starts,
     epoch_ms,
 };
+use crate::shown_command;
 use crate::store::Store;
 use crate::workspace::discovery::git::read_git_branch;
 use crate::workspace::profiles::choices;
 use crate::workspace::worktrees::Made;
 use crate::{Error, Result};
+use tokio::sync::broadcast::error::RecvError;
 
 mod as_agent;
 mod background;
@@ -535,6 +537,41 @@ impl Hosted {
             started_at_ms: started_at_ms.unwrap_or_else(epoch_ms),
             folder,
         })
+    }
+
+    /// [`Self::show_command`] of one of an agent's own commands, with what
+    /// resolves once it has ended. Run through `floti`, what a command that
+    /// failed said stays to read.
+    pub(crate) fn show_to_its_end(
+        self: &Arc<Self>,
+        client: ClientId,
+        mut command: ShownCommand,
+    ) -> std::result::Result<(PiTerminal, impl Future<Output = ()> + Send + use<>), String> {
+        if let Some(floti) = self.floti_program().filter(|floti| floti.is_file()) {
+            let program = std::mem::replace(&mut command.program, floti.into_os_string());
+            command
+                .args
+                .splice(0..0, [shown_command::SUBCOMMAND.into(), program]);
+        }
+        let mut exits = self.terminals.exits();
+        let terminal = self.show_command(client, command)?;
+        let hosted = Arc::downgrade(self);
+        let id = terminal.id;
+        let ended = async move {
+            loop {
+                match exits.recv().await {
+                    Ok(exit) if u64::try_from(exit.id.0) == Ok(id) => break,
+                    Ok(_) => {}
+                    // Ones missed may have been this one.
+                    Err(RecvError::Lagged(_))
+                        if hosted
+                            .upgrade()
+                            .is_some_and(|hosted| hosted.terminals.get(id).is_some()) => {}
+                    Err(_) => break,
+                }
+            }
+        };
+        Ok((terminal, ended))
     }
 
     fn opener(&self, client: ClientId) -> Option<TerminalOpener> {

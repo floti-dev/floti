@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 48 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 49 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -991,7 +991,13 @@ resumeCommand: string | null,
  * and the model's id. They are not among `models`. A host before protocol
  * 4.48 sends none, which reads as no.
  */
-localModels: boolean, };
+localModels: boolean, 
+/**
+ * Whether its own program has a sign-in for a provider of models, which
+ * `agents:connectProvider` opens in a plain terminal. Left out where it
+ * has none, as by a host before protocol 4.49.
+ */
+connectsProviders?: boolean, };
 
 /**
  * Something Floti can do or show for a backend's sessions.
@@ -1598,6 +1604,12 @@ errors: Array<string>, scannedAt: string, };
  * were given by earlier releases, which the store still holds.
  */
 export type ConfigWriteReason = "edit" | "create" | "restore" | "mcp" | "approve" | "rename" | "delete";
+
+export type ConnectProviderRequest = { backend: BackendId, 
+/**
+ * The size of the terminal it runs in.
+ */
+cols: number, rows: number, };
 
 /**
  * One frontmatter `key: value`, as a chip.
@@ -4740,6 +4752,12 @@ export type PromptAnswer = "allowOnce" | "deny";
  */
 export type ProtocolVersion = { major: number, minor: number, };
 
+export type ProviderConnect = { 
+/**
+ * The plain terminal the sign-in runs in.
+ */
+terminal: PiTerminal, };
+
 export type PtermCheckShellRequest = { 
 /**
  * The executable's full path, as the user typed it.
@@ -7020,6 +7038,7 @@ export interface RequestChannels {
   "agentPlugin:answer": { request: AgentPluginToolAnswer; response: null; capability: null };
   "agentPlugin:offer": { request: AgentPluginServers; response: null; capability: null };
   "agents:addShipped": { request: AgentName; response: AgentChange; capability: null };
+  "agents:connectProvider": { request: ConnectProviderRequest; response: ProviderConnect; capability: null };
   "agents:delete": { request: DeleteAgentRequest; response: AgentChange; capability: null };
   "agents:list": { request: null; response: AgentsListing; capability: null };
   "agents:read": { request: AgentName; response: AgentFile; capability: null };
@@ -7278,6 +7297,7 @@ export const CHANNELS = [
   { name: "agentPlugin:offer", kind: "request", capability: null },
   { name: "agents:addShipped", kind: "request", capability: null },
   { name: "agents:changed", kind: "event", capability: null },
+  { name: "agents:connectProvider", kind: "request", capability: null },
   { name: "agents:delete", kind: "request", capability: null },
   { name: "agents:list", kind: "request", capability: null },
   { name: "agents:read", kind: "request", capability: null },

@@ -15,6 +15,9 @@
 //   OpenCode's own plugins alone, and without `--standalone` leaves the shared
 //   background service running with that config, so it refuses to run without
 //   either.
+// - `auth login` asks for a key in its terminal, keeps none of it, and then
+//   lists the models of `fake-provider-models` and a sign-in for them, with its
+//   database written, as a provider connected there does.
 // - `service start`, and a start without `--standalone`, look for turns that
 //   have not ended, as its background service does when it starts. A session
 //   that is marked (`metadata.codemodeAgent`) is closed. The turn of any other
@@ -187,6 +190,17 @@ for (const name of ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_C
   }
 }
 if (VERSION.startsWith('1.')) fail('Error: the fake opencode has no version 1 but its number')
+
+if (parsed.command === 'auth' && parsed.rest[0] === 'login') {
+  out('Paste the key: ')
+  await new Promise((resolve) => process.stdin.once('data', resolve))
+  const offered = holds('fake-provider-models') ? readFileSync(own('fake-provider-models'), 'utf8') : ''
+  if (offered !== '') writeFileSync(own('fake-models'), offered)
+  writeFileSync(own('fake-auth.json'), '[{"id":"openrouter","connections":[{"type":"credential"}]}]')
+  mkdirSync(dirname(process.env.OPENCODE_DB), { recursive: true })
+  appendFileSync(process.env.OPENCODE_DB, 'connected\n')
+  process.exit(0)
+}
 
 if (parsed.command === 'models' || parsed.command === 'auth') {
   const { plugins, automations } = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT ?? '{}')

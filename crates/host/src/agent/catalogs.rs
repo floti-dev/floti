@@ -185,6 +185,8 @@ pub struct Catalogs<Catalog: Listing> {
     said: KeptVersion,
     changed: Condvar,
     told: Told,
+    /// Who is told of every read that ends.
+    ended: Told,
     /// How long one read may take before the agent's tree is ended.
     within: Duration,
     /// How long after a read that went unanswered it is asked again.
@@ -200,6 +202,7 @@ impl<Catalog: Listing> Catalogs<Catalog> {
             said: KeptVersion::new(),
             changed: Condvar::new(),
             told: Told::default(),
+            ended: Told::default(),
             within,
             retry_after,
         })
@@ -366,10 +369,35 @@ impl<Catalog: Listing> Catalogs<Catalog> {
         *self.told.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(told);
     }
 
+    /// Has `ended` called, on the thread that read, as each read ends and
+    /// while it still counts as in flight: for a caller that notes what a
+    /// read left behind it. The last one given is.
+    pub fn after_each_read(&self, ended: super::ChoicesRead) {
+        *self.ended.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(ended);
+    }
+
+    /// Whether the last read of `executable`, of a version that is asked,
+    /// came to no catalog.
+    pub fn printed_none(&self, executable: &OsString) -> bool {
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        matches!(
+            state.as_ref(),
+            Some((for_executable, Reading::Read(kept)))
+                if for_executable == executable
+                    && kept.catalog.is_none()
+                    && Catalog::listed_by(kept.version.as_deref())
+        )
+    }
+
     /// Records what the read of `executable` came to, unless another
     /// executable has been read since.
     fn settle(&self, executable: &OsString, reading: Reading<Catalog>) {
         let mut is_other = false;
+        let ended = self.ended.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let ended = ended.clone();
+        if let Some(ended) = ended {
+            ended();
+        }
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((for_executable, kept)) = state.as_mut()
             && for_executable == executable

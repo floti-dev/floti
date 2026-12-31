@@ -2,7 +2,7 @@ import { act, render, renderHook, screen } from '@testing-library/react'
 import { useContext } from 'react'
 import { expect, it, vi } from 'vitest'
 import type { LocalModelsState } from '@floti/core/types'
-import { LocalModelsContext } from '@floti/ui'
+import { LocalModelsContext, ModelProvidersContext } from '@floti/ui'
 import type { DesktopBridge } from '../../../shared/ipc'
 import { HostLocalModels, useLocalModelsFor } from './HostLocalModels'
 
@@ -53,4 +53,28 @@ it('asks a session’s host only when its model is a local one', () => {
   expect(followed).toEqual([])
   rerender('local/finch')
   expect(followed).toEqual(['build-box localModels:status'])
+})
+
+it('has its host asked for what there is when a picker inside opens', () => {
+  const asked: string[] = []
+  const bridges = (host: string): DesktopBridge =>
+    ({
+      on: () => () => undefined,
+      invoke: (channel: string) => {
+        asked.push(`${host} ${channel}`)
+        return Promise.reject(new Error('gone'))
+      }
+    }) as unknown as DesktopBridge
+  function Opener(): React.JSX.Element {
+    const providers = useContext(ModelProvidersContext)
+    return <button onClick={providers?.onOpen}>open</button>
+  }
+  render(
+    <HostLocalModels host="build-box" onSetUp={null} bridges={bridges}>
+      <Opener />
+    </HostLocalModels>
+  )
+  expect(asked).toEqual([])
+  act(() => screen.getByRole('button').click())
+  expect(asked).toEqual(['build-box agents:list'])
 })

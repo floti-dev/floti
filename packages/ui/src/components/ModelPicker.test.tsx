@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LocalModelsContext, type PickerLocalModels } from './LocalModelsContext'
 import { ModelPicker } from './ModelPicker'
+import { ModelProvidersContext, type PickerProviders } from './ModelProvidersContext'
 import { LOCAL_STATE, localModel } from './settings/localModels.testkit'
 import { Overlay } from './Overlay'
 
@@ -287,5 +288,62 @@ describe('ModelPicker with local models', () => {
     showLocal({ state: ready, onSetUp: null }, SHORT)
     await userEvent.click(field())
     expect(screen.queryByRole('group', { name: 'Local' })).toBeNull()
+  })
+})
+
+describe('ModelPicker for a program a provider is connected in', () => {
+  const OPENCODE: ListedModels = { id: 'opencode', models: ['opencode/demo'], connectsProviders: true }
+
+  function showWith(providers: PickerProviders | null, program = OPENCODE): ReturnType<typeof vi.fn> {
+    const onChange = vi.fn()
+    render(
+      <ModelProvidersContext.Provider value={providers}>
+        <ModelPicker label="Model" program={program} value={null} onChange={onChange} />
+      </ModelProvidersContext.Provider>
+    )
+    return onChange
+  }
+
+  it('asks its host again as it opens, and ends with the way to connect one', async () => {
+    const providers = { onOpen: vi.fn(), onConnect: vi.fn() }
+    const onChange = showWith(providers)
+    expect(providers.onOpen).not.toHaveBeenCalled()
+    await userEvent.click(field())
+    expect(providers.onOpen).toHaveBeenCalledOnce()
+    expect(options()).toEqual(['Default', 'opencode/demo', 'Other…', 'Connect a provider'])
+    await userEvent.click(screen.getByRole('option', { name: 'Connect a provider' }))
+    expect(providers.onConnect).toHaveBeenCalledExactlyOnceWith('opencode')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('offers it by keyboard where nothing is listed, and in a long list after what was typed', async () => {
+    const onConnect = vi.fn()
+    showWith({ onOpen: vi.fn(), onConnect }, { ...OPENCODE, models: [] })
+    field().focus()
+    await userEvent.keyboard('{ArrowDown}')
+    expect(options()).toEqual(['Default', 'Other…', 'Connect a provider'])
+    await userEvent.keyboard('{ArrowUp}{Enter}')
+    expect(onConnect).toHaveBeenCalledExactlyOnceWith('opencode')
+  })
+
+  it('keeps it last in a searched list', async () => {
+    const many = Array.from({ length: 400 }, (_, at) => `openrouter/model-${String(at)}`)
+    showWith({ onOpen: vi.fn(), onConnect: vi.fn() }, { ...OPENCODE, models: many })
+    await userEvent.click(field())
+    await userEvent.keyboard('model-399')
+    expect(options()).toEqual(['model-399', 'Use model-399', 'Connect a provider'])
+  })
+
+  it('offers none where leaving would lose what is being edited', async () => {
+    showWith({ onOpen: vi.fn(), onConnect: null })
+    await userEvent.click(field())
+    expect(screen.queryByRole('option', { name: 'Connect a provider' })).toBeNull()
+  })
+
+  it('offers none for another program', async () => {
+    showWith({ onOpen: vi.fn(), onConnect: vi.fn() }, { id: 'codex', models: ['gpt-demo'] })
+    await userEvent.click(field())
+    expect(options()).toEqual(['Default', 'gpt-demo', 'Other…'])
   })
 })

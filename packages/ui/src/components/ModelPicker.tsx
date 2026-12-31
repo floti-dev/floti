@@ -22,6 +22,7 @@ import { POPUP_DROP, POPUP_MARGIN, usePopup } from '../lib/popup'
 import { Search } from './Field'
 import { CaretIcon } from './icons'
 import { LocalModelsContext } from './LocalModelsContext'
+import { ModelProvidersContext } from './ModelProvidersContext'
 import { SectionLabel } from './SectionLabel'
 
 interface PickerProps {
@@ -68,6 +69,9 @@ interface Opened {
  * opens a list with the program's default, the favorites and each provider's
  * models, searched as it is typed in. `modelRows` in core says what is
  * listed, for the phone too.
+ *
+ * For a program a provider is connected in, the list ends with the way there
+ * (`ModelProvidersContext`).
  *
  * The field is a combobox: the arrows, a letter, Space and Enter open it. A
  * form that sends itself on Enter may take that key first.
@@ -133,10 +137,14 @@ function PickerField({
   const fieldRef = useRef<HTMLButtonElement>(null)
   const [opened, setOpened] = useState<Opened | null>(null)
   const list = modelList(program, local)
+  const providers = useContext(ModelProvidersContext)
+  const connect = providers?.onConnect ?? null
+  const connects = program?.connectsProviders === true ? program.id : undefined
 
   const open = (typed = ''): void => {
     const field = fieldRef.current
     if (field === null) return
+    providers?.onOpen()
     const viewport = { width: view.innerWidth, height: view.innerHeight }
     setOpened({ below: field.getBoundingClientRect(), viewport, typed })
   }
@@ -208,6 +216,7 @@ function PickerField({
           }}
           onClose={close}
           onLeave={leave}
+          onConnect={connect === null || connects === undefined ? null : () => connect(connects)}
         />
       )}
     </span>
@@ -221,6 +230,8 @@ function isLetter(event: KeyboardEvent): boolean {
 
 /** The last row of a list with no search: it brings the search up, to type a model the program does not list. */
 const OTHER = 'other'
+/** The row after every other, where a provider can be connected. */
+const CONNECT = 'connect'
 
 /** As tall as a list gets: one with a search, and a short one. */
 const TALLEST = { searched: 380, short: 420 } as const
@@ -241,7 +252,7 @@ function sideOf({ below, viewport }: Opened, fitsBelow: boolean): Side {
     : { bottom: viewport.height - below.top + POPUP_DROP, room: over }
 }
 
-type Row = { key: string; group: number } & ({ choice: ModelChoice } | { choice: null })
+type Row = { key: string; group: number } & ({ choice: ModelChoice } | { choice: null; label: string })
 
 function ModelPopup({
   listId,
@@ -252,7 +263,8 @@ function ModelPopup({
   fieldRef,
   onChoose,
   onClose,
-  onLeave
+  onLeave,
+  onConnect
 }: {
   listId: string
   list: ModelList
@@ -265,6 +277,7 @@ function ModelPopup({
   onClose: () => void
   /** A press elsewhere, or the window left or resized. */
   onLeave: () => void
+  onConnect: (() => void) | null
 }): JSX.Element {
   const view = useOwnWindow()
   const popupRef = useRef<HTMLDivElement>(null)
@@ -287,7 +300,8 @@ function ModelPopup({
   const rows: Row[] = groups.flatMap(({ choices }, group) =>
     choices.map((choice): Row => ({ key: keyOf(choice), group, choice }))
   )
-  if (!searching) rows.push({ key: OTHER, group: groups.length, choice: null })
+  if (!searching) rows.push({ key: OTHER, group: groups.length, choice: null, label: 'Other…' })
+  if (onConnect !== null) rows.push({ key: CONNECT, group: groups.length + 1, choice: null, label: 'Connect a provider' })
   const start = rowToStartOn(groups, value, looked)
   const active = Math.max(
     0,
@@ -315,6 +329,11 @@ function ModelPopup({
 
   const take = (row: Row | undefined): void => {
     if (row === undefined) return
+    if (row.key === CONNECT) {
+      onClose()
+      onConnect?.()
+      return
+    }
     if (row.choice === null) {
       setMoved(null)
       setSearching(true)
@@ -378,7 +397,7 @@ function ModelPopup({
             picked ? (on ? 'bg-chosen-hover' : 'bg-chosen') : on && 'bg-fill'
           )}
         >
-          <span className="min-w-0 flex-1 truncate">{choice?.name ?? 'Other…'}</span>
+          <span className="min-w-0 flex-1 truncate">{row.choice === null ? row.label : row.choice.name}</span>
           {choice?.fit !== undefined && <span className="shrink-0 text-secondary text-fg-subtle">{choice.fit}</span>}
           {inFavorites && choice?.provider != null && (
             <span className="max-w-[45%] shrink-0 truncate text-secondary text-fg-subtle">{choice.provider}</span>
@@ -448,6 +467,13 @@ function ModelPopup({
           <div role="presentation">
             <SectionLabel className="px-2.5">{LOCAL_GROUP}</SectionLabel>
             <p className="m-0 flex h-8 items-center px-2.5 text-body text-fg-subtle">Looking…</p>
+          </div>
+        )}
+        {onConnect !== null && (
+          <div role="presentation">
+            {/* It chooses no model, so it stands apart from the rows that do. */}
+            <div role="separator" className="mx-2.5 my-1.5 h-px bg-border" />
+            {rowsOf(groups.length + 1)}
           </div>
         )}
       </div>

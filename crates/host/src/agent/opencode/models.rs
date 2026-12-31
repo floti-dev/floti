@@ -15,7 +15,7 @@
 
 use std::ffi::OsString;
 use std::path::Path;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::SystemTime;
 
 use floti_protocol::Knowable;
 use floti_protocol::channels::sessions::EffortLevel;
@@ -31,12 +31,11 @@ const EFFORTS: [&str; 6] = ["minimal", "low", "medium", "high", "xhigh", "max"];
 /// The answer names no key.
 pub const SIGNED_IN_ARGS: [&str; 5] = ["auth", "list", "--format", "json", "--standalone"];
 
+/// The arguments of OpenCode's own sign-in, which asks the user for the key.
+pub const SIGN_IN_ARGS: [&str; 2] = ["auth", "login"];
+
 /// The files of its config folder that name providers.
 const CONFIG_FILES: [&str; 3] = ["opencode.json", "opencode.jsonc", "config.json"];
-
-/// How long a list is taken to be right: a sign-in, which adds a provider's
-/// models, is told by no file Floti may read.
-const FRESH_FOR: Duration = Duration::from_secs(5 * 60);
 
 pub fn efforts() -> Vec<EffortLevel> {
     EFFORTS.into_iter().map(EffortLevel::new).collect()
@@ -88,28 +87,27 @@ impl Listing for Catalog {
     }
 }
 
-/// What a list was read beside.
-#[derive(Debug, Clone)]
+/// What a list was read beside: nothing tells Floti of a sign-in, so the
+/// times and sizes of the files one may change are what say that a list may be
+/// another. The database holds the sign-ins and is never opened.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stamp {
     config: [Option<SystemTime>; 3],
-    at: Instant,
+    database: [Option<(SystemTime, u64)>; 2],
 }
 
 impl Stamp {
-    pub fn now(config_dir: &Path) -> Self {
+    pub fn now(config_dir: &Path, database: &Path) -> Self {
+        let seen = |path: &Path| {
+            let file = std::fs::metadata(path).ok()?;
+            Some((file.modified().ok()?, file.len()))
+        };
+        let mut log = database.as_os_str().to_owned();
+        log.push("-wal");
         Self {
-            config: CONFIG_FILES.map(|name| {
-                std::fs::metadata(config_dir.join(name))
-                    .and_then(|file| file.modified())
-                    .ok()
-            }),
-            at: Instant::now(),
+            config: CONFIG_FILES.map(|name| seen(&config_dir.join(name)).map(|(at, _)| at)),
+            database: [seen(database), seen(Path::new(&log))],
         }
-    }
-
-    /// Whether a list read at `self` is to be read again at `now`.
-    pub fn is_old(&self, now: &Self) -> bool {
-        self.config != now.config || now.at.saturating_duration_since(self.at) >= FRESH_FOR
     }
 }
 
@@ -225,15 +223,20 @@ mod tests {
     }
 
     #[test]
-    fn a_list_is_old_when_a_config_changed_or_after_a_while() {
+    fn what_a_list_was_read_beside_changes_with_the_config_and_the_database() {
         let dirs = TestDirs::new();
-        let read = Stamp::now(&dirs.home);
-        let mut later = read.clone();
-        assert!(!read.is_old(&later));
-        later.at += FRESH_FOR;
-        assert!(read.is_old(&later));
-        std::fs::write(dirs.home.join("opencode.jsonc"), "{}").unwrap();
-        assert!(read.is_old(&Stamp::now(&dirs.home)));
+        let database = dirs.home.join("opencode.db");
+        let now = || Stamp::now(&dirs.home, &database);
+        let mut before = now();
+        assert_eq!(before, now());
+        for written in ["opencode.jsonc", "opencode.db", "opencode.db-wal"] {
+            std::fs::write(dirs.home.join(written), "{}").unwrap();
+            assert_ne!(before, now(), "{written}");
+            before = now();
+        }
+        // A write within one tick of the file's clock still grows the log.
+        std::fs::write(dirs.home.join("opencode.db-wal"), "{ }").unwrap();
+        assert_ne!(before, now());
     }
 
     #[test]

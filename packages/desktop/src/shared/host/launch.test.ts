@@ -189,6 +189,13 @@ describe('launchAgentsFromHost', () => {
     expect(older).not.toHaveProperty('favoriteModels')
   })
 
+  it('takes which backends a provider is connected in, and none from an older host', () => {
+    const now = descriptor('opencode', 'OpenCode', ['run', 'resume'])
+    const [listed] = installedBackends([{ ...now, connectsProviders: true }])
+    expect(listed?.connectsProviders).toBe(true)
+    expect(installedBackends([now])[0]).not.toHaveProperty('connectsProviders')
+  })
+
   it('offers only the agent CLIs setup finds installed, from the listing as a host sends it', () => {
     // A host lists every adapter it has, Claude Code first, installed or not.
     const listing: P.AgentsListing = {
