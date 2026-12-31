@@ -3,6 +3,7 @@ import { useContext, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   FAVORITES,
+  foldGroups,
   listedLocalModels,
   LOCAL_GROUP,
   isHostModel,
@@ -67,8 +68,8 @@ interface Opened {
 /**
  * The one way to choose a model (DESIGN.md 4, "Model picker"): a field that
  * opens a list with the program's default, the favorites and each provider's
- * models, searched as it is typed in. `modelRows` in core says what is
- * listed, for the phone too.
+ * models, searched as it is typed in. `modelRows` and `foldGroups` in core say
+ * what is listed and what of it folds, for the phone too.
  *
  * For a program a provider is connected in, the list ends with the way there
  * (`ModelProvidersContext`).
@@ -252,7 +253,13 @@ function sideOf({ below, viewport }: Opened, fitsBelow: boolean): Side {
     : { bottom: viewport.height - below.top + POPUP_DROP, room: over }
 }
 
-type Row = { key: string; group: number } & ({ choice: ModelChoice } | { choice: null; label: string })
+/** A row: a model, a provider's to open and close, or one that does something else. */
+type Row = { key: string; group: number } & (
+  | { choice: ModelChoice }
+  | { choice: null; label: string; fold?: { name: string; open: boolean; count: number } }
+)
+
+const providerKey = (name: string): string => `provider:${name}`
 
 function ModelPopup({
   listId,
@@ -288,21 +295,35 @@ function ModelPopup({
   const searching = askedToSearch || list.searchable
   /** The row the keys or the pointer moved to, until something else is typed. */
   const [moved, setMoved] = useState<string | null>(null)
+  /** The providers opened and closed since it opened, and what was chosen as it did. */
+  const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(() => new Map())
+  const [startedWith] = useState(chosen)
   const place = usePopup({ ref: popupRef, at: opened, anchorRef: fieldRef, onDismiss: onLeave })
   const placed = place !== null
   const [side, setSide] = useState<Side | null>(null)
-  if (place !== null && side === null) setSide(sideOf(opened, place.top >= opened.below.bottom))
+  // A list that can open further needs the room of its tallest, not of what it shows now.
+  const folds = foldGroups(list, list.groups, '', startedWith, toggled).some(({ open }) => open !== undefined)
+  if (place !== null && side === null) {
+    const under = opened.viewport.height - opened.below.bottom - POPUP_DROP - POPUP_MARGIN
+    setSide(sideOf(opened, place.top >= opened.below.bottom && (!folds || under >= TALLEST.searched)))
+  }
 
   // Measured with everything in it, for `sideOf`.
   const looked = placed ? typed : ''
   const value = several ? null : (chosen[0] ?? null)
-  const groups = several ? rowsForSeveral(modelRows(list, null, looked), chosen, looked) : modelRows(list, value, looked)
-  const rows: Row[] = groups.flatMap(({ choices }, group) =>
-    choices.map((choice): Row => ({ key: keyOf(choice), group, choice }))
-  )
+  const found = several ? rowsForSeveral(modelRows(list, null, looked), chosen, looked) : modelRows(list, value, looked)
+  const groups = foldGroups(list, found, looked, startedWith, toggled)
+  const rows: Row[] = groups.flatMap(({ name, choices, open }, group) => {
+    const models = choices.map((choice): Row => ({ key: keyOf(choice), group, choice }))
+    if (open === undefined || name === null) return models
+    const header: Row = { key: providerKey(name), group, choice: null, label: name, fold: { name, open, count: choices.length } }
+    return open ? [header, ...models] : [header]
+  })
   if (!searching) rows.push({ key: OTHER, group: groups.length, choice: null, label: 'Other…' })
   if (onConnect !== null) rows.push({ key: CONNECT, group: groups.length + 1, choice: null, label: 'Connect a provider' })
-  const start = rowToStartOn(groups, value, looked)
+  // Enter starts on a row that is shown.
+  const shown = groups.map((group) => (group.open === false ? { ...group, choices: [] } : group))
+  const start = rowToStartOn(shown, value, looked)
   const active = Math.max(
     0,
     rows.findIndex(({ key }) => key === (moved ?? (start === null ? OTHER : keyOf(start))))
@@ -334,6 +355,10 @@ function ModelPopup({
       onConnect?.()
       return
     }
+    if (row.choice === null && row.fold !== undefined) {
+      toggle(row.fold.name, !row.fold.open)
+      return
+    }
     if (row.choice === null) {
       setMoved(null)
       setSearching(true)
@@ -342,6 +367,24 @@ function ModelPopup({
     onChoose(row.choice.model)
     // What was typed has been taken: the list is whole again for the next.
     if (several && row.choice.typed) search('')
+  }
+  const toggle = (name: string, open: boolean): void => {
+    setToggled((before) => new Map(before).set(name, open))
+    setMoved(providerKey(name))
+  }
+  /** Right opens a provider's row and Left closes it; Left on one of its models goes to that row. */
+  const fold = (key: 'ArrowLeft' | 'ArrowRight'): boolean => {
+    const row = rows[active]
+    if (row === undefined) return false
+    if (row.choice === null) {
+      if (row.fold === undefined) return false
+      toggle(row.fold.name, key === 'ArrowRight')
+      return true
+    }
+    const group = groups[row.group]
+    if (key !== 'ArrowLeft' || group?.open === undefined || group.name === null) return false
+    setMoved(providerKey(group.name))
+    return true
   }
   const search = (text: string): void => {
     setTyped(text)
@@ -359,6 +402,9 @@ function ModelPopup({
     if (key === 'Escape' || key === 'Tab') {
       event.preventDefault()
       onClose()
+    } else if ((key === 'ArrowLeft' || key === 'ArrowRight') && typed === '') {
+      // With nothing typed the search has no use for them.
+      if (fold(key)) event.preventDefault()
     } else if (key === 'ArrowDown') goTo(active + 1)
     else if (key === 'ArrowUp') goTo(active - 1)
     else if (key === 'Enter' || (key === ' ' && !searching)) {
@@ -379,6 +425,7 @@ function ModelPopup({
       if (row.group !== group) return []
       const { choice } = row
       const on = at === active
+      const folding = row.choice === null ? row.fold : undefined
       const picked =
         choice !== null && !choice.typed && (choice.model === null ? chosen.length === 0 : chosen.includes(choice.model))
       const inFavorites = groups[group]?.name === FAVORITES
@@ -393,11 +440,18 @@ function ModelPopup({
           onMouseMove={on ? undefined : () => setMoved(row.key)}
           onClick={() => take(row)}
           className={cn(
-            'flex h-8 cursor-default items-center gap-2.5 rounded-raised px-2.5 text-body text-fg',
+            'flex h-8 shrink-0 cursor-default items-center gap-2.5 rounded-raised px-2.5',
+            folding === undefined ? 'text-body text-fg' : 'text-label text-fg-muted',
             picked ? (on ? 'bg-chosen-hover' : 'bg-chosen') : on && 'bg-fill'
           )}
         >
           <span className="min-w-0 flex-1 truncate">{row.choice === null ? row.label : row.choice.name}</span>
+          {folding !== undefined && (
+            <>
+              <span className="shrink-0 text-meta text-fg-subtle tabular-nums">{folding.count}</span>
+              <span className="sr-only">{folding.open ? ', open' : ', closed'}</span>
+            </>
+          )}
           {choice?.fit !== undefined && <span className="shrink-0 text-secondary text-fg-subtle">{choice.fit}</span>}
           {inFavorites && choice?.provider != null && (
             <span className="max-w-[45%] shrink-0 truncate text-secondary text-fg-subtle">{choice.provider}</span>
@@ -454,11 +508,12 @@ function ModelPopup({
         tabIndex={-1}
         className="min-h-0 flex-1 overflow-y-auto outline-none"
       >
-        {groups.map(({ name, choices }, group) => (
+        {groups.map(({ name, choices, open }, group) => (
           <div key={name ?? `rows-${String(group)}`} role={name === null ? 'presentation' : 'group'} aria-label={name ?? undefined}>
             {/* What was typed is no part of the group over it. */}
             {group > 0 && choices[0]?.typed === true && <div role="separator" className="mx-2.5 my-1.5 h-px bg-border" />}
-            {name !== null && <SectionLabel className="px-2.5">{name}</SectionLabel>}
+            {/* One that folds is named by its row. */}
+            {name !== null && open === undefined && <SectionLabel className="px-2.5">{name}</SectionLabel>}
             {rowsOf(group)}
           </div>
         ))}

@@ -237,3 +237,39 @@ export function rowToStartOn(rows: readonly ModelGroup[], chosen: string | null,
 }
 
 const same = (a: string | null, b: string): boolean => a?.toLowerCase() === b.toLowerCase()
+
+/** A group as a picker draws it. */
+export interface FoldedGroup extends ModelGroup {
+  /**
+   * For a provider's group that folds, whether it is open. Its `choices` are
+   * all of it either way. Absent from a group that never folds.
+   */
+  readonly open?: boolean
+}
+
+/** Whether a group is a provider's: Local's is one, and the favorites and the rows with no heading are not. */
+const isProvider = ({ name }: ModelGroup): boolean => name !== null && name !== FAVORITES
+
+/**
+ * `rows` of a picker of `list`, with its providers folded where it has two or
+ * more. A provider starts open when it has no more models than a short list, or
+ * one of those `chosen` as the picker opened; `toggled` holds what the user has
+ * opened and closed since. While something is typed nothing folds, so what is
+ * found shows.
+ */
+export function foldGroups(
+  list: ModelList,
+  rows: readonly ModelGroup[],
+  typed: string,
+  chosen: readonly string[],
+  toggled: ReadonlyMap<string, boolean>
+): readonly FoldedGroup[] {
+  if (typed.trim() !== '' || list.groups.filter(isProvider).length < 2) return rows
+  return rows.map((group) => {
+    if (group.name === null || !isProvider(group)) return group
+    const open =
+      toggled.get(group.name) ??
+      (group.choices.length <= SHORT || group.choices.some(({ model }) => model !== null && chosen.includes(model)))
+    return { ...group, open }
+  })
+}
