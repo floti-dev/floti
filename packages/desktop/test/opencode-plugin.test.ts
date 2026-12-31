@@ -8,6 +8,7 @@ import floti, {
   isPlain,
   laterHalf,
   lean,
+  type CallEnd,
   type Calling,
   type Evaluation,
   type Happened,
@@ -71,6 +72,7 @@ const asked = (): Told[] => hook.told.filter(({ event }) => event === 'evaluate'
 
 interface Hooks {
   'execute.before': (event: Calling) => Promise<void>
+  'execute.after': (event: CallEnd) => Promise<void>
   evaluate: (event: Evaluation) => Promise<void> | void
   prompt: (event: Prompted) => Promise<void> | void
   'experimental.model.resolve': (event: Resolving) => void
@@ -173,6 +175,9 @@ async function load(options: { there?: Partial<Session>; launch?: object | null;
       await hooks['execute.before'](event)
       return event
     },
+    /** A call that has run, up to where OpenCode lets the turn go on. */
+    ends: (tool: string, input: unknown, metadata: object, more: Partial<CallEnd> = {}): Promise<void> =>
+      hooks['execute.after']({ tool, input, sessionID: OWN, id: 'call_1', status: 'completed', result: { metadata }, ...more }),
     evaluate: async (effect: Evaluation['effect'], sessionID = OWN, more: Partial<Evaluation> = {}) => {
       const event: Evaluation = { sessionID, action: 'webfetch', resources: ['https://example.com'], effect, ...more }
       await hooks.evaluate(event)
@@ -902,6 +907,20 @@ describe('what the host is told', () => {
     ])
     expect(JSON.stringify(chat)).not.toContain('AAAA')
     expect(existsSync(join(code.chats, `${CHILD.id}.jsonl`))).toBe(false)
+  })
+
+  it('has what a call leaves running in the chat before the turn goes on, though no event has come', async () => {
+    const code = await chatting([said('msg_1')])
+    const running = { shellID: 'sh_1', status: 'running' }
+    await code.ends('shell', { command: 'build' }, running)
+    const line = { background: { name: 'shell', input: { command: 'build' }, metadata: running } }
+    expect(code.chat().slice(2)).toMatchObject([line])
+
+    await code.ends('shell', { command: 'ls' }, { status: 'completed' })
+    await code.ends('shell', { command: 'build' }, running, { codemode: true })
+    await code.ends('shell', { command: 'build' }, running, { sessionID: CHILD.id })
+    await code.ends('shell', { command: 'build' }, {}, { status: 'error' })
+    expect(code.chat()).toHaveLength(3)
   })
 
   it('takes what is undone out of the chat, and puts it back', async () => {

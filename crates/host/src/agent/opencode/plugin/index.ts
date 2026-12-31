@@ -52,6 +52,9 @@
  * its own in the launch folder, a line for each thing, which the host makes the
  * chat of. It begins with what was there before, leaves out pictures and what
  * only a provider has use for, and loses its older half where it grows too large.
+ * What a call leaves running in the background is in it before the turn goes on:
+ * OpenCode tells of events and of its state apart, so the host may know that a
+ * turn is over before the events of it are written.
  *
  * It is told of the launch by its options and of the hook by its environment,
  * and uses nothing but Node's own modules. OpenCode runs it as it is, so it
@@ -218,6 +221,14 @@ export interface Calling {
   input: unknown
 }
 
+/** A tool call that has run, before the turn has its result. */
+export interface CallEnd extends Calling {
+  /** Whether a script made it. */
+  codemode?: boolean
+  status: 'completed' | 'error'
+  result?: { metadata?: unknown }
+}
+
 export interface Tool {
   id: string
   options?: Record<string, unknown> | undefined
@@ -265,6 +276,8 @@ export interface OpenCode {
   }
   tool: {
     hook(name: 'execute.before', run: (event: Calling) => Promise<void>): Promise<unknown>
+    /** The turn goes on once `run` is done. It must not reject. */
+    hook(name: 'execute.after', run: (event: CallEnd) => Promise<void>): Promise<unknown>
     /** Changes its tools, each time it puts them together. */
     transform(change: (editor: Editor) => void): Promise<unknown>
   }
@@ -795,14 +808,16 @@ export default {
     /** The conversations whose files are kept, and the writing of them, one thing after another. */
     const chats = new Map<string, Chat>()
     let written: Promise<unknown> = Promise.resolve()
-    const write = (work: () => Promise<void> | void): void => {
+    /** Has `work` done after all before it. What it answers never rejects. */
+    const write = (work: () => Promise<void> | void): Promise<unknown> => {
       written = written.then(work).catch(() => undefined)
+      return written
     }
     const beginChat = (sessionID: string): void => {
       if (launch.chats === undefined || chats.has(sessionID) || !/^[\w-]+$/.test(sessionID)) return
       const chat: Chat = { file: join(launch.chats, `${sessionID}.jsonl`) }
       chats.set(sessionID, chat)
-      write(() => startChat(ctx, launch, sessionID, chat))
+      void write(() => startChat(ctx, launch, sessionID, chat))
     }
     beginChat(own)
 
@@ -812,7 +827,7 @@ export default {
       const sessionID = typeof data?.sessionID === 'string' ? data.sessionID : undefined
       if (sessionID === undefined) return
       const chat = chats.get(sessionID)
-      if (chat !== undefined) write(() => tellChat(chat, kept, event))
+      if (chat !== undefined) void write(() => tellChat(chat, kept, event))
       if (type === 'session.created' && typeof data?.parentID === 'string' && !kept.children.has(sessionID)) {
         const agent = typeof data.agent === 'string' ? data.agent : undefined
         kept.children.set(sessionID, { parentID: data.parentID, agent, begun: false })
@@ -856,6 +871,12 @@ export default {
       }
     }
     void listen().catch(() => undefined)
+
+    await ctx.tool.hook('execute.after', async (event) => {
+      const chat = chats.get(event.sessionID)
+      const line = leftRunning(event)
+      if (chat !== undefined && line !== undefined) await write(() => addLine(chat, line))
+    })
 
     const learnCommands = async (): Promise<void> => {
       const { data } = await ctx.command.list()
@@ -1246,8 +1267,20 @@ function copyOf({ conversations }: Launch, sessionID: string): string {
   }
 }
 
+/** The line that says what a call left running in the background, if it did. */
+function leftRunning({ tool, input, codemode, status, result }: CallEnd): object | undefined {
+  const metadata = record(result?.metadata)
+  // What a script calls is no call of the conversation's.
+  if (codemode === true || status !== 'completed' || metadata?.status !== 'running') return undefined
+  const { description, command } = record(input) ?? {}
+  const { shellID, sessionID } = metadata
+  const background = { name: tool, input: { description, command }, metadata: { status: 'running', shellID, sessionID } }
+  return { background: lean(background), at: Date.now() }
+}
+
 /** Adds what happened to the file of its conversation. */
-async function tellChat({ file, header }: Chat, kept: Kept, { id, type, created, data = {} }: Happened): Promise<void> {
+async function tellChat(chat: Chat, kept: Kept, { id, type, created, data = {} }: Happened): Promise<void> {
+  const { file } = chat
   const call = callKey(String(data.assistantMessageID), String(data.id))
   let told = data
   switch (type) {
@@ -1278,8 +1311,12 @@ async function tellChat({ file, header }: Chat, kept: Kept, { id, type, created,
     }
   }
   if (!CHATTED.has(type)) return
+  await addLine(chat, { event: type, id, at: created ?? Date.now(), data: lean(told) })
+}
+
+async function addLine({ file, header }: Chat, line: object): Promise<void> {
   const begins = header === undefined || existsSync(file) ? '' : `${header}\n`
-  appendFileSync(file, `${begins}${JSON.stringify({ event: type, id, at: created ?? Date.now(), data: lean(told) })}\n`)
+  appendFileSync(file, `${begins}${JSON.stringify(line)}\n`)
   if (statSync(file).size > CHAT_LIMIT) await replace(file, laterHalf(linesOf(file)))
 }
 

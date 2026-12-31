@@ -9,6 +9,9 @@
 //! - `{"message": {…}}`, a message as OpenCode keeps it;
 //! - `{"event": "session.…", "id": …, "at": …, "data": {…}}`, one thing that
 //!   happened in it, from which OpenCode makes its messages;
+//! - `{"background": {…}, "at": …}`, a call that left something running in the
+//!   background, with its `name`, `input` and `metadata`. The plugin writes it
+//!   before the turn goes on, and the events of the call may come after it;
 //! - `{"earlier": …}`, in place of what no longer fits the file;
 //! - `{"undone": {…}}`, a line the user has undone and may bring back.
 //!
@@ -154,6 +157,9 @@ pub(super) struct Reader {
     told: HashSet<String>,
     running: Vec<Call>,
     background: BackgroundLog,
+    /// What a line of its own said runs in the background. The result of its
+    /// call says it again, and may come after its end.
+    noted: HashSet<String>,
     using: ModelUse,
     /// The last error told, which OpenCode says of the answer and of its turn.
     error: Option<String>,
@@ -320,8 +326,11 @@ impl Reader {
         {
             output = text(error, "message").unwrap_or_default().to_owned();
         }
-        if !came.failed {
-            self.goes_on(&call, at, came.metadata);
+        if !came.failed
+            && let Some((id, kind)) = left_running(&call.name, came.metadata)
+            && !self.noted.contains(id)
+        {
+            self.goes_on(id, kind, &call.input, at);
         }
         let mut block = with_edits(
             tool_result(call.block(), came.failed, &output),
@@ -333,21 +342,20 @@ impl Reader {
         self.tell(block, Vec::new(), changes);
     }
 
-    /// Notes what `call` left running in the background.
-    fn goes_on(&mut self, call: &Call, at: u64, metadata: Option<&Value>) {
-        let Some(metadata) =
-            metadata.filter(|metadata| text(metadata, "status") == Some("running"))
-        else {
-            return;
-        };
-        let called = Called::of(&call.input, "description", "command");
-        let (key, kind) = match call.name.as_str() {
-            "subagent" => ("sessionID", BackgroundTaskKind::Agent),
-            "shell" => ("shellID", BackgroundTaskKind::Command),
-            _ => return,
-        };
-        if let Some(id) = text(metadata, key) {
-            self.background.started(id, kind, &called, at, None, None);
+    /// Notes that a call given `input` left `id` running in the background.
+    fn goes_on(&mut self, id: &str, kind: BackgroundTaskKind, input: &Value, at: u64) {
+        let called = Called::of(input, "description", "command");
+        self.background.started(id, kind, &called, at, None, None);
+    }
+
+    /// Notes what the plugin says a call left running.
+    fn noted(&mut self, call: &Value, at: u64) {
+        let name = text(call, "name").unwrap_or_default();
+        if let Some((id, kind)) = left_running(name, call.get("metadata"))
+            && self.noted.insert(id.to_owned())
+        {
+            let input = call.get("input").unwrap_or(&Value::Null);
+            self.goes_on(id, kind, input, at);
         }
     }
 
@@ -574,6 +582,8 @@ impl RecordReader for Reader {
             let data = line.get("data").unwrap_or(&Value::Null);
             let id = text(&line, "id").unwrap_or_default();
             self.event(kind, id, at, data, changes);
+        } else if let (Some(call), Some(at)) = (line.get("background"), moment(line.get("at"))) {
+            self.noted(call, at);
         } else if let Some(at) = moment(line.get("earlier")) {
             let id = "earlier".to_owned();
             self.report(
@@ -594,6 +604,21 @@ impl RecordReader for Reader {
     fn using(&self) -> ModelUse {
         self.using.clone()
     }
+}
+
+/// What a call of the tool `name` left running, by what its result's
+/// `metadata` says.
+fn left_running<'v>(
+    name: &str,
+    metadata: Option<&'v Value>,
+) -> Option<(&'v str, BackgroundTaskKind)> {
+    let metadata = metadata.filter(|metadata| text(metadata, "status") == Some("running"))?;
+    let (key, kind) = match name {
+        "subagent" => ("sessionID", BackgroundTaskKind::Agent),
+        "shell" => ("shellID", BackgroundTaskKind::Command),
+        _ => return None,
+    };
+    Some((text(metadata, key)?, kind))
 }
 
 fn text_id(message: &str, ordinal: u64) -> String {
