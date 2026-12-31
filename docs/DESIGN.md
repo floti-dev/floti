@@ -461,9 +461,21 @@ the same look.
   text as it is. The list is as tall as what it
   shows and stays on the side of the field it opened on. Up to eight
   models of one provider are a plain list with no search and no groups, and
-  **Other…** at its end brings the search up. The arrows, a letter, Space and
+  **Other…** at its end brings the search up. For a program a provider is
+  connected in (OpenCode), the last row, under a line, is **Connect a
+  provider**: it closes the list and opens the program's own sign-in in a
+  terminal. It is offered where that terminal costs nothing being edited (New
+  session and a role's page), not in the profile editor, nor on the phone. The arrows, a letter, Space and
   Enter open it, but for New session, where Enter starts; Escape closes it and
-  not its dialog. The phone has the same rows in the sheet
+  not its dialog. With two providers or more, Local among them, each provider's
+  name is a row (`text-label`, its count in `text-meta` at the right, no arrow)
+  that opens and closes its models; Default and Favorites never fold. It opens
+  with the providers of eight models or fewer and the chosen model's open, and
+  keeps what is opened or closed until it closes. Something typed searches every
+  provider and shows what is found, under plain names. The arrows reach a
+  provider's row, Enter opens and closes it, Right opens, Left closes, and Left
+  on a model goes to its row; a screen reader hears open or closed. The phone has
+  the same rows in the sheet
   (`packages/core/src/models/modelList.ts`). For several models (`ModelsPicker`) it
   has no Default row, stays open while they are chosen, and the field shows
   the one chosen or how many. A program that runs on local models has them

@@ -1,6 +1,7 @@
 //! The host's agents, for its clients: `agents:list`, `agents:read`,
 //! `agents:write`, `agents:delete`, `agents:restore`, `agents:addShipped`,
-//! `agents:render` and `agents:changed`.
+//! `agents:render`, `agents:changed` and `agents:connectProvider`, which opens
+//! the sign-in of an agent's own program in a plain terminal of the client.
 //!
 //! The agents are the files the host's starts read afresh
 //! ([`FolderDefinitions`]), so a client sees the host it asks, and a change a
@@ -21,8 +22,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use floti_protocol::channel::Router;
 use floti_protocol::channels::agents::{
     AddShippedAgent, AgentChange, AgentSummary, AgentUnusedLine, AgentsChange, AgentsChanged,
-    AgentsListing, BadAgentFile, DeleteAgent, ListAgents, ReadAgent, RenderAgentInstructions,
-    RestoreAgent, ShippedAgent, WriteAgent,
+    AgentsListing, BadAgentFile, ConnectProvider, ConnectProviderRequest, DeleteAgent, ListAgents,
+    ProviderConnect, ReadAgent, RenderAgentInstructions, RestoreAgent, ShippedAgent, WriteAgent,
 };
 use floti_protocol::{BackendDescriptor, ClientChannels, EventChannel as _};
 
@@ -40,9 +41,12 @@ use crate::agent_definitions::{
 };
 use crate::server::events::Events;
 use crate::server::hosted::Hosted;
-use crate::session::ClientId;
+use crate::session::{ClientId, ShownCommand, TermSize};
 use crate::store::Store;
 use crate::workspace::render::render_markdown;
+
+/// What a host that runs no tasks says to a sign-in: only a test's host is one.
+const NO_RUNTIME: &str = "This host cannot open a sign-in.";
 
 /// What a host whose agents come from no folder says: only a test's host is
 /// one.
@@ -148,6 +152,49 @@ impl AgentsState {
 
     fn watching(&self) -> MutexGuard<'_, Watching> {
         self.watching.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Opens `request`'s backend's sign-in for `client`, and has what its
+    /// program offers read again once that ends.
+    fn connect(
+        &self,
+        client: ClientId,
+        request: &ConnectProviderRequest,
+    ) -> Result<ProviderConnect, String> {
+        let none = || format!("No provider can be connected in {}.", request.backend);
+        let backend = self
+            .hosted
+            .backends()
+            .iter()
+            .find(|backend| *backend.id() == request.backend)
+            .map(Arc::clone)
+            .ok_or_else(none)?;
+        let sign_in = backend.provider_sign_in().ok_or_else(none)?;
+        let runtime = self.runtime.clone().ok_or_else(|| NO_RUNTIME.to_owned())?;
+        let command = sign_in.command().map_err(|err| err.to_string())?;
+        let shown = ShownCommand {
+            name: backend.id().to_string(),
+            program: command.program,
+            args: command.args,
+            env: command.env,
+            folder: command.folder,
+            size: TermSize {
+                cols: request.cols,
+                rows: request.rows,
+            },
+        };
+        let (terminal, ended) = self.hosted.show_to_its_end(client, shown)?;
+        let backend = Arc::clone(&backend);
+        runtime.spawn(async move {
+            ended.await;
+            let _ = tokio::task::spawn_blocking(move || {
+                if let Some(sign_in) = backend.provider_sign_in() {
+                    sign_in.ended();
+                }
+            })
+            .await;
+        });
+        Ok(ProviderConnect { terminal })
     }
 
     /// The host's backends as they are now: an agent's choices read since
@@ -371,6 +418,10 @@ impl Feature for Agents {
             })
             .handle_blocking::<RenderAgentInstructions, _>(|request| {
                 move || Ok(render_markdown(&request.text, None, None))
+            })
+            .handle_blocking::<ConnectProvider, _>(move |request| {
+                let agents = state();
+                move || agents.connect(client, &request)
             });
     }
 

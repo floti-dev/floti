@@ -19,15 +19,17 @@ use floti_host::agent::{
 };
 use floti_host::server::{HostConfig, TEST_READY_GRACE_MARKER};
 use floti_host::testkit::{FakeOpenCode, RunningHost, TestClient, TestDirs, eventually};
-use floti_protocol::BackendDescriptor;
-use floti_protocol::channels::agents::{AgentsChange, AgentsListing, ListAgents};
+use floti_protocol::channels::agents::{
+    AgentsChange, AgentsListing, ConnectProvider, ConnectProviderRequest, ListAgents,
+};
 use floti_protocol::channels::common::PermissionMode;
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::sessions::{
-    AnswerPromptRequest, CloseSessionRequest, EffortLevel, PromptAnswer, SessionActivity,
-    SessionAnswerPrompt, SessionClose, SessionInterrupt, SessionInterruptRequest, SessionStart,
-    StartSessionRequest,
+    AnswerPromptRequest, CloseSessionRequest, EffortLevel, PromptAnswer, PtermStreamOpen,
+    SessionActivity, SessionAnswerPrompt, SessionClose, SessionInterrupt, SessionInterruptRequest,
+    SessionStart, StartSessionRequest,
 };
+use floti_protocol::{BackendDescriptor, BackendId};
 use serde_json::{Value, json};
 
 use super::contract::scenarios::{ACTIVITY, next_state};
@@ -798,18 +800,73 @@ async fn an_open_picker_is_told_once_its_models_are_read() {
     });
     let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
     client.subscribe_quietly(ACTIVITY, "agents:changed").await;
-    let models = |listing: AgentsListing| {
-        let mut backends = listing.installed.unwrap().into_iter();
-        let is = |each: &BackendDescriptor| each.id.as_str() == "opencode";
-        backends.find(is).expect("OpenCode is listed").models
-    };
     client.request::<ListAgents>(&()).await.unwrap();
 
     let told = |change: &AgentsChange| change.names.is_empty();
     client.event_on(ACTIVITY, "the models", told).await;
     let read = client.request::<ListAgents>(&()).await.unwrap();
-    assert_eq!(models(read), ["openai/demo"]);
+    assert_eq!(listed_models(read), ["openai/demo"]);
     host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_provider_connected_in_its_terminal_has_its_models_listed_once_that_ends() {
+    let world = World::new();
+    world.fake.list_models(&["opencode/free-demo"]);
+    let offered = "opencode/free-demo\nopenrouter/x/demo";
+    world.fake.write("fake-provider-models", offered);
+    // What version 1 left: nothing but the sign-in itself runs version 2.
+    world.fake.write("data/opencode/opencode.db", "version 1's");
+    let endpoint = world.dirs.endpoint();
+    let host = RunningHost::start(HostConfig {
+        run: Default::default(),
+        folders: world.dirs.folders(),
+        endpoint: endpoint.clone(),
+        backends: vec![Arc::new(world.fake.backend())],
+        inherited_env: std::env::vars_os().collect(),
+    });
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    client.subscribe_quietly(ACTIVITY, "agents:changed").await;
+    assert!(
+        listed_models(client.request::<ListAgents>(&()).await.unwrap()).is_empty(),
+        "it is not asked yet"
+    );
+
+    let connect = ConnectProviderRequest {
+        backend: BackendId::new("opencode"),
+        cols: 100,
+        rows: 30,
+    };
+    let opened = client.request::<ConnectProvider>(&connect).await.unwrap();
+    let open = PtermStreamOpen {
+        id: opened.terminal.id,
+        watch: false,
+        follow: None,
+    };
+    let open = floti_protocol::channel::to_payload(&open).unwrap();
+    client.open_on(11, "pterm:data", open).await;
+    client
+        .read_stream_until(11, |bytes| {
+            String::from_utf8_lossy(bytes).contains("Paste the key")
+        })
+        .await;
+    client.type_into(11, b"made-up\r").await;
+
+    let told = |change: &AgentsChange| change.names.is_empty();
+    client.event_on(ACTIVITY, "the models", told).await;
+    let read = client.request::<ListAgents>(&()).await.unwrap();
+    assert_eq!(
+        listed_models(read),
+        ["opencode/free-demo", "openrouter/x/demo"]
+    );
+    assert!(world.fake.asked().contains(&"auth login".to_owned()));
+    host.stop(HostStopReason::Stop).await;
+}
+
+fn listed_models(listing: AgentsListing) -> Vec<String> {
+    let mut backends = listing.installed.unwrap().into_iter();
+    let is = |each: &BackendDescriptor| each.id.as_str() == "opencode";
+    backends.find(is).expect("OpenCode is listed").models
 }
 
 /// OpenCode takes up a turn that was cut off, so it is stopped first.

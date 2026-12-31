@@ -32,6 +32,7 @@ export { SpeechPage, type SpeechPageProps, type SpeechPartOf, type SpeechStands 
 export { PiPage, type PiPageProps } from './components/PiSettings'
 export type { LocalModelsData } from './components/settings/localModelsData'
 export { LocalModelsContext, type PickerLocalModels } from './components/LocalModelsContext'
+export { ModelProvidersContext, type PickerProviders } from './components/ModelProvidersContext'
 export {
   PluginPage,
   PluginsPage,

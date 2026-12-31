@@ -4,6 +4,7 @@ import { useKeyboardState } from 'react-native-keyboard-controller'
 import { Facts } from '../components/Facts'
 import {
   FAVORITES,
+  foldGroups,
   type ListedLocal,
   type ListedModels,
   LOCAL_GROUP,
@@ -174,7 +175,11 @@ interface ModelsProps {
   onChoose: (model: string | null) => void
 }
 
-/** The program's default and its models, by the desktop picker's rules (`core/src/modelList.ts`): a short list has its search behind Other. */
+/**
+ * The program's default and its models, by the desktop picker's rules
+ * (`core/src/modelList.ts`): a short list has its search behind Other, and the
+ * providers of one with several fold.
+ */
 export function Models({ program, local, chosen, onChoose }: ModelsProps) {
   const styles = useStyles()
   const height = useSearchedHeight()
@@ -183,6 +188,10 @@ export function Models({ program, local, chosen, onChoose }: ModelsProps) {
   const [asked, setSearching] = useState(false)
   const searching = asked || list.searchable
   const rows = modelRows(list, chosen, typed)
+  /** The providers opened and closed since the list was shown, and what was chosen then. */
+  const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(() => new Map())
+  const [startedWith] = useState(() => (chosen === null ? [] : [chosen]))
+  const groups = foldGroups(list, rows, typed, startedWith, toggled)
   const row = ({ model, name, provider, typed: own, fit, size }: ModelChoice, group: string | null) => (
     <OptionRow
       key={own ? 'typed' : `model:${model ?? ''}`}
@@ -206,7 +215,7 @@ export function Models({ program, local, chosen, onChoose }: ModelsProps) {
     <View style={[styles.searched, { height }]}>
       <Search placeholder="Search or type a model" value={typed} onChange={setTyped} />
       <SectionList
-        sections={rows.map(({ name, choices }) => ({ name, data: choices }))}
+        sections={groups.map(({ name, choices, open }) => ({ name, open, count: choices.length, data: open === false ? [] : choices }))}
         keyExtractor={({ model, typed: own }) => (own ? 'typed' : `model:${model ?? ''}`)}
         keyboardShouldPersistTaps="handled"
         nestedScrollEnabled
@@ -214,19 +223,41 @@ export function Models({ program, local, chosen, onChoose }: ModelsProps) {
         style={styles.found}
         contentContainerStyle={styles.list}
         // What was typed stands apart from the group over it.
-        renderSectionHeader={({ section: { name, data } }) =>
+        renderSectionHeader={({ section: { name, data, open, count } }) =>
           name === null ? (
             data[0]?.typed === true && rows.length > 1 ? <View style={styles.group} /> : null
-          ) : (
+          ) : open === undefined ? (
             <Text size="label" tone="fgMuted" numberOfLines={1} accessibilityRole="header" style={styles.group}>
               {name}
             </Text>
+          ) : (
+            <ProviderRow name={name} count={count} open={open} onPress={() => setToggled((before) => new Map(before).set(name, !open))} />
           )
         }
         renderItem={({ item, section }) => row(item, section.name)}
         ListFooterComponent={list.looking === true && typed.trim() === '' ? <Looking /> : undefined}
       />
     </View>
+  )
+}
+
+/** A provider's name, which opens and closes its models. */
+function ProviderRow({ name, count, open, onPress }: { name: string; count: number; open: boolean; onPress: () => void }) {
+  const styles = useStyles()
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ expanded: open }}
+      onPress={onPress}
+      style={({ pressed }) => [styles.option, pressed && styles.pressed]}
+    >
+      <Text size="label" tone="fgMuted" numberOfLines={1} style={styles.text}>
+        {name}
+      </Text>
+      <Text size="small" tone="fgSubtle">
+        {count}
+      </Text>
+    </Pressable>
   )
 }
 

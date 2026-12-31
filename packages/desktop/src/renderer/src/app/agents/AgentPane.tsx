@@ -27,6 +27,8 @@ export interface AgentPaneProps {
   onStartSession: ((name: string) => void) | null
   /** Opens its host's Local models page. */
   onSetUpLocalModels: () => void
+  /** Opens a program's sign-in on its host. */
+  onConnectProvider: (program: string) => void
 }
 
 /** One agent page: its draft on its host, drawn by `AgentPage`. */
@@ -62,7 +64,7 @@ export function AgentPane(props: AgentPaneProps): JSX.Element {
 
   return (
     <div className="h-full min-h-0">
-      <HostLocalModels host={host} onSetUp={props.onSetUpLocalModels}>
+      <HostLocalModels host={host} onSetUp={props.onSetUpLocalModels} onConnect={props.onConnectProvider}>
         <AgentPage
           savedName={savedName}
           copyOf={copyOf}

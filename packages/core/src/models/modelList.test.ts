@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type ListedModels, type ModelGroup, isHostModel, localModelName, modelList, modelName, modelRows, rowToStartOn } from './modelList'
+import { FAVORITES, type ListedModels, type ModelGroup, foldGroups, isHostModel, localModelName, modelList, modelName, modelRows, rowToStartOn } from './modelList'
 
 const SEVERAL: ListedModels = {
   models: ['anthropic/opus', 'openai/gpt', 'anthropic/haiku', 'ollama/qwen2.5-coder:7b', 'router/openai/gpt']
@@ -175,5 +175,59 @@ describe('modelList with local models', () => {
     expect(looking.looking).toBe(true)
     expect(groups(looking)).toEqual([[null, ['opus']]])
     expect(modelList({ models: ['opus'], localModels: true }, { models: [], looking: false }).looking).toBeUndefined()
+  })
+})
+
+describe('foldGroups', () => {
+  const list = modelList({
+    models: [...many(9, 'router/'), ...many(9, 'other/'), ...many(8, 'small/')],
+    favoriteModels: ['router/0']
+  })
+  const folded = (typed = '', chosen: string[] = [], toggled = new Map<string, boolean>()): unknown[] =>
+    foldGroups(list, modelRows(list, chosen[0] ?? null, typed), typed, chosen, toggled).map(({ name, open, choices }) => [
+      name,
+      open,
+      choices.length
+    ])
+
+  it('closes each provider of more than a short list, and never the favorites or the rows with no heading', () => {
+    expect(folded()).toEqual([
+      [null, undefined, 1],
+      [FAVORITES, undefined, 1],
+      ['router', true, 8],
+      ['other', false, 9],
+      ['small', true, 8]
+    ])
+  })
+
+  it('opens the provider a chosen model is in, and keeps what was opened and closed', () => {
+    expect(folded('', ['other/3'])).toContainEqual(['other', true, 9])
+    expect(folded('', ['other/3'], new Map([['other', false], ['small', false]]))).toEqual(
+      expect.arrayContaining([
+        ['other', false, 9],
+        ['small', false, 8]
+      ])
+    )
+  })
+
+  it('folds nothing while something is typed, so a closed provider’s model shows', () => {
+    expect(folded('other/5')).toEqual([['other', undefined, 1]])
+  })
+
+  it('has nothing to fold with one provider', () => {
+    const one = modelList({ models: many(20, 'router/'), favoriteModels: ['router/1'] })
+    const groups = foldGroups(one, modelRows(one, null, ''), '', [], new Map())
+    expect(groups.every((group) => group.open === undefined)).toBe(true)
+  })
+
+  it('counts Local as a provider', () => {
+    const local = { models: [{ id: 'finch', name: 'Finch', fit: 'Fits your card', size: '5 GB' }], looking: false }
+    const both = modelList({ models: many(9, 'router/'), localModels: true }, local)
+    const groups = foldGroups(both, modelRows(both, null, ''), '', [], new Map())
+    expect(groups.map(({ name, open }) => [name, open])).toEqual([
+      [null, undefined],
+      ['router', false],
+      ['Local', true]
+    ])
   })
 })

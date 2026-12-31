@@ -1,6 +1,7 @@
 //! The agents a host's sessions start children as: `agents:list`,
 //! `agents:read`, `agents:write`, `agents:delete`, `agents:restore`,
-//! `agents:addShipped`, `agents:render` and `agents:changed`.
+//! `agents:addShipped`, `agents:render`, `agents:changed` and
+//! `agents:connectProvider`.
 //!
 //! An agent is a `<name>.md` file in the agents folder of the host's config
 //! folder, read afresh by every start. A client sees and edits the agents of
@@ -32,6 +33,7 @@ use ts_rs::TS;
 
 use crate::channel::Catalogue;
 use crate::channels::common::PermissionMode;
+use crate::channels::pi_setup::PiTerminal;
 use crate::channels::sessions::{EffortLevel, PiOptions};
 use crate::channels::workspace::RenderedMarkdown;
 use crate::{BackendDescriptor, BackendId};
@@ -45,6 +47,7 @@ pub fn declare(catalogue: &mut Catalogue) {
         .request::<RestoreAgent>()
         .request::<AddShippedAgent>()
         .request::<RenderAgentInstructions>()
+        .request::<ConnectProvider>()
         .event::<AgentsChanged>();
 }
 
@@ -59,6 +62,14 @@ request_channel!(
     /// fields as parsed and the body. A file that is not an agent still
     /// answers its text and values, with its problems.
     ReadAgent = "agents:read", AgentName => AgentFile
+);
+request_channel!(
+    /// Opens the sign-in of a backend's own program in a plain terminal of the
+    /// host, where the user types their key or signs in: Floti sees neither.
+    /// What the program offers is read again once it ends, and told by
+    /// `agents:changed`. Refused for a backend without `connectsProviders` and
+    /// for a program the host cannot run.
+    ConnectProvider = "agents:connectProvider", ConnectProviderRequest => ProviderConnect
 );
 request_channel!(
     /// Creates or replaces an agent's file with a whole text, or renames one
@@ -366,4 +377,20 @@ pub struct AgentsChange {
     /// The agents whose files came, went or have other text, by the files'
     /// names without `.md`, sorted. None where no file did.
     pub names: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectProviderRequest {
+    pub backend: BackendId,
+    /// The size of the terminal it runs in.
+    pub cols: u16,
+    pub rows: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderConnect {
+    /// The plain terminal the sign-in runs in.
+    pub terminal: PiTerminal,
 }
