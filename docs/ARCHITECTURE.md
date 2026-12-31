@@ -1696,10 +1696,11 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   (`EventFormat::refusal_code`: 2, and none for Antigravity) and a line on
   standard error. The reason goes only to the agent that tried the
   action and is never logged. The hook
-  reads its event to the end of its input, and gives up once the process
-  that started it, or the agent where its environment names it
-  (`CLAUDE_PID`), has ended (`platform/starter`), or after 10 minutes; an
-  input given up on is an event it cannot read. An agent
+  reads its event to the end of its input, and gives up once the agent its
+  environment names (`CLAUDE_PID`) has ended, or, where none is named and
+  running as the hook starts, the process that started it
+  (`platform/starter`), or after 10 minutes; an input given up on is an event
+  it cannot read. An agent
   whose own modes stand for Floti's (`EventFormat::modes_are_its_own`, Claude
   Code's) runs in the same mode of its own, so for it the hook answers only
   the rules, the launch folder's deny included, and gives no answer to what

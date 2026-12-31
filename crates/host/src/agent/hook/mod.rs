@@ -33,9 +33,9 @@
 //! agent takes as a refusal, where it has one
 //! ([`EventFormat::refusal_code`]): printing nothing would be no answer.
 //!
-//! An input that stays open after the agent, or whatever started the hook,
-//! has ended is given up on ([`input`]), and fails closed like any other
-//! event it cannot read.
+//! An input that stays open after the process the hook answers to has ended,
+//! the agent or else what started the hook, is given up on ([`input`]), and
+//! fails closed like any other event it cannot read.
 //!
 //! It runs once per tool call, so it starts nothing: no runtime, no log, no
 //! configuration beyond the launch folder, no process and no network. It

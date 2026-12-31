@@ -6,7 +6,7 @@
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, ChildStdin, Command, Output, Stdio};
 use std::sync::Arc;
 
 use floti_host::agent::AgentBackend;
@@ -329,26 +329,33 @@ fn it_reads_and_answers_claude_codes_events_as_claude_code_sent_them() {
     );
 }
 
-/// A process that stands in for an agent and runs until it is ended.
-struct Agent(Child);
+/// A process a test started, ended and reaped when the test lets go of it, so
+/// a failed test leaves none running.
+struct Running(Child);
 
-impl Agent {
-    fn start() -> Self {
-        let child = Command::new(floti_host::testkit::node())
-            .args(["-e", "process.stdin.resume()"])
-            .stdin(Stdio::piped())
-            .spawn()
-            .expect("run node");
-        Self(child)
-    }
-
+impl Running {
     fn end(&mut self) {
         self.0.kill().unwrap();
         self.0.wait().unwrap();
     }
+
+    fn input(&mut self) -> ChildStdin {
+        self.0.stdin.take().unwrap()
+    }
+
+    /// What was printed to the end of the output, which comes when every
+    /// process holding it has ended: the hook, under a shell too.
+    fn printed(&mut self) -> Vec<u8> {
+        let mut output = self.0.stdout.take().unwrap();
+        in_time("the hook", move || {
+            let mut printed = Vec::new();
+            output.read_to_end(&mut printed).unwrap();
+            printed
+        })
+    }
 }
 
-impl Drop for Agent {
+impl Drop for Running {
     fn drop(&mut self) {
         // One already ended refuses both.
         let _ = self.0.kill();
@@ -356,33 +363,95 @@ impl Drop for Agent {
     }
 }
 
-/// What `read` answers, which must come within [`PATIENCE`].
-fn in_time<T: Send + 'static>(what: &str, read: impl FnOnce() -> T + Send + 'static) -> T {
+/// A process that stands in for an agent and runs until it is ended.
+fn agent() -> Running {
+    Running(
+        Command::new(floti_host::testkit::node())
+            .args(["-e", "process.stdin.resume()"])
+            .stdin(Stdio::piped())
+            .spawn()
+            .expect("run node"),
+    )
+}
+
+/// What `act` answers, which must come within [`PATIENCE`].
+fn in_time<T: Send + 'static>(what: &str, act: impl FnOnce() -> T + Send + 'static) -> T {
     let (sender, answered) = std::sync::mpsc::channel();
-    std::thread::spawn(move || sender.send(read()));
+    std::thread::spawn(move || sender.send(act()));
     answered
         .recv_timeout(PATIENCE)
-        .unwrap_or_else(|_| panic!("{what} did not end"))
+        .unwrap_or_else(|_| panic!("{what} did not finish"))
+}
+
+fn write_in_time(mut input: ChildStdin, bytes: Vec<u8>) -> ChildStdin {
+    in_time("writing the hook's input", move || {
+        input.write_all(&bytes).unwrap();
+        input
+    })
 }
 
 /// Far more than a pipe holds, so that writing it returns only once the hook
-/// is reading.
+/// is reading, which it does after it has looked up whom to watch.
 fn more_than_a_pipe_holds() -> Vec<u8> {
     vec![b' '; 1 << 20]
 }
 
-/// `floti hook claude-code` for the agent `agent`, its input held open.
-fn hook_of(folder: &Path, agent: &Agent) -> Child {
-    Command::new(env!("CARGO_BIN_EXE_floti"))
-        .args(["hook", "claude-code"])
+/// `command` given the launch folder and the agent its environment names,
+/// with its input and output held by the test.
+fn start_for(mut command: Command, folder: &Path, agent: Option<&Running>) -> Running {
+    command
         .env("PATH", path_without_agents())
         .env(LAUNCH_DIR_ENV, folder)
-        .env("CLAUDE_PID", agent.0.id().to_string())
+        .env_remove("CLAUDE_PID")
         .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("run floti hook")
+        .stdout(Stdio::piped());
+    if let Some(agent) = agent {
+        command.env("CLAUDE_PID", agent.0.id().to_string());
+    }
+    Running(command.spawn().expect("run floti hook"))
+}
+
+/// `floti hook claude-code` for the agent `agent`, started by the test.
+fn hook_of(folder: &Path, agent: &Running) -> Running {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_floti"));
+    command.args(["hook", "claude-code"]);
+    start_for(command, folder, Some(agent))
+}
+
+/// The system's shell running `floti hook <format>`, as its parent.
+fn shell_of_hook(
+    dirs: &TestDirs,
+    folder: &Path,
+    format: &str,
+    agent: Option<&Running>,
+) -> Running {
+    use floti_host::agent::HookCommand;
+    use floti_host::agent::antigravity::hook_line;
+    use floti_host::platform::command_shell::{CommandShell, Native as NativeShell};
+    use floti_host::platform::launcher::{Native as NativeLauncher, ProgramLauncher};
+
+    let format = floti_host::agent::hook::format(format).unwrap();
+    let hook = HookCommand::new(env!("CARGO_BIN_EXE_floti"), format);
+    // With a command after it, the shell stays as the hook's parent rather
+    // than becoming it.
+    let line = format!("{} && exit 0", hook_line(&hook, &NativeShell));
+    let run = NativeShell.system_run(&dirs.user_env(), &line);
+    let mut command = Command::new(&run.program);
+    command.args(&run.args);
+    NativeLauncher.append_as_written(&mut command, &run.as_written);
+    start_for(command, folder, agent)
+}
+
+/// Runs a hook that names no agent, ends its shell and returns once it has
+/// given its input up. A hook that watched a process which had ended before
+/// this call would have given up by then too.
+fn give_up_after_the_shell_ends(dirs: &TestDirs, folder: &Path) {
+    let mut shell = shell_of_hook(dirs, folder, "floti", None);
+    let input = write_in_time(shell.input(), command_event("git status"));
+    let input = write_in_time(input, more_than_a_pipe_holds());
+    shell.end();
+    assert_eq!(shell.printed(), answer("ask").into_bytes());
+    drop(input);
 }
 
 fn allowed_event(dirs: &TestDirs) -> Vec<u8> {
@@ -405,75 +474,51 @@ fn decision(printed: &[u8]) -> String {
 fn a_hook_whose_agent_has_ended_stops_waiting_for_its_input_and_does_not_allow() {
     let dirs = TestDirs::new();
     let folder = launch_folder(&dirs, PermissionMode::Manual);
-    let mut agent = Agent::start();
-    let mut child = hook_of(&folder, &agent);
-    let mut input = child.stdin.take().unwrap();
+    let mut agent = agent();
+    let mut hook = hook_of(&folder, &agent);
     // A whole event the rules allow, of which the hook cannot know it is
     // whole: the input never ends.
-    input.write_all(&allowed_event(&dirs)).unwrap();
-    input.write_all(&more_than_a_pipe_holds()).unwrap();
+    let input = write_in_time(hook.input(), allowed_event(&dirs));
+    let input = write_in_time(input, more_than_a_pipe_holds());
     agent.end();
-    let output = in_time("the hook", move || child.wait_with_output().unwrap());
-    drop(input);
-    assert_eq!(output.status.code(), Some(0));
-    assert_eq!(decision(&output.stdout), "ask");
+    assert_eq!(decision(&hook.printed()), "ask");
+    assert_eq!(hook.0.wait().unwrap().code(), Some(0));
     assert!(read_status(&folder).is_none());
+    drop(input);
 }
 
 #[test]
-fn an_agent_that_is_still_writing_gets_its_answer_from_the_whole_event() {
+fn a_hook_with_no_agent_named_stops_waiting_for_its_input_when_its_shell_ends() {
     let dirs = TestDirs::new();
     let folder = launch_folder(&dirs, PermissionMode::Manual);
-    let agent = Agent::start();
-    let mut child = hook_of(&folder, &agent);
-    let mut input = child.stdin.take().unwrap();
-    input.write_all(&more_than_a_pipe_holds()).unwrap();
-    input.write_all(&allowed_event(&dirs)).unwrap();
-    drop(input);
-    let output = in_time("the hook", move || child.wait_with_output().unwrap());
-    assert_eq!(output.status.code(), Some(0));
-    assert_eq!(decision(&output.stdout), "allow");
+    give_up_after_the_shell_ends(&dirs, &folder);
 }
 
 #[test]
-fn a_hook_whose_shell_is_ended_stops_waiting_for_its_input() {
-    use floti_host::agent::HookCommand;
-    use floti_host::agent::antigravity::hook_line;
-    use floti_host::platform::command_shell::{CommandShell, Native as NativeShell};
-    use floti_host::platform::launcher::{Native as NativeLauncher, ProgramLauncher};
-
+fn while_the_named_agent_runs_the_end_of_the_hooks_shell_does_not_end_its_read() {
     let dirs = TestDirs::new();
     let folder = launch_folder(&dirs, PermissionMode::Manual);
-    let format = floti_host::agent::hook::format("floti").unwrap();
-    let hook = HookCommand::new(env!("CARGO_BIN_EXE_floti"), format);
-    // With a command after it, the shell stays as the hook's parent rather
-    // than becoming it.
-    let line = format!("{} && exit 0", hook_line(&hook, &NativeShell));
-    let run = NativeShell.system_run(&dirs.user_env(), &line);
-    let mut command = Command::new(&run.program);
-    command.args(&run.args);
-    NativeLauncher.append_as_written(&mut command, &run.as_written);
-    let mut shell = command
-        .env("PATH", path_without_agents())
-        .env(LAUNCH_DIR_ENV, &folder)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("run the system shell");
-    let mut input = shell.stdin.take().unwrap();
-    input.write_all(&command_event("git status")).unwrap();
-    input.write_all(&more_than_a_pipe_holds()).unwrap();
-    shell.kill().unwrap();
-    shell.wait().unwrap();
-    // The hook holds the other end of the output until it has ended.
-    let mut output = shell.stdout.take().unwrap();
-    let printed = in_time("the hook", move || {
-        let mut printed = String::new();
-        output.read_to_string(&mut printed).unwrap();
-        printed
-    });
-    drop(input);
-    assert_eq!(printed, answer("ask"));
+    let agent = agent();
+    let mut shell = shell_of_hook(&dirs, &folder, "claude-code", Some(&agent));
+    let input = write_in_time(shell.input(), more_than_a_pipe_holds());
+    shell.end();
+    give_up_after_the_shell_ends(&dirs, &folder);
+    drop(write_in_time(input, allowed_event(&dirs)));
+    assert_eq!(decision(&shell.printed()), "allow");
+}
+
+#[test]
+fn a_named_agent_that_had_already_ended_does_not_end_the_read() {
+    let dirs = TestDirs::new();
+    let folder = launch_folder(&dirs, PermissionMode::Manual);
+    let mut agent = agent();
+    // Still held, so its id is not another process's yet.
+    agent.end();
+    let mut hook = hook_of(&folder, &agent);
+    let input = write_in_time(hook.input(), more_than_a_pipe_holds());
+    give_up_after_the_shell_ends(&dirs, &folder);
+    drop(write_in_time(input, allowed_event(&dirs)));
+    assert_eq!(decision(&hook.printed()), "allow");
 }
 
 /// `floti hook claude-code` given `event`, once `break_pipes` closed what it

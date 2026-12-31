@@ -1,8 +1,9 @@
 //! The hook's read of its standard input, which ends when the input does. An
 //! input can stay open with nobody left to end it, as when another process
-//! holds the writing end, so the read is given up once the process that
-//! started the hook, or the agent behind it, has ended
-//! ([`crate::platform::starter`]), and after [`LIMIT`] in any case. An input
+//! holds the writing end, so the read is given up once the process the hook
+//! answers to has ended: the agent, or where none is named and running, what
+//! started the hook ([`crate::platform::starter`]). It is given up after
+//! [`LIMIT`] in any case. An input
 //! given up on is no event, which the hook fails closed on.
 
 use std::io::Read;
@@ -11,14 +12,13 @@ use std::time::Duration;
 
 use crate::platform::starter::{Native, Starter as _};
 
-/// The longest the input may take while everything that started the hook
-/// runs, for the one case the OS reports no end for: an agent that lives and
+/// The longest the input may take while the process watched runs, for the one case the OS reports no end for: an agent that lives and
 /// never closes it. It is the time Claude Code gives a command hook by
 /// default, so an agent still writing by then has stopped waiting for the
 /// answer.
 const LIMIT: Duration = Duration::from_secs(600);
 
-/// Once a starter has ended, how long what was written has to arrive: it may
+/// Once the process watched has ended, how long what was written has to arrive: it may
 /// have written the whole event and left, and the end of it still be on its
 /// way through the pipe.
 const DRAIN: Duration = Duration::from_secs(5);
@@ -32,7 +32,7 @@ enum Heard {
 /// Why the input was given up on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 enum GivenUp {
-    #[error("its input was still open after what started it had ended")]
+    #[error("its input was still open after the process it answers to had ended")]
     StarterEnded,
     #[error("its input did not end")]
     NeverEnded,
@@ -47,6 +47,7 @@ pub(super) fn read(agent: Option<u32>, stderr: &mut dyn std::io::Write) -> Vec<u
     // hook has read is known by then.
     let wait = Native.watch(agent);
     if !spawn_reader(heard.clone()) {
+        // Read here with nothing watching: a healthy agent's answer matters more.
         return read_to_end(std::io::stdin().lock());
     }
     // With no thread to watch on, the limit still holds.
@@ -79,7 +80,7 @@ fn read_to_end(mut input: impl Read) -> Vec<u8> {
 }
 
 /// The input `hearing` brings within `limit`, or within `drain` of word that
-/// a starter has ended.
+/// the process watched has ended.
 fn await_input(
     hearing: &Receiver<Heard>,
     limit: Duration,

@@ -1,7 +1,6 @@
-//! A handle on the parent process, which Windows names for every process even
-//! after it has gone, and one on the agent's, waited on together. An id
-//! Windows has handed to a process started after this one is a process that
-//! ended.
+//! A handle on the agent's process, or else on the parent, which Windows
+//! names for every process even after it has gone. An id Windows has handed
+//! to a process started after this one is a process that ended.
 
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
@@ -11,7 +10,7 @@ use windows_sys::Win32::Foundation::{
 };
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetProcessTimes, INFINITE, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_SYNCHRONIZE, WaitForMultipleObjects,
+    PROCESS_SYNCHRONIZE, WaitForSingleObject,
 };
 
 use super::{Starter, Wait};
@@ -24,15 +23,17 @@ impl Starter for Native {
     fn watch(&self, agent: Option<u32>) -> Wait {
         // SAFETY: the pseudo-handle for this process has every access right.
         let own = created_at(unsafe { GetCurrentProcess() });
-        let mut held = Vec::new();
-        for pid in [parent(), agent].into_iter().flatten().filter(|&p| p != 0) {
-            match hold(pid, own) {
-                Held::Running(handle) => held.push(handle),
-                Held::Ended => return Box::new(|| true),
-                Held::Unknown => {}
-            }
+        if let Some(pid) = agent.filter(|&pid| pid != 0)
+            && let Held::Running(handle) = hold(pid, own)
+            && !ended(&handle, 0)
+        {
+            return Box::new(move || ended(&handle, INFINITE));
         }
-        Box::new(move || wait_for_any(&held))
+        match parent().map(|pid| hold(pid, own)) {
+            Some(Held::Running(handle)) => Box::new(move || ended(&handle, INFINITE)),
+            Some(Held::Ended) => Box::new(|| true),
+            Some(Held::Unknown) | None => Box::new(|| false),
+        }
     }
 }
 
@@ -102,15 +103,8 @@ fn created_at(handle: HANDLE) -> Option<u64> {
         .then(|| (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
 }
 
-/// Blocks until one of `held` has ended. False with none to wait on, or when
-/// Windows will not wait.
-fn wait_for_any(held: &[OwnedHandle]) -> bool {
-    let handles: Vec<HANDLE> = held.iter().map(AsRawHandle::as_raw_handle).collect();
-    let Some(count) = u32::try_from(handles.len()).ok().filter(|&n| n > 0) else {
-        return false;
-    };
-    // SAFETY: `handles` holds `count` process handles with SYNCHRONIZE, which
-    // `held` keeps open over the wait.
-    let waited = unsafe { WaitForMultipleObjects(count, handles.as_ptr(), 0, INFINITE) };
-    waited.wrapping_sub(WAIT_OBJECT_0) < count
+/// Whether the process `handle` holds has ended, waited for up to `wait_ms`.
+fn ended(handle: &OwnedHandle, wait_ms: u32) -> bool {
+    // SAFETY: a process handle with SYNCHRONIZE, open over the wait.
+    unsafe { WaitForSingleObject(handle.as_raw_handle(), wait_ms) == WAIT_OBJECT_0 }
 }
