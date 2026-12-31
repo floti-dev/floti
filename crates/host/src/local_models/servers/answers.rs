@@ -144,13 +144,9 @@ pub async fn ask(
     }
 }
 
-/// Whether a program can be told `text` as it is: OpenCode puts a file or a
-/// variable in the place of the last two.
+/// Whether a program can be told `text` as it is.
 fn is_plain(text: &str) -> bool {
-    !text.trim().is_empty()
-        && !text.contains(char::is_control)
-        && !text.contains("{env:")
-        && !text.contains("{file:")
+    !text.trim().is_empty() && !text.contains(char::is_control)
 }
 
 /// Those whose id can be used, each once, and no more than [`MOST_MODELS`].
@@ -830,7 +826,7 @@ mod tests {
         let long = "é".repeat(150 * 1024);
         let models = usable(vec![
             named("a", &long),
-            named("b", "{file:~/secret}"),
+            named("b", "two\nlines"),
             named("c", " "),
             Told {
                 quantization: Some(long.clone()),
@@ -838,7 +834,7 @@ mod tests {
                 ..named("d", "z")
             },
             named(&long, "too long an id"),
-            named("{env:HOME}", "a variable for an id"),
+            named("two\nlines", "no id"),
             named("a", "there already"),
         ]);
         let told: Vec<_> = models

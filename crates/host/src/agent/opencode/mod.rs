@@ -508,6 +508,11 @@ impl OpenCodeBackend {
             Some(local) => effort.and_then(|asked| local::effort_of(local, asked)),
             None => effort.map(str::to_owned),
         };
+        if local_model.is_some_and(|model| !local::can_hold(&model.id)) {
+            return Err(Error::Refused(
+                "OpenCode can't use this model, as its config would change the model's id. Choose another model.".to_owned(),
+            ));
+        }
         // Every launch has them, so that a session can move to one.
         let mut local_provider = composition.local_models.as_ref().and_then(|access| {
             let others = composition.local_model_list.iter();
@@ -518,7 +523,8 @@ impl OpenCodeBackend {
                     .iter()
                     .any(|listed| listed.id == one.id)
             });
-            let models: Vec<_> = others.chain(gone).collect();
+            let models = others.chain(gone);
+            let models: Vec<_> = models.filter(|model| local::can_hold(&model.id)).collect();
             (!models.is_empty()).then_some((access, models))
         });
         if local_provider.is_some()

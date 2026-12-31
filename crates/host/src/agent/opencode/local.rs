@@ -49,6 +49,38 @@ pub fn effort_of(model: &LocalModelGiven, asked: &str) -> Option<String> {
     Some(level.as_str().to_owned())
 }
 
+/// What OpenCode fills in wherever it stands in a config, up to the next `}`:
+/// a variable, and the text of a file.
+const FILLED_IN: [&str; 2] = ["{env:", "{file:"];
+
+fn filled_in(text: &str) -> Option<usize> {
+    FILLED_IN
+        .iter()
+        .filter_map(|begins| text.rfind(begins))
+        .max()
+}
+
+/// Whether a config can hold `id` as it is. A model of another is not in it.
+pub fn can_hold(id: &str) -> bool {
+    filled_in(id).is_none()
+}
+
+/// What a config calls `model`: its name, without what OpenCode would fill in.
+fn name_of(model: &LocalModelGiven) -> String {
+    let mut name = model.name.clone();
+    // The last first, as one can stand in another.
+    while let Some(at) = filled_in(&name) {
+        let end = name[at..].find('}').map_or(name.len(), |end| at + end + 1);
+        name.replace_range(at..end, "");
+    }
+    let name = name.trim();
+    if name.is_empty() {
+        model.id.clone()
+    } else {
+        name.to_owned()
+    }
+}
+
 /// The config's providers with that of `models` at `url`.
 pub fn providers<'a>(url: &str, models: impl IntoIterator<Item = &'a LocalModelGiven>) -> Value {
     json!({ PROVIDER: provider(url, models) })
@@ -120,7 +152,7 @@ fn entry(model: &LocalModelGiven) -> Value {
         &["text"]
     };
     json!({
-        "name": model.name,
+        "name": name_of(model),
         "capabilities": { "tools": true, "input": input, "output": ["text"] },
         "limit": { "context": model.context, "output": MOST_ANSWERED.min(model.context / 4) },
         "variants": variants,
@@ -226,6 +258,33 @@ mod tests {
             levels["variants"][2],
             json!({ "id": "high", "settings": { "reasoningEffort": "high" } })
         );
+    }
+
+    #[test]
+    fn a_name_is_given_without_what_opencode_would_fill_in() {
+        let called = |id: &str, name: &str| {
+            let model = LocalModelGiven {
+                name: name.into(),
+                ..model(id, false, false)
+            };
+            let given = provider("http://127.0.0.1:9/local-models", [&model]);
+            given["models"][id]["name"].as_str().unwrap().to_owned()
+        };
+        // A file's, and a server's.
+        for id in ["writer-q4", "lm-studio/writer"] {
+            for (name, shown) in [
+                ("Writer {7B}", "Writer {7B}"),
+                ("Writer {file:~/.ssh/key} 7B{env:HOME}", "Writer  7B"),
+                ("Writer {file:{env:HOME}/key}", "Writer"),
+                ("Writer {en{env:A}v:HOME}", "Writer"),
+                ("Writer {file:key", "Writer"),
+                ("{env:HOME}", id),
+            ] {
+                assert_eq!(called(id, name), shown, "{name}");
+            }
+        }
+        assert!(can_hold("box:80/org/{one}"));
+        assert!(!can_hold("box:80/{env:HOME}") && !can_hold("box:80/{file:key}"));
     }
 
     #[test]
