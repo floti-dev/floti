@@ -1,3 +1,5 @@
+import type { SessionDoing } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+
 /**
  * Whether what a tool was called on is a path, whose end says the most: the
  * file is there. A command and a web address say it at their start.
@@ -51,4 +53,16 @@ export function lasting(ms: number): string {
   if (seconds < 60) return `${seconds}s`
   if (seconds < 3_600) return `${Math.floor(seconds / 60)}m ${two(seconds % 60)}s`
   return `${Math.floor(seconds / 3_600)}h ${two(Math.floor(seconds / 60) % 60)}m`
+}
+
+/** What a session on a local model waits for before its answer begins, as its status line says it. */
+export function doingSays(doing: SessionDoing): string {
+  switch (doing.kind) {
+    case 'waitingForModel':
+      return `Waiting for ${doing.model}`
+    case 'loadingModel':
+      return `Loading ${doing.model}`
+    case 'readingMessage':
+      return 'Reading your message'
+  }
 }

@@ -342,3 +342,14 @@ it('sends nothing while something is said into the box, and keeps what was writt
   await userEvent.type(screen.getByRole('textbox'), '{Enter}')
   expect(props.actions.onSend).toHaveBeenCalledOnce()
 })
+
+it.each([
+  [{ kind: 'waitingForModel', model: 'Finch Code 8B' }, 'Waiting for Finch Code 8B', undefined],
+  [{ kind: 'loadingModel', model: 'Finch Code 8B' }, 'Loading Finch Code 8B', undefined],
+  [{ kind: 'readingMessage' }, 'Reading your message', '64%']
+] as const)('says what a local model does before it answers: %o', (doing, says, percent) => {
+  show({ conversation: talk([said('u1', 'Go')]), status: { state: 'working', since: null, doing, progress: 64 } })
+  expect(screen.getByText(says).getAttribute('role')).toBe('status')
+  expect(screen.queryByText('64%')?.textContent).toBe(percent)
+  expect(screen.queryByText('Working')).toBeNull()
+})

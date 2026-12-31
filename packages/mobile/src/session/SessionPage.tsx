@@ -21,6 +21,8 @@ import { Composer } from './chat/Composer'
 import { Conversation, PAGE } from '../../../core/src/chat/conversation'
 import { FolderContext } from './chat/folder'
 import { type Outbox, pending } from '../../../core/src/chat/outbox'
+import { LOCAL_MODEL_PREFIX, localModelName } from '../../../core/src/models/modelList'
+import { useLocalModels } from '../launch/useLocalModels'
 import { outboxOf } from './chat/outboxes'
 import { Pending } from './chat/Pending'
 import { StatusLine } from './chat/StatusLine'
@@ -92,6 +94,8 @@ export function SessionPage({ runtime, host, state, panel, group, panels, goTo, 
   const conversation = useConversation(runtime, sessionId, kept.conversation, !reduced)
   const { phase, rows } = useStore(conversation.view)
   const using = useStore(conversation.using)
+  // Asked only for a local model, as asking has the host look at its disk.
+  const local = useLocalModels(using?.model?.startsWith(LOCAL_MODEL_PREFIX) === true ? runtime : null)
   const outbox = useOutbox(runtime, sessionId, conversation)
   const { items, sends } = useStore(outbox.view)
   const awaySince = useAwaySince(state)
@@ -151,7 +155,7 @@ export function SessionPage({ runtime, host, state, panel, group, panels, goTo, 
       agent={backend ?? ''}
       outbox={outbox}
       takesPictures={takesPictures}
-      using={using}
+      using={using?.model === undefined ? using : { ...using, model: localModelName(using.model, local?.models) }}
       live={live && now !== null}
       showing={showing && view === (onClose ? 'terminal' : 'chat')}
       strip={strip}

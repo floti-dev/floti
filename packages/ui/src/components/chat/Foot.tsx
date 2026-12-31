@@ -1,5 +1,6 @@
 import { useEffect, useState, type JSX } from 'react'
-import { lasting, troubleOf, type Outgoing } from '@floti/core/chat'
+import type { SessionDoing } from '@floti/core/types'
+import { doingSays, lasting, troubleOf, type Outgoing } from '@floti/core/chat'
 import { cn } from '../../lib/cn'
 import { Button } from '../Button'
 import { Facts } from '../Facts'
@@ -85,12 +86,46 @@ function Stands({ item, live }: { item: Outgoing; live: boolean }): JSX.Element 
 
 /** What the session is doing, under what was said. */
 export function StatusLine({ status }: { status: ChatStatus }): JSX.Element {
-  if (status.state === 'working') return <Working since={status.since} />
+  if (status.state === 'working') {
+    return status.doing === undefined ? <Working since={status.since} /> : <Before doing={status.doing} progress={status.progress} />
+  }
   return (
     <p role="status" className="flex items-center gap-2 pt-[18px] text-secondary text-danger">
       <StateMark state="error" />
       <span className="min-w-0 break-words">{['Stopped on an error', status.says].filter(Boolean).join(': ')}</span>
     </p>
+  )
+}
+
+/** What a local model does before it answers. Only the words are announced, not each step of the percentage. */
+function Before({ doing, progress }: { doing: SessionDoing; progress: number | undefined }): JSX.Element {
+  return (
+    <p className="flex items-center gap-2.5 pt-[18px] text-secondary text-fg-muted">
+      <BeforeRing share={doing.kind === 'readingMessage' && progress !== undefined ? progress / 100 : null} />
+      <span role="status" className="min-w-0 truncate">
+        {doingSays(doing)}
+      </span>
+      {doing.kind === 'readingMessage' && progress !== undefined && <span className="font-mono text-meta tabular-nums">{progress}%</span>}
+    </p>
+  )
+}
+
+/** Filled as far as the message is read, and where that is not known a quarter of it, turning. */
+function BeforeRing({ share }: { share: number | null }): JSX.Element {
+  const round = 2 * Math.PI * 6
+  return (
+    <svg
+      viewBox="0 0 14 14"
+      width={14}
+      height={14}
+      fill="none"
+      strokeWidth="2"
+      aria-hidden
+      className={cn('shrink-0 text-fg', share === null && 'animate-spin motion-reduce:animate-none')}
+    >
+      <circle cx="7" cy="7" r="6" className="stroke-fill-strong" />
+      <circle cx="7" cy="7" r="6" stroke="currentColor" strokeDasharray={`${String(round * (share ?? 0.25))} ${String(round)}`} transform="rotate(-90 7 7)" />
+    </svg>
   )
 }
 

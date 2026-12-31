@@ -1727,6 +1727,16 @@ export interface IpcRequests {
    * by its `public` link, or the one on the tailnet. Rejects with why it was not.
    */
   'shares:ask': { request: { session: number; port: number; share: boolean; public: boolean }; response: void }
+  /** Looks at the host's computer and in its model folders again. What it finds is in `localModels:status`. */
+  'localModels:look': { request: void; response: void }
+  /** Downloads llama.cpp there, going on where a stopped or failed download broke off. */
+  'localModels:download': { request: void; response: void }
+  'localModels:stopDownload': { request: void; response: void }
+  /** Deletes the llama.cpp the host downloaded. Refused while a model answers. */
+  'localModels:removeProgram': { request: void; response: void }
+  /** Takes a model out of memory. Refused while it answers. */
+  'localModels:unload': { request: P.LocalModelRequest; response: void }
+  'localModels:setOptions': { request: P.LocalModelSetOptionsRequest; response: void }
 
   /**
    * The pages agents made that a host keeps (`crates/host/src/server/features/artifacts`): one's versions, the newest
@@ -2523,6 +2533,12 @@ export interface IpcEvents {
   'panels:list': P.KeptPanels | null
   'shares:state': SharesStatus | null
 
+  /**
+   * The host's local models, the computer and llama.cpp, whole on every change;
+   * null while it does not say, as a host before protocol 4.48 never does.
+   */
+  'localModels:status': P.LocalModelsState | null
+
   /** Every artifact the host keeps, the one changed last first, told at once and on every change; null while it does not say. */
   'artifacts:list': readonly KeptArtifact[] | null
 
@@ -2849,6 +2865,12 @@ export const REQUEST_CHANNELS = Object.keys({
   'archive:stats': true,
   'route:newAddress': true,
   'shares:ask': true,
+  'localModels:look': true,
+  'localModels:download': true,
+  'localModels:stopDownload': true,
+  'localModels:removeProgram': true,
+  'localModels:unload': true,
+  'localModels:setOptions': true,
   'artifacts:versions': true,
   'artifacts:files': true,
   'artifacts:file': true,
@@ -3014,6 +3036,7 @@ export const EVENT_CHANNELS = Object.keys({
   'groups:list': true,
   'panels:list': true,
   'shares:state': true,
+  'localModels:status': true,
   'artifacts:list': true,
   'content:artifactConsole': true,
   'term:create': true,

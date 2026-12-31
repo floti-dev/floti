@@ -466,7 +466,15 @@ the same look.
   not its dialog. The phone has the same rows in the sheet
   (`packages/core/src/models/modelList.ts`). For several models (`ModelsPicker`) it
   has no Default row, stays open while they are chosen, and the field shows
-  the one chosen or how many.
+  the one chosen or how many. A program that runs on local models has them
+  after its own, under **Local**, each with where it would run at the right
+  ("Fits your card", "Partly in memory", "Too big"), or "Looking…" before the
+  host's first look; the program's own then stand under **Account** where they
+  had no heading, and the list is searched. Until llama.cpp is there, choosing
+  one opens the Local models page, but in the profile editor, where the field
+  says so instead. `ModelsPicker` offers none. The phone's row has the model's
+  size in mono after where it would run, and as it has no Local models page, a
+  local model chosen before llama.cpp says to set it up on the computer.
 - **List in a field** (`ListWell`): a role's rules, a Pi extension. A field
   whose items are small filled chips, each with a cross, then a place to type
   the next, taken on Enter or on leaving it. Backspace in an empty one takes
@@ -1175,7 +1183,7 @@ screen. What agents read is written for them and is not held to this.
   Terminal, Browser & files. **Work** is what each computer keeps and enforces for every
   session on it: Sessions, Agents, Programs, Workspace, Plugins. **System** is
   Computers & phones and Updates. What belongs to one of them is an inner page: Session
-  archive in Sessions, Session permissions in Agents, Pi settings in Programs, Secrets and each plugin in
+  archive in Sessions, Session permissions in Agents, Pi settings and Local models in Programs, Secrets and each plugin in
   Plugins, Web sharing in Computers & phones. An inner page has the way back to its parent over its title,
   and its parent is the lit row.
 
@@ -1198,6 +1206,14 @@ screen. What agents read is written for them and is not held to this.
   This PC beside their names while another computer is picked. What is too large for a row
   is its name and what it stands at, and opens its place. In the list, pages with results say how many and the rest
   are `text-off`. Going to a result opens its page with that row focused, on `chosen`.
+
+  **Local models** is the picked computer's. Until llama.cpp is there it starts with the download:
+  how far it is with Stop, or why it failed with Try again as the main button, and where it goes; a
+  computer with no download says so and has no button. Then the models found, each with its size and
+  whether it fits, and the folders. With llama.cpp there the card and the memory stand first, each
+  with Change, and each model has Options, the loaded one Unload too. A model's options take the
+  page's place: what is not set reads Automatic. Until the host's first look is done the page says
+  only that it is looking. A host that says nothing of local models has no page and no row for it.
 
   **The host switch** (`HostSwitch`) is the one control every surface that
   shows one host at a time uses: History, Files, Roles and Settings.
@@ -2146,6 +2162,12 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
   stands on it, one column of numbers, then the sign, then the line, which wraps.
   "Started 3 child sessions" opens onto their names, and a press on one goes to it;
   a single one is named in the line itself.
+- **While it works** an open ring turns under the last row beside "Working" and
+  how long. A session on a local model says instead what comes before the
+  answer: "Waiting for" or "Loading" and the model's name, then "Reading your
+  message" with how far that is in mono. Its ring is in `fg` on a `fill-strong`
+  track: a quarter that turns, or filled as far as the message is read. The
+  phone says the same.
 - **An artifact** is a row with its mark, title and version. It opens at that
   version, and reads Deleted once it is gone.
 - **The message box** is one field with a sheet's corners, which says whom it

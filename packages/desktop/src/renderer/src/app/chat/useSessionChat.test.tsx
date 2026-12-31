@@ -7,7 +7,7 @@ import { HostRequestError } from '../../../../shared/host/client'
 import { createChatsAdapter, type ChatsAdapter } from '../host/chats'
 
 const { invoke, hosts } = vi.hoisted(() => ({ invoke: vi.fn(), hosts: new Map<string, unknown>() }))
-vi.mock('../bridge', () => ({ desktop: { invoke }, hostChats: (host: string) => hosts.get(host) }))
+vi.mock('../bridge', () => ({ desktop: { invoke }, hostChats: (host: string) => hosts.get(host), bridgeFor: vi.fn() }))
 const { sessionChats, useSessionChat } = await import('./useSessionChat')
 
 const session = (more: Partial<SessionRecord> = {}): SessionRecord =>
@@ -205,4 +205,11 @@ it('says how a session ended, and takes no message for it', () => {
   const { result } = open({ session: session({ status: 'exited', exitCode: 0 }), onResume })
   expect(result.current.ended).toEqual({ says: 'Session exited with code 0', onResume })
   expect(result.current).toMatchObject({ live: false, status: null, stop: null })
+})
+
+it('says what a local model does before it answers', async () => {
+  const { result, given, rerender } = open()
+  await turn()
+  rerender({ ...given, activity: activity({ doing: { kind: 'loadingModel', model: 'Finch Code 8B' } }) })
+  expect(result.current.status).toEqual({ state: 'working', since: 1, doing: { kind: 'loadingModel', model: 'Finch Code 8B' } })
 })

@@ -366,6 +366,7 @@ import { useLauncher } from "./useLauncher";
 import { useProfiles } from "./useProfiles";
 import { useInstalledBackends } from "./useInstalledBackends";
 import { undoPi, usePiSettings } from "./usePiSettings";
+import { useLocalModels } from "./useLocalModels";
 import { startOrder } from "./launchBackends";
 import { useLaunchBackends } from "./useLaunchBackends";
 import { useStartFailure } from "./useStartFailure";
@@ -403,6 +404,7 @@ import {
 } from "./artifacts";
 import { useHostWorkspaces } from "./useHostWorkspaces";
 import { hostPhase } from "./hostPhase";
+import { HostLocalModels } from "./HostLocalModels";
 import { HostProfiles } from "./HostProfiles";
 import { useTemplates } from "./useTemplates";
 import { useThemes } from "./useThemes";
@@ -1900,6 +1902,11 @@ export function App(): JSX.Element {
     },
     [openPane, showHostOn],
   );
+  /** A local model chosen in the New session dialog before llama.cpp is there: its page takes the dialog's place. */
+  const setUpLocalModelsFromLauncher = (): void => {
+    newSession.hide();
+    openSettings("local-models", newSession.host);
+  };
 
   /**
    * Where the caret should go in the browser - a page's address bar (Ctrl+L,
@@ -4756,6 +4763,15 @@ export function App(): JSX.Element {
       ? settingsHost
       : null,
   );
+  /** Settings > Programs > Local models, followed while Settings is on screen. */
+  const settingsLocalModels = useLocalModels({
+    host: settingsOnScreen && settingsHostReached ? settingsHost : null,
+    settings: settingsHostValues,
+    write: (host, patch) =>
+      host === LOCAL_HOST_KEY
+        ? launcher.saveSettings(patch).then(() => null, readable)
+        : writeSettingsOn(host, patch),
+  });
   const settingsShells = useShells(
     settingsHostLocal || settingsHostReached ? settingsHost : null,
   );
@@ -4884,6 +4900,7 @@ export function App(): JSX.Element {
           change(closePage);
         }}
         onStartSession={(name) => showLauncher(null, on, name)}
+        onSetUpLocalModels={() => openSettings("local-models", on)}
       />
     );
   };
@@ -5788,6 +5805,7 @@ export function App(): JSX.Element {
         onPickHost: (host) => showHostOn("settings", host),
         onCopy: copyCommand,
         speech: isSpeechAvailable ? speechSettings : undefined,
+        localModels: settingsLocalModels,
         plugins: shownPluginState.list,
         onShowSection: (section) => setSettingsSection(section),
         agentsOverview: {
@@ -8157,71 +8175,73 @@ change(closePage)
           />
         )}
         {newSession.open && (
-          <NewSessionDialog
-            // A host switched to is a new list of folders and profiles.
-            key={newSession.host}
-            {...(launcherHosts.length > 1
-              ? {
-                  hosts: launcherHosts,
-                  host: newSession.host,
-                  onHostChange: newSession.setHost,
-                }
-              : {})}
-            projects={
-              newSession.host === LOCAL_HOST_KEY
-                ? (discovery?.projects ?? EMPTY_PROJECTS)
-                : (hostWork.byHost.get(newSession.host)?.discovery?.projects ??
-                  EMPTY_PROJECTS)
-            }
-            recency={newSession.recency}
-            live={
-              newSession.host === LOCAL_HOST_KEY
-                ? machineSessions.sessions
-                : EMPTY_LIVE
-            }
-            profiles={
-              newSession.host === LOCAL_HOST_KEY
-                ? profileState.profiles
-                : launcherProfiles.profiles
-            }
-            home={info?.home ?? null}
-            initialPath={newSession.initialPath}
-            initialAgent={newSession.initialAgent}
-            resumable={newSession.resumable}
-            agents={newSession.agents}
-            defaultBackend={defaultBackendOn(newSession.host)}
-            projectActions={launcherActions(newSession.host)}
-            folders={{
-              scanning:
+          <HostLocalModels host={newSession.host} onSetUp={setUpLocalModelsFromLauncher}>
+            <NewSessionDialog
+              // A host switched to is a new list of folders and profiles.
+              key={newSession.host}
+              {...(launcherHosts.length > 1
+                ? {
+                    hosts: launcherHosts,
+                    host: newSession.host,
+                    onHostChange: newSession.setHost,
+                  }
+                : {})}
+              projects={
                 newSession.host === LOCAL_HOST_KEY
-                  ? launcher.scanning || discovery === null
-                  : (hostWork.byHost.get(newSession.host)?.scanning ?? false),
-              error:
+                  ? (discovery?.projects ?? EMPTY_PROJECTS)
+                  : (hostWork.byHost.get(newSession.host)?.discovery?.projects ??
+                    EMPTY_PROJECTS)
+              }
+              recency={newSession.recency}
+              live={
                 newSession.host === LOCAL_HOST_KEY
-                  ? launcher.scanError
-                  : hostWork.byHost.get(newSession.host)?.scanError,
-              onRescan: () => rescanOn(newSession.host),
-              // The folder is picked in this PC's own dialog.
-              onAdd:
+                  ? machineSessions.sessions
+                  : EMPTY_LIVE
+              }
+              profiles={
                 newSession.host === LOCAL_HOST_KEY
-                  ? launcher.addRoot
-                  : undefined,
-              onNewWorkspace: () => {
+                  ? profileState.profiles
+                  : launcherProfiles.profiles
+              }
+              home={info?.home ?? null}
+              initialPath={newSession.initialPath}
+              initialAgent={newSession.initialAgent}
+              resumable={newSession.resumable}
+              agents={newSession.agents}
+              defaultBackend={defaultBackendOn(newSession.host)}
+              projectActions={launcherActions(newSession.host)}
+              folders={{
+                scanning:
+                  newSession.host === LOCAL_HOST_KEY
+                    ? launcher.scanning || discovery === null
+                    : (hostWork.byHost.get(newSession.host)?.scanning ?? false),
+                error:
+                  newSession.host === LOCAL_HOST_KEY
+                    ? launcher.scanError
+                    : hostWork.byHost.get(newSession.host)?.scanError,
+                onRescan: () => rescanOn(newSession.host),
+                // The folder is picked in this PC's own dialog.
+                onAdd:
+                  newSession.host === LOCAL_HOST_KEY
+                    ? launcher.addRoot
+                    : undefined,
+                onNewWorkspace: () => {
+                  newSession.hide();
+                  setup.openDialog("new", newSession.host);
+                },
+              }}
+              onShowing={newSession.loadResumable}
+              busy={newSession.busy}
+              error={newSession.error}
+              now={now}
+              onStart={(choice) => void startChosen(choice)}
+              onTerminal={(project) => {
+                openTerminal(project.path, newSession.host);
                 newSession.hide();
-                setup.openDialog("new", newSession.host);
-              },
-            }}
-            onShowing={newSession.loadResumable}
-            busy={newSession.busy}
-            error={newSession.error}
-            now={now}
-            onStart={(choice) => void startChosen(choice)}
-            onTerminal={(project) => {
-              openTerminal(project.path, newSession.host);
-              newSession.hide();
-            }}
-            onDismiss={newSession.hide}
-          />
+              }}
+              onDismiss={newSession.hide}
+            />
+          </HostLocalModels>
         )}
         {/* What a launch composed, and anything that went wrong doing it. Over
             the panes rather than in one, because a profile is launched from the
@@ -8242,27 +8262,29 @@ change(closePage)
         )}
 
         {editing !== null && (
-          <ProfileEditor
-            initial={editing}
-            backends={profileBackends}
-            defaultBackend={defaultBackendOn(LOCAL_HOST_KEY)}
-            projects={discovery?.projects ?? []}
-            predict={predictProfile}
-            problems={saveProblems}
-            saving={saving}
-            onSave={(draft) => void saveProfile(draft)}
-            onCancel={() => setEditing(null)}
-            // Only for a profile that exists. The editor closes and the
-            // question takes its place; Cancel there deletes nothing.
-            {...("id" in editing
-              ? {
-                  onDelete: () => {
-                    deleteProfile(editing);
-                    setEditing(null);
-                  },
-                }
-              : {})}
-          />
+          <HostLocalModels host={LOCAL_HOST_KEY} onSetUp={null}>
+            <ProfileEditor
+              initial={editing}
+              backends={profileBackends}
+              defaultBackend={defaultBackendOn(LOCAL_HOST_KEY)}
+              projects={discovery?.projects ?? []}
+              predict={predictProfile}
+              problems={saveProblems}
+              saving={saving}
+              onSave={(draft) => void saveProfile(draft)}
+              onCancel={() => setEditing(null)}
+              // Only for a profile that exists. The editor closes and the
+              // question takes its place; Cancel there deletes nothing.
+              {...("id" in editing
+                ? {
+                    onDelete: () => {
+                      deleteProfile(editing);
+                      setEditing(null);
+                    },
+                  }
+                : {})}
+            />
+          </HostLocalModels>
         )}
       </div>
     </AppShell>

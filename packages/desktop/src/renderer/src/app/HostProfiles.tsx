@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react'
 import type { Profile, ProfileDraft, Project, SessionRecord } from '@floti/core/types'
 import { DeleteProfileDialog, ProfileEditor, ProfileList, type ProfilePrediction } from '@floti/ui'
 import { bridgeFor } from './bridge'
+import { HostLocalModels } from './HostLocalModels'
 import { useInstalledBackends } from './useInstalledBackends'
 import { useProfiles } from './useProfiles'
 
@@ -115,24 +116,26 @@ export function HostProfiles({
         }}
       />
       {editing !== null && (
-        <ProfileEditor
-          initial={editing}
-          backends={backends}
-          projects={[...projects]}
-          predict={predict}
-          problems={problems}
-          saving={saving}
-          onSave={(draft) => void save(draft)}
-          onCancel={() => setEditing(null)}
-          {...('id' in editing
-            ? {
-                onDelete: () => {
-                  state.askRemove(editing)
-                  setEditing(null)
+        <HostLocalModels host={host} onSetUp={null}>
+          <ProfileEditor
+            initial={editing}
+            backends={backends}
+            projects={[...projects]}
+            predict={predict}
+            problems={problems}
+            saving={saving}
+            onSave={(draft) => void save(draft)}
+            onCancel={() => setEditing(null)}
+            {...('id' in editing
+              ? {
+                  onDelete: () => {
+                    state.askRemove(editing)
+                    setEditing(null)
+                  }
                 }
-              }
-            : {})}
-        />
+              : {})}
+          />
+        </HostLocalModels>
       )}
       {state.deleting !== null && (
         <DeleteProfileDialog

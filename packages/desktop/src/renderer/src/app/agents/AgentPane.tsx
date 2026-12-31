@@ -2,6 +2,7 @@ import { useEffect, type JSX } from 'react'
 import { listedAgentNames, type EditorHighlight } from '@floti/core/types'
 import { AgentPage } from '@floti/ui'
 import { bridgeFor } from '../bridge'
+import { HostLocalModels } from '../HostLocalModels'
 import { useAgentDraft, type AgentDraftTarget, type AgentOutcome } from './useAgentDraft'
 import { useAgentList } from './useAgentList'
 
@@ -24,6 +25,8 @@ export interface AgentPaneProps {
   onDiscard: () => void
   /** Opens the New session dialog with the agent picked; null where the window cannot. */
   onStartSession: ((name: string) => void) | null
+  /** Opens its host's Local models page. */
+  onSetUpLocalModels: () => void
 }
 
 /** One agent page: its draft on its host, drawn by `AgentPage`. */
@@ -59,42 +62,44 @@ export function AgentPane(props: AgentPaneProps): JSX.Element {
 
   return (
     <div className="h-full min-h-0">
-      <AgentPage
-        savedName={savedName}
-        copyOf={copyOf}
-        name={state.name}
-        onNameChange={agent.setName}
-        takenNames={taken}
-        hostName={props.hostName}
-        remote={props.remote}
-        folder={listing?.folder ?? null}
-        draft={state.draft}
-        onDraftChange={agent.setDraft}
-        dirty={dirty && savedName !== null}
-        saving={state.saving}
-        savedAt={state.savedAt}
-        problems={state.problems}
-        refusal={state.refusal}
-        bad={bad}
-        readError={state.base === null ? null : state.loadError}
-        external={state.external === null ? null : { text: state.external.file?.text ?? null, at: state.external.at }}
-        readOnly={listing?.readOnly ?? null}
-        backends={listing?.backends ?? []}
-        profiles={props.profiles}
-        onHighlight={highlight}
-        onSave={() => void agent.save()}
-        onRevert={agent.revert}
-        onDiscard={props.onDiscard}
-        onCopy={() => props.onCopy(savedName ?? copyOf ?? '')}
-        onDelete={() => void agent.remove()}
-        onStartSession={
-          props.onStartSession === null || savedName === null || (state.base?.problems.length ?? 0) > 0
-            ? null
-            : () => props.onStartSession?.(savedName)
-        }
-        onReload={() => void agent.reloadFromDisk()}
-        onSaveMine={() => void agent.saveMine()}
-      />
+      <HostLocalModels host={host} onSetUp={props.onSetUpLocalModels}>
+        <AgentPage
+          savedName={savedName}
+          copyOf={copyOf}
+          name={state.name}
+          onNameChange={agent.setName}
+          takenNames={taken}
+          hostName={props.hostName}
+          remote={props.remote}
+          folder={listing?.folder ?? null}
+          draft={state.draft}
+          onDraftChange={agent.setDraft}
+          dirty={dirty && savedName !== null}
+          saving={state.saving}
+          savedAt={state.savedAt}
+          problems={state.problems}
+          refusal={state.refusal}
+          bad={bad}
+          readError={state.base === null ? null : state.loadError}
+          external={state.external === null ? null : { text: state.external.file?.text ?? null, at: state.external.at }}
+          readOnly={listing?.readOnly ?? null}
+          backends={listing?.backends ?? []}
+          profiles={props.profiles}
+          onHighlight={highlight}
+          onSave={() => void agent.save()}
+          onRevert={agent.revert}
+          onDiscard={props.onDiscard}
+          onCopy={() => props.onCopy(savedName ?? copyOf ?? '')}
+          onDelete={() => void agent.remove()}
+          onStartSession={
+            props.onStartSession === null || savedName === null || (state.base?.problems.length ?? 0) > 0
+              ? null
+              : () => props.onStartSession?.(savedName)
+          }
+          onReload={() => void agent.reloadFromDisk()}
+          onSaveMine={() => void agent.saveMine()}
+        />
+      </HostLocalModels>
     </div>
   )
 }

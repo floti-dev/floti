@@ -1,3 +1,4 @@
+import type { SessionDoing } from '@floti/core/types'
 import type { SessionPrompt } from '@floti/core/chat'
 import type { Command, ContextFacts, ConversationView, Drawn, OutboxView, PageFinder, PictureOf, PromptState, Published, Revealing, Shown, StopStanding, Store } from '@floti/core/chat'
 import type { ChatPlace } from './place'
@@ -17,7 +18,15 @@ export interface ChatPictures {
 }
 
 /** What the session is doing, under what was said. */
-export type ChatStatus = { readonly state: 'working'; readonly since: number | null } | { readonly state: 'error'; readonly says: string | null }
+export type ChatStatus =
+  | {
+      readonly state: 'working'
+      readonly since: number | null
+      /** What a local model does before it answers, and how far that is, 0 to 100. */
+      readonly doing?: SessionDoing | undefined
+      readonly progress?: number | undefined
+    }
+  | { readonly state: 'error'; readonly says: string | null }
 
 /** What is said under the message box. Each is null where it is not known. */
 export interface ChatFacts {

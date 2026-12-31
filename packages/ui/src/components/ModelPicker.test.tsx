@@ -3,7 +3,9 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { LocalModelsContext, type PickerLocalModels } from './LocalModelsContext'
 import { ModelPicker } from './ModelPicker'
+import { LOCAL_STATE, localModel } from './settings/localModels.testkit'
 import { Overlay } from './Overlay'
 
 const SHORT: ListedModels = { models: ['opus', 'sonnet'] }
@@ -236,5 +238,54 @@ describe('ModelPicker', () => {
     expect(field().getAttribute('aria-invalid')).toBe('true')
     await userEvent.click(field())
     expect(screen.queryByRole('listbox')).toBeNull()
+  })
+})
+
+describe('ModelPicker with local models', () => {
+  const PI: ListedModels = { models: ['opus'], localModels: true }
+  const ready = { ...LOCAL_STATE, models: [localModel('finch', 'Finch Code 8B')] }
+  const missing = { ...ready, program: { ...ready.program, standing: { kind: 'missing' as const } } }
+
+  function showLocal(local: PickerLocalModels | null, program = PI): ReturnType<typeof vi.fn> {
+    const onChange = vi.fn()
+    render(
+      <LocalModelsContext.Provider value={local}>
+        <ModelPicker label="Model" program={program} value={null} onChange={onChange} />
+      </LocalModelsContext.Provider>
+    )
+    return onChange
+  }
+
+  it('lists them with their fit under Local, and chooses one by keyboard', async () => {
+    const onSetUp = vi.fn()
+    const onChange = showLocal({ state: ready, onSetUp })
+    field().focus()
+    await userEvent.keyboard('{ArrowDown}')
+    const group = within(screen.getByRole('group', { name: 'Local' }))
+    expect(group.getByRole('option').textContent).toBe('Finch Code 8BFits your card')
+    await userEvent.keyboard('finch{Enter}')
+    expect(onChange).toHaveBeenCalledWith('local/finch')
+    expect(onSetUp).not.toHaveBeenCalled()
+  })
+
+  it('leads to their page instead of choosing while llama.cpp is not there', async () => {
+    const onSetUp = vi.fn()
+    const onChange = showLocal({ state: missing, onSetUp })
+    await userEvent.click(field())
+    await userEvent.click(screen.getByRole('option', { name: /Finch/ }))
+    expect(onSetUp).toHaveBeenCalledOnce()
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('says it is looking before the first look is done', async () => {
+    showLocal({ state: { ...ready, models: [], looking: true }, onSetUp: null })
+    await userEvent.click(field())
+    expect(screen.getByRole('listbox').textContent).toContain('Looking…')
+  })
+
+  it('has no Local section where the host says nothing of them, or the program takes none', async () => {
+    showLocal({ state: ready, onSetUp: null }, SHORT)
+    await userEvent.click(field())
+    expect(screen.queryByRole('group', { name: 'Local' })).toBeNull()
   })
 })

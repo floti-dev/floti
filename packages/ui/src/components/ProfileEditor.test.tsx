@@ -9,6 +9,8 @@ import {
   type ProfileDraft,
   type Project
 } from '@floti/core/types'
+import { LocalModelsContext } from './LocalModelsContext'
+import { LOCAL_STATE } from './settings/localModels.testkit'
 import { ProfileEditor, type ProfileEditorProps, type ProfilePrediction } from './ProfileEditor'
 
 const HUB = 'C:\\work\\hub'
@@ -626,5 +628,27 @@ describe('ProfileEditor', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Save and start' }))
       expect(props.onSave).toHaveBeenCalledWith(expect.objectContaining({ backend: null }))
     })
+  })
+})
+
+describe('ProfileEditor with a local model', () => {
+  it('keeps the choice and says llama.cpp is needed, so nothing edited is lost', () => {
+    const missing = { ...LOCAL_STATE, program: { ...LOCAL_STATE.program, standing: { kind: 'missing' as const } } }
+    render(
+      <LocalModelsContext.Provider value={{ state: missing, onSetUp: null }}>
+        <ProfileEditor
+          initial={BLANK}
+          backends={[{ ...CLAUDE, localModels: true }]}
+          projects={PROJECTS}
+          predict={predictor()}
+          onSave={vi.fn()}
+          onCancel={vi.fn()}
+        />
+      </LocalModelsContext.Provider>
+    )
+    expect(screen.queryByText(/Needs llama\.cpp/)).toBeNull()
+    chooseModel('Finch Code 8BFits your card')
+    expect(screen.getByRole('combobox', { name: 'Model' }).textContent).toBe('Finch Code 8B')
+    expect(screen.getByText(/Needs llama\.cpp/)).toBeTruthy()
   })
 })

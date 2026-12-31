@@ -12,6 +12,7 @@ import { createRouteAdapter } from './route'
 import { createArtifactsAdapter } from './artifacts'
 import { createPanelsAdapter } from './panels'
 import { createSharesAdapter } from './shares'
+import { createLocalModelsAdapter } from './localModels'
 import type { RemoteHostsStore } from './remoteHosts'
 import { createRouter, type HostAdapter } from './router'
 import { createNoticesAdapter, type NoticesStore } from './notices'
@@ -175,6 +176,7 @@ export function createHostBridge(
     createAgentsAdapter(link, deps.log),
     createRouteAdapter(link, deps.log),
     createSharesAdapter(link, deps.log),
+    createLocalModelsAdapter(link, deps.log),
     createPanelsAdapter(link, deps.log),
     createArtifactsAdapter(link, deps.log),
     notices,

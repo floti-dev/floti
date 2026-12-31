@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type ListedModels, type ModelGroup, modelList, modelName, modelRows, rowToStartOn } from './modelList'
+import { type ListedModels, type ModelGroup, localModelName, modelList, modelName, modelRows, rowToStartOn } from './modelList'
 
 const SEVERAL: ListedModels = {
   models: ['anthropic/opus', 'openai/gpt', 'anthropic/haiku', 'ollama/qwen2.5-coder:7b', 'router/openai/gpt']
@@ -75,6 +75,16 @@ describe('modelName', () => {
   })
 })
 
+describe('localModelName', () => {
+  it('names a local model, says the id of one that is gone, and leaves any other', () => {
+    const models = [{ id: 'finch', name: 'Finch Code 8B' }]
+    expect(localModelName('local/finch', models)).toBe('Finch Code 8B')
+    expect(localModelName('local/oriole', models)).toBe('oriole')
+    expect(localModelName('openai/finch', models)).toBe('openai/finch')
+    expect(modelName(modelList(SEVERAL), 'local/oriole')).toBe('oriole')
+  })
+})
+
 describe('modelRows', () => {
   const list = modelList({ ...SEVERAL, favoriteModels: ['anthropic/opus'] })
 
@@ -119,5 +129,37 @@ describe('rowToStartOn', () => {
     expect(start({ models }, null, 'gpt-6')).toBe('a/gpt-6')
     expect(start({ models }, null, 'gpt')).toBe('a/gpt-6-mini')
     expect(start({ models }, null, 'new/model:1b')).toBe('new/model:1b')
+  })
+})
+
+describe('modelList with local models', () => {
+  const FINCH = { id: 'finch-8b-q4', name: 'Finch Code 8B', fit: 'Fits your card', size: '5.1 GB' }
+  const local = { models: [FINCH], looking: false }
+  const groups = (list: ReturnType<typeof modelList>): [string | null, string[]][] =>
+    list.groups.map(({ name, choices }) => [name, choices.map(({ model }) => model ?? '')])
+
+  it('puts them under Local after the program’s own, leaving out those the program lists itself', () => {
+    const list = modelList({ models: ['opus', 'local/finch-8b-q4'], localModels: true }, local)
+    expect(groups(list)).toEqual([
+      ['Account', ['opus']],
+      ['Local', ['local/finch-8b-q4']]
+    ])
+    expect(list.searchable).toBe(true)
+    expect(modelName(list, 'local/finch-8b-q4')).toBe('Finch Code 8B')
+  })
+
+  it('lists them where the program has no models of its own, and finds one by its name', () => {
+    const list = modelList({ models: [], localModels: true }, local)
+    expect(groups(list)).toEqual([['Local', ['local/finch-8b-q4']]])
+    const found = modelRows(list, null, 'finch code')
+    expect(rowToStartOn(found, null, 'finch code')?.model).toBe('local/finch-8b-q4')
+  })
+
+  it('is the program’s list for a program that takes none, and says it is still looking', () => {
+    expect(modelList({ models: ['opus'] }, local)).toEqual(modelList({ models: ['opus'] }))
+    const looking = modelList({ models: ['opus'], localModels: true }, { models: [], looking: true })
+    expect(looking.looking).toBe(true)
+    expect(groups(looking)).toEqual([[null, ['opus']]])
+    expect(modelList({ models: ['opus'], localModels: true }, { models: [], looking: false }).looking).toBeUndefined()
   })
 })
