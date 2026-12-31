@@ -419,12 +419,7 @@ fn hook_of(folder: &Path, agent: &Running) -> Running {
 }
 
 /// The system's shell running `floti hook <format>`, as its parent.
-fn shell_of_hook(
-    dirs: &TestDirs,
-    folder: &Path,
-    format: &str,
-    agent: Option<&Running>,
-) -> Running {
+fn shell_of_hook(dirs: &TestDirs, folder: &Path, format: &str, agent: Option<&Running>) -> Running {
     use floti_host::agent::HookCommand;
     use floti_host::agent::antigravity::hook_line;
     use floti_host::platform::command_shell::{CommandShell, Native as NativeShell};
