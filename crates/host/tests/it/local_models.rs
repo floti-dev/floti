@@ -12,8 +12,8 @@ use floti_host::local_models::{Given, LocalModelsFrom, ProgramFrom};
 use floti_host::platform::socket::Endpoint;
 use floti_host::server::{HostConfig, HostRun};
 use floti_host::testkit::{
-    FakeAgent, FakeCodex, FakePi, LOCAL_MODELS_FILE, OtherAgent, OtherAgentBackend, PATIENCE,
-    RunningHost, TestClient, TestDirs, eventually, gguf_model, http_client,
+    FakeAgent, FakeCodex, FakeOpenCode, FakePi, LOCAL_MODELS_FILE, OtherAgent, OtherAgentBackend,
+    PATIENCE, RunningHost, TestClient, TestDirs, eventually, gguf_model, http_client,
 };
 use floti_protocol::channel::{EventChannel, from_payload};
 use floti_protocol::channels::agent_desktop::{AgentDesktopCalls, AgentDesktopToolCall};
@@ -47,6 +47,7 @@ struct World {
     other: OtherAgent,
     pi: FakePi,
     codex: FakeCodex,
+    opencode: FakeOpenCode,
     folder: PathBuf,
     endpoint: Endpoint,
     dirs: TestDirs,
@@ -59,8 +60,9 @@ impl World {
         let other = OtherAgent::new(&dirs);
         let pi = FakePi::install(&dirs);
         let codex = FakeCodex::install(&dirs);
+        let opencode = FakeOpenCode::install(&dirs);
         let folder = dirs.folder("my models");
-        let config = Self::config(&dirs, &agent, &other, &pi, &codex);
+        let config = Self::config(&dirs, &agent, &other, &pi, &codex, &opencode);
         let endpoint = config.endpoint.clone();
         let host = RunningHost::start(config);
         Self {
@@ -70,6 +72,7 @@ impl World {
             other,
             pi,
             codex,
+            opencode,
             folder,
             endpoint,
             dirs,
@@ -82,6 +85,7 @@ impl World {
         other: &OtherAgent,
         pi: &FakePi,
         codex: &FakeCodex,
+        opencode: &FakeOpenCode,
     ) -> HostConfig {
         let given = Given {
             program: ProgramFrom::Given {
@@ -102,6 +106,7 @@ impl World {
                 Arc::new(other.backend()),
                 Arc::new(pi.backend()),
                 Arc::new(codex.backend()),
+                Arc::new(opencode.backend()),
             ],
             inherited_env: std::env::vars_os().collect(),
         }
@@ -111,7 +116,14 @@ impl World {
     /// one after it.
     async fn update(self) -> Self {
         self.host.stop(HostStopReason::Update).await;
-        let config = Self::config(&self.dirs, &self.agent, &self.other, &self.pi, &self.codex);
+        let config = Self::config(
+            &self.dirs,
+            &self.agent,
+            &self.other,
+            &self.pi,
+            &self.codex,
+            &self.opencode,
+        );
         let endpoint = config.endpoint.clone();
         let host = RunningHost::start(config);
         Self {
@@ -1045,5 +1057,170 @@ async fn an_agent_does_with_the_models_what_the_page_does_and_the_user_is_told()
     assert_eq!(after(&child, "-m"), Some(id.as_str()));
     let (failed, why) = called(&run, "floti-agents", "agents_start", on("gpt-6-luna")).await;
     assert!(failed && why.contains("signed in"), "{why}");
+    world.host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_opencode_session_works_on_a_local_model_moves_off_it_and_back_and_reopens_on_it() {
+    const TOOL: &str = "floti-sessions_session_title";
+    const CLOUD: &str = "opencode/free-demo";
+    let mut world = World::start().await;
+    let id = world.with_a_model().await;
+    let model = format!("local/{id}");
+    let local = format!("{LOCAL}/{id}");
+
+    let launched = world.launch("opencode", CLOUD).await.expect("it starts");
+    assert!(launched.warnings.is_empty(), "{:?}", launched.warnings);
+    let session = launched.session.id;
+    run_of(
+        "it listens",
+        || world.opencode.logs(),
+        |log| log["listening"] == true,
+    )
+    .await;
+    world.client.attach(1, session).await;
+    let pick = format!("/models {local}\r");
+    world.client.type_into(1, b"hello\r").await;
+    let turns_of = |count: usize| {
+        move |log: &Value| {
+            let turns = log["turns"].as_array();
+            turns.is_some_and(|turns| turns.len() == count)
+        }
+    };
+    run_of(
+        "a turn on the cloud's",
+        || world.opencode.logs(),
+        turns_of(1),
+    )
+    .await;
+    world.client.type_into(1, pick.as_bytes()).await;
+    let turn = format!("call {TOOL} {{\"title\":\"Fix the build\"}}\r");
+    world.client.type_into(1, turn.as_bytes()).await;
+    let ran = run_of(
+        "the model is told what its call came to",
+        || world.opencode.logs(),
+        |log| {
+            log["asked"]
+                .as_array()
+                .is_some_and(|asked| asked.len() == 2)
+        },
+    )
+    .await;
+    let asked = &ran["asked"];
+    assert_eq!(asked[0]["model"], id.as_str());
+    assert_eq!(asked[0]["said"], TOOL);
+    let said = asked[1]["said"].as_str().unwrap();
+    assert!(
+        said.starts_with("It said: ") && said.contains("Fix the build"),
+        "{said}"
+    );
+    assert_eq!(world.model_shown(session).await.as_deref(), Some("One"));
+    // A summary is on the model the session is on by then.
+    let summed_on = |count: usize, model: String| {
+        move |log: &Value| {
+            let made = log["summaries"].as_array();
+            made.is_some_and(|made| made.len() == count && made[count - 1]["model"] == model)
+        }
+    };
+    world.client.type_into(1, b"/compact\r").await;
+    let logs = || world.opencode.logs();
+    run_of(
+        "a summary on the local one",
+        logs,
+        summed_on(1, local.clone()),
+    )
+    .await;
+
+    world
+        .client
+        .type_into(1, format!("/models {CLOUD}\r").as_bytes())
+        .await;
+    world.client.type_into(1, b"and back\r").await;
+    let ran = run_of(
+        "a turn on the cloud's again",
+        || world.opencode.logs(),
+        turns_of(3),
+    )
+    .await;
+    assert_eq!(ran["turns"][2]["model"], CLOUD);
+    world.client.type_into(1, b"/compact\r").await;
+    let logs = || world.opencode.logs();
+    run_of("a summary on the cloud's", logs, summed_on(2, CLOUD.into())).await;
+    // The one title was made on the model the session began with.
+    assert_eq!(ran["titles"].as_array().unwrap().len(), 1);
+    assert_eq!(ran["titles"][0]["model"], CLOUD);
+    world.client.type_into(1, pick.as_bytes()).await;
+    world.client.type_into(1, b"once more\r").await;
+    let ran = run_of(
+        "a turn on the local one again",
+        || world.opencode.logs(),
+        |log| {
+            log["asked"]
+                .as_array()
+                .is_some_and(|asked| asked.len() == 3)
+        },
+    )
+    .await;
+
+    let conversation = ran["conversation"].as_str().unwrap().to_owned();
+    world.client.type_into(1, b"/exit\r").await;
+    run_of(
+        "it ends",
+        || world.opencode.logs(),
+        |log| log["exitCode"].is_number(),
+    )
+    .await;
+    world.has_ended(session).await;
+    let resumed = world.resume(&conversation).await.expect("it resumes");
+    assert!(resumed.warnings.is_empty(), "{:?}", resumed.warnings);
+    run_of(
+        "it is reopened on the local one",
+        || world.opencode.logs(),
+        |log| log["resumed"] == true && log["listening"] == true && log["model"] == local.as_str(),
+    )
+    .await;
+    let session = resumed.session.id;
+    world.client.attach(2, session).await;
+    world.client.type_into(2, b"/exit\r").await;
+    run_of(
+        "it ends again",
+        || world.opencode.logs(),
+        |log| log["resumed"] == true && log["exitCode"].is_number(),
+    )
+    .await;
+
+    world.has_ended(session).await;
+    world.without_a_model().await;
+    let resumed = world.resume(&conversation).await.expect("it still opens");
+    assert!(
+        resumed.warnings.iter().any(|warning| warning.contains(&id)),
+        "{:?}",
+        resumed.warnings
+    );
+    eventually("its third run listens", || {
+        let logs = world.opencode.logs();
+        let listens = |log: &&Value| log["listening"] == true;
+        (logs.iter().filter(listens).count() == 3).then_some(())
+    })
+    .await;
+    world.client.attach(3, resumed.session.id).await;
+    world.client.type_into(3, b"go on\r").await;
+    let gone = format!(
+        "The local model {id} is not on this computer any more. Choose another with /model."
+    );
+    eventually("the answer", || {
+        let kept = world.opencode.session(&conversation)?;
+        kept.to_string().contains(&gone).then_some(())
+    })
+    .await;
+    let refused = world.launch("opencode", &model).await.unwrap_err();
+    assert!(refused.message.contains(&id), "{}", refused.message);
+
+    // Nothing of Floti's is in OpenCode's own folders.
+    for folder in ["config", "state"] {
+        let folder = world.opencode.dir().join(folder).join("opencode");
+        let kept = std::fs::read_dir(folder).map_or(0, Iterator::count);
+        assert_eq!(kept, 0);
+    }
     world.host.stop(HostStopReason::Stop).await;
 }

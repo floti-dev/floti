@@ -11,7 +11,9 @@ use super::*;
 use crate::agent::availability::{Availability, availability, presence};
 use crate::agent::first_message;
 use crate::agent::guidance::HOLDS_THE_TURN;
+use crate::agent::local::{LOCAL_KEY_ENV, LocalModelGiven, Thinking};
 use crate::agent::rules::PathStyle;
+use crate::agent_tools::DirectAccess;
 use crate::testkit::{FakeOpenCode, TestDirs};
 use crate::workspace::setup::backend_status;
 
@@ -104,10 +106,7 @@ fn a_launch_is_a_config_and_a_plugin_of_its_own_and_writes_nothing_of_the_users(
     );
     assert_eq!(
         json_env(&launch, CONFIG_ENV)["agents"],
-        json!({
-            "title": { "model": "openrouter/anthropic/claude-demo" },
-            "compaction": { "model": "openrouter/anthropic/claude-demo#high" },
-        })
+        json!({ "title": { "model": "openrouter/anthropic/claude-demo" } })
     );
     assert_eq!(
         json_env(&launch, SCREEN_CONFIG_ENV),
@@ -284,6 +283,87 @@ fn a_model_named_without_its_provider_is_refused() {
         let refused = launch_with(&fake, &dirs, None, composition).unwrap_err();
         assert!(refused.to_string().contains(named), "{refused}");
     }
+}
+
+/// A launch beside the local model `one`, or on it.
+fn beside_local(on_it: bool) -> Composition {
+    let one = LocalModelGiven {
+        id: "org/one:Q4".into(),
+        name: "One".into(),
+        context: 8192,
+        pictures: false,
+        thinking: Thinking {
+            switch: true,
+            levels: false,
+        },
+    };
+    Composition {
+        model: on_it.then(|| format!("local/{}", one.id)),
+        effort: on_it.then(|| EffortLevel::new("high")),
+        local_models: Some(DirectAccess {
+            url: "http://127.0.0.1:9/local-models".into(),
+            token: "the-token".into(),
+        }),
+        local_model: on_it.then(|| one.clone()),
+        local_model_list: vec![one],
+        ..Composition::default()
+    }
+}
+
+#[test]
+fn every_launch_has_the_local_models_and_one_on_them_names_it_for_all_it_asks() {
+    let dirs = TestDirs::new();
+    let fake = FakeOpenCode::install(&dirs);
+
+    for on_it in [true, false] {
+        let launch = launch_with(&fake, &dirs, None, beside_local(on_it)).unwrap();
+        let config = json_env(&launch, CONFIG_ENV);
+        let provider = &config["providers"]["floti-local"];
+        assert_eq!(provider["models"]["org/one:Q4"]["name"], "One");
+        assert_eq!(provider["settings"]["apiKey"], "{env:FLOTI_LOCAL_KEY}");
+        assert!(!config.to_string().contains("the-token"));
+        let token = launch
+            .spec
+            .env
+            .iter()
+            .filter(|(_, value)| value == "the-token");
+        let names: Vec<_> = token.map(|(name, _)| name).collect();
+        assert_eq!(names, [LOCAL_KEY_ENV]);
+
+        let options = &config["plugins"][0]["options"];
+        if on_it {
+            let named = "floti-local/org/one:Q4";
+            assert_eq!(
+                options["model"],
+                json!({ "providerID": "floti-local", "id": "org/one:Q4" })
+            );
+            assert_eq!(options["effort"], "medium");
+            assert_eq!(config["agents"]["title"]["model"], named);
+            assert!(config["agents"].get("compaction").is_none());
+        } else {
+            assert!(options.get("model").is_none() && config.get("agents").is_none());
+        }
+    }
+}
+
+#[test]
+fn a_provider_of_the_users_under_flotis_name_is_left_alone() {
+    let dirs = TestDirs::new();
+    let fake = FakeOpenCode::install(&dirs);
+    let theirs = r#"{ "providers": { "floti-local": {} } }"#;
+    std::fs::write(dirs.folder("my project").join("opencode.json"), theirs).unwrap();
+
+    let launch = launch_with(&fake, &dirs, None, beside_local(false)).unwrap();
+    assert!(json_env(&launch, CONFIG_ENV).get("providers").is_none());
+    assert!(
+        launch
+            .spec
+            .env
+            .iter()
+            .all(|(name, _)| name != LOCAL_KEY_ENV)
+    );
+    let refused = launch_with(&fake, &dirs, None, beside_local(true)).unwrap_err();
+    assert!(refused.to_string().contains("floti-local"), "{refused}");
 }
 
 #[test]

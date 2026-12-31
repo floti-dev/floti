@@ -486,6 +486,13 @@ pub trait AgentBackend: Send + Sync {
         None
     }
 
+    /// Whether every launch is given the local models
+    /// ([`Composition::local_model_list`]), for an agent that does not ask for
+    /// them as it runs. It matters only where [`Self::local_models`] is.
+    fn local_models_listed_at_launch(&self) -> bool {
+        false
+    }
+
     /// Whether a conversation can go from a local model to one of the agent's
     /// own and back. The default is yes; it matters only where
     /// [`Self::local_models`] is.
@@ -1178,7 +1185,8 @@ pub struct Composition {
     /// ([`local::LocalModelGiven::gone`]).
     pub local_model: Option<local::LocalModelGiven>,
     /// Every local model there is, for a launch on one of an agent whose list
-    /// is given with it.
+    /// is given with it, and for every launch of one whose backend says so
+    /// ([`AgentBackend::local_models_listed_at_launch`]).
     pub local_model_list: Vec<local::LocalModelGiven>,
     /// An agent's allowed tools, as [`ToolRules`] spells them. A backend whose
     /// agent cannot enforce one fails the launch rather than dropping it.
