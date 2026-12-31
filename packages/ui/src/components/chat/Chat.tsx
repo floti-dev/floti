@@ -125,7 +125,7 @@ export function Chat(props: ChatProps): JSX.Element {
                   pictures={outbox.pictures}
                   trouble={outbox.trouble}
                   back={outbox.back}
-                  improved={outbox.improved}
+                  marks={outbox.marks}
                   commands={props.commands}
                   takesPictures={takesPictures}
                   live={live}

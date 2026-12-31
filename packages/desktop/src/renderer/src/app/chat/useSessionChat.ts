@@ -82,7 +82,6 @@ export function useSessionChat({ host, session, agent, project, activity, since,
       onLatest: () => chat.conversation.showLatest(),
       onShowAll: () => chat.conversation.showAll(),
       onWrite: (draft) => chat.outbox.write(draft),
-      onSwap: () => chat.outbox.swap(),
       onSend: () => {
         if (chat.send(commands)) onTerminal()
       },

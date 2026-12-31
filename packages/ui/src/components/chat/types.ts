@@ -44,7 +44,6 @@ export interface ChatActions {
   onShowAll: () => void
   onWrite: (draft: string) => void
   /** Puts the other of the two texts of what was just said in the box. */
-  onSwap: () => void
   onSend: () => void
   onStop: () => void
   onAddPictures: (files: readonly File[]) => void
