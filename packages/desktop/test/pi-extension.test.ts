@@ -618,6 +618,20 @@ describe('the local models', () => {
     })
   })
 
+  it('are turned off by a level where a server of the user’s takes that', () => {
+    const levels = (thinking: object): unknown => {
+      const pi = start({ ...ONE, thinking: { byEffort: true, ...thinking } })
+      return (pi.registerProvider.mock.calls[0]![1].models as unknown[])[0]
+    }
+    expect(levels({ switch: true, levels: false })).toMatchObject({
+      thinkingLevelMap: { off: 'none', low: null, medium: 'medium', high: null },
+      compat: { supportsReasoningEffort: true }
+    })
+    const both = levels({ switch: true, levels: true })
+    expect(both).toMatchObject({ thinkingLevelMap: { off: 'none', low: 'low', medium: 'medium', high: 'high' } })
+    expect(both).not.toHaveProperty('compat.thinkingFormat')
+  })
+
   it('are asked for once Pi runs, and follow every change once the turn is over', async () => {
     const pi = start(null)
     expect(pi.registerProvider).not.toHaveBeenCalled()
