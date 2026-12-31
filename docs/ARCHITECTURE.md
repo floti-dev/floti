@@ -1878,6 +1878,29 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   - On Windows the `pi.cmd` of npm and that of the pi.dev installer
     (`managed.rs`) are run as Node on their script. With any other, an opening
     prompt that `cmd.exe` would cut or change is refused.
+- How OpenCode binds to the contract (`agent/opencode`), version 2 only.
+  Version 1 has the same command and is refused with how to upgrade; Floti asks
+  a program its version and nothing else until a person starts a session on it,
+  as the first start of version 2 converts version 1's conversations.
+  - A launch is `opencode --standalone --session <id>`, with the id Floti
+    picked and everything else in `OPENCODE_CONFIG_CONTENT` and
+    `OPENCODE_CLI_CONFIG_CONTENT`, laid over the user's own config. No file of
+    the user's or the repository's is written.
+  - That config names Floti's plugin (`plugin/index.ts`, written into the launch
+    folder) and asks before every action, which holds should the plugin not
+    load. It runs none of the user's automations.
+  - The plugin makes the session and marks it, so that OpenCode's background
+    service takes up no turn of it, which it would without Floti's rules. The
+    service closes a marked session whose turn it finds; the plugin opens it
+    again at each launch and once a second.
+  - OpenCode's screen picks a model for each message, so the plugin sets the
+    model and effort as the message comes in. While the session is not made,
+    marked and on its model, the plugin refuses messages and tools, and gives
+    each request a model there is none of, which ends it unsent.
+  - A first message is `--prompt` in a new session, and the plugin's to send in
+    a reopened one, where OpenCode leaves such a text in its box.
+  - Tests move all its folders with `FLOTI_OPENCODE_DIR`, without which the
+    fake refuses to start.
 - Claude Code is hook-bound (`agent/claude_code`). Its binding writes the
   launch's `--settings` file, `settings.json` in the launch folder, with
   `floti hook claude-code` on SessionStart, UserPromptSubmit, PreToolUse,

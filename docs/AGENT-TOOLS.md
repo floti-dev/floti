@@ -1151,13 +1151,14 @@ The queue below also carries the peer messages of `sessions_send`
   the agent in its order until one is Ready, so a sign-in check of a backend
   it passes by is never run. A start that names none takes the first that
   can run it and is Ready, then the first whose sign-in could not be told; a
-  missing, signed-out or not-set-up one (an agent whose own first-run setup
-  is unfinished, such as agy before its onboarding) is never taken. A start
-  that names one that is missing, signed out or not set up is refused with
+  missing, signed-out, too-old (OpenCode 1) or not-set-up one (an agent whose
+  own first-run setup is unfinished, such as agy before its onboarding) is
+  never taken. A start
+  that names one that is missing, too old, signed out or not set up is refused with
   that reason in one sentence naming its CLI, and never moved to another.
   `agents_available` lists for each agent the backends a start may take, in
   the order it takes them, and marks every backend that can run the agent
-  `ready`, `signed-out`, `not-set-up`, `missing` or `unknown`, with the
+  `ready`, `signed-out`, `not-set-up`, `too-old`, `missing` or `unknown`, with the
   reason for one that cannot run here. A
   person's launch or reopen as an agent takes the same order, then falls to
   the first capable backend that is installed, and runs a backend it names

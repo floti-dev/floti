@@ -80,6 +80,7 @@ pub const STRIPPED_ENV: &[&str] = &[
     "PI_PROVIDER",
     "PI_MODEL",
     "PI_REASONING_LEVEL",
+    "OPENCODE_SESSION_ID",
     "NO_COLOR",
     LAUNCH_DIR_ENV,
     SESSION_ENV,
@@ -291,6 +292,16 @@ mod tests {
         assert!(value(&env, "ANTIGRAVITY_CONVERSATION_ID").is_empty());
         assert!(value(&env, "ANTIGRAVITY_ANYTHING").is_empty());
         assert_eq!(value(&env, "ANTIGRAVITYX").len(), 1);
+    }
+
+    #[test]
+    fn the_session_opencode_names_to_its_programs_reaches_no_other() {
+        let env = session_env(
+            pairs(&[("OPENCODE_SESSION_ID", "x"), ("OPENCODE_DB", "x")]),
+            Vec::new(),
+        );
+        assert!(value(&env, "OPENCODE_SESSION_ID").is_empty());
+        assert_eq!(value(&env, "OPENCODE_DB"), ["x"], "the user's setting");
     }
 
     #[test]

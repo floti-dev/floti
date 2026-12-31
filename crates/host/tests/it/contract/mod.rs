@@ -194,6 +194,18 @@ contract_suite!(codex, super::subjects::Codex);
 contract_suite!(antigravity, super::subjects::Antigravity);
 contract_suite!(pi, super::subjects::Pi);
 
+/// OpenCode, in the scenarios its backend is far enough along for. It has no
+/// rules, tools, stop, prompts, conversations or model list of Floti's yet,
+/// which every other scenario needs one of.
+mod opencode {
+    use super::scenarios;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_version_outside_its_tested_range_launches_with_no_warning() {
+        scenarios::untested_version::<super::subjects::OpenCode>().await;
+    }
+}
+
 /// On one backend: each calls Floti's tools and ends its turns in scenarios of
 /// its own, and what a phone is told of that is the host's alone.
 #[tokio::test(flavor = "multi_thread")]

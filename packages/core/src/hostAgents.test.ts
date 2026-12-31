@@ -80,6 +80,16 @@ describe('the agents on a host being added', () => {
     )
   })
 
+  it('OpenCode is named, with its npm install and its own sign-in command', () => {
+    const opencode = installed({ state: 'known', value: false }, { version: '2.7.0', semver: '2.7.0' })
+    expect(describeAgents({ opencode }, 'linux')[0]).toMatchObject({
+      name: 'OpenCode',
+      version: 'opencode 2.7.0',
+      fix: 'Run opencode auth login there once, in a terminal.'
+    })
+    expect(describeAgents({ opencode: missing }, 'windows')[0]?.fix).toBe('Install it there with npm install -g @opencode/cli')
+  })
+
   it('an agent Floti has no table entry for is listed by its id, with no command named', () => {
     expect(describeAgents({ other: { ...missing } }, 'linux')).toEqual([
       { id: 'other', name: 'other', version: null, installed: false, signIn: 'unknown', fix: 'other is not installed there.' }

@@ -457,7 +457,7 @@ type Adapter = fn(&UserEnv) -> Option<Arc<dyn AgentBackend>>;
 /// Every agent adapter this host has, in the order clients list them. The
 /// first is the default a launch that names no backend gets: Claude Code.
 #[cfg(not(feature = "testkit"))]
-const ADAPTERS: &[Adapter] = &[claude_code, codex, antigravity, pi];
+const ADAPTERS: &[Adapter] = &[claude_code, codex, antigravity, pi, opencode];
 
 /// Every agent adapter this host has, in the order clients list them. The
 /// first is the default a launch that names no backend gets: Claude Code.
@@ -465,7 +465,14 @@ const ADAPTERS: &[Adapter] = &[claude_code, codex, antigravity, pi];
 /// `pnpm dev --drive` window asks for it ([`drive_other_agent`]); a release
 /// build, which has no `testkit` feature, cannot.
 #[cfg(feature = "testkit")]
-const ADAPTERS: &[Adapter] = &[claude_code, codex, antigravity, pi, drive_other_agent];
+const ADAPTERS: &[Adapter] = &[
+    claude_code,
+    codex,
+    antigravity,
+    pi,
+    opencode,
+    drive_other_agent,
+];
 
 /// The other fake agent, as a drive window's host offers it beside Claude
 /// Code so its backend pickers can be walked: only where the window's
@@ -497,6 +504,11 @@ fn antigravity(env: &UserEnv) -> Option<Arc<dyn AgentBackend>> {
 fn pi(env: &UserEnv) -> Option<Arc<dyn AgentBackend>> {
     let settings = crate::agent::pi::PiSettings::from_env(env)?;
     Some(Arc::new(crate::agent::PiBackend::new(settings)))
+}
+
+fn opencode(env: &UserEnv) -> Option<Arc<dyn AgentBackend>> {
+    let settings = crate::agent::opencode::OpenCodeSettings::from_env(env)?;
+    Some(Arc::new(crate::agent::OpenCodeBackend::new(settings)))
 }
 
 /// A backend for every agent adapter the host has, in [`ADAPTERS`] order,
@@ -1272,7 +1284,13 @@ mod registry_tests {
         let agents = agent_backends(&env);
         assert_eq!(
             ids(&agents),
-            [BackendId::CLAUDE_CODE, "codex", "antigravity", "pi"]
+            [
+                BackendId::CLAUDE_CODE,
+                "codex",
+                "antigravity",
+                "pi",
+                "opencode"
+            ]
         );
         let all = host_backends(&env);
         assert_eq!(
@@ -1282,6 +1300,7 @@ mod registry_tests {
                 "codex",
                 "antigravity",
                 "pi",
+                "opencode",
                 "shell"
             ]
         );

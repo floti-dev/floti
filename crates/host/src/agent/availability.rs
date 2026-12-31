@@ -17,7 +17,7 @@ use std::sync::{Mutex, PoisonError};
 use floti_protocol::channels::workspace::ExecutableSource;
 use floti_protocol::{BackendId, Knowable};
 
-use super::{AgentBackend, SignIn};
+use super::{AgentBackend, SignIn, TooOld};
 
 /// Whether a backend can run here now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +31,9 @@ pub enum Availability {
     /// so it would stop on a screen of its own
     /// ([`AgentBackend::unfinished_setup`]).
     NotSetUp,
+    /// Its executable is there and older than any Floti can run
+    /// ([`AgentBackend::too_old`]).
+    TooOld,
     /// Its executable is not there: the one the user chose has gone, or the
     /// backend finds none.
     Missing,
@@ -41,7 +44,7 @@ pub enum Availability {
 
 impl Availability {
     /// Whether a start that names no backend may take it: Ready, or Unknown
-    /// after every Ready one. Missing, SignedOut and NotSetUp never are.
+    /// after every Ready one. No other is.
     pub fn runnable(self) -> bool {
         matches!(self, Self::Ready | Self::Unknown)
     }
@@ -52,6 +55,7 @@ impl Availability {
             Self::Ready => "ready",
             Self::SignedOut => "signed-out",
             Self::NotSetUp => "not-set-up",
+            Self::TooOld => "too-old",
             Self::Missing => "missing",
             Self::Unknown => "unknown",
         }
@@ -75,6 +79,8 @@ pub struct BackendAvailability {
     /// The command that finishes the agent's own first-run setup, while it
     /// is not finished.
     pub setup_command: Option<String>,
+    /// Its version, where it is too old to run.
+    pub too_old: Option<TooOld>,
 }
 
 impl BackendAvailability {
@@ -88,6 +94,13 @@ impl BackendAvailability {
                     format!("The {name} program chosen for this host, {chosen}, is no longer there")
                 }
                 None => format!("{name} is not installed on this host"),
+            }),
+            Availability::TooOld => Some(match &self.too_old {
+                Some(old) => format!(
+                    "{name} {} on this host is too old for Floti, which needs {} or later (run {} there to upgrade)",
+                    old.version, old.needs, old.update
+                ),
+                None => format!("{name} is too old for Floti on this host"),
             }),
             Availability::NotSetUp => Some(format!(
                 "{name} is not set up on this host (run {} once there)",
@@ -135,24 +148,29 @@ pub fn executable_of(
 /// picked for it, if any.
 ///
 /// A backend with no executable to find (the user's shell, a command line)
-/// is there. One that is there is NotSetUp while its own first-run setup is
-/// not finished; else Ready when its sign-in check says yes or it has no
-/// sign-in check, SignedOut when the check says no, and Unknown when the
-/// check could not tell. A backend that is missing or not set up is not
-/// asked whether it is signed in: the check may be a process of its own.
+/// is there. One that is there is TooOld where Floti cannot run its version,
+/// and NotSetUp while its own first-run setup is not finished; else Ready when
+/// its sign-in check says yes or it has no sign-in check, SignedOut when the
+/// check says no, and Unknown when the check could not tell. A backend that is
+/// missing, too old or not set up is not asked whether it is signed in: the
+/// check may be a process of its own.
 pub fn availability(backend: &dyn AgentBackend, chosen: Option<&str>) -> BackendAvailability {
     let (executable, chosen_gone) = executable_of(backend, chosen);
     let present = backend.executable().is_none() || executable.is_some();
     let check = backend.sign_in();
-    let setup_command = present
+    let too_old = present.then(|| backend.too_old(true)).flatten();
+    let runs = present && too_old.is_none();
+    let setup_command = runs
         .then(|| backend.unfinished_setup())
         .flatten()
         .map(str::to_owned);
-    let sign_in = (present && setup_command.is_none())
+    let sign_in = (runs && setup_command.is_none())
         .then(|| check.map(super::SignInCheck::signed_in))
         .flatten();
     let state = if !present {
         Availability::Missing
+    } else if too_old.is_some() {
+        Availability::TooOld
     } else if setup_command.is_some() {
         Availability::NotSetUp
     } else {
@@ -169,12 +187,14 @@ pub fn availability(backend: &dyn AgentBackend, chosen: Option<&str>) -> Backend
         sign_in,
         sign_in_command: check.map(|check| check.sign_in_command().to_owned()),
         setup_command,
+        too_old,
     }
 }
 
 /// Whether `backend` can run here as far as the disk tells, with `chosen`
 /// the executable the user picked for it: Missing when its executable is not
-/// there, NotSetUp while its own first-run setup is not finished, else Ready.
+/// there, TooOld where its program has said that it is, NotSetUp while its own
+/// first-run setup is not finished, else Ready.
 /// No agent CLI is run, not even its sign-in check, so a listing that opens
 /// a launcher answers at once; a start reads [`availability`], sign-in
 /// included, when it runs.
@@ -182,6 +202,8 @@ pub fn presence(backend: &dyn AgentBackend, chosen: Option<&str>) -> Availabilit
     let present = backend.executable().is_none() || executable_of(backend, chosen).0.is_some();
     if !present {
         Availability::Missing
+    } else if backend.too_old(false).is_some() {
+        Availability::TooOld
     } else if backend.unfinished_setup().is_some() {
         Availability::NotSetUp
     } else {

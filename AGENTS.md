@@ -1,6 +1,6 @@
 # Floti - Agent Instructions
 
-Floti runs coding agents (Claude Code, Codex, Antigravity, Pi) in terminals it
+Floti runs coding agents (Claude Code, Codex, Antigravity, Pi, OpenCode) in terminals it
 hosts, with a desktop app in Electron and React, a phone app, and one Rust host
 per computer that owns every session. It runs each agent's own CLI and never
 reimplements it.

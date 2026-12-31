@@ -11,7 +11,7 @@ export interface FakeAgent {
   bin?: string
 }
 
-export type FakeBackend = 'claude-code' | 'codex' | 'antigravity' | 'pi' | 'other-agent'
+export type FakeBackend = 'claude-code' | 'codex' | 'antigravity' | 'pi' | 'opencode' | 'other-agent'
 
 export const FAKE_AGENTS: Readonly<Record<FakeBackend, Readonly<FakeAgent>>>
 

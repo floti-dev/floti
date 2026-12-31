@@ -59,6 +59,7 @@ pub mod launch_folder;
 pub mod live;
 pub mod local;
 pub mod lock_registry;
+pub mod opencode;
 pub mod pi;
 pub mod pictures;
 mod plain;
@@ -91,6 +92,7 @@ pub use codex::CodexBackend;
 pub use hook::{EventFormat, HookCommand};
 pub use input::{AgentInput, Chord, DuringTurn, PictureInput, PromptKeys};
 pub use launch_folder::{HookStatus, LaunchFolder, sweep_launch_folders};
+pub use opencode::OpenCodeBackend;
 pub use pi::PiBackend;
 pub use plain::PlainCommandBackend;
 
@@ -210,6 +212,16 @@ pub trait AgentBackend: Send + Sync {
     /// the default, when it is finished or the agent has none. Read from the
     /// agent's own state, without running it, before its sign-in is asked.
     fn unfinished_setup(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// The version of the agent's program, where it is older than any Floti can
+    /// run: a session is refused with [`TooOld::sentence`]. `None`, the
+    /// default, for one that can run, one that is not there and an agent whose
+    /// every version runs. Without `ask` it goes by what the program said
+    /// before, and nothing is run.
+    fn too_old(&self, ask: bool) -> Option<TooOld> {
+        let _ = ask;
         None
     }
 
@@ -1477,6 +1489,26 @@ pub struct SignIn {
     pub signed_in: Knowable<bool>,
     /// The signal, or for "no" one sentence naming the agent's own command.
     pub signal: String,
+}
+
+/// A version of an agent's program that Floti does not run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TooOld {
+    pub version: Version,
+    /// The oldest version it runs.
+    pub needs: Version,
+    /// The line that moves it forward, typed in the host's own kind of shell.
+    pub update: String,
+}
+
+impl TooOld {
+    /// Why the agent `name` cannot run, and what to do about it.
+    pub fn sentence(&self, name: &str) -> String {
+        format!(
+            "{name} {} is too old for Floti, which needs {} or later. To upgrade, run: {}",
+            self.version, self.needs, self.update
+        )
+    }
 }
 
 /// The versions a backend was built against: from `min`, up to but not

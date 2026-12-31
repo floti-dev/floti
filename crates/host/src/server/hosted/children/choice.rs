@@ -113,7 +113,10 @@ pub(super) fn automatic(
             Availability::Unknown => {
                 unknown.get_or_insert(each.backend);
             }
-            Availability::SignedOut | Availability::NotSetUp | Availability::Missing => {}
+            Availability::SignedOut
+            | Availability::NotSetUp
+            | Availability::TooOld
+            | Availability::Missing => {}
         }
     }
     if let Some(backend) = unknown {

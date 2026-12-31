@@ -32,7 +32,8 @@ describe('BackendIcon', () => {
 
   it.each([
     ['antigravity', 'Antigravity'],
-    ['pi', 'Pi']
+    ['pi', 'Pi'],
+    ['opencode', 'OpenCode']
   ])('draws the own mark of %s, on its own viewBox, named by its name', (backend, name) => {
     const { container } = render(<BackendIcon backend={backend} labelled />)
     expect(svg(container).getAttribute('data-backend-mark')).toBe(backend)

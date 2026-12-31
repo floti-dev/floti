@@ -94,6 +94,10 @@ pub fn backend_status(backend: &dyn AgentBackend, chosen: Option<&str>) -> Optio
         }
     };
 
+    if let Some(old) = &available.too_old {
+        error.get_or_insert_with(|| old.sentence(backend.name()));
+    }
+
     if let Some(command) = &available.setup_command {
         error.get_or_insert_with(|| {
             format!(

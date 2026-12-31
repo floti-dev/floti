@@ -17,6 +17,7 @@
     "../../vitest.config.ts",
     "../../vitest.speed.config.ts",
     "../../crates/floti-protocol/generated/floti-protocol.generated.ts",
+    "../../crates/host/src/agent/opencode/plugin/index.ts",
     "../../crates/host/src/agent/pi/extension/floti.ts",
     "../../crates/host/src/agent/pi/extension/llama.ts",
     "../../crates/host/src/server/browser_tools.json",

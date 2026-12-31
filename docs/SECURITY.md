@@ -61,6 +61,10 @@ together. The agent tools listener's token and origin rules are in
   auth` does not know, both are Pi itself with an extension of Floti's
   (`agent/pi/extension/llama.ts`): it enters `/login llama.cpp` and says
   whether a login is configured, and reads neither the address nor the key.
+- OpenCode's credentials are in its database, `opencode.db`, and in
+  `auth.json` and `service.json`, in its folders. None is opened, the database
+  not even for its conversations, and `opencode auth export`, which prints
+  sign-ins, is never run.
 - A launch never writes under `~/.pi/agent`. An action of the user or of an
   agent of theirs may write Pi's `models.json` and `settings.json` and run
   Pi's own commands (`agent/pi/setup`). `models.json` may hold a key: Floti

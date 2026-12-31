@@ -33,6 +33,10 @@
 // it, so nothing it writes lands in the real `~/.pi`. It is written in npm's
 // layout too.
 //
+// OpenCode's folders move the same way (`FLOTI_OPENCODE_DIR`, under which the
+// host puts all of them), and its fake refuses to run without it. It is
+// written in npm's layout too.
+//
 // The other fake agent is a second backend, so the launcher's and the profile
 // editor's Backend pickers can be walked. Only a host built with the `testkit`
 // feature has it (`dev-host.mjs` builds the dev host so), and only where the
@@ -93,6 +97,12 @@ export const ANTIGRAVITY_STATE_ENV = 'FLOTI_ANTIGRAVITY_STATE_DIR'
  */
 export const PI_AGENT_ENV = 'FLOTI_PI_AGENT_DIR'
 
+/**
+ * The variable that moves OpenCode's folders (`DIR_ENV` in the host's
+ * `agent/opencode`), which the host passes to every run of OpenCode.
+ */
+export const OPENCODE_DIR_ENV = 'FLOTI_OPENCODE_DIR'
+
 export interface DriveAgent {
   backend: FakeBackend
   /** The fake's program, chosen in the dev database. */
@@ -111,6 +121,8 @@ export interface DriveAgents {
   antigravityState: string
   /** Pi's folder for the dev window, beside the fakes. */
   piAgentDir: string
+  /** The folder OpenCode's own are under for the dev window, beside the fakes. */
+  opencodeDir: string
   /** What the dev window's environment gets, so its host and sessions get it too. */
   env: Record<string, string>
 }
@@ -136,10 +148,12 @@ export function prepareDriveAgents(root: string, dataDir: string, options: Drive
   const codexHome = join(folder, 'codex')
   const antigravityState = join(folder, 'antigravity')
   const piAgentDir = join(folder, 'pi')
+  const opencodeDir = join(folder, 'opencode')
   mkdirSync(bin, { recursive: true })
   mkdirSync(join(antigravityState, 'cache'), { recursive: true })
   mkdirSync(codexHome, { recursive: true })
   mkdirSync(piAgentDir, { recursive: true })
+  mkdirSync(opencodeDir, { recursive: true })
   mkdirSync(claudeConfigDir, { recursive: true })
   mkdirSync(otherAgentHome, { recursive: true })
 
@@ -183,11 +197,13 @@ export function prepareDriveAgents(root: string, dataDir: string, options: Drive
     codexHome,
     antigravityState,
     piAgentDir,
+    opencodeDir,
     env: {
       CLAUDE_CONFIG_DIR: claudeConfigDir,
       CODEX_HOME: codexHome,
       [ANTIGRAVITY_STATE_ENV]: antigravityState,
       [PI_AGENT_ENV]: piAgentDir,
+      [OPENCODE_DIR_ENV]: opencodeDir,
       [DRIVE_AGENT_ENV]: otherAgentHome
     }
   }
