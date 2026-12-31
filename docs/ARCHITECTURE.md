@@ -1933,10 +1933,22 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     the plugin can only keep a request with its provider: with a model of
     another provider picked in OpenCode later, a title or a summary is not made.
     An effort the model does not have leaves it its own. That, and tools of
-    Floti's that did not start in time, the session is told in one line. While
+    Floti's that did not start in time, the session is told in one line once it
+    rests, as the model answers what it is told during a turn. While
     the session is not made, marked and on its model, the plugin refuses
     messages and tools, and gives each request a model there is none of, which
     ends it unsent.
+  - Its models are `opencode models`, read once a client looks and not as the
+    host starts, and its sign-ins `opencode auth list` (`models.rs`). Both runs
+    are given a config that starts none of the user's plugins, tool servers or
+    automations, though OpenCode may ask a provider the user is signed in to
+    for its models. Whatever Floti runs of OpenCode but `--version` has
+    `--standalone`: without it, OpenCode's shared service stays behind with
+    Floti's config, and the user's own OpenCode works in it. Any run of version 2 but `--version`
+    converts version 1's conversations, so where there is a database neither
+    is run before version 2 has: a session of Floti's, or its service's file.
+    The one list with each model's efforts carries the user's keys, so Floti
+    offers the usual ones, and the plugin leaves a model its own.
   - A turn is typed as a bracketed paste, a 250 ms pause and Enter, during a
     turn too, which takes it in at its next step. The path of a picture, pasted
     by itself, attaches it. Enter allows what its dialog asks, once, and

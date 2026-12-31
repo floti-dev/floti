@@ -457,6 +457,13 @@ pub trait AgentBackend: Send + Sync {
     /// by default: an agent whose choices are fixed asks nothing.
     fn read_choices_ahead(&self) {}
 
+    /// Whether that is read as the host starts, as by default, or only once a
+    /// client looks at what there is to choose: for an agent whose every run
+    /// does something of its own.
+    fn reads_choices_at_start(&self) -> bool {
+        true
+    }
+
     /// Waits up to `within` for a read [`AgentBackend::read_choices_ahead`]
     /// started to settle. Nothing to wait for by default.
     fn choices_read_within(&self, within: std::time::Duration) {
@@ -873,6 +880,8 @@ pub struct Whereabouts {
     pub folders: Vec<PathBuf>,
     /// The files the backend's conversations were in at the last pass.
     pub records: Vec<PathBuf>,
+    /// Whether a session ran on the backend.
+    pub ran: bool,
 }
 
 /// Answers a backend's [`Whereabouts`] as they are now.

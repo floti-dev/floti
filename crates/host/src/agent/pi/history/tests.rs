@@ -185,6 +185,7 @@ fn knows(sessions: &Sessions, folders: &[PathBuf], records: &[PathBuf]) {
     let known = Whereabouts {
         folders: folders.to_vec(),
         records: records.to_vec(),
+        ran: true,
     };
     sessions.use_whereabouts(Arc::new(move || Ok(known.clone())));
 }

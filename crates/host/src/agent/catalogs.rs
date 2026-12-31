@@ -64,6 +64,12 @@ pub trait Listing: Clone + std::fmt::Debug + Send + Sync + 'static {
     /// The catalog the agent printed on its standard output, or `None` for
     /// output that holds none.
     fn parse(output: &str) -> Option<Self>;
+
+    /// Whether a program that said `version` is asked for its catalog at all.
+    fn listed_by(version: Option<&str>) -> bool {
+        let _ = version;
+        true
+    }
 }
 
 /// Every level of `lists` (each model's levels, lowest first), lowest
@@ -274,6 +280,14 @@ impl<Catalog: Listing> Catalogs<Catalog> {
             } else if !kept.outdated {
                 return Reading::Read(Kept { identity, ..kept });
             }
+        }
+        if !Catalog::listed_by(version.as_deref()) {
+            return Reading::Read(Kept {
+                version,
+                catalog: None,
+                identity,
+                outdated: false,
+            });
         }
         match ask::ask(
             executable,

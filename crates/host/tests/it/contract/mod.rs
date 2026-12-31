@@ -201,6 +201,16 @@ mod opencode {
     use super::scenarios;
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn a_model_and_an_effort_chosen_in_floti_reach_the_agent() {
+        scenarios::model_and_effort::<super::subjects::OpenCode>().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_child_started_as_an_agent_file_runs_with_all_of_it() {
+        scenarios::child_from_an_agent_file::<super::subjects::OpenCode>().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn rules_decide_each_kind_of_action_in_each_of_the_five_modes() {
         scenarios::rules_in_each_mode::<super::subjects::OpenCode>().await;
     }

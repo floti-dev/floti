@@ -134,7 +134,9 @@ impl Sessions {
         let mut files = Vec::new();
         let mut unread = None;
         if let Some(read) = self.whereabouts.get() {
-            let Whereabouts { folders, records } = read()?;
+            let Whereabouts {
+                folders, records, ..
+            } = read()?;
             // The variable is over every setting.
             if self.given.is_none() {
                 roots.extend(self.of_projects(&folders, &mut unread));

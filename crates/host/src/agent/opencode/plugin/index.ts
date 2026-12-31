@@ -79,6 +79,9 @@ const ANSWER_LIMIT = 64 * 1024
 /** How many tool calls are remembered, of which only the running ones are asked about. */
 const CALLS_KEPT = 500
 
+/** How long after a turn's end a session rests: a message that waited begins the next one at once. */
+const RESTS_AFTER_MS = 500
+
 /** How many questions are remembered until OpenCode puts them to a person. */
 const QUESTIONS_KEPT = 50
 
@@ -524,7 +527,7 @@ export default {
     /** The model a subagent `agent` of the session `parentID` works on. */
     const subagentModel = async (parentID: string, agent: string | undefined): Promise<Model> => {
       const model =
-        (await definedModel(ctx, agent)) ?? kept.models.get(parentID) ?? (await ctx.session.get({ sessionID: parentID })).model
+        (await definedModel(ctx, agent)) ?? kept.models.get(parentID) ?? (await sessionOf(ctx, parentID)).model
       if (model === undefined) throw new Error('the model of the session it works for is not known')
       return model
     }
@@ -548,8 +551,17 @@ export default {
       return model !== undefined && isSame(model, wanted) ? model : wanted
     }
 
-    /** What the session is told as its next turn begins. */
+    /** What the session is told once it rests: in a turn, the model would answer it with one more request. */
     const notices: string[] = []
+    /** The session whose turn ended last, and when, until something begins again. */
+    let rested: { sessionID: string; at: number } | undefined
+    const tellNotices = (): void => {
+      if (notices.length === 0 || rested === undefined || running.size > 0 || Date.now() - rested.at < RESTS_AFTER_MS) return
+      const { sessionID } = rested
+      for (const text of notices.splice(0)) {
+        void ctx.session.synthetic({ sessionID, text, description: text, resume: false }).catch(() => undefined)
+      }
+    }
     /** Waits until none of Floti's tool servers is still starting, for as long as that may take. */
     const waitForTools = async (): Promise<void> => {
       const names = launch?.servers ?? []
@@ -569,9 +581,10 @@ export default {
     let tools: Promise<void> | undefined
 
     await ctx.session.hook('prompt', async (event) => {
+      rested = undefined
       if (problem !== undefined) throw new Error(refusal(problem))
       try {
-        const session = await ctx.session.get({ sessionID: event.sessionID })
+        const session = await sessionOf(ctx, event.sessionID)
         if (session.parentID === undefined) {
           await mark(ctx, session)
           marked.add(session.id)
@@ -616,7 +629,7 @@ export default {
       if (child !== undefined) event.model = own ?? kept.models.get(child.parentID) ?? NO_MODEL
       // A turn that no message began.
       else if (sessionID === launch?.sessionID && !kept.begun) event.model = firstModel(event.model) ?? event.model
-      if (event.model !== NO_MODEL) kept.models.set(sessionID, event.model)
+      if (event.model !== NO_MODEL) kept.models.set(sessionID, plainly(event.model))
     })
 
     const pinned = launch?.pinned ?? []
@@ -642,7 +655,7 @@ export default {
     try {
       const session =
         launch.reopened || kept.made
-          ? await ctx.session.get({ sessionID: own }).catch((error: unknown) => {
+          ? await sessionOf(ctx, own).catch((error: unknown) => {
               throw new Error(`OpenCode does not have this conversation (${messageOf(error)})`, { cause: error })
             })
           : await ctx.session.create({
@@ -651,7 +664,7 @@ export default {
               metadata: marking(own),
               location: { directory: ctx.location.directory }
             })
-      if (!kept.made) kept.wanted = wantedOf(launch, session.model)
+      if (!kept.made) kept.wanted = wantedOf(launch, session.model && plainly(session.model))
       kept.made = true
       await mark(ctx, session)
       marked.add(own)
@@ -682,15 +695,12 @@ export default {
       if (type === 'session.execution.started') {
         running.add(sessionID)
         if (stopping !== undefined) stopTurn(sessionID)
-        if (!kept.children.has(sessionID)) {
-          for (const text of notices.splice(0)) {
-            void ctx.session.synthetic({ sessionID, text, description: text, resume: false }).catch(() => undefined)
-          }
-        }
+        rested = undefined
       }
       const ended = /^session\.execution\.(?:succeeded|failed|interrupted)$/.test(type)
       if (ended) {
         running.delete(sessionID)
+        if (!kept.children.has(sessionID)) rested = { sessionID, at: Date.now() }
         if (stopping !== undefined && kept.children.has(sessionID)) stopping.reports = Date.now() + REPORTS_WITHIN_MS
       }
       if (sessionID !== shown) return
@@ -698,7 +708,7 @@ export default {
       else if (ended || type === 'session.execution.started') tellSession()
       if (type === 'session.step.ended') {
         told.contextTokens = tokensIn(data?.tokens)
-        const { model } = await ctx.session.get({ sessionID })
+        const { model } = await sessionOf(ctx, sessionID)
         const { data: models } = await ctx.model.list()
         told.contextWindow = models.find((one) => one.providerID === model?.providerID && one.id === model.id)?.limit?.context
         keepNote()
@@ -729,7 +739,7 @@ export default {
       tellSession()
       // One the user opened there may be summed up before it has a message.
       const learn = async (): Promise<void> => {
-        const { model } = await ctx.session.get({ sessionID: now })
+        const { model } = await sessionOf(ctx, now)
         if (model !== undefined && !kept.models.has(now)) kept.models.set(now, model)
       }
       void learn().catch(() => undefined)
@@ -737,13 +747,16 @@ export default {
 
     // Of a stop that a reload of the plugin cut off.
     endStop(launch.folder)
-    const orders = setInterval(() => obey(launch.folder), ORDERS_EVERY_MS)
+    const orders = setInterval(() => {
+      obey(launch.folder)
+      tellNotices()
+    }, ORDERS_EVERY_MS)
 
     let looking = false
     const watch = setInterval(() => {
       if (looking) return
       looking = true
-      const looks = [...marked].map(async (sessionID) => mark(ctx, await ctx.session.get({ sessionID })))
+      const looks = [...marked].map(async (sessionID) => mark(ctx, await sessionOf(ctx, sessionID)))
       // A session that is gone, or one that cannot be read now: the next look comes soon.
       void Promise.allSettled(looks).then(() => (looking = false))
     }, LOOK_EVERY_MS)
@@ -826,7 +839,7 @@ function modelIn(named: unknown): Model | undefined {
   }
   const { providerID, id, variant } = record(named) ?? {}
   if (typeof providerID !== 'string' || typeof id !== 'string') return undefined
-  return withEffort({ providerID, id }, typeof variant === 'string' ? variant : undefined)
+  return plainly({ providerID, id, variant: typeof variant === 'string' ? variant : undefined })
 }
 
 /** `model` as OpenCode's settings and tools name one. */
@@ -841,6 +854,17 @@ function isSame(one: Model, other: Model): boolean {
 /** Whether `now` is the model `wanted`, with its effort where it has one. */
 function isOn(now: Model | undefined, wanted: Model): boolean {
   return now !== undefined && isSame(now, wanted) && (wanted.variant === undefined || now.variant === wanted.variant)
+}
+
+/** Session `sessionID`, its model as Floti names one. */
+async function sessionOf(ctx: OpenCode, sessionID: string): Promise<Session> {
+  const session = await ctx.session.get({ sessionID })
+  return session.model === undefined ? session : { ...session, model: plainly(session.model) }
+}
+
+/** `model` without the `default` that OpenCode gives as the effort of one with none chosen, and takes from nobody. */
+function plainly(model: Model): Model {
+  return withEffort(model, model.variant === 'default' ? undefined : model.variant)
 }
 
 function withEffort(model: Model, effort: string | undefined): Model {

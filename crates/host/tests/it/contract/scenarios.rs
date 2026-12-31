@@ -3032,6 +3032,9 @@ pub async fn artifacts_skill<S: Subject>() {
     {
         const SAID: &str = "remember this";
         let conversation = child.record.conversation_id.clone().unwrap();
+        // Its task may still be being typed in, and what is typed now would
+        // join it.
+        assert_eq!(started_with(&world, &child).await, "first task");
         world.type_line(&child, SAID).await;
         eventually("the turn to be kept", || {
             world.subject.kept(&conversation, SAID).then_some(())

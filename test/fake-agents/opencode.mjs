@@ -9,6 +9,12 @@
 // - `--version` prints `2.7.0` (a `fake-version` file in the folder, else
 //   `FAKE_AGENT_VERSION`, changes it). Each question put to it is a line of
 //   `fake-asks.log`. Reporting a version 1, it does nothing else.
+// - `models` prints a model a line (`fake-models`, else one of the cloud's) and
+//   `auth list --format json` who is signed in (`fake-auth.json`, else nobody).
+//   Either starts the user's plugins and tool servers unless its config names
+//   OpenCode's own plugins alone, and without `--standalone` leaves the shared
+//   background service running with that config, so it refuses to run without
+//   either.
 // - `service start`, and a start without `--standalone`, look for turns that
 //   have not ended, as its background service does when it starts. A session
 //   that is marked (`metadata.codemodeAgent`) is closed. The turn of any other
@@ -28,6 +34,9 @@
 //   plugin is being set up never goes out.
 // - `--prompt` is sent in a new session, and stays in the box of one that is
 //   there already.
+// - A model with no effort chosen is told of with the effort `default`, which no
+//   subagent may be given. A plugin's text that comes during a turn is one more
+//   request in it.
 // - A closed session refuses every message.
 // - A plugin may give a request another model of the same provider. With one of
 //   another provider the turn fails, and nothing is sent.
@@ -102,6 +111,8 @@ import {
 const BACKEND = 'opencode'
 const FOLDER_ENV = 'FLOTI_OPENCODE_DIR'
 const DEFAULT_VERSION = '2.7.0'
+/** The efforts each model has. */
+const VARIANTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 const CLOUD_MODEL = { providerID: 'opencode', id: 'free-demo' }
 /** How long the first press of a stop key waits for the second. */
 const SECOND_PRESS_WITHIN_MS = 5000
@@ -114,10 +125,11 @@ const fail = (message, code = 1) => {
 }
 
 const OPTION_SPEC = {
-  commands: ['service'],
+  commands: ['service', 'models', 'auth'],
   options: {
     '--version': { key: 'version', arity: 'flag' },
     '-v': { key: 'version', arity: 'flag' },
+    '--format': { key: 'format', arity: 'value' },
     '--standalone': { key: 'standalone', arity: 'flag' },
     '--session': { key: 'session', arity: 'value' },
     '-s': { key: 'session', arity: 'value' },
@@ -156,6 +168,16 @@ for (const name of ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_C
   }
 }
 if (VERSION.startsWith('1.')) fail('Error: the fake opencode has no version 1 but its number')
+
+if (parsed.command === 'models' || parsed.command === 'auth') {
+  const { plugins, automations } = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT ?? '{}')
+  if (!argv.includes('--standalone')) fail('Error: a question would leave the shared service running with its config')
+  if (automations !== false || plugins?.[0] !== '-*') fail('Error: a question would start what is the user\'s')
+  if (process.env.OPENCODE_DISABLE_MODELS_FETCH !== '1') fail('Error: a question would reach the network')
+  const [name, none] = parsed.command === 'models' ? ['fake-models', `${CLOUD_MODEL.providerID}/${CLOUD_MODEL.id}`] : ['fake-auth.json', '[]']
+  out(`${holds(name) ? readFileSync(own(name), 'utf8') : none}\n`)
+  process.exit(0)
+}
 
 const readJson = (file) => {
   try {
@@ -442,7 +464,7 @@ const infoOf = ({ id, parentID, title, agent, model, metadata, directory }) => (
   ...(parentID === undefined ? {} : { parentID }),
   title,
   agent,
-  model,
+  model: model && { ...model, variant: model.variant ?? 'default' },
   metadata,
   location: { directory }
 })
@@ -515,7 +537,9 @@ const context = (options) => ({
   command: { list: async () => ({ data: [{ name: 'review', description: 'Review the changes' }] }) },
   model: {
     list: async () => ({
-      data: allSessions().flatMap(({ model }) => (model === undefined ? [] : [{ ...model, limit: { context: 200_000, output: 32_000 } }]))
+      data: allSessions().flatMap(({ model }) =>
+        model === undefined ? [] : [{ providerID: model.providerID, id: model.id, limit: { context: 200_000, output: 32_000 }, variants: VARIANTS.map((id) => ({ id })) }]
+      )
     })
   },
   event: {
@@ -570,6 +594,8 @@ const context = (options) => ({
       log.synthetic.push({ sessionID, text, description })
       saveLog()
       emit('session.inbox.enqueued', { sessionID, item: { type: 'synthetic', payload: { text } }, delivery: 'steer' })
+      // The model answers what comes during a turn.
+      turns.get(sessionID)?.steering.push({ text, by: 'plugin' })
     }
   }
 })
@@ -1153,6 +1179,9 @@ async function child(turn, task) {
     async run(input) {
       const { metadata, model: own } = sessionOf(turn.sessionID)
       const model = modelNamed(input.model) ?? modelNamed(config.agents.general?.model) ?? own
+      if (model?.variant !== undefined && !VARIANTS.includes(model.variant)) {
+        throw new Failed(`Variant "${model.variant}" is not available for ${model.providerID}/${model.id}`)
+      }
       const { id } = createSession({ parentID: turn.sessionID, agent: 'general', model, metadata })
       await take(id, task, { by: 'task' })
       return `Started ${id}`

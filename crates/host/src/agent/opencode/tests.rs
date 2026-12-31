@@ -328,8 +328,10 @@ fn a_program_that_names_no_version_is_not_started() {
     assert!(refused.to_string().contains("which version"), "{refused}");
     assert_eq!(
         availability(&fake.backend(), None).state,
-        Availability::Ready
+        Availability::Unknown
     );
+    // It may be version 1.
+    assert!(fake.asked().iter().all(|asked| asked == "--version"));
 }
 
 #[test]
@@ -401,4 +403,56 @@ fn a_picture_is_pasted_by_itself_and_a_stop_is_ordered() {
             ("look".to_owned(), INPUT_PAUSE)
         ]
     );
+}
+
+/// Its models are asked for when a client looks, by a run that starts nothing
+/// of the user's, and never while there is something of version 1's to convert.
+#[test]
+fn it_is_asked_nothing_but_its_version_before_version_2_has_run() {
+    let dirs = TestDirs::new();
+    let fake = FakeOpenCode::install(&dirs);
+    fake.list_models(&["openai/demo", "openrouter/x/demo"]);
+    fake.connect(r#"[{"id":"openai","connections":[{"type":"env","name":"A_KEY"}]}]"#);
+    let backend = fake.backend();
+    let look = || {
+        backend.read_choices_ahead();
+        backend.choices_read_within(crate::testkit::PATIENCE);
+        backend.capabilities().models
+    };
+    let ran = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let told = Arc::clone(&ran);
+    backend.use_whereabouts(Arc::new(move || {
+        Ok(crate::agent::Whereabouts {
+            ran: told.load(std::sync::atomic::Ordering::Relaxed),
+            ..Default::default()
+        })
+    }));
+    fake.write("data/opencode/opencode.db", "version 1's");
+
+    assert!(!backend.reads_choices_at_start());
+    assert!(look().is_empty());
+    assert_eq!(backend.signed_in().signed_in, Knowable::Unknown);
+    assert!(fake.asked().iter().all(|asked| asked == "--version"));
+
+    ran.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(look(), ["openai/demo", "openrouter/x/demo"]);
+    assert_eq!(backend.signed_in().signed_in, Knowable::Known(true));
+    look();
+    let asked = fake.asked();
+    let lists = asked.iter().filter(|line| line.starts_with("models"));
+    assert_eq!(lists.count(), 1, "{asked:?}");
+}
+
+/// Version 1 has the same commands, and is asked neither.
+#[test]
+fn version_1_is_asked_for_neither_its_models_nor_its_sign_ins() {
+    let dirs = TestDirs::new();
+    let fake = FakeOpenCode::install(&dirs);
+    fake.report_version("1.14.20");
+    let backend = fake.backend();
+    backend.read_choices_ahead();
+    backend.choices_read_within(crate::testkit::PATIENCE);
+    assert!(backend.models().is_empty());
+    assert_eq!(backend.signed_in().signed_in, Knowable::Unknown);
+    assert!(fake.asked().iter().all(|asked| asked == "--version"));
 }

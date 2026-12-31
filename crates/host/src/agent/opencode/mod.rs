@@ -28,25 +28,30 @@
 //! and a reopened one alike, and ends a session where the plugin says nothing.
 //!
 //! The first start of version 2 converts version 1's conversations. Floti asks
-//! a program nothing but its version until a person starts a session on it.
+//! a program nothing but its version until there is nothing left to convert
+//! ([`OpenCodeBackend::may_ask`]), and its models ([`models`]) not before a
+//! client looks at them.
 
 mod commands;
 pub mod hook;
+mod models;
 mod note;
 pub mod plugin;
 mod shim;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::{PoisonError, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 use std::time::Duration;
 
 use floti_protocol::channels::common::PermissionMode;
-use floti_protocol::{BackendId, WorkspacePart, WorkspaceSupport};
+use floti_protocol::channels::sessions::EffortLevel;
+use floti_protocol::{BackendId, Knowable, WorkspacePart, WorkspaceSupport};
 use serde_json::json;
 
 use super::ask;
 use super::availability;
+use super::catalogs::{self, Catalogs, Listing};
 use super::commands::AgentCommands;
 use super::hook::{EventFormat, HookCommand};
 use super::kept_version::KeptVersion;
@@ -57,7 +62,8 @@ use super::{
     AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Delivery, ExecutableFixes,
     ExecutableSetup, HookBinding, Launch, LaunchFolder, LaunchRequest, LaunchSpec, Permissions,
     PictureInput, PortableDelivery, PromptKeys, Readiness, Registration, ResumeRequest, Resumer,
-    StatusOrigin, TestedVersions, TooOld, ToolRule, ToolSupport, Version,
+    SignIn, SignInCheck, StatusOrigin, TestedVersions, TooOld, ToolRule, ToolSupport, Version,
+    WhereaboutsRead,
 };
 use crate::agent_cli::TOKEN_VAR;
 use crate::platform::command_shell::{self, CommandShell, ShellFamily};
@@ -147,6 +153,8 @@ pub struct OpenCodeSettings {
     pub config_dir: PathBuf,
     /// The folder of its conversations and sign-ins, `~/.local/share/opencode`.
     pub data_dir: PathBuf,
+    /// The folder of what its screen remembers, `~/.local/state/opencode`.
+    pub state_dir: PathBuf,
     /// Its database, where the user moved it.
     pub database: Option<PathBuf>,
     /// What every run of it is given: its own variables that the user set.
@@ -210,6 +218,7 @@ impl OpenCodeSettings {
             home: home.to_path_buf(),
             config_dir: folder("XDG_CONFIG_HOME", &[".config"]),
             data_dir: folder("XDG_DATA_HOME", &[".local", "share"]),
+            state_dir: folder("XDG_STATE_HOME", &[".local", "state"]),
             database: named(DATABASE_ENV),
             env,
             search_first,
@@ -255,16 +264,57 @@ pub struct OpenCodeBackend {
     /// `settings` name.
     chosen: RwLock<Option<PathBuf>>,
     version: KeptVersion,
+    catalogs: Arc<Catalogs<models::Catalog>>,
+    /// Beside what its models were last read.
+    listed: Mutex<Option<models::Stamp>>,
+    whereabouts: OnceLock<Arc<WhereaboutsRead>>,
 }
 
 impl OpenCodeBackend {
     pub fn new(settings: OpenCodeSettings) -> Self {
         Self {
             id: BackendId::new(ID),
+            catalogs: Catalogs::new(settings.ask_within, catalogs::RETRY_AFTER),
             settings,
             chosen: RwLock::new(None),
             version: KeptVersion::new(),
+            listed: Mutex::new(None),
+            whereabouts: OnceLock::new(),
         }
+    }
+
+    /// Whether OpenCode may be asked more than its version: a run of version 2
+    /// converts what version 1 left. So where there is a database, only once
+    /// version 2 has run there, in Floti or as its background service.
+    fn may_ask(&self) -> bool {
+        let own = self.settings.data_dir.join("opencode.db");
+        let database = self.settings.database.as_ref().unwrap_or(&own);
+        matches!(database.try_exists(), Ok(false))
+            || self.settings.config_dir.join("service.json").is_file()
+            || self
+                .whereabouts
+                .get()
+                .is_some_and(|read| read().is_ok_and(|known| known.ran))
+    }
+
+    /// What a run that is only asked something is given.
+    fn asking_env(&self) -> Vec<(OsString, OsString)> {
+        let mut env = self.settings.env.clone();
+        env.extend(models::asking_env());
+        env
+    }
+
+    /// The program its models are asked of.
+    fn asked_program(&self) -> Option<OsString> {
+        Some(started_by(&self.executable_found()?).into_os_string())
+    }
+
+    /// Its models as far as they have been read. Starts nothing.
+    fn listed(&self) -> Vec<String> {
+        self.asked_program()
+            .and_then(|program| self.catalogs.known(&program))
+            .map(|catalog| catalog.models)
+            .unwrap_or_default()
     }
 
     /// The executable a launch runs, as availability names it
@@ -677,6 +727,56 @@ impl AgentBackend for OpenCodeBackend {
         Some(TESTED_VERSIONS)
     }
 
+    fn sign_in(&self) -> Option<&dyn SignInCheck> {
+        Some(self)
+    }
+
+    /// The models OpenCode lists, in its order, once they have been read.
+    fn models(&self) -> Vec<String> {
+        self.listed()
+    }
+
+    /// The usual ones, for every model: which of them a model has only the
+    /// plugin sees, and one it lacks leaves the model its own.
+    fn efforts(&self) -> Vec<EffortLevel> {
+        models::efforts()
+    }
+
+    fn favorite_models(&self) -> Vec<String> {
+        models::favorites(&self.settings.state_dir, &self.listed())
+    }
+
+    fn read_choices_ahead(&self) {
+        let Some(program) = self.asked_program().filter(|_| self.may_ask()) else {
+            return;
+        };
+        let now = models::Stamp::now(&self.settings.config_dir);
+        let mut listed = self.listed.lock().unwrap_or_else(PoisonError::into_inner);
+        let old = listed.as_ref().is_none_or(|read| read.is_old(&now));
+        if old && self.catalogs.outdate(&program) {
+            *listed = Some(now);
+        }
+        let identity = FileIdentity::of(Path::new(&program));
+        self.catalogs
+            .read_ahead(&program, identity, self.asking_env());
+    }
+
+    /// Not before a client looks: every run of it is one more OpenCode.
+    fn reads_choices_at_start(&self) -> bool {
+        false
+    }
+
+    fn choices_read_within(&self, within: Duration) {
+        if let Some(program) = self.asked_program() {
+            self.catalogs.wait(&program, within);
+        }
+    }
+
+    fn use_whereabouts(&self, read: Arc<WhereaboutsRead>) {
+        // Given once, as the host starts.
+        let _ = self.whereabouts.set(read);
+    }
+
     /// A bracketed paste, submitted by Enter (CR) after [`INPUT_PAUSE`], which
     /// a turn that runs takes in at its next step. The plugin stops a turn, and
     /// the subagents' with it. The keys for it stop the one on screen alone:
@@ -712,6 +812,37 @@ impl HookBinding for OpenCodeBackend {
                 hook.program.clone().into_os_string(),
             )],
         })
+    }
+}
+
+/// By `opencode auth list`, which names providers and no key.
+impl SignInCheck for OpenCodeBackend {
+    fn signed_in(&self) -> SignIn {
+        let said = self
+            .executable_found()
+            .and_then(|executable| self.version_of(&executable, true));
+        if !<models::Catalog as Listing>::listed_by(said.as_deref()) || !self.may_ask() {
+            return SignIn {
+                signed_in: Knowable::Unknown,
+                signal: "OpenCode is asked once its version 2 has run here.".to_owned(),
+            };
+        }
+        let answer = self.asked_program().and_then(|program| {
+            let args = models::SIGNED_IN_ARGS.map(OsString::from);
+            ask::ask(
+                &program,
+                &args,
+                &self.asking_env(),
+                self.settings.ask_within,
+            )
+            .answer()
+        });
+        let printed = answer.filter(|answer| answer.succeeded);
+        models::signed_in(printed.as_ref().map(|answer| answer.stdout.as_str()))
+    }
+
+    fn sign_in_command(&self) -> &str {
+        "opencode auth login"
     }
 }
 

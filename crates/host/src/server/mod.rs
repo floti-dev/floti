@@ -651,7 +651,9 @@ impl Host {
         // What an agent has to be asked for its choices is read from here on,
         // on threads of its own: nothing the host serves waits for it.
         for backend in &backends {
-            backend.read_choices_ahead();
+            if backend.reads_choices_at_start() {
+                backend.read_choices_ahead();
+            }
             let (file, id) = (store.file().to_owned(), backend.id().clone());
             backend.use_whereabouts(Arc::new(move || crate::history::whereabouts(&file, &id)));
         }

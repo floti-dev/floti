@@ -93,8 +93,8 @@ build` builds.
   byte on untouched; it reads only OSC 7501 reports and a plain terminal's
   title. A chat comes from the agent's own records. Floti adds no approval: its
   hook allows, refuses, or leaves the question to the agent's own prompt, which
-  a client may answer with the backend's declared keys while the host says the
-  session waits on it.
+  a client may answer with the backend's declared keys or its plugin's reply
+  while the host says the session waits on it.
 
 ## Credentials and keys
 

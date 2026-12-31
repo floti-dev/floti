@@ -59,6 +59,16 @@ impl FakeOpenCode {
         self.write("fake-version", version);
     }
 
+    /// Has `opencode models` list `models`.
+    pub fn list_models(&self, models: &[&str]) {
+        self.write("fake-models", &models.join("\n"));
+    }
+
+    /// Has `opencode auth list` print `connections`.
+    pub fn connect(&self, connections: &str) {
+        self.write("fake-auth.json", connections);
+    }
+
     /// Writes `text` to the file `path` names from its folder.
     pub fn write(&self, path: &str, text: &str) {
         let file = self.dir.join(path);

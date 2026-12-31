@@ -289,9 +289,23 @@ describe('the OpenCode plugin', () => {
     await code.start()
     expect(await code.says(ANOTHER)).toEqual({ providerID: CHOICE.providerID, id: CHOICE.id })
     await code.tells('session.execution.started')
+    await code.tells('session.execution.succeeded')
+    await vi.advanceTimersByTimeAsync(1_000)
     expect(code.api.synthetic).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ description: 'This model has no high effort, so it works with its own', resume: false })
     )
+  })
+
+  it('takes the effort OpenCode calls default for none', async () => {
+    const plain = { providerID: 'standin', id: 'fast' }
+    const code = await load({ variants: ['low'], launch: { model: plain } })
+    await code.start()
+    await code.says({ ...plain, variant: 'default' })
+    await code.tells('session.execution.started')
+    expect((await code.calls('subagent', { agent: 'explore' })).input).toMatchObject({ model: 'standin/fast' })
+    await code.tells('session.execution.succeeded')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(code.api.synthetic).not.toHaveBeenCalled()
   })
 
   it('leaves the model alone where Floti was told none', async () => {
@@ -388,18 +402,27 @@ describe('the OpenCode plugin', () => {
       await vi.advanceTimersByTimeAsync(100)
       await said
       await code.tells('session.execution.started')
+      await code.tells('session.execution.succeeded')
+      await vi.advanceTimersByTimeAsync(1_000)
       expect(code.api.synthetic).not.toHaveBeenCalled()
     })
 
-    it('goes on without one after 20 s, and says so in the session once', async () => {
+    it('goes on without one after 20 s, and says so once the session rests', async () => {
       const code = await load({ launch, servers: state('failed', 'pending') })
       await code.start()
       const said = code.says(CHOICE)
       await vi.advanceTimersByTimeAsync(20_000)
       await said
       await code.tells('session.execution.started')
+      await vi.advanceTimersByTimeAsync(1_000)
+      // One that waited begins at once.
+      await code.tells('session.execution.succeeded')
       await code.says(CHOICE)
       await code.tells('session.execution.started')
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(code.api.synthetic).not.toHaveBeenCalled()
+      await code.tells('session.execution.succeeded')
+      await vi.advanceTimersByTimeAsync(1_000)
       const notice = 'Floti\'s tools are missing: floti-a, floti-b'
       expect(code.api.synthetic).toHaveBeenCalledExactlyOnceWith({ sessionID: OWN, text: notice, description: notice, resume: false })
     })

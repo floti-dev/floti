@@ -145,6 +145,12 @@ pub fn whereabouts(file: &Path, backend: &BackendId) -> Result<Whereabouts> {
              WHERE backend = ?1 AND transcript_file IS NOT NULL",
             &[&backend.as_str()],
         )?,
+        ran: !read(
+            "read whether a session ran on it",
+            "SELECT backend FROM sessions WHERE backend = ?1 LIMIT 1",
+            &[&backend.as_str()],
+        )?
+        .is_empty(),
     })
 }
 
