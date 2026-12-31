@@ -6,8 +6,9 @@
 //! - [`router`]: the process, and what it says.
 //! - [`events`]: the events of an answer.
 //! - [`route`]: the requests of sessions, and their answers.
+//! - [`media`]: the pictures and sound in them.
 //!
-//! A model stays loaded while a session that asked it is open, and for the
+//! A model stays loaded while a session it answered is open, and for the
 //! minutes its options say after that. To take it out of memory the server is
 //! ended whole: that is quick and certain, and the next request starts it.
 //!
@@ -16,6 +17,7 @@
 //! a session says is logged.
 
 mod events;
+mod media;
 pub mod preset;
 pub mod route;
 pub mod router;
@@ -34,12 +36,12 @@ use tokio::sync::{Notify, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
-use self::router::{News, Router, Start, Trouble};
-use self::turns::{May, Place, Turns};
+use self::router::{News, Ports, Router, Start, Trouble};
+use self::turns::{May, PAUSE, Place, Turns};
 use super::computer::Hardware;
 use crate::agent::ask;
 use crate::agent::launch_folder::write_whole;
-use crate::agent_tools::GrantId;
+use crate::agent_tools::{GrantId, Holds};
 use crate::plugins::services::Inherited;
 use crate::plugins::services::launcher::ServiceLauncher;
 
@@ -49,6 +51,7 @@ const LIST_PATIENCE: Duration = Duration::from_secs(60);
 
 pub const NOT_HERE: &str = "That model is not on this computer any more.";
 const STOPPING: &str = "The host is stopping.";
+const ENDED: &str = "The session has ended.";
 
 /// What there is to run, as the last look and the settings have it.
 #[derive(Debug, Clone)]
@@ -65,6 +68,8 @@ pub struct Planned {
     pub entry: preset::Entry,
     pub name: String,
     pub fit: LocalModelFit,
+    /// Why llama.cpp is not told of it, a sentence.
+    pub problem: Option<&'static str>,
 }
 
 impl Plan {
@@ -88,6 +93,27 @@ pub struct Standing {
     pub problems: BTreeMap<String, String>,
 }
 
+/// How long what stands still is waited for.
+#[derive(Debug, Clone, Copy)]
+pub struct Patience {
+    /// Between two requests of one session.
+    pub turn: Duration,
+    /// With a model that neither loads further nor reads.
+    pub load: Duration,
+    /// With an answer of which nothing comes.
+    pub answer: Duration,
+}
+
+impl Default for Patience {
+    fn default() -> Self {
+        Self {
+            turn: PAUSE,
+            load: Duration::from_secs(15 * 60),
+            answer: Duration::from_secs(10 * 60),
+        }
+    }
+}
+
 /// What runs the server.
 pub struct Means {
     /// The folder of the preset file.
@@ -95,6 +121,8 @@ pub struct Means {
     pub runtime: Handle,
     pub launcher: Arc<dyn ServiceLauncher>,
     pub env: Inherited,
+    pub ports: Ports,
+    pub patience: Patience,
     /// Called when anything [`Server::standing`] or [`Server::doing`] say has
     /// changed.
     pub tell: Box<dyn Fn() + Send + Sync>,
@@ -123,7 +151,7 @@ struct State {
     device: Option<((PathBuf, String), Option<String>)>,
     asking: BTreeMap<u64, Asking>,
     next: u64,
-    /// The model each session asked last.
+    /// The model that answered each session last.
     users: HashMap<GrantId, String>,
     problems: BTreeMap<String, String>,
     /// Puts the model away once it was not wanted for long enough.
@@ -158,12 +186,13 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Server {
     /// Nothing is started yet.
     pub fn new(means: Means, plan: Plan) -> Self {
+        let turns = Turns::new(means.patience.turn);
         Self(Arc::new(Inner {
             means,
             client: OnceLock::new(),
             state: Mutex::new(State {
                 plan: Arc::new(plan),
-                turns: Turns::default(),
+                turns,
                 router: None,
                 given: String::new(),
                 device: None,
@@ -199,7 +228,7 @@ impl Server {
                 (id.to_owned(), far.and_then(|loading| loading.progress))
             }),
             loaded: news.loaded,
-            problems: state.problems.clone(),
+            problems: state.problems_told(),
         }
     }
 
@@ -234,14 +263,14 @@ impl Server {
     ///
     /// # Errors
     ///
-    /// While it answers, a sentence.
+    /// While the turn of a session on it goes on, a sentence.
     pub fn unload(&self, id: &str) -> Result<(), String> {
         {
             let state = lock(&self.0.state);
             if state.turns.model() != Some(id) {
                 return Ok(());
             }
-            if state.turns.is_running() {
+            if state.turns.is_held(Instant::now()) {
                 return Err("A session is using this model now.".to_owned());
             }
         }
@@ -254,7 +283,7 @@ impl Server {
     ///
     /// # Errors
     ///
-    /// While it answers, a sentence.
+    /// While the turn of a session goes on, a sentence.
     pub fn let_go_of(&self, folder: &std::path::Path) -> Result<(), String> {
         let model = {
             let state = lock(&self.0.state);
@@ -262,7 +291,7 @@ impl Server {
             if !runs.is_some_and(|router| router.program.starts_with(folder)) {
                 return Ok(());
             }
-            if state.turns.is_running() {
+            if state.turns.is_held(Instant::now()) {
                 return Err("A session is using llama.cpp now.".to_owned());
             }
             state.turns.model().map(str::to_owned)
@@ -360,9 +389,11 @@ impl Inner {
         let options = state.plan.model(&model);
         let minutes = options.and_then(|one| one.entry.options.as_ref()?.keep_loaded_minutes);
         let minutes = Duration::from_secs(60 * u64::from(minutes.unwrap_or(KEEP_LOADED_MINUTES)));
+        let now = Instant::now();
+        let until = (now + minutes).max(state.turns.over().unwrap_or(now));
         let inner = Arc::downgrade(self);
         state.keeping = Some(self.means.runtime.spawn(async move {
-            tokio::time::sleep(minutes).await;
+            tokio::time::sleep_until(until).await;
             if let Some(inner) = inner.upgrade() {
                 let unwanted = lock(&inner.state).unwanted() == Some(model.as_str());
                 if unwanted {
@@ -372,11 +403,13 @@ impl Inner {
         }));
     }
 
-    /// Ends the server, and `model` with it, unless it answers.
+    /// Ends the server, and `model` with it, unless a session's turn goes on.
     fn put_away(&self, model: &str) {
         let router = {
             let mut state = lock(&self.state);
-            if state.turns.is_running() || state.turns.model().unwrap_or_default() != model {
+            if state.turns.is_held(Instant::now())
+                || state.turns.model().unwrap_or_default() != model
+            {
                 return;
             }
             state.turns.unloaded();
@@ -389,9 +422,9 @@ impl Inner {
         (self.means.tell)();
     }
 
-    /// The server, started if it does not run and told of what changed if
-    /// nobody else is using it. For a request whose turn it is.
-    async fn router(self: &Arc<Self>) -> Result<Arc<Router>, String> {
+    /// The server, started if it does not run and told of what changed if no
+    /// other session's turn goes on. For a request of `who`, whose turn it is.
+    async fn router(self: &Arc<Self>, who: GrantId) -> Result<Arc<Router>, String> {
         let _one = self.starting.lock().await;
         let (plan, runs, given, alone) = {
             let state = lock(&self.state);
@@ -399,7 +432,8 @@ impl Inner {
                 return Err(STOPPING.to_owned());
             }
             let runs = state.router.clone().filter(|router| !router.has_ended());
-            let alone = state.turns.running() <= 1;
+            let held = state.turns.is_held_beside(who, Instant::now());
+            let alone = state.turns.running() <= 1 && !held;
             (Arc::clone(&state.plan), runs, state.given.clone(), alone)
         };
         if let Some(router) = &runs
@@ -409,7 +443,8 @@ impl Inner {
         }
         let program = plan.program.clone()?;
         let device = self.device(&program, &plan).await;
-        let entries: Vec<_> = plan.models.iter().map(|one| one.entry.clone()).collect();
+        let models = plan.models.iter().filter(|one| one.problem.is_none());
+        let entries: Vec<_> = models.map(|one| one.entry.clone()).collect();
         let text = preset::write(&entries, &plan.hardware, &plan.settings, device.as_deref());
         let file = self.means.folder.join(PRESET);
         let write = || {
@@ -438,6 +473,7 @@ impl Inner {
                 preset: &file,
                 launcher: self.means.launcher.as_ref(),
                 env: (self.means.env)(),
+                ports: &self.means.ports,
             },
             self.client()?,
         )
@@ -534,6 +570,26 @@ impl Inner {
         why
     }
 
+    /// Ends `router`, which `model` got nowhere in. Answers why, a sentence,
+    /// kept for the page too.
+    fn stands_still(&self, model: &str, router: &Arc<Router>, does: &str) -> String {
+        let name = {
+            let mut state = lock(&self.state);
+            if state
+                .router
+                .as_ref()
+                .is_some_and(|runs| Arc::ptr_eq(runs, router))
+            {
+                state.router = None;
+            }
+            state.plan.name(model)
+        };
+        router.end();
+        let why = format!("{name} stopped {does}, so Floti ended llama.cpp. Try again.");
+        self.has_problem(model, Some(why.clone()));
+        why
+    }
+
     fn has_problem(&self, model: &str, problem: Option<String>) {
         let changed = {
             let mut state = lock(&self.state);
@@ -550,6 +606,16 @@ impl Inner {
 }
 
 impl State {
+    /// Why each model cannot be used, or last failed.
+    fn problems_told(&self) -> BTreeMap<String, String> {
+        let mut problems = self.problems.clone();
+        problems.extend(self.plan.models.iter().filter_map(|model| {
+            let problem = model.problem?;
+            Some((model.entry.id.clone(), problem.to_owned()))
+        }));
+        problems
+    }
+
     /// The loaded model, where no open session wants it.
     fn unwanted(&self) -> Option<&str> {
         let model = self.turns.model()?;
@@ -566,11 +632,18 @@ struct Asked {
     model: String,
     place: Place,
     went: bool,
+    /// Whether its session has not ended.
+    holds: Holds,
 }
 
 impl Asked {
     /// `who` asks `model`. The other end resolves when it is to be cut off.
-    fn new(inner: &Arc<Inner>, who: GrantId, model: &str) -> (Self, oneshot::Receiver<()>) {
+    fn new(
+        inner: &Arc<Inner>,
+        who: GrantId,
+        holds: Holds,
+        model: &str,
+    ) -> (Self, oneshot::Receiver<()>) {
         let (cut, is_cut) = oneshot::channel();
         let mut state = lock(&inner.state);
         let id = state.next;
@@ -593,6 +666,7 @@ impl Asked {
             model: model.to_owned(),
             place,
             went: false,
+            holds,
         };
         (asked, is_cut)
     }
@@ -605,6 +679,24 @@ impl Asked {
         };
         if changed {
             (self.inner.means.tell)();
+        }
+    }
+
+    /// Whether its session still may ask. One that ended before the request was
+    /// known here could not cut it off.
+    fn holds(&self) -> Result<(), String> {
+        if (self.holds)() {
+            Ok(())
+        } else {
+            Err(ENDED.to_owned())
+        }
+    }
+
+    /// The model answers it, and is its session's from now on.
+    fn is_taken(&self) {
+        let mut state = lock(&self.inner.state);
+        if state.asking.contains_key(&self.id) {
+            state.users.insert(self.who, self.model.clone());
         }
     }
 
@@ -621,11 +713,10 @@ impl Asked {
                     return Err(STOPPING.to_owned());
                 }
                 let may = state.turns.may(self.place, Instant::now());
-                if matches!(may, May::Go { .. }) {
-                    state.users.insert(self.who, self.model.clone());
-                    if let Some(keeping) = state.keeping.take() {
-                        keeping.abort();
-                    }
+                if matches!(may, May::Go { .. })
+                    && let Some(keeping) = state.keeping.take()
+                {
+                    keeping.abort();
                 }
                 may
             };
@@ -650,7 +741,7 @@ impl Asked {
         self.does(Does::Sent);
         // Those behind it that want the same model go with it.
         self.inner.changed.notify_waiters();
-        let router = self.inner.router().await;
+        let router = self.inner.router(self.who).await;
         if let Err(why) = &router {
             self.inner.has_problem(&self.model, Some(why.clone()));
         }

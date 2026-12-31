@@ -7,9 +7,13 @@
 //!
 //! - `fake-loads-at`, `fake-reads-at`, `fake-answers-at`: it is half done with
 //!   that, and does the rest once the file named is there.
-//! - `fake-load`, `room`: it does not fit.
+//! - `fake-load`, `room` or `words`: it does not fit, or it says a great deal
+//!   of why not.
 //! - `fake-dies`, `loading` or `answering`: the whole program ends there.
 //! - `fake-cuts`: its answer ends in the middle.
+//!
+//! A test's host gives it one variable, `FAKE_LLAMA_LISTENS_AT`: it listens once
+//! the file named there is.
 //!
 //! It answers with its model's id, how many loads this run made, its process
 //! id and whether it was asked how far it read.
@@ -65,17 +69,26 @@ fn main() {
     }
     // Floti takes the user's own variables for it away.
     let named = |name: &std::ffi::OsStr| name.to_string_lossy().to_uppercase();
-    assert!(!std::env::vars_os().any(|(name, _)| named(&name).starts_with("LLAMA_")));
+    let theirs = |name: &str| name.starts_with("LLAMA_") && name != "LLAMA_API_KEY";
+    assert!(!std::env::vars_os().any(|(name, _)| theirs(&named(&name))));
+    let key = std::env::var("LLAMA_API_KEY").expect("a key");
+    assert!(!args.iter().any(|arg| arg.contains(&key)));
+    for off in ["--no-ui", "--no-agent"] {
+        assert!(args.iter().any(|arg| arg == off), "{off}");
+    }
     assert_eq!(after("--host").as_deref(), Some("127.0.0.1"));
     assert_eq!(after("--models-max").as_deref(), Some("1"));
     let port: u16 = after("--port").expect("a port").parse().expect("a number");
     let fake = Arc::new(Fake {
         preset: after("--models-preset").expect("a preset").into(),
-        key: after("--api-key").expect("a key"),
+        key,
         state: Mutex::default(),
         changed: Condvar::new(),
     });
     fake.read_preset();
+    if let Ok(file) = std::env::var("FAKE_LLAMA_LISTENS_AT") {
+        wait_for(&file);
+    }
     let listener = TcpListener::bind(("127.0.0.1", port)).expect("its port");
     for stream in listener.incoming().flatten() {
         let fake = Arc::clone(&fake);
@@ -225,6 +238,9 @@ impl Fake {
                 std::process::exit(3);
             }
             if let Some(why) = section.get("fake-load") {
+                if why == "words" {
+                    return Err(format!("not found {}", "x".repeat(1 << 20)));
+                }
                 assert_eq!(why, "room");
                 eprintln!("alloc_buffer: failed to allocate CUDA0 buffer of size 1");
                 tell(&mut state, model, &json!({ "status": "failed" }));

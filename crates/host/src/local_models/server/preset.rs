@@ -38,6 +38,30 @@ pub struct Entry {
     pub options: Option<LocalModelOptions>,
 }
 
+impl Entry {
+    /// Why llama.cpp cannot be told of it, a sentence. Its file takes a value
+    /// to the end of the line or to the first `;` or `#`, and has no way to
+    /// write one of those in it.
+    pub fn problem(&self) -> Option<&'static str> {
+        let paths = std::iter::once(&self.path).chain(&self.projector);
+        let mut problems = paths.filter_map(|path| match path.to_str() {
+            None => Some("llama.cpp can't open it: its path is no text."),
+            Some(path) if path.chars().any(char::is_control) => Some(CONTROL),
+            Some(path) if path.contains(COMMENT) => {
+                Some("llama.cpp can't open it: its path has a ; or # in it.")
+            }
+            Some(_) => None,
+        });
+        problems.next()
+    }
+}
+
+/// What is said of a model whose path or name has one.
+pub const CONTROL: &str = "Its path or name has a line break or another control character in it.";
+
+/// What begins a comment in the preset file, wherever it is.
+const COMMENT: [char; 2] = [';', '#'];
+
 /// One line of a section.
 type Line = (String, String);
 
@@ -248,7 +272,13 @@ pub fn extra(words: &[String]) -> Result<Vec<Line>, String> {
                 "{option} takes the full path of a file on this computer."
             ));
         }
-        lines.push((key, value.unwrap_or("true").to_owned()));
+        let value = value.unwrap_or("true");
+        if value.contains(COMMENT) || value.chars().any(char::is_control) {
+            return Err(format!(
+                "What {option} is set to can't have a ;, a # or a line break in it."
+            ));
+        }
+        lines.push((key, value.to_owned()));
     }
     Ok(lines)
 }
@@ -456,6 +486,26 @@ mod tests {
         let taken = extra(&words(&["-C", "0xff", "--flash_attn", "on"])).unwrap();
         let line = |key: &str, value: &str| (key.to_owned(), value.to_owned());
         assert_eq!(taken, [line("C", "0xff"), line("flash-attn", "on")]);
+    }
+
+    #[test]
+    fn a_path_that_would_say_more_than_itself_in_the_file_is_told() {
+        let of = |path: &str, projector: Option<&str>| {
+            let mut entry = entry(LocalModelOptions::default());
+            entry.path = path.into();
+            entry.projector = projector.map(Into::into);
+            entry.problem()
+        };
+        assert_eq!(of("/models/a [b] = c.gguf", None), None);
+        assert_eq!(of("/models/a\nhost = 0.0.0.0.gguf", None), Some(CONTROL));
+        assert_eq!(of("/a.gguf", Some("/models/a\r[b].gguf")), Some(CONTROL));
+        for path in ["/models/a;b.gguf", "/c#/a.gguf"] {
+            assert!(of(path, None).unwrap().contains("; or #"), "{path}");
+        }
+        for value in ["1\nhost = 0.0.0.0", "1;2", "#"] {
+            let said = extra(&words(&["--temp", value])).unwrap_err();
+            assert!(said.starts_with("What --temp is set to"), "{said}");
+        }
     }
 
     #[test]

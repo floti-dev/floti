@@ -3,13 +3,17 @@
 //! asks for it.
 //!
 //! The builds are named here, each file by its size and SHA-256, and nothing
-//! else is ever downloaded. They come as archives, which are unpacked into a
-//! folder of this build's own beside them and then deleted. That folder is
-//! whole when [`MARK`] is in it, which is written last, and nothing is deleted
-//! that has none.
+//! else is ever downloaded. All of it goes into a folder of Floti's own, which
+//! [`OURS`] is in: in one that is somebody else's nothing is written, run or
+//! deleted. The builds come as archives. Each is hashed again right before it
+//! is unpacked into a folder of its own beside them, and is then deleted. In
+//! that folder [`MARK`] names every file that was unpacked, and says at its end
+//! that it is whole. Only files it names are deleted. A build that is whole is
+//! trusted from then on, as any installed program is.
 
+use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::{self, BufReader};
+use std::io::{self, BufReader, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -21,10 +25,10 @@ use url::Url;
 
 use super::computer::{self, Hardware};
 use crate::agent::ask;
-use crate::downloads::{Ended, Files, Means, Piece};
+use crate::downloads::{self, Ended, Files, Means, Piece};
 use crate::platform::graphics::{Card, Cuda};
 use crate::platform::launcher::{self, FileIdentity, ProgramLauncher};
-use crate::platform::{held_files, links};
+use crate::platform::links;
 use crate::update::network::Stop;
 
 /// The publisher's build Floti downloads, and the oldest of a user's own that
@@ -38,8 +42,16 @@ const CUDA: u32 = 13;
 /// The program's name on a `PATH`, and in an archive without its ending.
 const SERVER: &str = "llama-server";
 
-/// The file that says an unpacked build is whole.
+/// What Floti's folder is called in one the user chose.
+const FOLDER: &str = "Floti llama.cpp";
+
+/// The file that says a folder is Floti's, and what is in it.
+const OURS: &str = "floti.txt";
+const OURS_SAYS: &str = "Floti keeps the llama.cpp it downloaded in this folder.\n";
+
+/// The file that lists an unpacked build, and its first line.
 const MARK: &str = "floti-build.txt";
+const MARK_SAYS: &str = "Unpacked by Floti, which deletes the files named here.";
 
 /// How long a program may take to say its version: one whose files were not
 /// read for long needs a while on a hard disk.
@@ -273,7 +285,7 @@ fn published(os: &str, arch: &str, wanted: RunsOn) -> Option<Vec<Piece>> {
         .collect()
 }
 
-/// A downloaded llama.cpp, in the folder the user chose or Floti's own.
+/// A downloaded llama.cpp, in a folder of Floti's own.
 #[derive(Debug, Clone)]
 pub struct Downloaded {
     files: Files,
@@ -281,6 +293,7 @@ pub struct Downloaded {
 }
 
 impl Downloaded {
+    /// In `folder`, which is Floti's or not there yet.
     pub fn new(folder: PathBuf) -> Self {
         Self {
             files: Files::new(folder.clone(), "llama.cpp"),
@@ -288,8 +301,43 @@ impl Downloaded {
         }
     }
 
+    /// In a folder of Floti's in `chosen`, which is the user's.
+    pub fn within(chosen: &Path) -> Self {
+        Self::new(chosen.join(FOLDER))
+    }
+
     pub fn folder(&self) -> &Path {
         &self.folder
+    }
+
+    /// Whether the folder is there, and Floti made it.
+    fn is_ours(&self) -> bool {
+        !links::is_link(&self.folder) && is_file(&self.folder.join(OURS))
+    }
+
+    /// Makes the folder. One that is there, holds something and is not
+    /// Floti's stays as it is.
+    fn make_ours(&self) -> Result<(), Ended> {
+        if self.is_ours() {
+            return Ok(());
+        }
+        let unmade = |err: io::Error| Ended::Failed(not_unpacked(&err));
+        let is_empty = || fs::read_dir(&self.folder).is_ok_and(|mut all| all.next().is_none());
+        match fs::symlink_metadata(&self.folder) {
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                fs::create_dir_all(&self.folder).map_err(unmade)?;
+            }
+            Err(err) => return Err(unmade(err)),
+            Ok(_) if !links::is_link(&self.folder) && is_empty() => {}
+            Ok(_) => {
+                return Err(Ended::Failed(format!(
+                    "There is already something else at {}. Choose another folder for llama.cpp.",
+                    self.folder.display()
+                )));
+            }
+        }
+        let mut mark = File::create_new(self.folder.join(OURS)).map_err(unmade)?;
+        mark.write_all(OURS_SAYS.as_bytes()).map_err(unmade)
     }
 
     /// Where `archives` are unpacked: a folder of their own, by the first's
@@ -304,16 +352,16 @@ impl Downloaded {
 
     /// The server, where `archives` were unpacked whole.
     pub fn server(&self, archives: &[Piece]) -> Option<PathBuf> {
-        let place = self.place(archives)?;
-        let mark = fs::read_to_string(place.join(MARK)).ok()?;
+        let place = self.place(archives).filter(|_| self.is_ours())?;
+        let build = Build::read(&place)?;
         let server = server_in(&place);
-        (mark == marked(archives) && server.is_file()).then_some(server)
+        (build.whole && build.archives == named(archives) && is_file(&server)).then_some(server)
     }
 
     /// Whether the build for CUDA may do here: it was not tried, or it found
     /// the card.
     pub fn may_use_cuda(&self) -> bool {
-        !self.folder.join(NO_CUDA).is_file()
+        !(self.is_ours() && is_file(&self.folder.join(NO_CUDA)))
     }
 
     /// Asks the build unpacked from `archives` for its cards, where it is for
@@ -335,7 +383,9 @@ impl Downloaded {
             lines.any(|line| line.trim().starts_with("CUDA"))
         });
         if !finds {
-            fs::write(self.folder.join(NO_CUDA), "")?;
+            let none = self.folder.join(NO_CUDA);
+            downloads::remove(&none)?;
+            File::create_new(none)?;
         }
         Ok(finds)
     }
@@ -347,7 +397,11 @@ impl Downloaded {
 
     /// How much of `archives` is here.
     pub fn here(&self, archives: &[Piece]) -> u64 {
-        self.files.here(archives)
+        if self.is_ours() {
+            self.files.here(archives)
+        } else {
+            0
+        }
     }
 
     /// Downloads and unpacks `archives`.
@@ -356,6 +410,7 @@ impl Downloaded {
         let place = self
             .place(archives)
             .ok_or_else(|| unpacked(io::Error::other("it is of no kind Floti knows")))?;
+        self.make_ours()?;
         self.files.complete(archives, means)?;
         let bytes: u64 = archives.iter().map(|archive| archive.bytes).sum();
         if means
@@ -373,10 +428,20 @@ impl Downloaded {
         let new = PathBuf::from(new);
         self.clear(&new).map_err(unpacked)?;
         fs::create_dir(&new).map_err(unpacked)?;
-        // Marked at once as Floti's to delete, and as not whole.
-        fs::write(new.join(MARK), "").map_err(unpacked)?;
+        let mut into = Unpacked::new(&new).map_err(unpacked)?;
         for archive in archives {
-            unpack(&self.folder.join(&archive.name), &new, means.stop).map_err(|err| {
+            let mut file = File::open(self.folder.join(&archive.name)).map_err(unpacked)?;
+            // What it was when it came does not say what it is now. The same
+            // open file is unpacked, so another in its place is never read.
+            let hash = downloads::hash_of_file(&mut file, means.stop)?;
+            if hash.as_ref() != Some(&archive.sha256) {
+                self.files.remove(archives).map_err(unpacked)?;
+                let why = "llama.cpp was changed after it was downloaded. Download it again.";
+                return Err(Ended::Failed(why.to_owned()));
+            }
+            file.rewind().map_err(unpacked)?;
+            let is_zip = archive.name.ends_with(".zip");
+            into.unpack(file, is_zip, means.stop).map_err(|err| {
                 if means.stop.is_asked() {
                     Ended::Stopped
                 } else {
@@ -385,11 +450,11 @@ impl Downloaded {
             })?;
         }
         let server = server_in(&new);
-        if !server.is_file() {
+        if !is_file(&server) {
             return Err(unpacked(io::Error::other("it has no llama-server")));
         }
         means.disk.let_run(&server).map_err(unpacked)?;
-        fs::write(new.join(MARK), marked(archives)).map_err(unpacked)?;
+        into.finish(archives).map_err(unpacked)?;
         self.clear(&place).map_err(unpacked)?;
         fs::rename(&new, &place).map_err(unpacked)?;
         // What they held is in place.
@@ -397,14 +462,22 @@ impl Downloaded {
     }
 
     /// Deletes every build that was unpacked here, and what was downloaded.
+    /// What is not Floti's stays, and the folder with it.
     pub fn remove(&self, archives: &[Piece]) -> io::Result<()> {
-        self.files.remove(archives)?;
-        match fs::remove_file(self.folder.join(NO_CUDA)) {
-            Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
-            _ => {}
+        if !self.is_ours() {
+            return Ok(());
         }
+        self.files.remove(archives)?;
+        downloads::remove(&self.folder.join(NO_CUDA))?;
         for build in self.builds() {
             self.clear(&build)?;
+        }
+        let is_all = fs::read_dir(&self.folder)?
+            .flatten()
+            .all(|entry| entry.file_name() == OURS);
+        if is_all {
+            downloads::remove(&self.folder.join(OURS))?;
+            remove_empty(&self.folder)?;
         }
         Ok(())
     }
@@ -418,15 +491,19 @@ impl Downloaded {
     }
 
     fn builds(&self) -> Vec<PathBuf> {
+        if !self.is_ours() {
+            return Vec::new();
+        }
         let entries = fs::read_dir(&self.folder).into_iter().flatten().flatten();
         entries
             .filter(|entry| entry.file_name().to_string_lossy().starts_with("llama-b"))
             .map(|entry| entry.path())
-            .filter(|path| !links::is_link(path) && path.join(MARK).is_file())
+            .filter(|path| Build::read(path).is_some())
             .collect()
     }
 
-    /// Deletes the folder at `path`, which has to be one of Floti's.
+    /// Deletes the build at `path`: the files its list names, and the folder
+    /// once it is empty.
     pub fn clear(&self, path: &Path) -> io::Result<()> {
         if links::is_link(path) {
             return Err(io::Error::other("a link is in its place"));
@@ -434,22 +511,46 @@ impl Downloaded {
         if !path.exists() {
             return Ok(());
         }
-        if !path.join(MARK).is_file() {
-            return Err(io::Error::other("another folder is in its place"));
+        let Some(build) = Build::read(path) else {
+            let foreign = |_| io::Error::other("another folder is in its place");
+            return fs::remove_dir(path).map_err(foreign);
+        };
+        for name in build.files {
+            let file = path.join(&name);
+            // A folder of that name was not unpacked, nor is a name one that
+            // leads elsewhere.
+            if is_plain(&name) && !(file.is_dir() && !links::is_link(&file)) {
+                downloads::remove(&file)?;
+            }
         }
-        held_files::remove_tree(&links::Native, path).map_err(io::Error::other)
+        // Last, so that what is left of one that broke off is still known.
+        downloads::remove(&path.join(MARK))?;
+        remove_empty(path)
     }
+}
+
+/// Removes the folder at `path`, unless something is in it.
+fn remove_empty(path: &Path) -> io::Result<()> {
+    match fs::remove_dir(path) {
+        Err(err) if err.kind() == io::ErrorKind::DirectoryNotEmpty => Ok(()),
+        removed => removed,
+    }
+}
+
+/// Whether a file is at `path` itself, and not through a link.
+fn is_file(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|found| found.is_file())
 }
 
 fn server_in(folder: &Path) -> PathBuf {
     folder.join(format!("{SERVER}{}", std::env::consts::EXE_SUFFIX))
 }
 
-/// What [`MARK`] says of a build unpacked from `archives`.
-fn marked(archives: &[Piece]) -> String {
-    archives
-        .iter()
-        .map(|archive| format!("{} {}\n", archive.sha256, archive.name))
+/// `archives` as [`MARK`] names them.
+fn named(archives: &[Piece]) -> Vec<String> {
+    let named = archives.iter();
+    named
+        .map(|archive| format!("{} {}", archive.sha256, archive.name))
         .collect()
 }
 
@@ -457,63 +558,190 @@ pub fn not_unpacked(err: &io::Error) -> String {
     format!("llama.cpp could not be unpacked: {err}.")
 }
 
-/// Unpacks `archive` into `folder`, every file by its name alone: the builds
-/// have all of theirs in one folder, and so nothing can lead out of it.
-fn unpack(archive: &Path, folder: &Path, stop: &Stop) -> io::Result<()> {
-    let file = BufReader::new(File::open(archive)?);
-    let stopped = || {
-        if stop.is_asked() {
-            Err(io::Error::other("it was stopped"))
-        } else {
-            Ok(())
+/// What [`MARK`] says of an unpacked build.
+#[derive(Debug, Default)]
+struct Build {
+    files: Vec<String>,
+    archives: Vec<String>,
+    whole: bool,
+}
+
+const FILE: &str = "file ";
+const ARCHIVE: &str = "archive ";
+const WHOLE: &str = "whole";
+
+impl Build {
+    /// `None` for a folder Floti did not unpack.
+    fn read(place: &Path) -> Option<Self> {
+        let mark = place.join(MARK);
+        if links::is_link(place) || !is_file(&mark) {
+            return None;
         }
-    };
-    if archive.extension().is_some_and(|ending| ending == "zip") {
-        let mut archive = zip::ZipArchive::new(file)?;
-        for at in 0..archive.len() {
-            stopped()?;
-            let mut entry = archive.by_index(at)?;
-            if entry.is_file()
-                && let Some(name) = plain_name(Path::new(&*entry.name()?))
-            {
-                io::copy(&mut entry, &mut File::create(folder.join(name))?)?;
+        let said = fs::read_to_string(mark).ok()?;
+        let mut lines = said.lines();
+        if lines.next() != Some(MARK_SAYS) {
+            return None;
+        }
+        let mut build = Self::default();
+        for line in lines {
+            if let Some(name) = line.strip_prefix(FILE) {
+                build.files.push(name.to_owned());
+            } else if let Some(archive) = line.strip_prefix(ARCHIVE) {
+                build.archives.push(archive.to_owned());
+            } else if line == WHOLE {
+                build.whole = true;
             }
         }
-        return Ok(());
+        Some(build)
     }
-    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(file));
-    for entry in archive.entries()? {
-        stopped()?;
-        let mut entry = entry?;
-        let Some(name) = plain_name(&entry.path()?) else {
-            continue;
-        };
-        let place = folder.join(name);
-        match entry.header().entry_type() {
-            tar::EntryType::Regular => {
-                entry.set_preserve_permissions(true);
-                entry.unpack(&place)?;
+}
+
+/// A folder archives are unpacked into. Each file is in its list before it is
+/// on the disk.
+struct Unpacked {
+    folder: PathBuf,
+    list: File,
+    names: HashSet<String>,
+}
+
+impl Unpacked {
+    fn new(folder: &Path) -> io::Result<Self> {
+        let mut list = File::create_new(folder.join(MARK))?;
+        writeln!(list, "{MARK_SAYS}")?;
+        Ok(Self {
+            folder: folder.to_owned(),
+            list,
+            names: HashSet::new(),
+        })
+    }
+
+    /// Where the file called `name` goes.
+    fn add(&mut self, name: &str) -> io::Result<PathBuf> {
+        if !self.names.insert(name.to_owned()) {
+            return Err(io::Error::other("it holds two files of one name"));
+        }
+        writeln!(self.list, "{FILE}{name}")?;
+        Ok(self.folder.join(name))
+    }
+
+    fn finish(mut self, archives: &[Piece]) -> io::Result<()> {
+        for archive in named(archives) {
+            writeln!(self.list, "{ARCHIVE}{archive}")?;
+        }
+        writeln!(self.list, "{WHOLE}")?;
+        self.list.sync_all()
+    }
+
+    /// Unpacks `archive`, whose files are all in one folder. One that holds
+    /// anything else is no build of the publisher's, and is refused.
+    fn unpack(&mut self, archive: File, is_zip: bool, stop: &Stop) -> io::Result<()> {
+        if is_zip {
+            self.unzip(archive, stop)
+        } else {
+            self.untar(archive, stop)
+        }
+    }
+
+    fn unzip(&mut self, archive: File, stop: &Stop) -> io::Result<()> {
+        let mut archive = zip::ZipArchive::new(BufReader::new(archive))?;
+        for at in 0..archive.len() {
+            goes_on(stop)?;
+            let mut entry = archive.by_index(at)?;
+            let name = entry.name()?.into_owned();
+            if !entry.is_file() || !is_plain(&name) {
+                return Err(leads_out(&name));
             }
-            // A library under its shorter names. One that leads elsewhere is
-            // none of these.
-            tar::EntryType::Symlink => {
-                let to = entry.link_name()?;
-                if let Some(to) = to.as_deref().filter(|to| to.components().count() == 1)
-                    && plain_name(to).is_some()
-                {
-                    entry.unpack(&place)?;
+            let mut file = File::create_new(self.add(&name)?)?;
+            io::copy(&mut entry, &mut file)?;
+        }
+        Ok(())
+    }
+
+    fn untar(&mut self, archive: File, stop: &Stop) -> io::Result<()> {
+        let archive = flate2::read::GzDecoder::new(BufReader::new(archive));
+        let mut archive = tar::Archive::new(archive);
+        // The folder the publisher puts all of one in.
+        let mut top: Option<String> = None;
+        let mut others: Vec<(String, String)> = Vec::new();
+        for entry in archive.entries()? {
+            goes_on(stop)?;
+            let mut entry = entry?;
+            let path = String::from_utf8_lossy(&entry.path_bytes()).into_owned();
+            let kind = entry.header().entry_type();
+            let path = path.strip_prefix("./").unwrap_or(&path);
+            if kind.is_dir() && ["", "."].contains(&path) {
+                continue;
+            }
+            let (folder, name) = match path.split_once('/') {
+                Some((folder, name)) => (Some(folder), name),
+                None if kind.is_dir() => (Some(path), ""),
+                None => (None, path),
+            };
+            if let Some(folder) = folder {
+                let top = top.get_or_insert_with(|| folder.to_owned());
+                if top != folder || !is_plain(folder) {
+                    return Err(leads_out(path));
                 }
             }
-            _ => {}
+            if kind.is_dir() && name.is_empty() {
+                continue;
+            }
+            if !is_plain(name) {
+                return Err(leads_out(path));
+            }
+            if kind.is_file() {
+                entry.set_preserve_permissions(true);
+                entry.unpack(self.add(name)?)?;
+                continue;
+            }
+            // Only a library under a shorter name of its own.
+            let to = entry.link_name_bytes().filter(|_| kind.is_symlink());
+            let to = to.map(|to| String::from_utf8_lossy(&to).into_owned());
+            match to.filter(|to| is_plain(to)) {
+                Some(to) => others.push((name.to_owned(), to)),
+                None => return Err(leads_out(path)),
+            }
         }
+        self.name_again(others)
+    }
+
+    /// Puts files there under other names too, each as a file: no link is ever
+    /// made. A name can be another's of these.
+    fn name_again(&mut self, mut others: Vec<(String, String)>) -> io::Result<()> {
+        while !others.is_empty() {
+            let (now, later): (Vec<_>, Vec<_>) = others
+                .into_iter()
+                .partition(|(_, of)| self.names.contains(of));
+            if now.is_empty() {
+                return Err(leads_out(&later[0].0));
+            }
+            for (name, of) in now {
+                let (of, place) = (self.folder.join(of), self.add(&name)?);
+                if fs::hard_link(&of, &place).is_err() {
+                    fs::copy(&of, &place)?;
+                }
+            }
+            others = later;
+        }
+        Ok(())
+    }
+}
+
+fn goes_on(stop: &Stop) -> io::Result<()> {
+    if stop.is_asked() {
+        return Err(io::Error::other("it was stopped"));
     }
     Ok(())
 }
 
-/// The last part of `path`, where it is a file name.
-fn plain_name(path: &Path) -> Option<String> {
-    let name = path.file_name()?.to_str()?;
-    (name != MARK && !name.contains(['/', '\\', ':'])).then(|| name.to_owned())
+fn leads_out(name: &str) -> io::Error {
+    io::Error::other(format!("{name:?} in it is no plain file"))
+}
+
+/// Whether `name` is a file's alone, and may be one of an archive.
+fn is_plain(name: &str) -> bool {
+    let bad = |c: char| c.is_control() || "/\\:".contains(c);
+    !["", ".", "..", MARK].contains(&name) && !name.contains(bad)
 }
 
 #[cfg(test)]

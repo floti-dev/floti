@@ -1,14 +1,17 @@
 //! llama.cpp's server run for sessions, over the listener they reach it
 //! through: `floti-fake-llama` stands for it, which has no model.
 
-use std::io::Write;
-use std::path::PathBuf;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use floti_host::agent_tools::{AgentToolsListener, DirectAccess, DirectRoute, GrantId, GrantScope};
 use floti_host::downloads::Piece;
 use floti_host::local_models::program::ProgramFrom;
+use floti_host::local_models::server::Patience;
+use floti_host::local_models::server::router::free_port;
 use floti_host::local_models::service::{LocalModels, Works};
 use floti_host::local_models::{Given, LocalModelsFrom};
 use floti_host::sha256::hex_digest;
@@ -31,6 +34,8 @@ struct World {
     /// The last state told, and a count that moves whenever anything did.
     told: watch::Receiver<Option<LocalModelsState>>,
     stirred: watch::Receiver<u64>,
+    /// The ports llama.cpp was given.
+    ports: Arc<Mutex<Vec<u16>>>,
     dirs: TestDirs,
 }
 
@@ -43,15 +48,20 @@ struct Session {
 impl World {
     /// Models One and Two, and the fake as a llama.cpp of the user's own.
     fn new() -> Self {
+        Self::changed(|_, _| ())
+    }
+
+    /// With the fake as the user's own, and `change` made to what it is run by.
+    fn changed(change: impl FnOnce(&TestDirs, &mut Works)) -> Self {
         let fake = PathBuf::from(env!("CARGO_BIN_EXE_floti-fake-llama"));
         let program = ProgramFrom::Given {
             own: Some(fake),
             archives: None,
         };
-        Self::with(program, Box::new(|| Err("There is no network.".to_owned())))
+        Self::with(program, change)
     }
 
-    fn with(program: ProgramFrom, networks: floti_host::downloads::Networks) -> Self {
+    fn with(program: ProgramFrom, change: impl FnOnce(&TestDirs, &mut Works)) -> Self {
         let dirs = TestDirs::new();
         let folder = dirs.folder("my models");
         for name in ["One", "Two"] {
@@ -64,6 +74,19 @@ impl World {
         };
         let (tell, told) = watch::channel(None);
         let (stir, stirred) = watch::channel(0);
+        let mut works = Works {
+            networks: Box::new(|| Err("There is no network.".to_owned())),
+            env: env_with(&[]),
+            ..Works::of_the_host(Box::new(move || stir.send_modify(|count| *count += 1)))
+        };
+        change(&dirs, &mut works);
+        let ports = Arc::<Mutex<Vec<u16>>>::default();
+        let (given, find) = (Arc::clone(&ports), works.ports);
+        works.ports = Arc::new(move || {
+            let port = find()?;
+            given.lock().unwrap().push(port);
+            Ok(port)
+        });
         let models = Arc::new(LocalModels::new(
             LocalModelsFrom::Given(Box::new(Given {
                 program,
@@ -72,15 +95,7 @@ impl World {
             None,
             &dirs.data,
             settings,
-            Works {
-                networks,
-                // A user's own options for llama.cpp, which Floti's never are.
-                env: Arc::new(|| {
-                    let theirs = ("LLAMA_ARG_HOST".into(), "0.0.0.0".into());
-                    std::env::vars_os().chain([theirs]).collect()
-                }),
-                ..Works::of_the_host(Box::new(move || stir.send_modify(|count| *count += 1)))
-            },
+            works,
             Box::new(move |state| {
                 tell.send_replace(Some(state.clone()));
             }),
@@ -91,6 +106,7 @@ impl World {
             listener: AgentToolsListener::with_route(Vec::new(), None, Some(route)),
             told,
             stirred,
+            ports,
             dirs,
         }
     }
@@ -113,6 +129,15 @@ impl World {
         tokio::task::spawn_blocking(move || models.look())
             .await
             .expect("it looks");
+    }
+
+    /// Waits until llama.cpp, at the port it was given last, is gone.
+    async fn has_ended(&self) {
+        let port = *self.ports.lock().unwrap().last().expect("it was started");
+        eventually("llama.cpp has ended", || {
+            TcpStream::connect(("127.0.0.1", port)).err().map(|_| ())
+        })
+        .await;
     }
 
     /// The id of the model called `name`.
@@ -166,6 +191,19 @@ impl World {
             self.models.doing(grant)
         );
     }
+}
+
+/// This process's variables with `more`, and with options for llama.cpp of the
+/// user's own, which Floti's never are.
+fn env_with(more: &[(&str, &Path)]) -> floti_host::plugins::services::Inherited {
+    let theirs = [("LLAMA_ARG_HOST", "0.0.0.0"), ("LLAMA_API_KEY", "theirs")];
+    let theirs = theirs.map(|(name, value)| (name.into(), value.into()));
+    let more = more.iter();
+    let more: Vec<(std::ffi::OsString, std::ffi::OsString)> = more
+        .map(|(name, value)| ((*name).into(), value.into()))
+        .chain(theirs)
+        .collect();
+    Arc::new(move || std::env::vars_os().chain(more.clone()).collect())
 }
 
 fn open(gate: &PathBuf) {
@@ -279,11 +317,27 @@ async fn the_first_request_starts_the_server_loads_the_model_and_streams_its_ans
             .unwrap()
             .contains("not on this computer")
     );
+    let picture = json!({ "type": "image_url", "image_url": { "url": "https://example.com" } });
+    let body = json!({ "model": one, "messages": [{ "role": "user", "content": [picture] }] });
+    let refused = session.post(CHAT, &body).await;
+    assert_eq!(refused.status(), 400);
+    assert!(
+        refused
+            .text()
+            .await
+            .unwrap()
+            .contains("in the request itself")
+    );
     for path in ["/models?reload=1", "/health", "/v1/embeddings"] {
         assert_eq!(session.post(path, &json!({})).await.status(), 404, "{path}");
     }
 
+    // The session can be at work with a tool, and has the model until then.
+    let busy = world.models.unload(&one).unwrap_err();
+    assert!(busy.contains("using this model"), "{busy}");
+    world.listener.revoke(session.grant);
     world.models.unload(&one).expect("it goes");
+    let session = world.session();
     let answer = session.asks(CHAT, &one).await.all().await;
     assert!(answer.contains("load 1 "), "another run of it: {answer}");
     world.listener.stop().await;
@@ -376,6 +430,10 @@ async fn a_failure_is_said_in_the_answer_and_the_next_request_starts_anew() {
     let whole = session.post(CHAT, &json!({ "model": one })).await;
     assert_eq!(whole.status(), 500);
 
+    world.run_with("One", &json!({ "fake-load": "words" }));
+    let answer = session.asks(CHAT, &one).await.all().await;
+    assert!(answer.contains("refused the request."), "{}", answer.len());
+
     world.run_with("One", &json!({ "fake-dies": "loading" }));
     let answer = session.asks(RESPONSES, &one).await.all().await;
     assert!(answer.contains("response.failed"), "{answer}");
@@ -430,6 +488,127 @@ async fn a_model_goes_once_the_last_session_that_used_it_has_ended() {
         })
         .await;
     world.listener.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_waits_for_a_server_that_starts_slowly() {
+    let gate = Arc::new(Mutex::new(PathBuf::new()));
+    let file = Arc::clone(&gate);
+    let mut world = World::changed(move |dirs, works| {
+        let listens = dirs.root().join("listens");
+        works.env = env_with(&[("FAKE_LLAMA_LISTENS_AT", &listens)]);
+        *file.lock().unwrap() = listens;
+    });
+    world.look().await;
+    let one = world.id("One");
+    let session = world.session();
+    let mut answer = session.asks(RESPONSES, &one).await;
+    let model = "One".to_owned();
+    let loading = SessionDoing::LoadingModel { model };
+    world.does(&session, (loading, None)).await;
+    // A sign that it goes on, with nothing to ask yet.
+    answer.until("response.in_progress").await;
+    assert_eq!(world.ports.lock().unwrap().len(), 1);
+    open(&gate.lock().unwrap());
+    answer.until("response.completed").await;
+    world.listener.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_that_takes_the_port_first_gets_neither_the_key_nor_a_word() {
+    let taken = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = taken.local_addr().unwrap().port();
+    let heard = Arc::new(Mutex::new(String::new()));
+    let hears = Arc::clone(&heard);
+    // It says it is well, as llama.cpp would. It ends with the test's process.
+    std::thread::spawn(move || {
+        for mut stream in taken.incoming().flatten() {
+            let mut said = [0; 4096];
+            let read = stream.read(&mut said).unwrap_or(0);
+            let said = String::from_utf8_lossy(&said[..read]);
+            hears.lock().unwrap().push_str(&said);
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        }
+    });
+    let world = World::changed(move |_, works| {
+        let first = Mutex::new(Some(port));
+        works.ports = Arc::new(move || match first.lock().unwrap().take() {
+            Some(port) => Ok(port),
+            None => free_port(),
+        });
+    });
+    world.look().await;
+    let session = world.session();
+    let answer = session.asks(CHAT, &world.id("One")).await.all().await;
+    assert!(answer.ends_with("data: [DONE]\n\n"), "{answer}");
+    assert_eq!(world.ports.lock().unwrap().len(), 2, "it had another port");
+    assert_eq!(*heard.lock().unwrap(), "", "nothing is asked there");
+    world.listener.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_that_goes_away_while_a_model_loads_does_not_keep_it() {
+    let mut world = World::changed(|_, works| works.patience.turn = Duration::ZERO);
+    world.look().await;
+    let one = world.id("One");
+    let (_loads, word) = world.gate("never");
+    let options = LocalModelOptions {
+        keep_loaded_minutes: Some(0),
+        extra: Some(vec![
+            "--chat-template-kwargs".to_owned(),
+            json!({ "fake-loads-at": word }).to_string(),
+        ]),
+        ..LocalModelOptions::default()
+    };
+    world.models.set_options(&one, Some(options)).unwrap();
+    let session = world.session();
+    let answer = session.asks(CHAT, &one).await;
+    let model = "One".to_owned();
+    let loading = SessionDoing::LoadingModel { model };
+    world.does(&session, (loading, Some(50))).await;
+    drop(answer);
+    // The session is open still, and has asked nothing that was answered.
+    world.has_ended().await;
+    assert_eq!(world.models.doing(session.grant), None);
+    world.listener.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_that_stands_still_is_given_up_and_its_server_ended() {
+    for (gate, does) in [
+        ("fake-loads-at", "loading"),
+        ("fake-answers-at", "answering"),
+    ] {
+        let short = Duration::from_millis(100);
+        let mut world = World::changed(move |_, works| {
+            works.patience = if does == "loading" {
+                Patience {
+                    load: short,
+                    ..Patience::default()
+                }
+            } else {
+                Patience {
+                    answer: short,
+                    ..Patience::default()
+                }
+            };
+        });
+        world.look().await;
+        let one = world.id("One");
+        let (_never, word) = world.gate("never");
+        world.run_with("One", &json!({ gate: word }));
+        let session = world.session();
+        let answer = session.asks(CHAT, &one).await.all().await;
+        let why = format!("One stopped {does}, so Floti ended llama.cpp. Try again.");
+        assert!(answer.contains(&why), "{answer}");
+        world
+            .told("why", |state| {
+                (state.models[0].problem.as_ref() == Some(&why)).then_some(())
+            })
+            .await;
+        world.has_ended().await;
+        world.listener.stop().await;
+    }
 }
 
 /// The fake as the publisher's builds come.
@@ -493,14 +672,13 @@ async fn llama_cpp_is_downloaded_when_asked_for_run_and_deleted_again() {
     };
     let (go, asked) = (Arc::<Stop>::default(), Arc::new(Mutex::new(0)));
     let (let_go, count) = (Arc::clone(&go), Arc::clone(&asked));
-    let mut world = World::with(
-        program,
-        Box::new(move || {
+    let mut world = World::with(program, |_, works| {
+        works.networks = Box::new(move || {
             *count.lock().unwrap() += 1;
             let (body, go) = (body.clone(), Arc::clone(&let_go));
             Ok(Box::new(Serves { body, go }))
-        }),
-    );
+        });
+    });
     let standing = |wanted: LocalModelProgramStanding| {
         move |state: &LocalModelsState| {
             let program = &state.program;
@@ -541,6 +719,9 @@ async fn llama_cpp_is_downloaded_when_asked_for_run_and_deleted_again() {
 
     let answer = session.asks(CHAT, &one).await.all().await;
     assert!(answer.contains(&format!("{one} load 1 ")), "{answer}");
+    let busy = blocking(&world, LocalModels::remove_program).await;
+    assert!(busy.unwrap_err().contains("using llama.cpp"));
+    world.listener.revoke(session.grant);
     // Its server is ended first, though the model is loaded still.
     blocking(&world, LocalModels::remove_program).await.unwrap();
     let missing = standing(LocalModelProgramStanding::Missing);
@@ -561,13 +742,12 @@ async fn a_build_for_cuda_that_finds_no_card_gives_way_to_another() {
     };
     let go = Arc::<Stop>::default();
     go.ask();
-    let mut world = World::with(
-        program,
-        Box::new(move || {
+    let mut world = World::with(program, |_, works| {
+        works.networks = Box::new(move || {
             let (body, go) = (body.clone(), Arc::clone(&go));
             Ok(Box::new(Serves { body, go }))
-        }),
-    );
+        });
+    });
     world.look().await;
     let models = Arc::clone(&world.models);
     let begun = tokio::task::spawn_blocking(move || models.download()).await;

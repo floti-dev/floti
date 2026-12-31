@@ -3,11 +3,13 @@
 //!
 //! A request passes the same checks in the same order as one for a family:
 //! where it comes from, its token, whether that token's grant names the route,
-//! its method and its size. Only then is its body read.
+//! its method and its size. Only then is its body read, and its token is looked
+//! at again after that, as a body can take longer than its session lasts.
 
 use std::convert::Infallible;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use bytes::Bytes;
@@ -23,6 +25,11 @@ pub type Answer = Response<BoxBody<Bytes, Infallible>>;
 
 pub type AnswerFuture<'a> = Pin<Box<dyn Future<Output = Answer> + Send + 'a>>;
 
+/// Whether the token of a request is still good. A route asks it once more
+/// after the request is one [`DirectRoute::left`] gives up, so that no session
+/// ends unseen in between.
+pub type Holds = Arc<dyn Fn() -> bool + Send + Sync>;
+
 /// A request that passed every check.
 pub struct DirectRequest {
     /// Who asks, as the token says.
@@ -32,6 +39,7 @@ pub struct DirectRequest {
     /// What follows [`DirectRoute::prefix`], such as `/v1/models`.
     pub path: String,
     pub body: Bytes,
+    pub holds: Holds,
 }
 
 /// A route that answers for itself.

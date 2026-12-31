@@ -370,7 +370,7 @@ fn unlink(path: &Path) -> io::Result<()> {
 }
 
 /// Removes the file or the link at `path`, which is no folder.
-fn remove(path: &Path) -> io::Result<()> {
+pub(crate) fn remove(path: &Path) -> io::Result<()> {
     held_files::remove_tree(&links::Native, path).map_err(io::Error::other)
 }
 
@@ -379,6 +379,12 @@ fn hash_of(path: &Path, stop: &Stop) -> Result<Option<String>, Ended> {
     let Ok(mut file) = File::open(path) else {
         return Ok(None);
     };
+    hash_of_file(&mut file, stop)
+}
+
+/// The hash of what `file` holds from where it is read, or `None` when it
+/// cannot be read.
+pub(crate) fn hash_of_file(file: &mut File, stop: &Stop) -> Result<Option<String>, Ended> {
     let mut hash = Sha256::new();
     let mut chunk = vec![0; CHUNK];
     loop {

@@ -486,22 +486,43 @@ A session on a model of the host's own computer reaches it through the host
 - **The way in is the agent tools' listener**, on `127.0.0.1`, with its checks in
   their order: the origin, the session's token, whether that token's grant names
   the route, the method and the size, and only then the body, of 64 MB at most.
+  The token is looked at again once the body is in and once more before it is
+  passed on, so nothing a session sent runs after it has ended.
   A session of a backend that runs on no local model is not granted it. Three
   paths are answered and no other; none of them changes a model, an option or a
   file.
 - **llama.cpp's own server is reached by the host alone.** It listens on
   `127.0.0.1` and answers only to a key made for that run, which no session is
-  given. The host asks it directly, through no proxy, and follows no redirect.
-- **Its options are Floti's.** It is started with a fixed command line, with every
-  `LLAMA_` variable taken out of its environment. The further options a user
+  given and no command line shows: it is in the process's environment. Before
+  the key or a word of a session goes to the port, the OS's own table has to say
+  that the process Floti started listens there. Where another does, ours is
+  ended and started at another port. The host asks it directly, through no
+  proxy, and follows no redirect.
+- **It fetches nothing for a session.** A picture or sound given as an address,
+  a web page's or a file's, is refused; only one that is in the request is
+  passed on (`server/media.rs`).
+- **Its options are Floti's.** It is started with a fixed command line, with its
+  web page and its own tools off, and with every `LLAMA_` variable of the user's
+  taken out of its environment. The further options a user
   sets for a model go into its file one to a line, after a check: only those on a
   list of what tunes a model are taken (`TUNING` in `server/preset.rs`), so one
   a newer llama.cpp adds is refused until it is put there. None on it fetches
   something, writes a file, runs a program or opens an address, and a file one
-  of them names has to be on this computer.
-- **What is downloaded is checked**, as for Speech dictation. Each file of an
-  archive is unpacked by its name alone into a folder of Floti's, so none can
-  lead out of it, and a link in one that names another folder is left out.
+  of them names has to be on this computer. That file has no way to write a line
+  break, a `;` or a `#`, so a model whose path has one is left out of it and
+  shown with the reason.
+- **What is downloaded is checked**, as for Speech dictation, and hashed again
+  from the open file right before it is unpacked. An archive that holds a path,
+  or a link to anything but a file beside it, is refused whole; a library's
+  shorter names become files, and no link is made. What stands unpacked is
+  trusted from then on, as any installed program is.
+- **It goes into a folder of Floti's own**, in the one a user chose too. A folder
+  of that name that Floti did not make is not written to, run from or deleted.
+  Deleting takes the files Floti's own lists name, and a folder once it is
+  empty, and follows no link.
+- **Nothing is waited for without end.** A model that neither loads further nor
+  reads for 15 minutes, or an answer of which nothing comes for 10, is ended
+  with its server. An answer that is no stream is 64 MB at most, an error 64 KB.
 - **Nothing said is kept or logged.** What a session asks and is answered is in
   memory on its way through. What the server prints can hold it, and is read for
   the few words that tell why a model did not load, and thrown away. No log has a

@@ -2,8 +2,11 @@
 //! the model it loads.
 //!
 //! It listens on a loopback port of its own and answers only to a key made for
-//! this run, which nothing but Floti is given. It ends with the host, however
-//! the host ends.
+//! this run, which nothing but Floti is given: it is in the environment of the
+//! process, as any user of the computer can read a command line. Neither the key
+//! nor a word of a session goes to the port before the OS has said that it is
+//! this process that listens there. It ends with the host, however the host
+//! ends.
 //!
 //! What it prints may hold what was said to a model, and the user's paths. It
 //! is read for the few words a sentence on a failure is made of
@@ -18,8 +21,11 @@ use std::time::Duration;
 use bytes::Bytes;
 use serde::Deserialize;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+use tokio::net::TcpStream;
 use tokio::sync::{oneshot, watch};
+use tokio::time::Instant;
 
+use crate::platform::process_table::{self, ProcessTable};
 use crate::plugins::exec::program::{plain, program_env};
 use crate::plugins::services::launcher::{EndTree, ServiceCommand, ServiceLauncher, ServiceOutput};
 
@@ -37,6 +43,18 @@ const TROUBLE_COMES: Duration = Duration::from_millis(500);
 /// The most of a line it prints that is looked at.
 const LINE: u64 = 4096;
 const KEY_BYTES: usize = 32;
+/// How long it may take to read its preset again, with a model to let go of.
+const RELOAD: Duration = Duration::from_secs(60);
+/// How many ports are tried, where another program takes each first.
+const PORTS: usize = 5;
+/// How far up from the process that listens the one started is looked for.
+const PARENTS: usize = 16;
+
+/// Finds a port for it to take.
+pub type Ports = Arc<dyn Fn() -> std::io::Result<u16> + Send + Sync>;
+
+/// The variable it takes its key from.
+const KEY: &str = "LLAMA_API_KEY";
 
 /// What to run it with.
 pub struct Start<'a> {
@@ -44,6 +62,7 @@ pub struct Start<'a> {
     pub preset: &'a Path,
     pub launcher: &'a dyn ServiceLauncher,
     pub env: Vec<(OsString, OsString)>,
+    pub ports: &'a Ports,
 }
 
 /// What it said of its models last.
@@ -71,6 +90,35 @@ pub enum Trouble {
     Option,
 }
 
+/// When it last did something: loaded further, or sent a part of an answer.
+#[derive(Debug, Clone)]
+struct Moved(Arc<watch::Sender<Instant>>);
+
+impl Moved {
+    fn new() -> Self {
+        Self(Arc::new(watch::Sender::new(Instant::now())))
+    }
+
+    fn moves(&self) {
+        self.0.send_replace(Instant::now());
+    }
+
+    /// Resolves once it has done nothing for `patience`, from now on.
+    async fn stands_still(&self, patience: Duration) {
+        let begun = Instant::now();
+        let mut moved = self.0.subscribe();
+        loop {
+            let last = (*moved.borrow_and_update()).max(begun);
+            if tokio::time::timeout_at(last + patience, moved.changed())
+                .await
+                .is_err()
+            {
+                return;
+            }
+        }
+    }
+}
+
 pub struct Router {
     origin: String,
     key: String,
@@ -78,6 +126,7 @@ pub struct Router {
     pub program: PathBuf,
     client: reqwest::Client,
     news: Arc<watch::Sender<News>>,
+    moved: Moved,
     ended: watch::Receiver<bool>,
     trouble: Arc<watch::Sender<Option<Trouble>>>,
     end: Mutex<Option<EndTree>>,
@@ -90,8 +139,21 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Router {
     /// Starts it, and answers once it listens. The error is a sentence.
     pub async fn start(start: Start<'_>, client: &reqwest::Client) -> Result<Self, String> {
+        for _ in 0..PORTS {
+            if let Some(router) = Self::start_at_a_port(&start, client).await? {
+                return Ok(router);
+            }
+        }
+        Err("llama.cpp did not start: other programs took its port.".to_owned())
+    }
+
+    /// `None` where another program listens at the port.
+    async fn start_at_a_port(
+        start: &Start<'_>,
+        client: &reqwest::Client,
+    ) -> Result<Option<Self>, String> {
         let not_started = |err: &dyn std::fmt::Display| format!("llama.cpp did not start: {err}.");
-        let port = free_port().map_err(|err| not_started(&err))?;
+        let port = (start.ports)().map_err(|err| not_started(&err))?;
         let mut key = [0; KEY_BYTES];
         crate::agent::fill_random(&mut key);
         let key = crate::agent::hex(&key);
@@ -106,22 +168,27 @@ impl Router {
                 start.preset.to_string_lossy().into_owned(),
                 "--models-max".to_owned(),
                 "1".to_owned(),
-                "--api-key".to_owned(),
-                key.clone(),
                 "--cors-origins".to_owned(),
                 "localhost".to_owned(),
+                // Neither its web page, nor its tools and the way out for it.
+                "--no-ui".to_owned(),
+                "--no-agent".to_owned(),
             ],
         );
         let folder = start.preset.parent().unwrap_or(Path::new("."));
         // Its variables stand for its options, and those are ours alone.
-        let inherited = start.env.into_iter().filter(|(name, _)| {
+        let inherited = start.env.iter().filter(|(name, _)| {
             let name = name.to_string_lossy().to_ascii_uppercase();
             !["LLAMA_", "MTMD_"].iter().any(|own| name.starts_with(own))
         });
         let child = start
             .launcher
             .launch(&ServiceCommand {
-                env: program_env(inherited, Vec::new(), &program),
+                env: program_env(
+                    inherited.cloned(),
+                    vec![(KEY.to_owned(), key.clone())],
+                    &program,
+                ),
                 program,
                 folder: plain(folder),
             })
@@ -143,41 +210,61 @@ impl Router {
             program: start.program.to_owned(),
             client: client.clone(),
             news,
+            moved: Moved::new(),
             ended,
             trouble,
             end: Mutex::new(Some(child.end)),
         };
         // Dropped before it listens, it ends.
-        router.listens().await?;
+        if !router.listens(port, child.pid).await? {
+            return Ok(None);
+        }
         // Followed before it is asked for anything, or how the first load
         // goes would be missed. Without it a model answers all the same.
         let (follows, followed) = oneshot::channel();
         let events = router.get("/models/sse");
-        tokio::spawn(follow(events, Arc::clone(&router.news), follows));
+        let (news, moved) = (Arc::clone(&router.news), router.moved.clone());
+        tokio::spawn(follow(events, news, moved, follows));
         let _ = tokio::time::timeout(FOLLOWED, followed).await;
-        Ok(router)
+        Ok(Some(router))
     }
 
-    async fn listens(&self) -> Result<(), String> {
+    /// Whether it listens, or another program where it should.
+    async fn listens(&self, port: u16, pid: Option<u32>) -> Result<bool, String> {
         let listens = async {
             loop {
-                let asked = self.get("/health").timeout(POLL_TIMEOUT).send().await;
-                if asked.is_ok_and(|answer| answer.status().is_success()) {
-                    return;
+                match listener(port, pid).await {
+                    Listener::Nobody => {}
+                    Listener::It => {
+                        // Asked without the key, which it takes for this.
+                        let asked = self.client.get(format!("{}/health", self.origin));
+                        let asked = asked.timeout(POLL_TIMEOUT).send().await;
+                        if asked.is_ok_and(|answer| answer.status().is_success()) {
+                            return Ok(true);
+                        }
+                    }
+                    Listener::Another => return Ok(false),
+                    Listener::Unknown => {
+                        let why = "llama.cpp did not start: this computer does not tell which \
+                                   program listens at its port.";
+                        return Err(why.to_owned());
+                    }
                 }
                 tokio::time::sleep(POLL).await;
             }
         };
         tokio::select! {
             listened = tokio::time::timeout(PATIENCE, listens) => {
-                listened.map_err(|_| "llama.cpp did not start in time.".to_owned())
+                listened.unwrap_or_else(|_| Err("llama.cpp did not start in time.".to_owned()))
             }
-            () = self.ended() => Err(match self.trouble().await {
-                Some(Trouble::Option) => {
+            () = self.ended() => match self.trouble().await {
+                // It ends where the port is taken.
+                _ if is_taken(port) => Ok(false),
+                Some(Trouble::Option) => Err(
                     "llama.cpp did not start: it does not take one of the further options.".to_owned()
-                }
-                _ => "llama.cpp did not start.".to_owned(),
-            }),
+                ),
+                _ => Err("llama.cpp did not start.".to_owned()),
+            },
         }
     }
 
@@ -199,7 +286,7 @@ impl Router {
     /// Has it read its preset file again. A model whose section is as it was
     /// stays loaded.
     pub async fn read_preset(&self) -> bool {
-        let asked = self.get("/models?reload=1").send().await;
+        let asked = self.get("/models?reload=1").timeout(RELOAD).send().await;
         asked.is_ok_and(|answer| answer.status().is_success())
     }
 
@@ -207,8 +294,20 @@ impl Router {
         self.news.subscribe()
     }
 
+    /// Something of an answer came from it.
+    pub fn moves(&self) {
+        self.moved.moves();
+    }
+
+    /// Resolves once it has neither loaded further nor sent anything, to
+    /// anybody, for `patience` from now on.
+    pub async fn stands_still(&self, patience: Duration) {
+        self.moved.stands_still(patience).await;
+    }
+
     /// `model` has answered, so it is loaded whatever was heard of it.
     pub fn has_loaded(&self, model: &str) {
+        self.moves();
         self.news.send_if_modified(|news| {
             let loaded = News {
                 loading: None,
@@ -261,10 +360,75 @@ impl Drop for Router {
     }
 }
 
-/// A port nothing listens on, for it to take.
-fn free_port() -> std::io::Result<u16> {
+/// A port nothing listens on.
+pub fn free_port() -> std::io::Result<u16> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     Ok(listener.local_addr()?.port())
+}
+
+fn is_taken(port: u16) -> bool {
+    TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_err()
+}
+
+/// Who listens at a port.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Listener {
+    Nobody,
+    /// The process that was started, or one it started.
+    It,
+    Another,
+    Unknown,
+}
+
+async fn listener(port: u16, pid: Option<u32>) -> Listener {
+    let connects = TcpStream::connect((Ipv4Addr::LOCALHOST, port));
+    if !matches!(
+        tokio::time::timeout(POLL_TIMEOUT, connects).await,
+        Ok(Ok(_))
+    ) {
+        return Listener::Nobody;
+    }
+    let looks = move || listener_in(&process_table::Native, port, pid);
+    let looked = tokio::task::spawn_blocking(looks).await;
+    looked.unwrap_or(Listener::Unknown)
+}
+
+/// Who `table` says answers at `port` of `127.0.0.1`, where somebody does.
+fn listener_in(table: &dyn ProcessTable, port: u16, pid: Option<u32>) -> Listener {
+    let (Some(pid), Ok(ports)) = (pid, table.listening()) else {
+        return Listener::Unknown;
+    };
+    // The one bound to the address itself is asked before one bound to all.
+    let bound = ["127.0.0.1", "0.0.0.0", "::"].iter().find_map(|address| {
+        let there = ports.iter().filter(|row| row.port == port);
+        let there = there.filter(|row| row.address.as_deref().unwrap_or("127.0.0.1") == *address);
+        let there: Vec<u32> = there.map(|row| row.pid).collect();
+        (!there.is_empty()).then_some(there)
+    });
+    // Another user's is not listed everywhere.
+    let Some(bound) = bound else {
+        return Listener::Another;
+    };
+    if bound.iter().all(|one| *one == pid) {
+        return Listener::It;
+    }
+    let Ok(processes) = table.processes() else {
+        return Listener::Unknown;
+    };
+    let parent = |of: u32| {
+        let row = processes.iter().find(|row| row.pid == of)?;
+        (row.parent_pid != 0 && row.parent_pid != of).then_some(row.parent_pid)
+    };
+    let is_of_it = |one: &u32| {
+        std::iter::successors(Some(*one), |of| parent(*of))
+            .take(PARENTS)
+            .any(|of| of == pid)
+    };
+    if bound.iter().all(is_of_it) {
+        Listener::It
+    } else {
+        Listener::Another
+    }
 }
 
 /// Reads what it prints until it ends, for [`Trouble`] alone.
@@ -309,6 +473,7 @@ fn trouble_in(line: &str) -> Option<Trouble> {
 async fn follow(
     events: reqwest::RequestBuilder,
     tell: Arc<watch::Sender<News>>,
+    moved: Moved,
     follows: oneshot::Sender<()>,
 ) {
     let Ok(mut answer) = events.send().await else {
@@ -323,7 +488,9 @@ async fn follow(
             else {
                 continue;
             };
-            tell.send_if_modified(|news| event.changes(news));
+            if tell.send_if_modified(|news| event.changes(news)) {
+                moved.moves();
+            }
         }
     }
 }
@@ -409,9 +576,69 @@ impl Event {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::platform::process_table::{PortRow, ProcessRow};
 
     fn told(news: &mut News, event: &str) -> bool {
         serde_json::from_str::<Event>(event).unwrap().changes(news)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn it_stands_still_once_nothing_moved_for_as_long_as_that() {
+        let (moved, patience) = (Moved::new(), Duration::from_secs(600));
+        // What it did before it was waited for does not count against it.
+        tokio::time::sleep(patience * 2).await;
+        let begun = Instant::now();
+        let moves = async {
+            for _ in 0..3 {
+                tokio::time::sleep(patience - Duration::from_secs(1)).await;
+                moved.moves();
+            }
+        };
+        tokio::join!(moved.stands_still(patience), moves);
+        assert_eq!(
+            begun.elapsed(),
+            (patience - Duration::from_secs(1)) * 3 + patience
+        );
+    }
+
+    /// Process 7 runs 8, and 9 is nobody's here.
+    struct Table(Vec<(u32, &'static str)>);
+
+    impl ProcessTable for Table {
+        fn processes(&self) -> crate::Result<Vec<ProcessRow>> {
+            let row = |pid, parent_pid| ProcessRow {
+                pid,
+                parent_pid,
+                name: String::new(),
+                command_line: None,
+            };
+            Ok(vec![row(7, 1), row(8, 7), row(9, 1)])
+        }
+
+        fn listening(&self) -> crate::Result<Vec<PortRow>> {
+            let rows = self.0.iter().map(|(pid, address)| PortRow {
+                pid: *pid,
+                port: 80,
+                address: Some((*address).to_owned()),
+            });
+            Ok(rows.collect())
+        }
+    }
+
+    #[test]
+    fn whoever_listens_at_its_port_is_it_or_another() {
+        let who = |rows: &[(u32, &'static str)]| listener_in(&Table(rows.to_vec()), 80, Some(7));
+        assert_eq!(who(&[(7, "127.0.0.1")]), Listener::It);
+        assert_eq!(who(&[(8, "127.0.0.1")]), Listener::It, "a script runs it");
+        assert_eq!(who(&[(9, "127.0.0.1")]), Listener::Another);
+        assert_eq!(who(&[(9, "0.0.0.0")]), Listener::Another);
+        assert_eq!(who(&[(9, "0.0.0.0"), (7, "127.0.0.1")]), Listener::It);
+        assert_eq!(
+            who(&[(7, "127.0.0.1"), (9, "127.0.0.1")]),
+            Listener::Another
+        );
+        assert_eq!(who(&[(7, "::1")]), Listener::Another);
+        assert_eq!(listener_in(&Table(Vec::new()), 80, None), Listener::Unknown);
     }
 
     #[test]

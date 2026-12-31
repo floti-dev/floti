@@ -1,7 +1,8 @@
 use std::io::Write;
 
+use serde_json::json;
+
 use super::*;
-use crate::platform::downloads;
 use crate::platform::graphics::Maker;
 use crate::sha256::hex_digest;
 use crate::testkit::TestDirs;
@@ -109,6 +110,7 @@ fn zipped(files: &[(&str, &str)]) -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
+/// A text of `-> name` is a link there, and a name that ends in `/` a folder.
 fn tarred(files: &[(&str, &str)]) -> Vec<u8> {
     let gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     let mut tar = tar::Builder::new(gz);
@@ -116,6 +118,14 @@ fn tarred(files: &[(&str, &str)]) -> Vec<u8> {
         let mut header = tar::Header::new_gnu();
         // Written as it is: the builder refuses a name that leads out.
         header.as_old_mut().name[..name.len()].copy_from_slice(name.as_bytes());
+        let mut text = *text;
+        if name.ends_with('/') {
+            header.set_entry_type(tar::EntryType::Directory);
+        } else if let Some(to) = text.strip_prefix("-> ") {
+            header.set_entry_type(tar::EntryType::Symlink);
+            header.as_old_mut().linkname[..to.len()].copy_from_slice(to.as_bytes());
+            text = "";
+        }
         header.set_size(text.len() as u64);
         header.set_mode(0o755);
         header.set_cksum();
@@ -129,7 +139,7 @@ fn complete(program: &Downloaded, pieces: &[Piece], network: &dyn Resume) -> Res
         pieces,
         &mut Means {
             network,
-            disk: &downloads::Native,
+            disk: &crate::platform::downloads::Native,
             stop: &Stop::default(),
             again: &mut |_| false,
             came: &mut |_| {},
@@ -151,14 +161,23 @@ fn a_build_is_unpacked_from_its_archives_and_deleted_again() {
     let (archives, network) = pieces(&[
         (
             "llama-b1-bin.zip",
-            zipped(&[(&server, "server"), ("../lib.dll", "lib")]),
+            zipped(&[(&server, "server"), ("lib.dll", "lib")]),
         ),
         (
             "cudart-b1.tar.gz",
-            tarred(&[("cudart/cuda.dll", "cuda"), ("../../out.dll", "out")]),
+            tarred(&[
+                ("cudart/", ""),
+                // A name of a name that comes later.
+                ("cudart/cuda", "-> cuda.1"),
+                ("cudart/cuda.1", "-> cuda.dll"),
+                ("cudart/cuda.dll", "cuda"),
+            ]),
         ),
     ]);
-    let program = Downloaded::new(folder.clone());
+    let chosen = folder;
+    let program = Downloaded::within(&chosen);
+    let folder = program.folder().to_owned();
+    assert_eq!(folder, chosen.join("Floti llama.cpp"));
     assert_eq!(program.server(&archives), None);
     complete(&program, &archives, &network).unwrap();
 
@@ -166,30 +185,37 @@ fn a_build_is_unpacked_from_its_archives_and_deleted_again() {
     assert_eq!(program.server(&archives), Some(place.join(&server)));
     for (name, text) in [
         (server.as_str(), "server"),
-        // Whatever folder an archive names, nothing leads out of this one.
         ("lib.dll", "lib"),
         ("cuda.dll", "cuda"),
-        ("out.dll", "out"),
+        ("cuda.1", "cuda"),
+        ("cuda", "cuda"),
     ] {
         assert_eq!(fs::read_to_string(place.join(name)).unwrap(), text);
+        assert!(is_file(&place.join(name)), "{name} is no link");
     }
-    let left = || {
-        let entries = fs::read_dir(&folder).unwrap().flatten();
+    let left = |folder: &Path| {
+        let entries = fs::read_dir(folder).unwrap().flatten();
         let mut names: Vec<_> = entries.map(|entry| entry.file_name()).collect();
         names.sort();
         names
     };
-    assert_eq!(left(), ["llama-b1-bin", "the user's"], "no archive stays");
+    assert_eq!(left(&folder), [OURS, "llama-b1-bin"], "no archive stays");
 
+    // What somebody put beside it is not on its list.
+    fs::write(place.join("a model.gguf"), "stays").unwrap();
     program.remove(&archives).unwrap();
     assert_eq!(program.server(&archives), None);
-    assert_eq!(left(), ["the user's"]);
+    assert_eq!(left(&place), ["a model.gguf"]);
+    fs::remove_file(place.join("a model.gguf")).unwrap();
+    fs::remove_dir(&place).unwrap();
+    program.remove(&archives).unwrap();
+    assert_eq!(left(&chosen), ["the user's"]);
 }
 
 #[test]
 fn an_archive_that_is_none_leaves_nothing_that_counts_as_the_program() {
     let dirs = TestDirs::new();
-    let folder = dirs.folder("programs");
+    let folder = dirs.root().join("programs");
     let (archives, network) = pieces(&[("llama-b1-bin.zip", b"no archive".to_vec())]);
     let program = Downloaded::new(folder);
     let Err(Ended::Failed(why)) = complete(&program, &archives, &network) else {
@@ -203,16 +229,111 @@ fn an_archive_that_is_none_leaves_nothing_that_counts_as_the_program() {
 fn a_folder_of_the_users_is_never_written_over_or_deleted() {
     let dirs = TestDirs::new();
     let folder = dirs.folder("programs");
-    let theirs = folder.join("llama-b1-bin");
-    fs::create_dir(&theirs).unwrap();
-    fs::write(theirs.join("model.gguf"), "mine").unwrap();
+    let program = Downloaded::within(&folder);
+    let theirs = program.folder().to_owned();
+    let build = theirs.join("llama-b1-bin");
+    fs::create_dir_all(&build).unwrap();
     let server = server_name();
     let (archives, network) = pieces(&[("llama-b1-bin.zip", zipped(&[(&server, "server")]))]);
-    let program = Downloaded::new(folder);
-    assert!(complete(&program, &archives, &network).is_err());
-    program.remove(&archives).unwrap();
-    assert_eq!(
-        fs::read_to_string(theirs.join("model.gguf")).unwrap(),
-        "mine"
+    // As good as Floti's would be, but in a folder without its mark.
+    let named = json!({ "a model.gguf": "", "llama-b1-bin.zip": archives[0].sha256 });
+    let list = format!(
+        "{MARK_SAYS}\nfile {server}\narchive {}\nwhole\n",
+        named_one(&archives)
     );
+    let files = [
+        (theirs.join("a model.gguf"), "mine".to_owned()),
+        (theirs.join(downloads::RECORD), named.to_string()),
+        (build.join(&server), "mine".to_owned()),
+        (build.join(MARK), list),
+    ];
+    for (path, text) in &files {
+        fs::write(path, text).unwrap();
+    }
+    assert_eq!(program.server(&archives), None, "it is never run");
+    let Err(Ended::Failed(why)) = complete(&program, &archives, &network) else {
+        panic!("it was unpacked there");
+    };
+    assert!(
+        why.starts_with("There is already something else at"),
+        "{why}"
+    );
+    program.remove(&archives).unwrap();
+    assert_eq!(program.others(&[]), Vec::<PathBuf>::new());
+    for (path, text) in &files {
+        assert_eq!(fs::read_to_string(path).unwrap(), *text);
+    }
+}
+
+fn named_one(archives: &[Piece]) -> String {
+    named(archives).remove(0)
+}
+
+#[test]
+fn a_list_that_names_what_is_elsewhere_deletes_nothing_there() {
+    let dirs = TestDirs::new();
+    let program = Downloaded::new(dirs.root().join("llama.cpp"));
+    program.make_ours().unwrap();
+    let build = program.folder().join("llama-b1-bin");
+    fs::create_dir_all(build.join("a folder")).unwrap();
+    let outside = program.folder().join("outside");
+    fs::write(&outside, "stays").unwrap();
+    let list = format!("{MARK_SAYS}\nfile ../outside\nfile a folder\nfile ..\\outside\n");
+    fs::write(build.join(MARK), list).unwrap();
+    program.remove(&[]).unwrap();
+    assert!(outside.is_file() && build.join("a folder").is_dir());
+}
+
+#[test]
+fn an_archive_that_holds_a_link_or_a_path_is_refused() {
+    let server = server_name();
+    let own = (server.as_str(), "server");
+    let bad: [(&str, Vec<u8>); 8] = [
+        ("zip", zipped(&[own, ("../out.dll", "out")])),
+        ("zip", zipped(&[own, ("a/out.dll", "out")])),
+        ("tar.gz", tarred(&[own, ("../out.dll", "out")])),
+        ("tar.gz", tarred(&[own, ("a/b/out.dll", "out")])),
+        (
+            "tar.gz",
+            tarred(&[own, ("a/x.dll", "x"), ("b/out.dll", "out")]),
+        ),
+        ("tar.gz", tarred(&[own, ("lib", "-> ../out.dll")])),
+        ("tar.gz", tarred(&[own, ("lib", "-> gone")])),
+        ("tar.gz", tarred(&[own, (MARK, "whole")])),
+    ];
+    for (at, (kind, body)) in bad.into_iter().enumerate() {
+        let dirs = TestDirs::new();
+        let name = format!("llama-b1-bin.{kind}");
+        let (archives, network) = pieces(&[(name.as_str(), body)]);
+        let program = Downloaded::new(dirs.root().join("llama.cpp"));
+        let Err(Ended::Failed(why)) = complete(&program, &archives, &network) else {
+            panic!("{at} was unpacked");
+        };
+        assert!(why.contains("is no plain file"), "{at}: {why}");
+        assert_eq!(program.server(&archives), None);
+        program.remove(&archives).unwrap();
+        assert!(!program.folder().exists(), "{at}: nothing of it stays");
+    }
+}
+
+#[test]
+fn an_archive_that_was_changed_on_the_disk_is_not_unpacked() {
+    let dirs = TestDirs::new();
+    let server = server_name();
+    let (archives, network) = pieces(&[("llama-b1-bin.zip", zipped(&[(&server, "server")]))]);
+    let program = Downloaded::new(dirs.root().join("llama.cpp"));
+    program.make_ours().unwrap();
+    // Whole and in the record, and of the length it had.
+    let mut body = network.0[0].clone();
+    body[0] ^= 1;
+    fs::write(program.folder().join(&archives[0].name), body).unwrap();
+    let record = json!({ "llama-b1-bin.zip": archives[0].sha256 });
+    fs::write(program.folder().join(downloads::RECORD), record.to_string()).unwrap();
+    let Err(Ended::Failed(why)) = complete(&program, &archives, &network) else {
+        panic!("it was unpacked");
+    };
+    assert!(why.contains("was changed"), "{why}");
+    assert_eq!(program.server(&archives), None);
+    complete(&program, &archives, &network).expect("it comes again");
+    assert!(program.server(&archives).is_some());
 }

@@ -113,6 +113,12 @@ impl Tokens {
         self.held.clear();
     }
 
+    /// Whether `grant`, not revoked, was given the family named `name`.
+    pub(super) fn holds(&self, grant: GrantId, name: &str) -> bool {
+        let mut held = self.held.iter().filter(|held| held.grant == grant);
+        held.any(|held| held.families.iter().any(|family| family == name))
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.held.is_empty()
     }

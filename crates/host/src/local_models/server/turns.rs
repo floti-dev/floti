@@ -43,8 +43,10 @@ struct Turn {
     left: bool,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Turns {
+    /// [`PAUSE`], but in a test.
+    pause: Duration,
     /// The model that is loaded, or being loaded.
     model: Option<String>,
     turns: HashMap<GrantId, Turn>,
@@ -62,7 +64,23 @@ pub enum May {
     Wait { until: Option<Instant> },
 }
 
+impl Default for Turns {
+    fn default() -> Self {
+        Self::new(PAUSE)
+    }
+}
+
 impl Turns {
+    pub fn new(pause: Duration) -> Self {
+        Self {
+            pause,
+            model: None,
+            turns: HashMap::new(),
+            waiting: VecDeque::new(),
+            next: 0,
+        }
+    }
+
     pub fn model(&self) -> Option<&str> {
         self.model.as_deref()
     }
@@ -75,6 +93,29 @@ impl Turns {
     /// How many requests are being answered.
     pub fn running(&self) -> usize {
         self.turns.values().map(|turn| turn.running).sum()
+    }
+
+    /// Whether a turn goes on at `now`, between two requests too.
+    pub fn is_held(&self, now: Instant) -> bool {
+        self.turns.values().any(|turn| self.goes_on(turn, now))
+    }
+
+    /// Whether a turn of another than `who` does.
+    pub fn is_held_beside(&self, who: GrantId, now: Instant) -> bool {
+        let mut turns = self.turns.iter();
+        turns.any(|(of, turn)| *of != who && self.goes_on(turn, now))
+    }
+
+    /// When the last turn is over, if nothing more is asked.
+    pub fn over(&self) -> Option<Instant> {
+        self.turns
+            .values()
+            .map(|turn| turn.ended + self.pause)
+            .max()
+    }
+
+    fn goes_on(&self, turn: &Turn, now: Instant) -> bool {
+        turn.running > 0 || now < turn.ended + self.pause
     }
 
     /// `who` asks for `model`.
@@ -94,8 +135,9 @@ impl Turns {
         let Some(at) = self.waiting.iter().position(|one| one.place == place) else {
             return May::Wait { until: None };
         };
+        let pause = self.pause;
         self.turns
-            .retain(|_, turn| turn.running > 0 || now < turn.ended + PAUSE);
+            .retain(|_, turn| turn.running > 0 || now < turn.ended + pause);
         let one = &self.waiting[at];
         let loaded = self.model.as_deref() == Some(one.model.as_str());
         let before = self.waiting.iter().take(at);
@@ -109,8 +151,7 @@ impl Turns {
             others.next().is_none() && at == 0
         };
         if !goes {
-            let ends = self.turns.values().map(|turn| turn.ended + PAUSE);
-            let until = (!self.is_running()).then(|| ends.max()).flatten();
+            let until = (!self.is_running()).then(|| self.over()).flatten();
             return May::Wait { until };
         }
         let Some(one) = self.waiting.remove(at) else {
@@ -235,6 +276,21 @@ mod tests {
         turns.done(who(1), now);
         assert_eq!(turns.may(second, now + PAUSE), LOADS);
         assert_eq!(turns.model(), Some("c"));
+    }
+
+    #[test]
+    fn a_turn_holds_the_model_between_two_requests_for_as_long_as_the_pause() {
+        let (mut turns, now) = (Turns::default(), Instant::now());
+        assert!(!turns.is_held(now));
+        asks(&mut turns, 1, "a", now);
+        assert!(turns.is_held(now + PAUSE));
+        turns.done(who(1), now);
+        assert!(turns.is_held(now) && !turns.is_held(now + PAUSE));
+        assert!(!turns.is_held_beside(who(1), now));
+        assert!(turns.is_held_beside(who(2), now));
+        assert_eq!(turns.over(), Some(now + PAUSE));
+        turns.left(who(1));
+        assert!(!turns.is_held(now));
     }
 
     #[test]

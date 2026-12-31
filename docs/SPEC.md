@@ -1267,12 +1267,14 @@ about the user's own `gh`: Floti no longer runs it.
   `browserReach` can confine the whole pane to `localhost`.
 - **Floti listens only on this machine.** Its windows reach the local host over
   the host's local socket, which only your OS account can open. The local host
-  listens on `127.0.0.1` for its sessions' agent tools, behind a token minted
-  for each session and revoked when it ends, and holds no port for them while
-  no tool family is on. Floti's own process listens on `127.0.0.1` only for a
-  port you forwarded from a session on another computer, and closes it when
-  that session ends. With Allow phone access from any network on, the host also
-  has a UDP port other computers can send to, so that your phone can connect
+  listens on `127.0.0.1` for its sessions' agent tools and local models, behind
+  a token minted for each session and revoked when it ends, and holds no port
+  for them while no session can use either. llama.cpp's server listens there
+  too while a model is in use, and answers the host alone. Floti's own process
+  listens on `127.0.0.1` only for a port you forwarded from a session on another
+  computer, and closes it when that session ends. With Allow phone access from
+  any network on, the host also has a UDP port other computers can send to, so
+  that your phone can connect
   directly: it leads to this computer's own SSH server, only for a phone that
   has the address the host gave it, and to the host itself, only for a phone
   you added with a code the host showed. With Share web pages on, which it is

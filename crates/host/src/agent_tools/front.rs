@@ -16,7 +16,8 @@
 //! 4. **Method** (405, `Allow: POST`): nothing here pushes to a session, so
 //!    there is no SSE stream to GET. The [`DirectRoute`] takes GET too.
 //! 5. **Body size** (413), read at most once and only now. What the
-//!    [`DirectRoute`] is asked is handed to it then, and is its own to answer.
+//!    [`DirectRoute`] is asked is handed to it then, if its token still holds,
+//!    and is its own to answer.
 //! 6. **JSON-RPC** (200 with an error): not JSON, a batch, or a method no
 //!    family has, answered as today's listener answers them.
 //!
@@ -54,8 +55,8 @@ use super::mcp::{self, Abandoned, FamilyService};
 use super::tasks::{AsTask, Tasks};
 use super::tokens::Tokens;
 use super::{
-    Answer, Caller, Delivery, DirectRequest, DirectRoute, FamilySource, GrantId, Hook, JsonObject,
-    SHELL_HEADER, ToolFamily,
+    Answer, Caller, Delivery, DirectRequest, DirectRoute, FamilySource, GrantId, Holds, Hook,
+    JsonObject, SHELL_HEADER, ToolFamily,
 };
 
 /// The largest request body read: far past any tool call's arguments.
@@ -187,13 +188,19 @@ impl Router {
             Ok((Admitted::Family(family), caller)) => (family, caller),
             Ok((Admitted::Direct(route, path), caller)) => {
                 let method = parts.method;
+                let holds: Holds = {
+                    let (router, route) = (Arc::clone(self), Arc::clone(&route));
+                    Arc::new(move || router.tokens().holds(caller.grant, route.name()))
+                };
                 return match read(body, route.max_body()).await {
+                    Ok(_) if !holds() => no_token(),
                     Ok(body) => {
                         let request = DirectRequest {
                             caller,
                             method,
                             path,
                             body,
+                            holds,
                         };
                         route.answer(request).await
                     }
@@ -314,14 +321,7 @@ impl Router {
         let Some(holder) =
             authorization(&parts.headers).and_then(|value| self.tokens().resolve(value.as_bytes()))
         else {
-            let mut answer = refusal(
-                StatusCode::UNAUTHORIZED,
-                "Floti's agent tools need the bearer token from the session's own tool configuration.",
-            );
-            answer
-                .headers_mut()
-                .insert(WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
-            return Err(Box::new(answer));
+            return Err(Box::new(no_token()));
         };
 
         let path = parts.uri.path();
@@ -371,6 +371,17 @@ enum Admitted {
     Family(Arc<Family>),
     /// With the path below the route's own.
     Direct(Arc<dyn DirectRoute>, String),
+}
+
+fn no_token() -> Answer {
+    let mut answer = refusal(
+        StatusCode::UNAUTHORIZED,
+        "Floti's agent tools need the bearer token from the session's own tool configuration.",
+    );
+    answer
+        .headers_mut()
+        .insert(WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+    answer
 }
 
 fn not_that_method(why: &'static str, allowed: &'static str) -> Answer {

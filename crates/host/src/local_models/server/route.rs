@@ -8,7 +8,9 @@
 //!
 //! **A streamed answer begins at once**, however long the model takes to be
 //! its turn, to load and to read, as programs give up on an address that says
-//! nothing for five minutes. Until the first event comes, and wherever the
+//! nothing for five minutes. A model that does nothing for long is given up
+//! instead ([`Patience`](super::Patience)), as those signs would hide it for
+//! ever. Until the first event comes, and wherever the
 //! model is silent for long, a sign of life goes out every [`SIGN_EVERY`], of
 //! the kind the program counts as one ([`Dialect::sign`]). So a failure after
 //! that comes as an event too, one the program shows once and does not try
@@ -32,8 +34,8 @@ use tokio::time::Interval;
 
 use super::events::{Events, data};
 use super::router::Router;
-use super::{Asked, Does, NOT_HERE, Server, hundredths, lock};
-use crate::agent_tools::{Answer, GrantId, StreamBody};
+use super::{Asked, Does, ENDED, NOT_HERE, Server, hundredths, lock, media};
+use crate::agent_tools::{Answer, GrantId, Holds, StreamBody};
 use floti_protocol::channels::local_models::LocalModelFit;
 
 /// How often a stream that has nothing to say shows that it goes on.
@@ -41,6 +43,11 @@ pub const SIGN_EVERY: Duration = Duration::from_secs(5);
 
 /// Pieces of an answer that wait for a program that reads slowly.
 const QUEUE: usize = 32;
+
+/// The most of an error that is read.
+const ERROR_MAX: usize = 64 * 1024;
+/// The largest answer that is no stream.
+const WHOLE_MAX: usize = 64 * 1024 * 1024;
 
 /// How a program speaks to a model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -213,6 +220,7 @@ pub type LookOnce = Arc<dyn Fn() + Send + Sync>;
 /// How it is asked: by whom, and what.
 pub struct Ask {
     pub who: GrantId,
+    pub holds: Holds,
     pub method: Method,
     /// Below the route's own.
     pub path: String,
@@ -225,6 +233,7 @@ impl Server {
     pub async fn answer(&self, ask: Ask, look: Option<LookOnce>) -> Answer {
         let Ask {
             who,
+            holds,
             method,
             path,
             body,
@@ -245,6 +254,9 @@ impl Server {
             let why = "The request names no model.";
             return refused(StatusCode::BAD_REQUEST, REFUSED, why);
         };
+        if let Some(why) = media::problem(&body) {
+            return refused(StatusCode::BAD_REQUEST, REFUSED, why);
+        }
         // What is known now is refused as itself, before anything is begun.
         if look.is_none()
             && let Err(why) = self.takes(&request.model)
@@ -255,6 +267,7 @@ impl Server {
         let one = One {
             server: Arc::clone(&self.0),
             who,
+            holds,
             model: request.model,
             dialect,
             path,
@@ -276,9 +289,8 @@ impl Server {
     /// The models, as OpenAI's API lists them, whether one is loaded or not.
     fn list(&self) -> Answer {
         let plan = Arc::clone(&lock(&self.0.state).plan);
-        let models: Vec<_> = plan
-            .models
-            .iter()
+        let models = plan.models.iter().filter(|model| model.problem.is_none());
+        let models: Vec<_> = models
             .map(|model| json!({ "id": model.entry.id, "object": "model", "owned_by": "local" }))
             .collect();
         let list = json!({ "object": "list", "data": models });
@@ -293,6 +305,9 @@ impl Server {
 /// Whether `model` can be run at all, or why not, a sentence.
 fn takes(plan: &super::Plan, model: &str) -> Result<(), String> {
     let planned = plan.model(model).ok_or(NOT_HERE)?;
+    if let Some(why) = planned.problem {
+        return Err(format!("{} can't be used. {why}", planned.name));
+    }
     if let Err(why) = &plan.program {
         return Err(why.clone());
     }
@@ -315,6 +330,7 @@ async fn looked(look: Option<LookOnce>) {
 struct One {
     server: Arc<super::Inner>,
     who: GrantId,
+    holds: Holds,
     model: String,
     dialect: Dialect,
     path: &'static str,
@@ -329,6 +345,43 @@ struct Failure(String, String);
 impl Failure {
     fn new(why: String) -> Self {
         Self(FAILED.to_owned(), why)
+    }
+}
+
+/// How the reading of an answer ended before its end.
+enum Broken {
+    Off,
+    /// Nothing came of it any more.
+    Still,
+    TooLong,
+}
+
+/// `response` whole, of `most` bytes at most.
+async fn read(
+    mut response: reqwest::Response,
+    most: usize,
+    router: &Router,
+    patience: Duration,
+) -> Result<Bytes, Broken> {
+    let mut whole = Vec::new();
+    while let Some(piece) = next(&mut response, router, patience).await? {
+        router.moves();
+        if whole.len() + piece.len() > most {
+            return Err(Broken::TooLong);
+        }
+        whole.extend_from_slice(&piece);
+    }
+    Ok(Bytes::from(whole))
+}
+
+async fn next(
+    response: &mut reqwest::Response,
+    router: &Router,
+    patience: Duration,
+) -> Result<Option<Bytes>, Broken> {
+    tokio::select! {
+        piece = response.chunk() => piece.map_err(|_| Broken::Off),
+        () = router.stands_still(patience) => Err(Broken::Still),
     }
 }
 
@@ -369,29 +422,51 @@ impl Out {
     }
 }
 
+impl super::Inner {
+    /// Why nothing more of an answer of `model` comes.
+    async fn broken(&self, model: &str, how: Broken, router: &Arc<Router>) -> Failure {
+        Failure::new(match how {
+            Broken::Off => self.broke_off(model, router).await,
+            Broken::Still => self.stands_still(model, router, "answering"),
+            Broken::TooLong => "The answer was too long.".to_owned(),
+        })
+    }
+}
+
 impl One {
     /// Its turn, and what llama.cpp answers.
     async fn ask(
         &mut self,
         asked: &mut Asked,
     ) -> Result<(Arc<Router>, reqwest::Response), Failure> {
+        asked.holds().map_err(Failure::new)?;
         looked(self.look.take()).await;
         let plan = Arc::clone(&lock(&self.server.state).plan);
         takes(&plan, &self.model).map_err(|why| Failure(REFUSED.to_owned(), why))?;
         let router = asked.go().await.map_err(Failure::new)?;
         router.forget_trouble();
-        let sent = router.post(self.path, self.body.clone()).send().await;
+        asked.holds().map_err(Failure::new)?;
+        let patience = self.server.means.patience;
+        let sent = tokio::select! {
+            sent = router.post(self.path, self.body.clone()).send() => sent,
+            () = router.stands_still(patience.load) => {
+                let why = self.server.stands_still(&self.model, &router, "loading");
+                return Err(Failure::new(why));
+            }
+        };
         let Ok(response) = sent else {
             let why = self.server.not_loaded(&self.model, &router).await;
             return Err(Failure::new(why));
         };
         if response.status().is_success() {
             router.has_loaded(&self.model);
+            asked.is_taken();
             self.server.has_problem(&self.model, None);
             return Ok((router, response));
         }
         let status = response.status();
-        let said = response.bytes().await.unwrap_or_default();
+        let said = read(response, ERROR_MAX, &router, patience.answer).await;
+        let said = said.unwrap_or_default();
         let (kind, message) = said_error(&said);
         if status.is_server_error() && message.contains("failed to load") {
             let why = self.server.not_loaded(&self.model, &router).await;
@@ -403,19 +478,19 @@ impl One {
 
     /// The answer as one body, sent once it is whole.
     async fn whole(mut self) -> Answer {
-        let (mut asked, cut) = Asked::new(&self.server, self.who, &self.model);
+        let holds = Arc::clone(&self.holds);
+        let (mut asked, cut) = Asked::new(&self.server, self.who, holds, &self.model);
+        let patience = self.server.means.patience.answer;
         let work = async {
             let (router, response) = self.ask(&mut asked).await?;
-            match response.bytes().await {
+            match read(response, WHOLE_MAX, &router, patience).await {
                 Ok(body) => Ok(body),
-                Err(_) => Err(Failure::new(
-                    self.server.broke_off(&self.model, &router).await,
-                )),
+                Err(how) => Err(self.server.broken(&self.model, how, &router).await),
             }
         };
         let done = tokio::select! {
             done = work => done,
-            _ = cut => Err(Failure::new("The session has ended.".to_owned())),
+            _ = cut => Err(Failure::new(ENDED.to_owned())),
         };
         match done {
             Ok(body) => {
@@ -441,7 +516,8 @@ impl One {
     fn stream(self) -> Answer {
         let (pieces, reader) = mpsc::channel(QUEUE);
         let runtime = self.server.means.runtime.clone();
-        let (asked, cut) = Asked::new(&self.server, self.who, &self.model);
+        let holds = Arc::clone(&self.holds);
+        let (asked, cut) = Asked::new(&self.server, self.who, holds, &self.model);
         runtime.spawn(self.run(asked, cut, pieces));
         let mut answer = http::Response::new(StreamBody::new(reader).boxed());
         let headers = answer.headers_mut();
@@ -473,8 +549,20 @@ impl One {
         let (router, mut response) = out.during(self.ask(asked)).await?;
         let mut events = Events::default();
         let mut is_over = false;
-        while let Ok(Some(piece)) = out.during(response.chunk()).await {
-            for event in events.take(&piece) {
+        let patience = self.server.means.patience.answer;
+        let how = loop {
+            let piece = match out.during(next(&mut response, &router, patience)).await {
+                Ok(Some(piece)) => piece,
+                Ok(None) => break Broken::Off,
+                Err(how) => break how,
+            };
+            let events = events.take(&piece);
+            // llama.cpp's own signs of life are comments, and say nothing of
+            // the model.
+            if events.is_empty() || events.iter().any(|event| data(event).is_some()) {
+                router.moves();
+            }
+            for event in events {
                 if let Some(does) = does(&event) {
                     asked.does(does);
                 }
@@ -487,13 +575,11 @@ impl One {
                     out.say(event).await;
                 }
             }
-        }
+        };
         if is_over {
             return Ok(());
         }
-        Err(Failure::new(
-            self.server.broke_off(&self.model, &router).await,
-        ))
+        Err(self.server.broken(&self.model, how, &router).await)
     }
 }
 

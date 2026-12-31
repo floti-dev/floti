@@ -767,9 +767,10 @@ computer for its sessions, with llama.cpp's server. Clients are told of them on
 - `program.rs` is llama.cpp itself: the user's own `llama-server` on the `PATH`
   where it is new enough, else the publisher's build for the card, which is
   downloaded only when a user asks. The build, and each of its files by size and
-  SHA-256, is named there. An unpacked folder holds a file of Floti's, written
-  last, and only a folder with that file is run or deleted. `downloads.rs`
-  brings the files, as it does for Speech dictation.
+  SHA-256, is named there. It goes into a folder of Floti's own, `Floti
+  llama.cpp` in one the user chose. Each unpacked build has a list of its files
+  in it, which says when it is whole, and only those files are deleted.
+  `downloads.rs` brings the files, as it does for Speech dictation.
 - `server/router.rs` runs one server for the whole host, as a router with one
   model at a time (`--models-preset`, `--models-max 1`), on a loopback port and
   with a key of its own, in a tree tied to the host. The first request starts
@@ -788,12 +789,19 @@ computer for its sessions, with llama.cpp's server. Clients are told of them on
   on the way is done by its `Translator`, in that file.
 - `server/turns.rs` decides whose request goes to the model. A session's turn
   lasts until it has asked nothing for 15 seconds, so a tool between two
-  requests costs no load. Whoever wants another model waits in the order they
-  asked, and an answer is never cut off for one.
+  requests costs no load. Until it is over the model is not unloaded, nor
+  llama.cpp deleted or told of other options. Whoever wants another model waits
+  in the order they asked, and an answer is never cut off for one. A tool that
+  takes longer than that can lose the model to a session that waits, and the
+  next request loads it again: a parent waiting for its child would otherwise
+  keep the child from its model for ever.
 - What a session waits for (its turn, the load, its message being read) and how
   far it is comes from the server's own events, and goes out with the session's
   activity as `doing` and `progress`.
-- A model stays loaded while a session that used it is open, and for the minutes
+- A model that stands still is given up: 15 minutes without loading further or
+  reading, or 10 without a part of an answer (`Patience` in `server/mod.rs`).
+  How long a load or an answer takes in all has no limit.
+- A model stays loaded while a session it answered is open, and for the minutes
   its options say after that. Then the server is ended whole, which frees the
   memory for certain.
 

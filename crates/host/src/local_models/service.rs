@@ -25,7 +25,8 @@ use super::computer::{self, Hardware};
 use super::options::{self, OptionsFile};
 use super::program::{self, Downloaded, Own, ProgramFrom};
 use super::server::route::{Ask, LookOnce};
-use super::server::{self, NOT_HERE, Plan, Planned, Server, preset};
+use super::server::router::{Ports, free_port};
+use super::server::{self, NOT_HERE, Patience, Plan, Planned, Server, preset};
 use super::{Finder, Found, Model, Source, folders};
 use crate::agent_tools::{AnswerFuture, DirectRequest, DirectRoute, GrantId};
 use crate::downloads::{self, Ended, Networks, PAUSES, Piece, STEPS};
@@ -80,6 +81,9 @@ pub struct Works {
     pub env: Inherited,
     pub networks: Networks,
     pub pauses: &'static [Duration],
+    /// Finds llama.cpp's server a port.
+    pub ports: Ports,
+    pub patience: Patience,
     /// Called when what a session waits for ([`LocalModels::doing`]) may have
     /// changed.
     pub stirred: Box<dyn Fn() + Send + Sync>,
@@ -94,6 +98,8 @@ impl Works {
             env: Arc::new(|| std::env::vars_os().collect()),
             networks: downloads::https(),
             pauses: &PAUSES,
+            ports: Arc::new(free_port),
+            patience: Patience::default(),
             stirred,
         }
     }
@@ -249,6 +255,8 @@ impl LocalModels {
             runtime: works.runtime,
             launcher: works.launcher,
             env: works.env,
+            ports: works.ports,
+            patience: works.patience,
             tell: Box::new(move || {
                 stirred();
                 if let Some(models) = models.upgrade() {
@@ -437,6 +445,7 @@ impl DirectRoute for LocalModels {
     fn answer(&self, request: DirectRequest) -> AnswerFuture<'_> {
         let ask = Ask {
             who: request.caller.grant,
+            holds: request.holds,
             method: request.method,
             path: request.path,
             body: request.body,
@@ -563,10 +572,10 @@ impl Inner {
 
     /// Where llama.cpp is downloaded to.
     fn program_folder(&self, settings: &HostSettings) -> Downloaded {
-        Downloaded::new(match &settings.local_model_program_folder {
-            Some(folder) => PathBuf::from(folder),
-            None => self.data.join(PROGRAM_FOLDER),
-        })
+        match &settings.local_model_program_folder {
+            Some(folder) => Downloaded::within(Path::new(folder)),
+            None => Downloaded::new(self.data.join(PROGRAM_FOLDER)),
+        }
     }
 
     /// Looks for llama.cpp. It can take long.
@@ -758,16 +767,22 @@ fn plan(now: &Now) -> Plan {
         models: models
             .map(|(model, name)| {
                 let options = now.options.get(&model.id);
+                let entry = preset::Entry {
+                    id: model.id.clone(),
+                    path: model.path.clone(),
+                    projector: model.projector.clone(),
+                    bytes: model.bytes,
+                    context_max: model.context_length,
+                    on_hard_disk: now.on_hard_disk.contains(&model.id),
+                    options: options.cloned(),
+                };
+                let problem = name
+                    .chars()
+                    .any(char::is_control)
+                    .then_some(preset::CONTROL);
                 Planned {
-                    entry: preset::Entry {
-                        id: model.id.clone(),
-                        path: model.path.clone(),
-                        projector: model.projector.clone(),
-                        bytes: model.bytes,
-                        context_max: model.context_length,
-                        on_hard_disk: now.on_hard_disk.contains(&model.id),
-                        options: options.cloned(),
-                    },
+                    problem: problem.or_else(|| entry.problem()),
+                    entry,
                     name,
                     fit: computer::fit(model.bytes, options, &now.hardware, &now.settings),
                 }

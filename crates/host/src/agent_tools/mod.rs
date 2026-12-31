@@ -126,7 +126,9 @@ use crate::{Error, Result};
 
 use front::Router;
 
-pub use direct::{Answer, AnswerFuture, DirectAccess, DirectRequest, DirectRoute, StreamBody};
+pub use direct::{
+    Answer, AnswerFuture, DirectAccess, DirectRequest, DirectRoute, Holds, StreamBody,
+};
 
 /// What a tool call answers, as a future a family can box.
 pub type ToolFuture<'a> = Pin<Box<dyn Future<Output = CallToolResult> + Send + 'a>>;

@@ -155,6 +155,35 @@ async fn it_hears_of_a_grant_that_is_revoked_and_of_the_end() {
 }
 
 #[tokio::test]
+async fn a_request_whose_session_ends_before_its_body_is_in_is_refused() {
+    let (listener, _) = listener(Vec::new());
+    let one = listener.grant_scoped(&[], GIVEN).unwrap().unwrap();
+    let address = listener.address().unwrap();
+    // The listener goes on, for another.
+    let _two = listener.grant_scoped(&[], GIVEN).unwrap().unwrap();
+    let auth = format!("Bearer {}", one.direct.unwrap().token);
+    let headers = [("Authorization", auth.as_str()), ("Expect", "100-continue")];
+    let head = head("POST", address, "/echo/v1", &headers, 2);
+    let asks = async {
+        let mut stream = TcpStream::connect(address).await.unwrap();
+        stream.write_all(head.as_bytes()).await.unwrap();
+        // Said once its head was let through and its body is waited for.
+        let go_on = b"HTTP/1.1 100 Continue\r\n\r\n";
+        let mut said = vec![0; go_on.len()];
+        stream.read_exact(&mut said).await.unwrap();
+        assert_eq!(said, go_on);
+        listener.revoke(one.id);
+        stream.write_all(b"{}").await.unwrap();
+        read_reply(&mut stream, true).await
+    };
+    let reply = tokio::time::timeout(PATIENCE, asks)
+        .await
+        .expect("an answer");
+    assert_eq!(reply.status, 401);
+    listener.stop().await;
+}
+
+#[tokio::test]
 async fn a_session_reaches_it_at_the_same_address_after_the_host_restarted() {
     let (before, _) = listener(Vec::new());
     let grant = before.grant_scoped(&[], GIVEN).unwrap().unwrap();
