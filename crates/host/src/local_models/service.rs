@@ -190,6 +190,8 @@ struct Now {
 #[derive(Default)]
 struct Program {
     own: Option<Own>,
+    /// The one the user located was not found.
+    lost: bool,
     /// What there is to download, or was.
     archives: Option<Vec<Piece>>,
     /// The downloaded one.
@@ -331,6 +333,7 @@ impl LocalModels {
             (
                 before.local_model_folders != settings.local_model_folders,
                 before.local_model_program_folder != settings.local_model_program_folder
+                    || before.local_model_program != settings.local_model_program
                     || before.local_model_card != settings.local_model_card,
             )
         };
@@ -646,7 +649,8 @@ impl Inner {
             let now = lock(&self.now);
             (now.hardware.clone(), now.settings.clone())
         };
-        let own = self.program.own(&self.asked);
+        let located = settings.local_model_program.as_deref().map(Path::new);
+        let theirs = self.program.own(located, &self.asked);
         let folder = self.program_folder(&settings);
         let archives = self
             .program
@@ -656,7 +660,8 @@ impl Inner {
         let here = of.map_or(0, |archives| folder.here(archives));
         let mut now = lock(&self.now);
         let program = &mut now.program;
-        program.own = own;
+        program.own = theirs.own;
+        program.lost = theirs.lost;
         program.archives = archives;
         program.server = server;
         program.here = here;
@@ -793,15 +798,17 @@ impl Now {
 
 impl Program {
     fn told(&self, folder: &Path) -> LocalModelProgram {
-        let folder = folder.to_string_lossy().into_owned();
         if let Some(own) = &self.own {
+            let folder = own.path.parent().unwrap_or(&own.path);
             let version = own.version.split(" (").next().unwrap_or_default();
             return LocalModelProgram {
                 standing: LocalModelProgramStanding::Ready,
                 own: true,
+                located: own.located,
+                lost: self.lost,
                 bytes: 0,
                 here: 0,
-                folder,
+                folder: folder.to_string_lossy().into_owned(),
                 version: Some(version.to_owned()),
             };
         }
@@ -827,8 +834,10 @@ impl Program {
             },
             standing,
             own: false,
+            located: false,
+            lost: self.lost,
             bytes,
-            folder,
+            folder: folder.to_string_lossy().into_owned(),
             version: self
                 .archives
                 .is_some()

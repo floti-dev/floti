@@ -76,6 +76,7 @@ const LOCAL_MODEL_FOLDERS: &str = "localModelFolders";
 const LOCAL_MODEL_CARD: &str = "localModelCard";
 const LOCAL_MODEL_MEMORY_LIMIT: &str = "localModelMemoryLimit";
 const LOCAL_MODEL_PROGRAM_FOLDER: &str = "localModelProgramFolder";
+const LOCAL_MODEL_PROGRAM: &str = "localModelProgram";
 
 /// What each limit may be set to. A limit of none is the setting "Sessions
 /// can start agents" turned off, so the lowest is one; the highest keeps a
@@ -138,6 +139,7 @@ pub fn defaults() -> HostSettings {
         local_model_card: LOCAL_MODEL_CARD_AUTOMATIC.to_owned(),
         local_model_memory_limit: None,
         local_model_program_folder: None,
+        local_model_program: None,
     }
 }
 
@@ -270,6 +272,17 @@ pub fn read(conn: &Connection) -> Result<HostSettings> {
                 .is_none_or(|folder| executable_path_problem(folder).is_none());
         if fits {
             settings.local_model_program_folder = folder;
+        }
+        fits
+    });
+    take(LOCAL_MODEL_PROGRAM, &mut |text| {
+        let mut program: Option<String> = None;
+        let fits = set(text, &mut program)
+            && program
+                .as_deref()
+                .is_none_or(|program| executable_path_problem(program).is_none());
+        if fits {
+            settings.local_model_program = program;
         }
         fits
     });
@@ -423,6 +436,9 @@ pub fn problems(patch: &HostSettingsPatch) -> Vec<String> {
     }
     if let Some(Some(folder)) = &patch.local_model_program_folder {
         check(LOCAL_MODEL_PROGRAM_FOLDER, executable_path_problem(folder));
+    }
+    if let Some(Some(program)) = &patch.local_model_program {
+        check(LOCAL_MODEL_PROGRAM, executable_path_problem(program));
     }
     if let Some(bytes) = patch.transcript_archive_max_bytes
         && !CEILING_RANGE.contains(&bytes)
@@ -800,6 +816,9 @@ pub fn write(
     }
     if let Some(value) = &patch.local_model_program_folder {
         put(LOCAL_MODEL_PROGRAM_FOLDER, value);
+    }
+    if let Some(value) = &patch.local_model_program {
+        put(LOCAL_MODEL_PROGRAM, value);
     }
     let edit = conn.transaction().map_err(sql("write the settings"))?;
     for (key, value) in &values {

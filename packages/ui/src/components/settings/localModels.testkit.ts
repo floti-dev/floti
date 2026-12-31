@@ -17,7 +17,7 @@ export const localModel = (id: string, name: string, patch: Partial<LocalModel> 
 })
 
 export const LOCAL_STATE: LocalModelsState = {
-  program: { standing: { kind: 'ready' }, own: false, bytes: 700_000_000, here: 700_000_000, folder: 'C:\\floti\\llama', version: 'b100' },
+  program: { standing: { kind: 'ready' }, own: false, located: false, lost: false, bytes: 700_000_000, here: 700_000_000, folder: 'C:\\floti\\llama', version: 'b100' },
   computer: {
     cards: [{ id: 'gpu-0', name: 'Example Card', bytes: 16 * 1024 ** 3 }],
     cardKnown: true,
@@ -40,7 +40,7 @@ export const LOCAL_STATE: LocalModelsState = {
 export function localModels(patch: Partial<LocalModelsData> = {}): LocalModelsData {
   return {
     state: LOCAL_STATE,
-    values: { localModelFolders: ['D:\\gone'], localModelCard: 'automatic', localModelMemoryLimit: null, localModelProgramFolder: null },
+    values: { localModelFolders: ['D:\\gone'], localModelCard: 'automatic', localModelMemoryLimit: null, localModelProgramFolder: null, localModelProgram: null },
     problem: null,
     onLook: vi.fn(),
     onDownload: vi.fn(),
@@ -49,6 +49,7 @@ export function localModels(patch: Partial<LocalModelsData> = {}): LocalModelsDa
     onUnload: vi.fn(),
     onSetOptions: vi.fn(),
     onChange: vi.fn(async () => null),
+    onLocate: vi.fn(async () => null),
     onChooseFolder: vi.fn(async () => 'C:\\more models'),
     ...patch
   }

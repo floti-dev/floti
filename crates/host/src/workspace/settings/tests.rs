@@ -451,6 +451,7 @@ fn local_models_are_automatic_until_something_is_set_and_can_be_so_again() {
             local_model_card: Some("a-card-2".into()),
             local_model_memory_limit: Some(Some(8 << 30)),
             local_model_program_folder: Some(Some(folder.clone())),
+            local_model_program: Some(Some(folder.clone())),
             ..Default::default()
         })
         .unwrap();
@@ -478,6 +479,10 @@ fn local_models_are_automatic_until_something_is_set_and_can_be_so_again() {
             local_model_program_folder: Some(Some("llama".into())),
             ..Default::default()
         },
+        HostSettingsPatch {
+            local_model_program: Some(Some("llama-server".into())),
+            ..Default::default()
+        },
     ] {
         assert!(world.service.write(&patch).is_err(), "{patch:?}");
     }
@@ -486,11 +491,13 @@ fn local_models_are_automatic_until_something_is_set_and_can_be_so_again() {
         .write(&HostSettingsPatch {
             local_model_memory_limit: Some(None),
             local_model_program_folder: Some(None),
+            local_model_program: Some(None),
             ..Default::default()
         })
         .unwrap();
     assert_eq!(cleared.local_model_memory_limit, None);
     assert_eq!(cleared.local_model_program_folder, None);
+    assert_eq!(cleared.local_model_program, None);
 }
 
 #[test]
