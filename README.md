@@ -152,7 +152,10 @@ once, and then writes down what you say on that computer. Improved
 dictation, off until you turn it on too, downloads a language model and
 its engine from the same two places once, and runs on that computer.
 llama.cpp, which runs local models, is downloaded from GitHub once, when you
-ask for it, and runs the models on that computer.**
+ask for it, and runs the models on that computer. When it looks for local
+models, Floti asks at ports 11434, 1234 and 8080 of that computer alone
+whether Ollama, LM Studio or llama.cpp runs there, and asks any model server
+whose address you added.**
 
 **Floti listens only on this machine.** Its windows reach the local host over
 the host's local socket, which only your OS account can open. The local host

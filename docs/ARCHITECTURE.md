@@ -756,7 +756,8 @@ and the sound goes to the host of the session on show, as IMA ADPCM.
 ## Local models
 
 `crates/host/src/local_models` runs the GGUF models already on the host's
-computer for its sessions, with llama.cpp's server. Clients are told of them on
+computer for its sessions, with llama.cpp's server, and uses the model servers
+the user runs. Clients are told of them on
 `localModels:*` (`server/features/local_models.rs`); a launch names one as
 `local/<id>`, on a backend whose `local_models` says it runs on them.
 
@@ -807,6 +808,29 @@ computer for its sessions, with llama.cpp's server. Clients are told of them on
   takes longer than that can lose the model to a session that waits, and the
   next request loads it again: a parent waiting for its child would otherwise
   keep the child from its model for ever.
+- `servers/` is the servers the user runs: Ollama, LM Studio and llama.cpp's
+  own, looked for at their usual ports of this computer, and any that speaks
+  OpenAI's chat completions at an address in `localModelServers`. They are
+  asked with each look, all at once and apart from the look at the disk. One at
+  a usual port is told by an answer only that program gives, and anything else
+  there is asked nothing more; Floti's own llama.cpp is passed over by its port.
+  `answers.rs` reads what each says of its models. What it does not say is
+  taken with care, and a model it says has no tools is left out.
+- **Floti only asks a server of the user's.** It never starts, stops, loads,
+  unloads or sets anything there. A model of one has the id `<server>/<its id>`,
+  which no file's has, needs no llama.cpp, and is given no turn, patience or
+  estimate. A request for it is passed on word for word but for the model's
+  name, after the checks and the `Translator` every request goes through. Its
+  thinking is turned off by the level `none`, where a file's template has a
+  switch of its own (`Thinking::by_effort`). Codex speaks only the Responses
+  API: a model of a server known to lack it is not in its list, and a launch on
+  one is refused.
+- A model that LM Studio has both in its folder and in its running server is
+  listed once, as the server's, where publisher, name and quantization leave no
+  doubt (`servers::twins`). The file still runs for a session that names it.
+- A development run with `--drive`, and every test, asks no real server:
+  `FLOTI_MODEL_SERVER_PORTS` names other ports (`ollama=11500,lm-studio=1235`)
+  or `none`.
 - What a session waits for (its turn, the load, its message being read) and how
   far it is comes from the server's own events, and goes out with the session's
   activity as `doing` and `progress`.

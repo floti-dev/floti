@@ -480,10 +480,11 @@ the same look.
   has no Default row, stays open while they are chosen, and the field shows
   the one chosen or how many. A program that runs on local models has them
   after its own, under **Local**, each with where it would run at the right
-  ("Fits your card", "Partly in memory", "Too big"), or "Looking…" before the
+  ("Fits your card", "Partly in memory", "Too big") or the server of the user's
+  that has it ("Ollama"), or "Looking…" before the
   host's first look; the program's own then stand under **Account** where they
   had no heading, and the list is searched. Until llama.cpp is there, choosing
-  one opens the Local models page, but in the profile editor, where the field
+  one of a file opens the Local models page, but in the profile editor, where the field
   says so instead. `ModelsPicker` offers none. The phone's row has the model's
   size in mono after where it would run, and as it has no Local models page, a
   local model chosen before llama.cpp says to set it up on the computer.
@@ -1224,7 +1225,9 @@ screen. What agents read is written for them and is not held to this.
   computer with no download says so. Locate, quiet, stands beside the download's button, and alone
   where there is no download: it picks a folder on this computer, and elsewhere opens a field for a
   typed path. Why a place was refused is said under the row. Then the models found, each with its size and
-  whether it fits, and the folders. With llama.cpp there the card and the memory stand first, each
+  whether it fits, the folders and the **Servers**: each with its name, its address in mono, unless that is
+  its name, and how many models it has, or "Doesn’t answer" or "Wants a key". One the user added has
+  Remove. Add server opens a field for an address. With none there is only the heading. With llama.cpp there the card and the memory stand first, each
   with Change, then llama.cpp: a downloaded one has Locate and Remove, a located one its folder and
   Stop using. Each model has Options, the loaded one Unload too. A model's options take the
   page's place: what is not set reads Automatic. Until the host's first look is done the page says

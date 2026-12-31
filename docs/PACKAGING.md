@@ -1853,12 +1853,17 @@ once, and then writes down what you say on that computer. Improved
 dictation, off until you turn it on too, downloads a language model and
 its engine from the same two places once, and runs on that computer.
 llama.cpp, which runs local models, is downloaded from GitHub once, when you
-ask for it, and runs the models on that computer.**
+ask for it, and runs the models on that computer. When it looks for local
+models, Floti asks at ports 11434, 1234 and 8080 of that computer alone
+whether Ollama, LM Studio or llama.cpp runs there, and asks any model server
+whose address you added.**
 
 There is no telemetry, no crash reporting, no fonts and no CDN. With
 `updateCheck`, `reachAnywhere`, `sharePages` and `speech` off and no phone's notifications on, nothing
 asks anything by itself; the one remaining route is a person pressing Check now or Update, or running `floti update` or
-`floti add desktop`, so nothing leaves the machine unasked for.
+`floti add desktop`, so nothing leaves the machine unasked for. A look for model servers is made
+with a look for local models, when their page or a model picker opens or
+Refresh is pressed, and stays on the computer but for an address you added.
 
 **Floti listens only on this machine.** Its windows reach the local host over
 the host's local socket, which only your OS account can open. The local host

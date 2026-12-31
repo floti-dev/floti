@@ -509,6 +509,11 @@ A session on a model of the host's own computer reaches it through the host
   that the process Floti started listens there. Where another does, ours is
   ended and started at another port. The host asks it directly, through no
   proxy, and follows no redirect.
+- **A model server of the user's is asked at its address alone**, through no
+  proxy and following no redirect, and with no key: Floti keeps none, and one
+  that wants a key is not used. By itself the host asks only `127.0.0.1` at
+  three ports. Any other address is one the user added, or an agent they asked,
+  with a toast and Undo. A session names a model and never an address.
 - **It fetches nothing for a session.** A picture or sound given as an address,
   a web page's or a file's, is refused; only one that is in the request is
   passed on (`server/media.rs`).
