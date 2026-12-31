@@ -29,6 +29,8 @@ on:
       - "test/fake-agents/**"
       # The remote and WSL tests run these fake transports.
       - "test/fake-ssh/**"
+      # The shares' tests run this fake `tailscale`.
+      - "test/fake-tailscale/**"
       # The step after the tests runs this.
       - "scripts/test-leftovers.mjs"
       - ".github/workflows/host.yml"
@@ -44,6 +46,7 @@ on:
       - "packages/desktop/src/shared/ipc.ts"
       - "test/fake-agents/**"
       - "test/fake-ssh/**"
+      - "test/fake-tailscale/**"
       - "scripts/test-leftovers.mjs"
       - ".github/workflows/host.yml"
       - ".config/nextest.toml"

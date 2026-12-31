@@ -15,14 +15,16 @@
 //! A test's host gives it one variable, `FAKE_LLAMA_LISTENS_AT`: it listens once
 //! the file named there is.
 //!
-//! It answers with its model's id, how many loads this run made, its process
-//! id and whether it was asked how far it read. Two things in a request have it
+//! It answers with its model's id, how many loads this run made, the run's
+//! own name and whether it was asked how far it read. Two things in a request have it
 //! answer another way, when it was given tools: asked to `call <tool>
 //! <arguments>`, it calls that tool, and given what a call of its came to, it
 //! answers `It said: ` and that. A tool it was not given it says it does not
 //! have.
 //!
 //! A model loaded has a context of [`CONTEXT`] tokens.
+
+mod run_id;
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -49,6 +51,8 @@ struct State {
 }
 
 struct Fake {
+    /// This run's alone, where a later run can have its pid.
+    run: String,
     preset: PathBuf,
     key: String,
     state: Mutex<State>,
@@ -88,6 +92,7 @@ fn main() {
     assert_eq!(after("--models-max").as_deref(), Some("1"));
     let port: u16 = after("--port").expect("a port").parse().expect("a number");
     let fake = Arc::new(Fake {
+        run: run_id::run_id(),
         preset: after("--models-preset").expect("a preset").into(),
         key,
         state: Mutex::default(),
@@ -297,10 +302,7 @@ impl Fake {
             }
         };
         let progress = body["return_progress"] == true;
-        let said = format!(
-            "{model} load {loads} pid {} progress {progress}",
-            std::process::id()
-        );
+        let said = format!("{model} load {loads} run {} progress {progress}", self.run);
         let turn = Turn::of(body, responses).unwrap_or(Turn::Says(said.clone()));
         if body["stream"] == true {
             self.stream(stream, &section, &turn, responses);

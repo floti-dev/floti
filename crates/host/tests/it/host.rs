@@ -187,9 +187,9 @@ fn run_of(agent: &FakeAgent, cwd: &Path) -> Vec<u32> {
         .collect()
 }
 
-/// The fake agent's runs in `cwd` other than `except`, its children aside;
-/// waits for one.
-fn runs_in(agent: &FakeAgent, cwd: &Path, except: &[u32]) -> Vec<FakeAgentRecord> {
+/// The fake agent's runs in `cwd` other than those with an id in `except`,
+/// its children aside; waits for one.
+fn runs_in(agent: &FakeAgent, cwd: &Path, except: &[String]) -> Vec<FakeAgentRecord> {
     let deadline = Instant::now() + PATIENCE;
     // A process reports its folder with links resolved: on macOS the temp
     // folder is /var/..., and the fake logs /private/var/....
@@ -200,7 +200,7 @@ fn runs_in(agent: &FakeAgent, cwd: &Path, except: &[u32]) -> Vec<FakeAgentRecord
             .into_iter()
             .filter(|record| {
                 (Path::new(&record.cwd) == cwd || Path::new(&record.cwd) == real)
-                    && !except.contains(&record.pid)
+                    && !except.contains(&record.run_id)
                     && !record
                         .argv
                         .iter()
@@ -1932,7 +1932,11 @@ async fn a_restore_skips_a_session_whose_conversation_already_runs_naming_it_and
         dirs.folder("project three"),
     ];
     let started = sessions_stopped_for_an_update(&dirs, &endpoint, &agent, &folders).await;
-    let runs_before: Vec<u32> = agent.records().iter().map(|record| record.pid).collect();
+    let runs_before: Vec<String> = agent
+        .records()
+        .into_iter()
+        .map(|record| record.run_id)
+        .collect();
 
     let host = RunningHost::start(fake_config(&dirs, &endpoint, &agent, &[]));
     let mut client = TestClient::connect(&endpoint, TERMINAL).await;
@@ -2055,7 +2059,11 @@ async fn s13_restoring_some_sessions_resumes_each_in_its_recorded_folder_and_ans
         dirs.folder("project three"),
     ];
     let started = sessions_stopped_for_an_update(&dirs, &endpoint, &agent, &folders).await;
-    let runs_before: Vec<u32> = agent.records().iter().map(|record| record.pid).collect();
+    let runs_before: Vec<String> = agent
+        .records()
+        .into_iter()
+        .map(|record| record.run_id)
+        .collect();
 
     let host = RunningHost::start(fake_config(&dirs, &endpoint, &agent, &[]));
     let mut client = TestClient::connect(&endpoint, TERMINAL).await;
@@ -2107,7 +2115,7 @@ async fn s13_restoring_some_sessions_resumes_each_in_its_recorded_folder_and_ans
     let new_runs = agent
         .records()
         .into_iter()
-        .filter(|record| !runs_before.contains(&record.pid))
+        .filter(|record| !runs_before.contains(&record.run_id))
         .filter(|record| {
             !record
                 .argv

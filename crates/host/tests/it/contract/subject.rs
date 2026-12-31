@@ -94,6 +94,8 @@ pub trait Subject: Send + Sync + Sized + 'static {
 /// One run of a fake, in Floti's terms, whichever fake it was.
 #[derive(Debug, Clone, Default)]
 pub struct Run {
+    /// This run's alone, where a later run can have its pid.
+    pub id: String,
     pub pid: u32,
     /// The agent's own id for its conversation.
     pub conversation: String,
