@@ -74,6 +74,37 @@ export async function readChoices(host: Asked, welcome: Welcome): Promise<Choice
   }
 }
 
+/**
+ * Reads what a host offers, and again whenever it says `agents:changed`: a
+ * program or its models read after it answered, or an agent file. Only the
+ * newest read is told. Returns what stops it.
+ */
+export function followChoices(
+  host: Pick<HostRuntime, 'request' | 'subscribe'>,
+  welcome: Welcome,
+  told: (choices: Choices) => void,
+  failed: (error: unknown) => void
+): () => void {
+  let newest = 0
+  const read = () => {
+    const mine = ++newest
+    readChoices(host, welcome).then(
+      (choices) => {
+        if (mine === newest) told(choices)
+      },
+      (error: unknown) => {
+        if (mine === newest) failed(error)
+      }
+    )
+  }
+  const following = host.subscribe('agents:changed', null, { event: read })
+  read()
+  return () => {
+    newest += 1
+    following.unsubscribe()
+  }
+}
+
 /** The shells a host found, with the one its settings choose, which it may not have looked for. A session starts without them. */
 async function readShells(host: Asked): Promise<Pick<Choices, 'shells' | 'shell'>> {
   const [found, chosen] = await Promise.all([

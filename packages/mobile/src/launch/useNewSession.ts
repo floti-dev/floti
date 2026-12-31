@@ -3,7 +3,7 @@ import { useHosts, useHostsNow } from '../hosts'
 import type { HostNow } from '../hosts/home'
 import { lastStarts } from '../native/storage'
 import type { HostId, HostRuntime } from '../runtime/types'
-import { type Choices, type Folder, lookForFolders, readChoices } from './choices'
+import { type Choices, type Folder, followChoices, lookForFolders } from './choices'
 import { type Draft, hostToStartOn, type LastStart, type Plan, planOf } from './draft'
 import { whyFailed } from './reasons'
 
@@ -67,20 +67,15 @@ export function useNewSession(asked: HostId | null): NewSession {
 
   useEffect(() => {
     if (!runtime || !welcome) return
-    let shown = true
-    readChoices(runtime, welcome).then(
+    return followChoices(
+      runtime,
+      welcome,
       (choices) => {
-        if (!shown) return
         setOffered((all) => new Map(all).set(runtime.id, choices))
         setFailures((all) => without(all, runtime.id))
       },
-      (error: unknown) => {
-        if (shown) setFailures((all) => new Map(all).set(runtime.id, whyFailed(error, runtime.host.get())))
-      }
+      (error) => setFailures((all) => new Map(all).set(runtime.id, whyFailed(error, runtime.host.get())))
     )
-    return () => {
-      shown = false
-    }
   }, [runtime, welcome])
 
   const choices = (hostId === null ? undefined : offered.get(hostId)) ?? null

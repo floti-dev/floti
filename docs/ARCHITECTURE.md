@@ -2329,8 +2329,10 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   answer (`renderer/src/app/host/agents.ts`) and gives it to a launcher at
   once, reading it again behind each ask, on each connection and on
   `agents:changed`; a read that differs is told on `agents:changed` with no
-  names, so an open launcher shows it. For a host before 4.15 the window
-  narrows by `setup:status` as before. `setup:status` itself runs a program's
+  names, so whatever offers the programs or their models (the dialog, the `+`
+  menu, Start, the profile and agent editors, and the phone's sheet, which
+  hears the host itself) asks again while it is up. For a host before 4.15 the
+  window narrows by `setup:status` as before. `setup:status` itself runs a program's
   `--version` only when the file it runs changed (`KeptVersion`), and its
   sign-in check each time.
 - What stands beside a session is found in one picker (`app/picker`): the
