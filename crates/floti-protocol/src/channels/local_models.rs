@@ -13,7 +13,8 @@
 //!
 //! Where models are looked for, the card and the memory used, and where
 //! llama.cpp goes are settings of the host (`localModel…` in `HostSettings`).
-//! Added in 4.48.
+//! Added in 4.48; a llama.cpp the user located ([`LocalModelProgram::located`])
+//! in 4.49.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -105,16 +106,24 @@ pub struct LocalModelsState {
 #[serde(rename_all = "camelCase")]
 pub struct LocalModelProgram {
     pub standing: LocalModelProgramStanding,
-    /// It is the user's own, found on their `PATH`: nothing is downloaded or
-    /// removed.
+    /// It is the user's own, located by them or found on their `PATH`:
+    /// nothing is downloaded or removed.
     pub own: bool,
+    /// It is the one the setting `localModelProgram` names. Added in 4.49.
+    #[serde(default)]
+    pub located: bool,
+    /// The one that setting names is not there any more, or no longer does, so
+    /// another is used where there is one. Added in 4.49.
+    #[serde(default)]
+    pub lost: bool,
     /// The bytes its download takes, all told. 0 where there is none.
     #[ts(type = "number")]
     pub bytes: u64,
     /// How many of them are on the host's disk.
     #[ts(type = "number")]
     pub here: u64,
-    /// The folder the download is in or would go to.
+    /// The folder the download is in or would go to; for the user's own, the
+    /// one the program is in.
     pub folder: String,
     /// The version there is, or that would be downloaded. Null where it is not
     /// known.

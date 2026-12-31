@@ -764,9 +764,13 @@ computer for its sessions, with llama.cpp's server. Clients are told of them on
   llama.cpp and in those the user added. `computer.rs` says which card is used
   and estimates what fits. Nothing is looked at before a client or a session
   asks.
-- `program.rs` is llama.cpp itself: the user's own `llama-server` on the `PATH`
+- `program.rs` is llama.cpp itself. The one used is the user's own that they
+  located (`localModelProgram`), else the `llama-server` on the `PATH`, each
   where it is new enough, else the publisher's build for the card, which is
-  downloaded only when a user asks. The build, and each of its files by size and
+  downloaded only when a user asks. A located one is run for its version as the
+  setting is written (`server/features/workspace.rs`), and is kept as the
+  program though a folder may be named. One that is gone later stays in the
+  setting, and the state says it is `lost`. The build, and each of its files by size and
   SHA-256, is named there. It goes into a folder of Floti's own, `Floti
   llama.cpp` in one the user chose. Each unpacked build has a list of its files
   in it, which says when it is whole, and only those files are deleted.

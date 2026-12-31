@@ -2929,7 +2929,13 @@ localModelMemoryLimit: number | null,
  * The folder llama.cpp is downloaded to, or null for one in Floti's own
  * data.
  */
-localModelProgramFolder: string | null, };
+localModelProgramFolder: string | null, 
+/**
+ * A llama.cpp server the user already has, used before one on the `PATH`
+ * and a downloaded one, or null. Written as the program or a folder it is
+ * in, and kept as the program. A host before protocol 4.49 sends none.
+ */
+localModelProgram: string | null, };
 
 /**
  * A change to some settings. A field left out is unchanged; a nullable
@@ -2939,7 +2945,7 @@ export type HostSettingsPatch = { scanRoots?: Array<string>, pinnedProjects?: Ar
 /**
  * Replaces the whole map.
  */
-backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, artifacts?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, defaultBackend?: BackendId, reachAnywhere?: boolean, reachSshPort?: number, reachRelay?: string, pushRelay?: string, notifyDefault?: NotifyLevel, notifyFromComputer?: boolean, sharePages?: boolean, speech?: boolean, speechCleanup?: boolean, speechWords?: Array<SpeechWord>, localModelFolders?: Array<string>, localModelCard?: string, localModelMemoryLimit?: number | null, localModelProgramFolder?: string | null, };
+backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, artifacts?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, defaultBackend?: BackendId, reachAnywhere?: boolean, reachSshPort?: number, reachRelay?: string, pushRelay?: string, notifyDefault?: NotifyLevel, notifyFromComputer?: boolean, sharePages?: boolean, speech?: boolean, speechCleanup?: boolean, speechWords?: Array<SpeechWord>, localModelFolders?: Array<string>, localModelCard?: string, localModelMemoryLimit?: number | null, localModelProgramFolder?: string | null, localModelProgram?: string | null, };
 
 /**
  * Why the host is being stopped, which decides what its sessions become.
@@ -3448,10 +3454,19 @@ extra: Array<string> | null, };
  */
 export type LocalModelProgram = { standing: LocalModelProgramStanding, 
 /**
- * It is the user's own, found on their `PATH`: nothing is downloaded or
- * removed.
+ * It is the user's own, located by them or found on their `PATH`:
+ * nothing is downloaded or removed.
  */
 own: boolean, 
+/**
+ * It is the one the setting `localModelProgram` names. Added in 4.49.
+ */
+located: boolean, 
+/**
+ * The one that setting names is not there any more, or no longer does, so
+ * another is used where there is one. Added in 4.49.
+ */
+lost: boolean, 
 /**
  * The bytes its download takes, all told. 0 where there is none.
  */
@@ -3461,7 +3476,8 @@ bytes: number,
  */
 here: number, 
 /**
- * The folder the download is in or would go to.
+ * The folder the download is in or would go to; for the user's own, the
+ * one the program is in.
  */
 folder: string, 
 /**

@@ -731,6 +731,16 @@ function build(): readonly SettingEntry[] {
       scope: 'host'
     }),
     plain({
+      key: 'localModelProgram',
+      label: 'llama.cpp location',
+      description:
+        'A llama.cpp you already have, which runs local models in place of any other: llama-server, or a folder it is in. It is run once to check it.',
+      hint: null,
+      section: 'programs',
+      values: { kind: 'program' },
+      scope: 'host'
+    }),
+    plain({
       key: 'reachRelay',
       label: 'Relay',
       description: 'The https:// address of a relay you run. Leave it empty to use the public ones.',

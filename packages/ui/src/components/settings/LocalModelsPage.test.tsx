@@ -59,12 +59,65 @@ describe('before llama.cpp is there', () => {
     page({ state: program({ standing: { kind: 'unavailable' }, bytes: 0, here: 0 }) })
     expect(document.body.textContent).toContain('No download for this computer.')
     expect(screen.queryByRole('button', { name: /Download|Try again|Change download/ })).toBeNull()
+    expect(button('Locate')).toBeTruthy()
   })
 
   it('takes another folder for the download, by the picker here and typed for another computer', async () => {
     const here = page({ state: program({ standing: { kind: 'missing' } }) })
     await userEvent.click(button('Change download folder'))
     expect(here.onChange).toHaveBeenCalledWith({ localModelProgramFolder: 'C:\\more models' })
+  })
+})
+
+describe('a llama.cpp the user already has', () => {
+  const missing = program({ standing: { kind: 'missing' }, here: 0 })
+  const located = program({ own: true, located: true, folder: 'C:\\tools\\llama', version: '1.2.0' })
+  const refusal = 'There is no llama-server in that folder.'
+
+  it.each([
+    ['missing', missing],
+    ['failed', program({ standing: { kind: 'failed', why: 'The disk is full.' } })]
+  ])('is located by the picker while the download is %s, and says in place why it was refused', async (_name, shown) => {
+    const models = page({ state: shown, onLocate: vi.fn(async () => refusal) })
+    await userEvent.click(button('Locate'))
+    expect(models.onLocate).toHaveBeenCalledWith('C:\\more models')
+    expect((await screen.findByText(refusal)).getAttribute('role')).toBe('alert')
+  })
+
+  it('is not offered while the download runs', () => {
+    page({ state: program({ standing: { kind: 'downloading' } }) })
+    expect(screen.queryByRole('button', { name: 'Locate' })).toBeNull()
+  })
+
+  it('is typed for another computer', async () => {
+    const models = page({ state: missing, onChooseFolder: undefined, onLocate: vi.fn(async () => refusal) }, { host: BUILDBOX })
+    await userEvent.click(button('Locate'))
+    await userEvent.type(screen.getByRole('textbox', { name: 'llama.cpp location' }), '/opt/llama{Enter}')
+    expect(models.onLocate).toHaveBeenCalledWith('/opt/llama')
+    expect((await screen.findByRole('alert')).textContent).toBe(refusal)
+  })
+
+  it('shows its version and folder, and is forgotten by Stop using', async () => {
+    const models = page({ state: located })
+    const place = document.querySelector<HTMLElement>('[data-local-program-place]')!
+    expect([place.textContent, place.title]).toEqual(['C:\\tools\\llama', 'C:\\tools\\llama'])
+    expect(document.body.textContent).toContain('1.2.0')
+    expect(screen.queryByRole('button', { name: /Locate|Remove llama/ })).toBeNull()
+    await userEvent.click(button('Stop using'))
+    expect(models.onChange).toHaveBeenCalledWith({ localModelProgram: null })
+  })
+
+  it('can stand in for a downloaded one', async () => {
+    const models = page()
+    await userEvent.click(button('Locate'))
+    expect(models.onLocate).toHaveBeenCalledWith('C:\\more models')
+  })
+
+  it('is said to be gone where nothing else is there, with Locate and Download', () => {
+    page({ state: program({ standing: { kind: 'missing' }, lost: true }) })
+    expect(document.body.textContent).toContain('llama.cpp is no longer at that place.')
+    expect(button('Locate')).toBeTruthy()
+    expect(button('Download')).toBeTruthy()
   })
 })
 

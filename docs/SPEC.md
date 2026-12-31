@@ -1233,7 +1233,7 @@ about the user's own `gh`: Floti no longer runs it.
 - **GitHub** is contacted for llama.cpp, which runs local models, only when the
   user presses Download for it: the publisher's own build for that computer, 17
   to 850 MB, each file pinned by size and SHA-256. A computer with a llama.cpp
-  of the user's own on its `PATH` needs none. No model is ever downloaded, and
+  of the user's own, on its `PATH` or located by them, needs none. No model is ever downloaded, and
   what is said to one goes nowhere but between the session and the host
   ([SECURITY.md](SECURITY.md#local-models)).
 - **No Claude or GitHub credential is stored, read or handled.** Claude's sign-in is

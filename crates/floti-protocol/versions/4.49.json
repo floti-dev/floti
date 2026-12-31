@@ -8792,6 +8792,13 @@
             "null"
           ]
         },
+        "localModelProgram": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "localModelProgramFolder": {
           "default": null,
           "type": [
@@ -9006,6 +9013,12 @@
           "minimum": 0,
           "type": [
             "integer",
+            "null"
+          ]
+        },
+        "localModelProgram": {
+          "type": [
+            "string",
             "null"
           ]
         },
@@ -10133,6 +10146,14 @@
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "located": {
+          "default": false,
+          "type": "boolean"
+        },
+        "lost": {
+          "default": false,
+          "type": "boolean"
         },
         "own": {
           "type": "boolean"

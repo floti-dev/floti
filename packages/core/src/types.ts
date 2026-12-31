@@ -1994,6 +1994,12 @@ export interface AppSettings {
   localModelMemoryLimit: number | null
   /** The folder llama.cpp is downloaded to, or null for one in Floti's own data. */
   localModelProgramFolder: string | null
+  /**
+   * A llama.cpp server the user already has, used before one on the `PATH` and
+   * a downloaded one, or null. A host takes the program or a folder it is in,
+   * and keeps the program.
+   */
+  localModelProgram: string | null
   /** The port of that computer's own SSH server, the one place such a connection ends. */
   reachSshPort: number
   /** The URL of the user's own relay, or empty for the public ones. */
@@ -2358,6 +2364,7 @@ export const HOST_SETTING_KEYS = [
   'localModelCard',
   'localModelMemoryLimit',
   'localModelProgramFolder',
+  'localModelProgram',
   'reachSshPort',
   'reachRelay',
   'pushRelay',
@@ -2461,6 +2468,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   localModelCard: 'automatic',
   localModelMemoryLimit: null,
   localModelProgramFolder: null,
+  localModelProgram: null,
   reachSshPort: REACH_SSH_PORT.default,
   reachRelay: '',
   pushRelay: 'https://push.floti.dev',

@@ -6827,6 +6827,14 @@
             "null"
           ]
         },
+        "localModelProgram": {
+          "default": null,
+          "description": "A llama.cpp server the user already has, used before one on the `PATH`\nand a downloaded one, or null. Written as the program or a folder it is\nin, and kept as the program. A host before protocol 4.49 sends none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "localModelProgramFolder": {
           "default": null,
           "description": "The folder llama.cpp is downloaded to, or null for one in Floti's own\ndata.",
@@ -7062,6 +7070,12 @@
           "minimum": 0,
           "type": [
             "integer",
+            "null"
+          ]
+        },
+        "localModelProgram": {
+          "type": [
+            "string",
             "null"
           ]
         },
@@ -8294,7 +8308,7 @@
           "type": "integer"
         },
         "folder": {
-          "description": "The folder the download is in or would go to.",
+          "description": "The folder the download is in or would go to; for the user's own, the\none the program is in.",
           "type": "string"
         },
         "here": {
@@ -8303,8 +8317,18 @@
           "minimum": 0,
           "type": "integer"
         },
+        "located": {
+          "default": false,
+          "description": "It is the one the setting `localModelProgram` names. Added in 4.49.",
+          "type": "boolean"
+        },
+        "lost": {
+          "default": false,
+          "description": "The one that setting names is not there any more, or no longer does, so\nanother is used where there is one. Added in 4.49.",
+          "type": "boolean"
+        },
         "own": {
-          "description": "It is the user's own, found on their `PATH`: nothing is downloaded or\nremoved.",
+          "description": "It is the user's own, located by them or found on their `PATH`:\nnothing is downloaded or removed.",
           "type": "boolean"
         },
         "standing": {

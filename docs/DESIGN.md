@@ -1213,9 +1213,12 @@ screen. What agents read is written for them and is not held to this.
 
   **Local models** is the picked computer's. Until llama.cpp is there it starts with the download:
   how far it is with Stop, or why it failed with Try again as the main button, and where it goes; a
-  computer with no download says so and has no button. Then the models found, each with its size and
+  computer with no download says so. Locate, quiet, stands beside the download's button, and alone
+  where there is no download: it picks a folder on this computer, and elsewhere opens a field for a
+  typed path. Why a place was refused is said under the row. Then the models found, each with its size and
   whether it fits, and the folders. With llama.cpp there the card and the memory stand first, each
-  with Change, and each model has Options, the loaded one Unload too. A model's options take the
+  with Change, then llama.cpp: a downloaded one has Locate and Remove, a located one its folder and
+  Stop using. Each model has Options, the loaded one Unload too. A model's options take the
   page's place: what is not set reads Automatic. Until the host's first look is done the page says
   only that it is looking. A host that says nothing of local models has no page and no row for it.
 

@@ -50,5 +50,9 @@ export const LOCAL_MODELS_ROWS: readonly SettingRow[] = [
   found('localModelMemoryLimit', ['RAM', 'local models'], ({ values }) =>
     values.localModelMemoryLimit === null ? 'Automatic' : installedMemory(values.localModelMemoryLimit)
   ),
-  found('localModelProgramFolder', ['download', 'local models'], ({ state }) => state.program.folder)
+  // With one of the user's own, the folder llama.cpp is in is not the one it would be downloaded to.
+  found('localModelProgramFolder', ['download', 'local models'], ({ state, values }) =>
+    state.program.own ? (values.localModelProgramFolder ?? 'Default') : state.program.folder
+  ),
+  found('localModelProgram', ['llama-server', 'local models'], ({ values }) => values.localModelProgram ?? 'Not located')
 ]
