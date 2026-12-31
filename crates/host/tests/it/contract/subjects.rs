@@ -87,6 +87,10 @@ impl Subject for ClaudeCode {
         None
     }
 
+    fn tool_hold(&self) -> Option<PathBuf> {
+        None
+    }
+
     fn hook_delay(&self) -> Option<PathBuf> {
         None
     }
@@ -315,6 +319,10 @@ impl Subject for Codex {
         None
     }
 
+    fn tool_hold(&self) -> Option<PathBuf> {
+        Some(self.install.home().join("hold-tool"))
+    }
+
     fn hook_delay(&self) -> Option<PathBuf> {
         Some(self.install.home().join("hook-delay-ms"))
     }
@@ -493,6 +501,10 @@ impl Subject for Antigravity {
         None
     }
 
+    fn tool_hold(&self) -> Option<PathBuf> {
+        None
+    }
+
     fn hook_delay(&self) -> Option<PathBuf> {
         Some(self.install.state_dir().join("hook-delay-ms"))
     }
@@ -621,6 +633,10 @@ impl Subject for Pi {
         None
     }
 
+    fn tool_hold(&self) -> Option<PathBuf> {
+        Some(self.install.agent_dir().join("hold-tool"))
+    }
+
     fn hook_delay(&self) -> Option<PathBuf> {
         Some(self.install.agent_dir().join("hook-delay-ms"))
     }
@@ -694,6 +710,10 @@ impl Subject for OtherAgentSubject {
 
     fn turn_end_hook_hold(&self) -> Option<PathBuf> {
         Some(self.agent.home().join("hold-turn-end-hook"))
+    }
+
+    fn tool_hold(&self) -> Option<PathBuf> {
+        None
     }
 
     fn hook_delay(&self) -> Option<PathBuf> {

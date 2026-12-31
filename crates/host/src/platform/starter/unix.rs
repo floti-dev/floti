@@ -8,7 +8,6 @@ use std::time::Duration;
 use floti_protocol::Knowable;
 
 use super::{Starter, Wait};
-use crate::platform::process_table::{self, ProcessTable as _};
 use crate::platform::process_tree::{self, ProcessTree as _};
 
 /// How often the OS is asked.
@@ -20,7 +19,12 @@ pub struct Native;
 
 impl Starter for Native {
     fn watch(&self, agent: Option<u32>) -> Wait {
-        if let Some(pid) = agent.filter(|&pid| runs_no_younger_than_this(pid)) {
+        // A start is not compared, as Windows does: Linux keeps it in 10 ms
+        // ticks and reads it against two clocks, so an agent and the hook it
+        // starts can come out in the wrong order. A stranger given the agent's
+        // id only means the read is held to its limit.
+        let running = |&pid: &u32| process_tree::Native.is_alive(pid) == Knowable::Known(true);
+        if let Some(pid) = agent.filter(running) {
             return until(move || process_tree::Native.is_alive(pid) == Knowable::Known(false));
         }
         // SAFETY: getppid takes nothing and cannot fail.
@@ -28,17 +32,6 @@ impl Starter for Native {
         // SAFETY: as above.
         until(move || unsafe { libc::getppid() } != parent)
     }
-}
-
-/// Whether process `pid` is running and did not start after this one, as far
-/// as the OS says when each started.
-fn runs_no_younger_than_this(pid: u32) -> bool {
-    let started = |pid| process_table::Native.started_at_ms(pid);
-    process_tree::Native.is_alive(pid) == Knowable::Known(true)
-        && !matches!(
-            (started(pid), started(std::process::id())),
-            (Some(named), Some(own)) if named > own
-        )
 }
 
 /// A wait that asks `ended` until it says so.

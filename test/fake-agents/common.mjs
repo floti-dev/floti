@@ -195,6 +195,22 @@ export function holdWhile(file) {
   while (existsSync(file)) Atomics.wait(slice, 0, 0, 10)
 }
 
+/** Whether a hold on reading was met whose one read has not been made up yet. */
+let readLate = false
+
+/**
+ * `holdWhile` for a hold on reading, where what is typed meanwhile is to arrive
+ * in one read. `<file>.held` says the hold has been met. A terminal may still
+ * hand over what was typed in pieces (ConPTY queues it on its own time), so
+ * the next paste is taken only once its submit key has arrived too.
+ */
+export function holdReading(file) {
+  if (!existsSync(file)) return
+  readLate = true
+  writeFileSync(`${file}.held`, '')
+  holdWhile(file)
+}
+
 /**
  * Reads what is typed at a fake's prompt, as the agent's own input handling
  * does:
@@ -226,10 +242,25 @@ export class InputReader {
     this.onSequence = onSequence ?? (() => {})
     this.pasting = false
     this.pasted = ''
+    this.late = ''
   }
 
-  /** Reads `chunk`, one read of the program's input. */
+  /** Takes `chunk`, one read of the program's input. */
   feed(chunk) {
+    if (!readLate) return this.read(chunk)
+    this.late += chunk
+    const open = this.late.indexOf(PASTE_OPEN)
+    if (open >= 0) {
+      if (this.late.indexOf(PASTE_CLOSE + this.submitKey, open) < 0) return
+      readLate = false
+    }
+    const all = this.late
+    this.late = ''
+    this.read(all)
+  }
+
+  /** Reads `chunk` as one read. */
+  read(chunk) {
     let rest = chunk
     while (rest !== '') {
       if (this.pasting) {

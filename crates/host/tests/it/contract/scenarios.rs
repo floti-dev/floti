@@ -1305,7 +1305,21 @@ pub async fn told_on_a_phone<S: Subject>() {
     } else {
         "/wait"
     };
+    // A report is timed as the host reads it, and a request its hook kept
+    // before then is taken for one since answered. An agent asks long after
+    // it says it works; the fake asks at once, so it waits to be seen working.
+    let hold = world.subject.tool_hold().filter(|_| answered);
+    if let Some(hold) = &hold {
+        std::fs::write(hold, "").expect("hold the tool call");
+    }
     world.type_line(&session, line).await;
+    if let Some(hold) = hold {
+        next_state(&mut watcher, id, |state| {
+            state.activity == Some(SessionActivity::Busy)
+        })
+        .await;
+        std::fs::remove_file(&hold).expect("let the tool call go on");
+    }
     let mut asked: [Option<PushMessage>; 2] = [None, None];
     while asked.iter().any(Option::is_none) {
         let (to, message) = next_told(&mut relay, &phones).await;
@@ -2646,6 +2660,7 @@ pub async fn message_read_late<S: Subject>() {
         .done();
     world.type_line(&child, "/idle").await;
     world.typed(&child, text).await;
+    world.held(&hold).await;
     std::fs::remove_file(&hold).expect("let the child read");
 
     let run = took_after_one_read(&world, &child, text).await;
@@ -2677,6 +2692,7 @@ pub async fn interrupt_read_late<S: Subject>() {
         .done();
     assert_eq!(sent["interrupted"], true, "{sent}");
     world.typed(&child, "do this instead").await;
+    world.held(&hold).await;
     std::fs::remove_file(&hold).expect("let the child read");
 
     let run = took_after_one_read(&world, &child, "do this instead").await;
@@ -2706,6 +2722,7 @@ pub async fn message_behind_a_slow_turn_end_hook<S: Subject>() {
         .done();
     world.type_line(&child, "/idle").await;
     world.typed(&child, text).await;
+    world.held(&hold).await;
     std::fs::remove_file(&hold).expect("let the hook end");
 
     took_after_one_read(&world, &child, text).await;

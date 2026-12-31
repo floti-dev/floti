@@ -110,6 +110,7 @@ import { pathToFileURL } from 'node:url'
 import {
   ENABLE_BRACKETED_PASTE,
   fakeVersion,
+  holdReading,
   holdWhile,
   InputReader,
   parseArgv,
@@ -1035,7 +1036,7 @@ async function turnEnded() {
   await hooksEnded()
   inTurn = false
   report(['state=done'], 'Done.')
-  holdWhile(own('hold-reading'))
+  holdReading(own('hold-reading'))
   // What was entered while the turn settled begins the next one.
   const late = steering.shift()
   if (late !== undefined) return run(late)
@@ -1054,7 +1055,7 @@ async function abort() {
   buffer = [...steering.splice(0), buffer].filter((text) => text !== '').join('\n\n')
   report(['state=idle'])
   answer('Operation aborted')
-  holdWhile(own('hold-reading'))
+  holdReading(own('hold-reading'))
   await emit('agent_settled', { aborted: true })
 }
 
@@ -1083,6 +1084,7 @@ function submit(line, key) {
 async function useTool({ line, toolName, input, entry, perform, settled, declared = async () => true }) {
   usingTool = true
   const began = turnBegan(line)
+  holdWhile(own('hold-tool'))
   const { signal } = aborting
   const stopped = () => {
     entry.outcome = 'aborted'
