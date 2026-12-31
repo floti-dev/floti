@@ -85,7 +85,9 @@ fn parent() -> Option<u32> {
             std::ptr::null_mut(),
         )
     };
-    (status >= 0).then(|| u32::try_from(basic[5]).ok()).flatten()
+    (status >= 0)
+        .then(|| u32::try_from(basic[5]).ok())
+        .flatten()
 }
 
 /// When the process `handle` is open on started, or `None` when Windows will

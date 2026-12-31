@@ -12,10 +12,10 @@ use std::time::Duration;
 
 use crate::platform::starter::{Native, Starter as _};
 
-/// The longest the input may take while the process watched runs, for the one case the OS reports no end for: an agent that lives and
-/// never closes it. It is the time Claude Code gives a command hook by
-/// default, so an agent still writing by then has stopped waiting for the
-/// answer.
+/// The longest the input may take while the process watched runs, for the one
+/// case the OS reports no end for: an agent that lives and never closes it. It
+/// is the time Claude Code gives a command hook by default, so an agent still
+/// writing by then has stopped waiting for the answer.
 const LIMIT: Duration = Duration::from_secs(600);
 
 /// Once the process watched has ended, how long what was written has to arrive: it may
