@@ -22,7 +22,8 @@
 //! answers `It said: ` and that. A tool it was not given it says it does not
 //! have.
 //!
-//! A model loaded has a context of [`CONTEXT`] tokens.
+//! A model loaded has a context of [`CONTEXT`] tokens. A file called
+//! `fake-version` beside the program is what it says its version is.
 
 mod run_id;
 
@@ -66,7 +67,10 @@ fn main() {
         args.get(at + 1).cloned()
     };
     if args.iter().any(|arg| arg == "--version") {
-        eprintln!("version: 1.2.0 (build 13368, commit fake)");
+        let beside = std::env::current_exe().expect("its own path");
+        let said = std::fs::read_to_string(beside.with_file_name("fake-version"));
+        let said = said.unwrap_or_else(|_| "1.2.0 (build 13368, commit fake)".into());
+        eprintln!("version: {}", said.trim());
         return;
     }
     if args.iter().any(|arg| arg == "--list-devices") {

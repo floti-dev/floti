@@ -35,6 +35,11 @@ pub use windows::Native;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
+/// What the program `name` is called as a file.
+pub fn file_name(name: &str) -> String {
+    format!("{name}{}", std::env::consts::EXE_SUFFIX)
+}
+
 /// A program ready to start: what to run, its arguments, and variables it
 /// needs on top of the session's environment.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,7 +1,7 @@
 import type { AppSettings, LocalModelOptions, LocalModelsState } from '@floti/core/types'
 
 /** The settings a computer keeps of its local models. */
-export type LocalModelSettings = Pick<AppSettings, 'localModelFolders' | 'localModelCard' | 'localModelMemoryLimit' | 'localModelProgramFolder'>
+export type LocalModelSettings = Pick<AppSettings, 'localModelFolders' | 'localModelCard' | 'localModelMemoryLimit' | 'localModelProgramFolder' | 'localModelProgram'>
 
 /** What Settings > Programs > Local models shows of the picked computer, and what it asks of it. */
 export interface LocalModelsData {
@@ -19,6 +19,12 @@ export interface LocalModelsData {
   onSetOptions: (id: string, options: LocalModelOptions | null) => void
   /** Writes settings of that computer; resolves with why it refused, or null. */
   onChange: (patch: Partial<LocalModelSettings>) => Promise<string | null>
+  /**
+   * Has that computer use the llama.cpp at `path`, the program or a folder it
+   * is in; resolves with why it refused, or null. The page says why where it
+   * was asked.
+   */
+  onLocate: (path: string) => Promise<string | null>
   /** This PC's folder picker; absent for a host on another computer, where a path is typed. */
   onChooseFolder?: ((title: string) => Promise<string | null>) | undefined
 }

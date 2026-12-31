@@ -49,6 +49,10 @@ export function useLocalModels({ host, settings, write, bridges = bridgeFor, cho
       if (refused !== null) setProblem({ host, why: refused })
       return refused
     },
+    onLocate: (path) => {
+      setProblem(null)
+      return write(host, { localModelProgram: path })
+    },
     ...(host === LOCAL_HOST_KEY && { onChooseFolder: chooseFolder })
   }
 }

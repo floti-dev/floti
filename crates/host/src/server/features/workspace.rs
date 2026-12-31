@@ -14,6 +14,8 @@
 #[cfg(test)]
 mod tests;
 
+use std::borrow::Cow;
+use std::path::Path;
 use std::sync::Arc;
 
 use floti_protocol::BackendId;
@@ -29,6 +31,7 @@ use super::{Caller, Feature, FeatureContext};
 use crate::agent::AgentBackend;
 use crate::agent_config::AgentConfigFolders;
 use crate::agent_config::time::now_iso;
+use crate::local_models::program;
 use crate::platform::folders::{Folders, UserEnv};
 use crate::server::HostRun;
 use crate::server::hosted::Hosted;
@@ -151,10 +154,21 @@ impl Shared {
         self.context.settings.read().map_err(|err| err.to_string())
     }
 
+    /// Writes `patch`. A llama.cpp of the user's own is kept only once it has
+    /// answered as one, and as the program, whichever way it was named.
     fn write(&self, patch: &HostSettingsPatch) -> Result<HostSettings, String> {
+        let mut patch = Cow::Borrowed(patch);
+        // One that is no absolute path is refused with the other values.
+        if let Some(Some(path)) = &patch.local_model_program
+            && Path::new(path).is_absolute()
+        {
+            let program = program::locate(Path::new(path))?;
+            let program = program.to_string_lossy().into_owned();
+            patch.to_mut().local_model_program = Some(Some(program));
+        }
         self.context
             .settings
-            .write(patch)
+            .write(&patch)
             .map_err(|err| err.to_string())
     }
 

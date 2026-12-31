@@ -138,23 +138,72 @@ function Problem({ text }: { text: string }): JSX.Element {
   )
 }
 
-/** llama.cpp while it is not there: the download, how far it is, and where it goes. */
+/**
+ * Locate, for a llama.cpp the user already has: the button, and what stands
+ * under its row - the field where a path is typed, and why the last one was
+ * refused. The folder is picked on this computer and typed for another.
+ */
+function useLocate({ onLocate, onChooseFolder }: LocalModelsData): { button: JSX.Element; below: ReactNode } {
+  const [typing, setTyping] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const [refused, setRefused] = useState<string | null>(null)
+  const locate = (): void => {
+    if (onChooseFolder === undefined) return setTyping((now) => !now)
+    void onChooseFolder('llama.cpp folder').then(async (path) => {
+      if (path === null) return
+      setRefused(null)
+      setChecking(true)
+      setRefused(await onLocate(path))
+      setChecking(false)
+    })
+  }
+  return {
+    button: (
+      <Button kind="quiet" data-local-locate disabled={checking} aria-expanded={onChooseFolder === undefined ? typing : undefined} onClick={locate}>
+        Locate
+      </Button>
+    ),
+    below: (
+      <>
+        {typing && (
+          <div className="pb-2">
+            <TypedPathField label={labelOf('localModelProgram')} placeholder="Full folder path" action="Use" mark="data-local-program" onPath={onLocate} />
+          </div>
+        )}
+        {refused !== null && (
+          <p role="alert" data-local-locate-refused className="pb-2 text-meta break-words text-danger select-text">
+            {refused}
+          </p>
+        )}
+      </>
+    )
+  }
+}
+
+/** llama.cpp while it is not there: the download, how far it is, where it goes, and Locate. */
 function Download({ models }: { models: LocalModelsData }): JSX.Element {
   const { state, onDownload, onStopDownload } = models
-  const { standing, bytes, here } = state.program
+  const { standing, bytes, here, lost } = state.program
   const unavailable = standing.kind === 'unavailable'
+  const downloading = standing.kind === 'downloading'
+  const locate = useLocate(models)
+  const gone = lost && <span className="block text-warn">llama.cpp is no longer at that place.</span>
   return (
     <Group name="local-program" title="llama.cpp" untitled>
       <Row
         label="llama.cpp"
         hint={
           unavailable ? (
-            'No download for this computer.'
+            <>
+              {gone}
+              No download for this computer.
+            </>
           ) : (
             <>
+              {gone}
               <span className="flex flex-wrap items-center gap-x-3">
                 <span>Needed to run local models.</span>
-                {standing.kind === 'downloading' ? (
+                {downloading ? (
                   <span className="flex items-center gap-2.5 tabular-nums">
                     <span
                       role="progressbar"
@@ -181,16 +230,22 @@ function Download({ models }: { models: LocalModelsData }): JSX.Element {
           )
         }
       >
-        {unavailable ? undefined : standing.kind === 'downloading' ? (
+        {downloading ? (
           <Button kind="quiet" className="-mr-2" onClick={onStopDownload}>
             Stop
           </Button>
         ) : (
-          <Button kind="main" data-local-download onClick={onDownload}>
-            {standing.kind === 'failed' ? 'Try again' : 'Download'}
-          </Button>
+          <>
+            {locate.button}
+            {!unavailable && (
+              <Button kind="main" data-local-download onClick={onDownload}>
+                {standing.kind === 'failed' ? 'Try again' : 'Download'}
+              </Button>
+            )}
+          </>
         )}
       </Row>
+      {!downloading && locate.below}
       {!unavailable && <ProgramFolder models={models} />}
     </Group>
   )
@@ -244,23 +299,49 @@ function ProgramFolder({ models }: { models: LocalModelsData }): JSX.Element {
   )
 }
 
-/** The card and the memory models run on, and the llama.cpp that was downloaded for them. */
+/** The card and the memory models run on, and the llama.cpp they run with, unless it is one found on the `PATH`. */
 function Computer({ models }: { models: LocalModelsData }): JSX.Element {
-  const { state, onRemoveProgram } = models
-  const { program } = state
+  const { program } = models.state
   return (
     <Group name="local-computer" title="This computer">
       <CardRow models={models} />
       <MemoryRow models={models} />
-      {!program.own && (
-        <Row label="llama.cpp">
-          {program.version !== null && <span className="font-mono text-code text-fg-muted">{program.version}</span>}
-          <Button kind="quiet-danger" className="-mr-2" aria-label="Remove llama.cpp" onClick={onRemoveProgram}>
-            Remove
-          </Button>
-        </Row>
-      )}
+      {program.located ? <LocatedRow models={models} /> : !program.own && <DownloadedRow models={models} />}
     </Group>
+  )
+}
+
+function LocatedRow({ models }: { models: LocalModelsData }): JSX.Element {
+  const { state, onChange } = models
+  const { version, folder } = state.program
+  return (
+    <Row label="llama.cpp">
+      {version !== null && <span className="shrink-0 font-mono text-code text-fg-muted">{version}</span>}
+      <span data-local-program-place title={folder} className="min-w-0 truncate font-mono text-code text-fg-muted">
+        {folder}
+      </span>
+      <Button kind="quiet" className="-mr-2" onClick={() => void onChange({ localModelProgram: null })}>
+        Stop using
+      </Button>
+    </Row>
+  )
+}
+
+function DownloadedRow({ models }: { models: LocalModelsData }): JSX.Element {
+  const { state, onRemoveProgram } = models
+  const { version } = state.program
+  const locate = useLocate(models)
+  return (
+    <>
+      <Row label="llama.cpp">
+        {version !== null && <span className="font-mono text-code text-fg-muted">{version}</span>}
+        {locate.button}
+        <Button kind="quiet-danger" className="-mr-2" aria-label="Remove llama.cpp" onClick={onRemoveProgram}>
+          Remove
+        </Button>
+      </Row>
+      {locate.below}
+    </>
   )
 }
 

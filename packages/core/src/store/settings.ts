@@ -654,6 +654,8 @@ export const SETTING_VALIDATORS: SettingValidators = {
   localModelMemoryLimit: (value) => (value === null ? null : boundedInteger(LOCAL_MODEL_MEMORY)(value)),
   localModelProgramFolder: (value) =>
     value === null || (typeof value === 'string' && isAbsolute(value)) ? null : `expected an absolute path or null, got ${describe(value)}`,
+  localModelProgram: (value) =>
+    value === null || (typeof value === 'string' && isAbsolute(value)) ? null : `expected an absolute path or null, got ${describe(value)}`,
   reachSshPort: boundedInteger(REACH_SSH_PORT),
   // What was typed is not repeated: an address may hold a password.
   reachRelay: (value) => (typeof value === 'string' && isRelay(value) ? null : 'expected a relay’s https:// address or nothing'),

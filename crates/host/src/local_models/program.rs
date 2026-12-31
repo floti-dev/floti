@@ -1,6 +1,6 @@
-//! llama.cpp's server: the user's own on their `PATH` where it is new enough,
-//! or the publisher's build for this computer's card, downloaded when a user
-//! asks for it.
+//! llama.cpp's server: the user's own, where they located it or on their
+//! `PATH`, where it is new enough; else the publisher's build for this
+//! computer's card, downloaded when a user asks for it.
 //!
 //! The builds are named here, each file by its size and SHA-256, and nothing
 //! else is ever downloaded. All of it goes into a folder of Floti's own, which
@@ -11,7 +11,7 @@
 //! that it is whole. Only files it names are deleted. A build that is whole is
 //! trusted from then on, as any installed program is.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, BufReader, Seek, Write};
 use std::path::{Path, PathBuf};
@@ -41,6 +41,14 @@ const CUDA: u32 = 13;
 
 /// The program's name on a `PATH`, and in an archive without its ending.
 const SERVER: &str = "llama-server";
+
+/// Where in a folder the user located the server may be, no deeper.
+const WITHIN: [&[&str]; 4] = [
+    &[],
+    &["bin"],
+    &["build", "bin"],
+    &["build", "bin", "Release"],
+];
 
 /// What Floti's folder is called in one the user chose.
 const FOLDER: &str = "Floti llama.cpp";
@@ -85,38 +93,104 @@ pub enum ProgramFrom {
 pub struct Own {
     pub path: PathBuf,
     pub version: String,
+    /// The user located it.
+    pub located: bool,
 }
 
-/// What the program of a user's own said last, for the file it was then.
+/// What a look for a user's own llama.cpp found.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Theirs {
+    pub own: Option<Own>,
+    /// The one the user located is not there, or does not do any more.
+    pub lost: bool,
+}
+
+/// The version each program of a user's own said last, where it is new enough,
+/// for the file it was then.
 #[derive(Debug, Default)]
-pub struct Asked(Mutex<Option<(PathBuf, FileIdentity, Option<Own>)>>);
+pub struct Asked(Mutex<HashMap<PathBuf, (FileIdentity, Option<String>)>>);
+
+impl Asked {
+    /// The version of the program at `path`, where it is new enough. It can
+    /// take long: the program is run to be asked.
+    fn new_enough(&self, path: &Path) -> Option<String> {
+        let identity = FileIdentity::of(path);
+        let mut asked = self.0.lock().unwrap_or_else(|held| held.into_inner());
+        if let Some((was, version)) = asked.get(path)
+            && Some(was) == identity.as_ref()
+        {
+            return version.clone();
+        }
+        let version = version(path).filter(|version| too_old(version).is_none());
+        if let Some(identity) = identity {
+            asked.insert(path.to_owned(), (identity, version.clone()));
+        }
+        version
+    }
+}
+
+/// The program at `path`, which is it or a folder it is in, once it has
+/// answered as one that is new enough. Else why not, as a sentence. It can
+/// take long.
+pub fn locate(path: &Path) -> Result<PathBuf, String> {
+    let program = server_at(path).ok_or("There is no llama-server in that folder.")?;
+    let version = version(&program).ok_or("llama-server did not start.")?;
+    too_old(&version).map_or(Ok(program), Err)
+}
+
+/// `path` where it is a file, else the server in the folder it is.
+fn server_at(path: &Path) -> Option<PathBuf> {
+    if path.is_file() {
+        return Some(path.to_owned());
+    }
+    let places = WITHIN.iter().map(|within| {
+        let folder = within
+            .iter()
+            .fold(path.to_owned(), |at, part| at.join(part));
+        server_in(&folder)
+    });
+    let mut there = places.filter(|server| server.is_file());
+    there.next()
+}
+
+/// Why a program that says `version` will not do, or `None` where it does.
+fn too_old(version: &str) -> Option<String> {
+    let is = match build_of(version) {
+        Some(build) if build >= BUILD => return None,
+        Some(build) => format!("build {build}"),
+        None => format!("version {version}"),
+    };
+    Some(format!(
+        "That llama-server is too old: it is {is}, and the oldest that works is build {BUILD}."
+    ))
+}
 
 impl ProgramFrom {
-    /// The user's own, where it is new enough. It can take long: the program
-    /// is run to be asked.
-    pub fn own(&self, asked: &Asked) -> Option<Own> {
-        let path = match self {
-            Self::Nowhere => return None,
-            Self::Published => launcher::Native.find(SERVER.as_ref())?,
-            Self::Given { own, .. } => own.clone()?,
+    /// The user's own that is new enough: the one at `located`, else the one
+    /// on their `PATH`. It can take long.
+    pub fn own(&self, located: Option<&Path>, asked: &Asked) -> Theirs {
+        let own = |path: PathBuf, located: bool| {
+            Some(Own {
+                version: asked.new_enough(&path)?,
+                path,
+                located,
+            })
         };
-        let identity = FileIdentity::of(&path);
-        let mut asked = asked.0.lock().unwrap_or_else(|held| held.into_inner());
-        if let Some((known, is, own)) = &*asked
-            && (known, Some(is)) == (&path, identity.as_ref())
-        {
-            return own.clone();
+        if let Some(found) = located.and_then(|path| own(path.to_owned(), true)) {
+            return Theirs {
+                own: Some(found),
+                lost: false,
+            };
         }
-        let own = version(&path)
-            .filter(|version| build_of(version).is_some_and(|build| build >= BUILD))
-            .map(|version| Own {
-                path: path.clone(),
-                version,
-            });
-        if let Some(identity) = identity {
-            *asked = Some((path, identity, own.clone()));
+        let on_path = match self {
+            Self::Nowhere => None,
+            Self::Published => launcher::Native.find(SERVER.as_ref()),
+            Self::Given { own, .. } => own.clone(),
+        };
+        Theirs {
+            own: on_path.and_then(|path| own(path, false)),
+            lost: located.is_some(),
         }
-        own
     }
 
     /// The archives for this computer, or `None` where there are none.
@@ -543,7 +617,7 @@ fn is_file(path: &Path) -> bool {
 }
 
 fn server_in(folder: &Path) -> PathBuf {
-    folder.join(format!("{SERVER}{}", std::env::consts::EXE_SUFFIX))
+    folder.join(launcher::file_name(SERVER))
 }
 
 /// `archives` as [`MARK`] names them.

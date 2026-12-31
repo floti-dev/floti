@@ -69,6 +69,52 @@ fn the_build_is_read_from_what_it_says() {
     assert_eq!(build_of("unknown"), None);
 }
 
+#[test]
+fn the_server_is_looked_for_in_the_places_a_build_has_it_and_no_deeper() {
+    let dirs = TestDirs::new();
+    for (at, within) in ["", "bin", "build/bin", "build/bin/Release"]
+        .into_iter()
+        .enumerate()
+    {
+        let folder = dirs.folder(&format!("llama {at}"));
+        let place = folder.join(within);
+        fs::create_dir_all(&place).unwrap();
+        let server = server_in(&place);
+        fs::write(&server, "").unwrap();
+        let found = server_at(&folder).expect(within);
+        assert!(found.is_file() && found.ends_with(server.strip_prefix(&folder).unwrap()));
+        assert_eq!(server_at(&server), Some(server.clone()), "the file itself");
+    }
+    let deeper = dirs.folder("deeper");
+    let place = deeper.join("build").join("bin").join("Debug");
+    fs::create_dir_all(&place).unwrap();
+    fs::write(server_in(&place), "").unwrap();
+    assert_eq!(server_at(&deeper), None);
+}
+
+#[test]
+fn a_program_of_the_users_that_will_not_do_is_refused_with_why() {
+    let dirs = TestDirs::new();
+    let folder = dirs.folder("llama");
+    assert_eq!(
+        locate(&folder),
+        Err("There is no llama-server in that folder.".to_owned())
+    );
+    fs::write(server_in(&folder), "this is no program").unwrap();
+    assert_eq!(
+        locate(&folder),
+        Err("llama-server did not start.".to_owned())
+    );
+    assert_eq!(
+        too_old("1.1.0 (build 12000, commit a)").as_deref(),
+        Some(
+            "That llama-server is too old: it is build 12000, and the oldest that works is build 13368."
+        )
+    );
+    assert_eq!(too_old("13368 (a)"), None);
+    assert!(too_old("unknown").is_some_and(|why| why.contains("version unknown")));
+}
+
 /// A server with one body.
 struct Serves(Vec<Vec<u8>>);
 

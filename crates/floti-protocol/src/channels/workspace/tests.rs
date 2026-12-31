@@ -241,6 +241,7 @@ fn settings() -> HostSettings {
         local_model_card: "none".into(),
         local_model_memory_limit: Some(8 << 30),
         local_model_program_folder: Some("D:\\programs".into()),
+        local_model_program: Some("D:\\llama\\llama-server.exe".into()),
     }
 }
 

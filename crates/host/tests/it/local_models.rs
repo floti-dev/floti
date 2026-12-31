@@ -30,7 +30,7 @@ use floti_protocol::channels::sessions::{
     SessionActivityState, SessionConversation, SessionDoing, SessionLaunch, SessionList,
     SessionRestore, SessionToRestore,
 };
-use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
+use floti_protocol::channels::workspace::{HostSettingsPatch, ReadSettings, WriteSettings};
 use floti_protocol::message::ErrorReply;
 use floti_protocol::{BackendId, Message};
 use serde_json::{Value, json};
@@ -311,6 +311,84 @@ async fn a_client_is_told_the_models_of_the_folders_in_the_settings() {
     world
         .told("the new model is listed", |state| state.models.len() == 2)
         .await;
+    world.host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_llama_cpp_the_user_located_is_used_until_it_is_gone_or_forgotten() {
+    let mut world = World::start().await;
+    world
+        .client
+        .subscribe_on(STATUS, "localModels:status")
+        .await;
+    world
+        .client
+        .request::<LocalModelsLook>(&())
+        .await
+        .expect("it looks");
+    let chosen = world.dirs.folder("their llama");
+    let bin = chosen.join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let server = bin.join(format!("llama-server{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(env!("CARGO_BIN_EXE_floti-fake-llama"), &server).unwrap();
+    let locate = |path: &Path| HostSettingsPatch {
+        local_model_program: Some(Some(path.to_string_lossy().into_owned())),
+        ..HostSettingsPatch::default()
+    };
+
+    std::fs::write(bin.join("fake-version"), "1.1.0 (build 12000, commit old)").unwrap();
+    let refused = world
+        .client
+        .request::<WriteSettings>(&locate(&chosen))
+        .await;
+    let why = refused.expect_err("it is too old").message;
+    assert!(why.contains("build 12000"), "{why}");
+    let kept = world.client.request::<ReadSettings>(&()).await.unwrap();
+    assert_eq!(kept.local_model_program, None);
+
+    std::fs::remove_file(bin.join("fake-version")).unwrap();
+    let kept = world
+        .client
+        .request::<WriteSettings>(&locate(&chosen))
+        .await
+        .expect("it is kept");
+    assert_eq!(
+        kept.local_model_program.as_deref().map(Path::new),
+        Some(server.as_path())
+    );
+    let state = world
+        .told("it is used, not the one on the PATH", |state| {
+            state.program.located
+        })
+        .await;
+    assert!(state.program.own && !state.program.lost);
+    assert_eq!(Path::new(&state.program.folder), bin);
+
+    std::fs::remove_file(&server).unwrap();
+    world
+        .client
+        .request::<LocalModelsLook>(&())
+        .await
+        .expect("it looks again");
+    let state = world.told("it is gone", |state| state.program.lost).await;
+    assert!(
+        state.program.own && !state.program.located,
+        "the next in order"
+    );
+
+    let forgotten = HostSettingsPatch {
+        local_model_program: Some(None),
+        ..HostSettingsPatch::default()
+    };
+    world
+        .client
+        .request::<WriteSettings>(&forgotten)
+        .await
+        .expect("it is forgotten");
+    world
+        .told("nothing is missed", |state| !state.program.lost)
+        .await;
+    assert!(chosen.is_dir(), "nothing is deleted");
     world.host.stop(HostStopReason::Stop).await;
 }
 

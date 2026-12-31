@@ -216,6 +216,11 @@ pub struct HostSettings {
     /// data.
     #[serde(default)]
     pub local_model_program_folder: Option<String>,
+    /// A llama.cpp server the user already has, used before one on the `PATH`
+    /// and a downloaded one, or null. Written as the program or a folder it is
+    /// in, and kept as the program. A host before protocol 4.49 sends none.
+    #[serde(default)]
+    pub local_model_program: Option<String>,
 }
 
 /// A word voice typing writes the user's way, such as a name.
@@ -436,6 +441,14 @@ pub struct HostSettingsPatch {
     #[schemars(with = "Option<String>")]
     #[ts(optional)]
     pub local_model_program_folder: Option<Option<String>>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "Option<String>")]
+    #[ts(optional)]
+    pub local_model_program: Option<Option<String>>,
 }
 
 /// What setup found for each agent backend the host can run.
