@@ -234,7 +234,7 @@ impl Feature for Conversations {
                 let hosted = hosted();
                 ([request.host_session_id], move || {
                     hosted
-                        .interrupt_from_client(request.host_session_id)
+                        .interrupt_from_client(request.host_session_id, true)
                         .map(|interrupted| InterruptedSession { interrupted })
                 })
             })

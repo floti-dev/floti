@@ -57,7 +57,10 @@ pub(super) fn launch_backend(
             Availability::Unknown => {
                 unknown.get_or_insert(backend);
             }
-            Availability::SignedOut | Availability::NotSetUp | Availability::Missing => {}
+            Availability::SignedOut
+            | Availability::NotSetUp
+            | Availability::TooOld
+            | Availability::Missing => {}
         }
     }
     unknown

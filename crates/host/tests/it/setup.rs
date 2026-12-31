@@ -1418,7 +1418,7 @@ fn setup_lists_pi_with_its_version_and_says_what_it_can_tell_of_its_sign_in() {
     );
 }
 
-/// Codex, Antigravity and Pi are agents the user may add beside Claude Code:
+/// Codex, Antigravity, Pi and OpenCode are agents the user may add beside Claude Code:
 /// one that is not installed is said to be, as a line that is no problem.
 #[test]
 fn setup_says_each_other_agent_is_not_installed_as_no_problem_beside_claude_code() {
@@ -1430,6 +1430,7 @@ fn setup_says_each_other_agent_is_not_installed_as_no_problem_beside_claude_code
             "Codex is not installed.",
             "Antigravity is not installed.",
             "Pi is not installed.",
+            "OpenCode is not installed.",
         ]
     );
 }

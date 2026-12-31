@@ -37,6 +37,7 @@ fn state(state: Availability) -> BackendAvailability {
         state,
         executable: None,
         chosen_gone: None,
+        too_old: None,
         sign_in: None,
         sign_in_command: (state == SignedOut).then(|| "cli login".to_owned()),
         setup_command: (state == NotSetUp).then(|| "cli".to_owned()),

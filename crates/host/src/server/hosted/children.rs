@@ -66,6 +66,7 @@ mod pictures;
 mod prompts;
 mod queue;
 mod read;
+mod ready;
 mod rows;
 mod send;
 mod startup;
@@ -86,7 +87,9 @@ pub(crate) use peer::{PeerSent, PeerState, SendPeer, WaitCut};
 pub(crate) use queue::Hold;
 pub(crate) use queue::TakeBack;
 pub(crate) use read::{ChildRead, ReadChild};
+pub(crate) use ready::{READY_WITHIN, watch_starts};
 pub(crate) use rows::NAME_SHOWN;
+pub(super) use send::stop_and_wait;
 pub(crate) use send::{ChildSent, SendChild, deliver_at_each_moment};
 pub(crate) use startup::after_each_launch;
 pub(crate) use wait::{Holding, WaitEnd, WaitFor, WaitRequest, Waited};
@@ -1468,6 +1471,7 @@ impl Hosted {
                 self.note_stopped(session.id(), StoppedBy::Floti, false);
             }
         }
+        self.stop_before_end(&sessions);
         for session in &sessions {
             if let Err(err) = session.end_now() {
                 log_line!("floti host: {err}");
@@ -1520,8 +1524,15 @@ impl Hosted {
                 return;
             }
         };
-        for session in children.iter().filter_map(|id| self.sessions.get(*id)) {
+        let sessions: Vec<_> = children
+            .iter()
+            .filter_map(|id| self.sessions.get(*id))
+            .collect();
+        for session in &sessions {
             self.note_stopped(session.id(), StoppedBy::Floti, false);
+        }
+        self.stop_before_end(&sessions);
+        for session in &sessions {
             if let Err(err) = session.end_now() {
                 log_line!("floti host: {err}");
             }
@@ -1551,6 +1562,9 @@ impl Hosted {
             }
             for session in &sessions {
                 self.note_stopped(session.id(), StoppedBy::Floti, false);
+            }
+            self.stop_before_end(&sessions);
+            for session in &sessions {
                 if let Err(err) = session.end_now() {
                     log_line!("floti host: {err}");
                 }

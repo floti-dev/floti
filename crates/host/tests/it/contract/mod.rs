@@ -28,10 +28,10 @@
 //! `--test it_agents -E 'test(contract::other_agent::)'`.
 
 mod http;
-mod scenarios;
+pub mod scenarios;
 mod subject;
-mod subjects;
-mod world;
+pub(crate) mod subjects;
+pub(crate) mod world;
 
 /// The suite for one backend: a test module named `$name` running every
 /// scenario against `$subject`.
@@ -193,6 +193,7 @@ contract_suite!(other_agent, super::subjects::OtherAgentSubject);
 contract_suite!(codex, super::subjects::Codex);
 contract_suite!(antigravity, super::subjects::Antigravity);
 contract_suite!(pi, super::subjects::Pi);
+contract_suite!(opencode, super::subjects::OpenCode);
 
 /// On one backend: each calls Floti's tools and ends its turns in scenarios of
 /// its own, and what a phone is told of that is the host's alone.

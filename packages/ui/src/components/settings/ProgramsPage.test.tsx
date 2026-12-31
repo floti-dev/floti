@@ -89,6 +89,13 @@ describe('Settings > Programs: Program locations', () => {
     expect(row('claude-code').textContent).not.toContain('Not found')
   })
 
+  it('says why a program that is there cannot be run, in place of its tested versions', () => {
+    const error = 'OpenCode 1.14.20 is too old for Floti, which needs 2.7.0 or later. To upgrade, run: npm install'
+    renderSettings({ section: 'programs', agents: [{ ...CLAUDE, tested: false, error }] })
+    expect(document.querySelector('[data-settings-version-refused]')?.textContent).toBe(error)
+    expect(document.querySelector('[data-settings-version-warning]')).toBeNull()
+  })
+
   it('offers no file picker for another computer, whose files it cannot browse', () => {
     renderSettings({ section: 'programs', host: BUILDBOX, agents: [CODEX_GONE], onLocateAgent: undefined })
     expect(screen.queryByRole('button', { name: 'Locate Codex' })).toBeNull()

@@ -206,19 +206,24 @@ impl Hosted {
         u64::try_from(message).map_err(|err| err.to_string())
     }
 
-    /// Stops the turn session `session` is in, with its backend's own key.
-    /// Whether there was one to stop. Call it from a blocking thread of a
-    /// Tokio runtime.
+    /// Stops the turn session `session` is in, with its backend's own key or
+    /// by an order. Whether there was one to stop. Only a stop `by_person`
+    /// refuses what a prompt asks. Call it from a blocking thread of a Tokio
+    /// runtime.
     ///
     /// # Errors
     ///
     /// A sentence when the session is unknown, has ended, runs a command, or
     /// is an agent with no key that stops a turn.
-    pub(crate) fn interrupt_from_client(self: &Arc<Self>, session: u64) -> Result<bool, String> {
+    pub(crate) fn interrupt_from_client(
+        self: &Arc<Self>,
+        session: u64,
+        by_person: bool,
+    ) -> Result<bool, String> {
         let id = session_id(session).ok_or_else(|| unknown(session))?;
         let input = self.running_input(&self.ledger.store(), session, id)?;
         can_be_stopped(self.ledger.runs_command(id), input.as_ref())?;
-        self.stop_turn(id)
+        self.stop_turn(id, by_person)
     }
 
     /// How session `session`, whose id is `id`, takes a turn, or `None` when

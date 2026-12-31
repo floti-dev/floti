@@ -19,7 +19,7 @@ export const PROGRAMS_ROWS: readonly SettingRow[] = [
     page: 'programs',
     group: 'Program locations',
     label: labelOf('backendPaths'),
-    names: ['Claude Code', 'Codex', 'Antigravity', 'Pi', 'version', 'path', 'install'],
+    names: ['Claude Code', 'Codex', 'Antigravity', 'Pi', 'OpenCode', 'version', 'path', 'install'],
     value: (data) => (isUnknown(data) || data.agents === null ? null : `${String(data.agents.filter(isFound).length)} found`)
   },
   {
@@ -133,7 +133,10 @@ export function ProgramsPage({ data }: { data: SettingsPaneProps }): JSX.Element
 const isFound = (agent: AgentSetup): boolean => agent.path !== null && agent.version !== null
 /** Pi with a page of its own to open, whatever its version says. */
 const isPiThere = (agent: AgentSetup): boolean => agent.id === 'pi' && agent.path !== null
-const isUntested = (agent: AgentSetup): boolean => isFound(agent) && agentHasTestedRange(agent) && !agent.tested
+/** Whether it is there and Floti cannot run it, such as a version too old for it. */
+const isRefused = (agent: AgentSetup): boolean => isFound(agent) && agent.error !== null
+const isUntested = (agent: AgentSetup): boolean =>
+  isFound(agent) && !isRefused(agent) && agentHasTestedRange(agent) && !agent.tested
 
 /** A program of the computer's: its name, how it was found, and what can be done about that. */
 function ProgramRow({
@@ -158,7 +161,7 @@ function ProgramRow({
   onSettings: (() => void) | undefined
 }): JSX.Element {
   const missing = agent.path === null
-  const warns = missing || agent.version === null || isUntested(agent)
+  const warns = missing || agent.version === null || isRefused(agent) || isUntested(agent)
   const state = missing
     ? 'Not found'
     : agent.version === null
@@ -260,6 +263,11 @@ function ProgramDetails({
       </dl>
       {agent.error !== null && !isFound(agent) && <p className="text-secondary text-fg-muted">{agent.error}</p>}
       {remote && path === null && <p className="text-secondary text-fg-muted">Choose a file on {name} itself.</p>}
+      {isRefused(agent) && (
+        <p data-settings-version-refused className="mt-1.5 rounded-field bg-notice-warn px-3 py-2 text-secondary text-warn">
+          {agent.error}
+        </p>
+      )}
       {isUntested(agent) && (
         <p data-settings-version-warning className="mt-1.5 rounded-field bg-notice-warn px-3 py-2 text-secondary text-warn">
           Some options may not work with this version. Tested versions {agent.testedRange.min}–{agent.testedRange.max}

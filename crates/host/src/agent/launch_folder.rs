@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 
 use super::rules::{LaunchRules, RULES_FILE};
 use crate::platform::links;
+use crate::platform::private_files::{Native as PrivateNative, PrivateFiles as _};
 use crate::platform::process_tree::ProcessTree;
 use crate::session::{BlockedKind, ReportedStatus};
 use crate::{Error, Result};
@@ -92,6 +93,13 @@ impl LaunchFolder {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The folder `name` in this one, made for this user alone.
+    pub fn private_folder(&self, name: &str) -> Result<PathBuf> {
+        let path = self.path.join(name);
+        PrivateNative.private_folder(&path)?;
+        Ok(path)
     }
 
     /// Writes `contents` to `name` in the folder and answers its path.
@@ -363,8 +371,13 @@ fn read_owners(folder: &Path) -> Option<Owners> {
 }
 
 /// Removes the launch folders under `data` whose every owner is provably
-/// gone, and answers what it removed. Run at host start only.
-pub fn sweep_launch_folders(data: &Path, tree: &dyn ProcessTree) -> Vec<PathBuf> {
+/// gone, each once `over` has been told of it, and answers what it removed.
+/// Run at host start only.
+pub fn sweep_launch_folders(
+    data: &Path,
+    tree: &dyn ProcessTree,
+    over: &dyn Fn(&Path),
+) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(data.join(LAUNCHES_DIR)) else {
         return Vec::new();
     };
@@ -386,7 +399,11 @@ pub fn sweep_launch_folders(data: &Path, tree: &dyn ProcessTree) -> Vec<PathBuf>
                 .pids
                 .iter()
                 .all(|&pid| tree.is_alive(pid) == Knowable::Known(false));
-        if all_gone && remove_launch_folder(&path).is_ok() {
+        if !all_gone {
+            continue;
+        }
+        over(&path);
+        if remove_launch_folder(&path).is_ok() {
             removed.push(path);
         }
     }
@@ -604,7 +621,7 @@ mod tests {
             (30, Knowable::Known(true)),
             (40, Knowable::Unknown),
         ]));
-        let removed = sweep_launch_folders(&dirs.data, &machine);
+        let removed = sweep_launch_folders(&dirs.data, &machine, &|_| {});
 
         assert_eq!(removed, vec![gone.clone()]);
         assert!(!gone.exists());
@@ -625,7 +642,7 @@ mod tests {
             .link_folder(skills.parent().unwrap(), &overlay.join("skills"))
             .unwrap();
 
-        let removed = sweep_launch_folders(&dirs.data, &Machine(BTreeMap::new()));
+        let removed = sweep_launch_folders(&dirs.data, &Machine(BTreeMap::new()), &|_| {});
 
         assert_eq!(removed, vec![folder.clone()]);
         assert!(!folder.exists());

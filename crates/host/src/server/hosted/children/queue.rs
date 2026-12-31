@@ -591,6 +591,9 @@ pub(super) struct Moment {
     /// It waits on a permission prompt or any other dialog: its backend's
     /// records say so, or its program reported `blocked`.
     pub at_a_prompt: bool,
+    /// It takes a message at all: what its rules need of the agent is in place
+    /// ([`crate::agent::AgentBackend::readiness`]).
+    pub ready: bool,
     /// Its activity at the last pass.
     pub activity: Option<SessionActivity>,
     /// Its activity has been known at some pass since the host started: one
@@ -651,13 +654,16 @@ impl Hold {
 /// reported, and not still in the turn the last message gave it. An interrupt does
 /// not wait for the turn to end, since stopping it is what it asks. A child
 /// that nothing tells the turns of takes each message as soon as no person has
-/// typed.
+/// typed. One that is not ready takes nothing, whatever it does.
 pub(super) fn hold(moment: &Moment, interrupt: bool) -> Option<Hold> {
     if moment.person_typed {
         return Some(Hold::Person);
     }
-    if moment.at_a_prompt || moment.activity == Some(SessionActivity::Waiting) {
+    if waits_at_a_prompt(moment) {
         return Some(Hold::Prompt);
+    }
+    if !moment.ready {
+        return Some(Hold::NotStarted);
     }
     if !moment.signals {
         return None;
@@ -692,8 +698,19 @@ pub(super) fn may_send_now(moment: &Moment) -> bool {
 /// running ([`SessionActivity::Shell`]) is at its own prompt, not in a turn.
 /// What a person has half typed there does not hold it: they asked for the
 /// stop. An agent's is held by it ([`holds_a_stop`]).
-pub(super) fn may_stop(moment: &Moment) -> bool {
-    !moment.at_a_prompt && moment.activity == Some(SessionActivity::Busy)
+///
+/// With `refusing`, the stop is no key and refuses what a prompt asks, so an
+/// open prompt is stopped too.
+pub(super) fn may_stop(moment: &Moment, refusing: bool) -> bool {
+    if waits_at_a_prompt(moment) {
+        return refusing;
+    }
+    moment.activity == Some(SessionActivity::Busy)
+}
+
+/// Whether a prompt or a dialog waits on a person at `moment`.
+pub(super) fn waits_at_a_prompt(moment: &Moment) -> bool {
+    moment.at_a_prompt || moment.activity == Some(SessionActivity::Waiting)
 }
 
 /// What keeps an agent from stopping the child's turn at `moment` with nothing
@@ -857,6 +874,7 @@ mod tests {
         let busy = Moment {
             person_typed: false,
             at_a_prompt: false,
+            ready: true,
             activity: Some(SessionActivity::Busy),
             begun: true,
             signals: true,
@@ -873,7 +891,7 @@ mod tests {
         assert_eq!(holds_a_stop(&busy), None);
         assert_eq!(holds_a_stop(&typed), Some(Hold::Person));
         assert_eq!(holds_a_stop(&asked), Some(Hold::Prompt));
-        assert!(may_stop(&typed), "the person asked for it");
+        assert!(may_stop(&typed, false), "the person asked for it");
     }
 
     #[test]
@@ -1132,6 +1150,7 @@ mod tests {
         Moment {
             person_typed: false,
             at_a_prompt: false,
+            ready: true,
             activity: Some(SessionActivity::Idle),
             begun: true,
             signals: true,
@@ -1224,11 +1243,13 @@ mod tests {
                 activity: Some(SessionActivity::Busy),
                 ..resting()
             };
-            assert!(may_stop(&busy));
-            assert!(!may_stop(&Moment {
+            assert!(may_stop(&busy, false));
+            let asked = Moment {
                 at_a_prompt: true,
                 ..busy
-            }));
+            };
+            assert!(!may_stop(&asked, false));
+            assert!(may_stop(&asked, true), "it refuses what is asked");
         }
         for activity in [
             None,
@@ -1238,11 +1259,14 @@ mod tests {
             Some(SessionActivity::Error),
         ] {
             assert!(
-                !may_stop(&Moment {
-                    activity,
-                    given_a_turn: true,
-                    ..resting()
-                }),
+                !may_stop(
+                    &Moment {
+                        activity,
+                        given_a_turn: true,
+                        ..resting()
+                    },
+                    false
+                ),
                 "{activity:?}"
             );
         }
@@ -1378,5 +1402,13 @@ mod tests {
             ..resting()
         };
         assert_eq!(hold(&silent, false), None);
+        for unready in [resting(), silent] {
+            let unready = Moment {
+                ready: false,
+                ..unready
+            };
+            assert_eq!(hold(&unready, false), Some(Hold::NotStarted));
+            assert_eq!(hold(&unready, true), Some(Hold::NotStarted));
+        }
     }
 }

@@ -1269,10 +1269,15 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   or without: its row says that its typing began, and the next host never types
   it again. `session:interrupt` stops the session's turn with the agent's own
   stop key, pressed only while the agent's signals have it in a turn with no
-  prompt open.
+  prompt open. An agent whose plugin of Floti's takes orders
+  (`AgentInput::takes_orders`, `agent/orders.rs`) is ordered to stop, by a file
+  in the launch folder that the plugin takes by renaming it. Its stop key is
+  pressed where no one takes the order. A person's stop is ordered while a
+  prompt is open too, and refuses what it asks. An agent's is not.
 - A client is shown the permission prompt a session waits on (`prompt` in
   `session:activity`) and answers it on `session:answerPrompt`: allow once or
-  deny, with the agent's own key (`server/hosted/children/prompts.rs`). The
+  deny, with the agent's own key, or by an order for a request no key answers
+  (`server/hosted/children/prompts.rs`). The
   hook keeps each request it leaves to the agent's prompt as a file in the
   launch folder. The host shows one only while it is the one request pending,
   came with this wait and nobody has typed or used the mouse in the session
@@ -1634,8 +1639,9 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   7501 reports fill in only while it says nothing, and a session with none of
   them shows no state. For Claude Code the source is
   `~/.claude/sessions/<pid>.json`. An agent that writes OSC 7501 itself
-  (`StatusOrigin::OwnReports`, Codex, Antigravity and Pi) is what it reports, from
-  the `idle` it writes once it takes input; its hook's record
+  (`StatusOrigin::OwnReports`, Codex, Antigravity, Pi and OpenCode) is what it reports, from
+  the `idle` it writes once it takes input, but that an error its hook's record
+  has stands while it rests, as OpenCode reports a failed turn as a rest; the record
   names its conversation and agent pid, and says its state only until the
   agent has reported anything. Such an agent says nothing more while it rests,
   so its last report outlives the host: the host keeps it in the launch folder
@@ -1805,6 +1811,26 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   terminal or nothing in `.pi` starts a program, else it is Pi's to ask. What
   only an extension can learn, the context's tokens and window and Pi's
   commands, it keeps in the launch folder's `pi.json`.
+- OpenCode has no hooks file either, and Floti's plugin runs `floti hook
+  opencode` (`agent/opencode/plugin/index.ts`) for each action OpenCode would
+  ask its permissions for, in the session and its subagents alike. It answers
+  after the user's own plugins, so Floti's word is the last but for a refusal
+  of OpenCode's own rules, which stands. A command is decided once, by its whole
+  line. The plugin asks before they run for what OpenCode would not ask for, or
+  not for all of it: a command line that is more than plain commands one after
+  another (a quote, a redirect or a variable is enough), whole, and a tool of
+  another plugin. A person's yes there answers OpenCode's own question for the
+  same call and the same thing, once. What the user saved with "Always allow" in
+  OpenCode's dialog holds where nothing but the mode asks, for a
+  line of plain commands or another action. A rule of Floti's that asks or
+  refuses stands over it,
+  and an allow in an agent's own definition does not count. A hook that is missing, fails, answers
+  nothing it knows or takes 30 s is a refusal, and so is one that cannot read
+  the rules or the event, in every mode. The plugin's other part
+  (`plugin/tui.ts`) runs in OpenCode's screen and says which session is on it,
+  whose state and conversation are the session's. What OpenCode's dialog asks a
+  person the plugin tells the hook too, which keeps it for clients. The context's tokens and
+  window and OpenCode's commands are in the launch folder's `opencode.json`.
 - How Pi binds to the rest of the contract (`agent/pi`):
   - A launch is `pi --session-id <id> -e <launch>/floti.ts`, with the id
     Floti picked, then `--append-system-prompt`, `--skill`, `--model
@@ -1878,6 +1904,99 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   - On Windows the `pi.cmd` of npm and that of the pi.dev installer
     (`managed.rs`) are run as Node on their script. With any other, an opening
     prompt that `cmd.exe` would cut or change is refused.
+- How OpenCode binds to the contract (`agent/opencode`), version 2 only.
+  Version 1 has the same command and is refused with how to upgrade; Floti asks
+  a program its version and nothing else until a person starts a session on it,
+  as the first start of version 2 converts version 1's conversations.
+  - A launch is `opencode --standalone --session <id>`, with the id Floti
+    picked and everything else in `OPENCODE_CONFIG_CONTENT` and
+    `OPENCODE_CLI_CONFIG_CONTENT`, laid over the user's own config. No file of
+    the user's or the repository's is written.
+  - That config names Floti's plugin (`plugin/index.ts`, written into the launch
+    folder) and asks before every action, which holds should the plugin not
+    load. It runs none of the user's automations.
+  - The plugin makes the session and marks it, so that OpenCode's background
+    service takes up no turn of it, which it would without Floti's rules. The
+    service closes a marked session whose turn it finds; the plugin opens it
+    again at each launch and once a second. A session to reopen is never made:
+    one that is not there is a problem.
+  - No message goes out before the plugin has said that the session is ready
+    (`AgentBackend::readiness`): `opencode.json` in the launch folder names no
+    problem, and `screen.json` says the screen is up. The first message is
+    therefore none of the command line's. It is the first in the session's
+    queue (`Launch::first_message`), and typed as any other. A session with a
+    problem, or that is not ready within 30 s, is ended
+    (`hosted/children/ready.rs`): its terminal ends on the reason, and a child's
+    parent hears it as a launch that failed.
+  - OpenCode's screen picks a model for each message, so the plugin sets the
+    model and effort as the launch's first message comes in: Floti's choice, or
+    in a reopened session the one it had. What the user picks after that
+    stands. A subagent works on the model of the session it works for, unless
+    its definition names one, whatever its call asks for, and a title or a
+    summary is made by the session's own model, so nothing goes to a model
+    nobody chose. The launch's config names the model for those two as well, as
+    the plugin can only keep a request with its provider: with a model of
+    another provider picked in OpenCode later, a title or a summary is not made.
+    An effort the model does not have leaves it its own. That, and tools of
+    Floti's that did not start in time, the session is told in one line once it
+    rests, as the model answers what it is told during a turn. While
+    the session is not made, marked and on its model, the plugin refuses
+    messages and tools, and gives each request a model there is none of, which
+    ends it unsent.
+  - Its models are `opencode models`, read once a client looks and not as the
+    host starts, and its sign-ins `opencode auth list` (`models.rs`). Both runs
+    are given a config that starts none of the user's plugins, tool servers or
+    automations, though OpenCode may ask a provider the user is signed in to
+    for its models. Whatever Floti runs of OpenCode but `--version` has
+    `--standalone` or `--stdio`: without one, OpenCode's shared service stays behind with
+    Floti's config, and the user's own OpenCode works in it. Any run of version 2 but `--version`
+    converts version 1's conversations, so where there is a database neither
+    is run before version 2 has: a session of Floti's, or its service's file.
+    The one list with each model's efforts carries the user's keys, so Floti
+    offers the usual ones, and the plugin leaves a model its own.
+  - A turn is typed as a bracketed paste, a 250 ms pause and Enter, during a
+    turn too, which takes it in at its next step. The path of a picture, pasted
+    by itself, attaches it. Enter allows what its dialog asks, once, and
+    Escape rejects it.
+  - OpenCode's stop keys stop the session on screen alone. Its subagents work
+    on, and the report of each begins a turn of the session. So a Stop is an
+    order: the plugin interrupts every session of the process that has a turn,
+    and for a second what the reports begin, until the user sends something.
+    The keys are the fallback. A subagent's request is answered by an order too,
+    as Escape there asks for a reason, and stays open for a client until the
+    plugin says it is answered, whatever is typed.
+  - OpenCode takes up a turn that was cut off, so before the host ends a session
+    in a turn, because a person or a parent stopped it or its parent ended, it
+    orders the stop and waits for it, 4.5 s at most. The mark covers the ends
+    that leave no time for it: a crash, and the host's own stop.
+  - Its conversations are in its database, which Floti never opens. A running
+    session's chat is written by the plugin as it happens, a line for each
+    thing, under the launch folder's `conversations` (`record.rs` says the
+    shape). It begins with what was there before, what is undone among it marked
+    as such, holds no picture and no text over 1 MB, and is replaced by its later
+    half at 32 MB. As the launch folder is removed, the file of the conversation
+    the session was in is read as a plain file, through no link, and becomes the
+    copy if it is the whole conversation and goes on past the copy there is. A
+    conversation Floti did not start is marked as its first message goes in.
+  - Past ones are asked of its own server (`server.rs`), `opencode serve
+    --stdio` on loopback in two empty folders, with a password in its
+    environment alone, nothing of the user's loaded and no automation run. It
+    is asked for sessions and their messages and nothing else, as it would
+    answer with the user's keys too. `history.rs` keeps a copy of each in the
+    same shape. The server is started when History is looked at or a session
+    ended, and the database's size or time changed, and ends with the look, in
+    10 s at most, or with the host. A look that fails is an error, never an empty
+    history, and a copy goes only by a list read to its end. Before a resume it
+    is asked for that conversation, whatever the copies say; where it cannot be
+    asked the launch finds out.
+  - It reads `AGENTS.md`, or `CLAUDE.md` where a folder has none, from its
+    folder up to the user's own, and the skills it finds there, which are not
+    named again. What it does
+    not reach is composed into the launch folder's `instructions.md`, with the
+    agent's body and Floti's guide, and named in the config beside the folders
+    of skills.
+  - Tests move all its folders with `FLOTI_OPENCODE_DIR`, without which the
+    fake refuses to start.
 - Claude Code is hook-bound (`agent/claude_code`). Its binding writes the
   launch's `--settings` file, `settings.json` in the launch folder, with
   `floti hook claude-code` on SessionStart, UserPromptSubmit, PreToolUse,
@@ -2179,7 +2298,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   same tables of `floti.db`, each row naming its backend (`backend`); a
   backend's pass writes and forgets only its own rows and archive cursors,
   and every read lists them all together. A backend with no prompt record
-  (Codex, Antigravity, Pi) has its prompts read from its transcripts. Where a
+  (Codex, Antigravity, Pi, OpenCode) has its prompts read from its transcripts. Where a
   conversation can go back and on another way (`HistorySource::branches`), the
   archive drops the messages it went on without. A
   conversation's id is the one its first report names (Codex's and
@@ -2364,10 +2483,12 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   `agents:changed`; a read that differs is told on `agents:changed` with no
   names, so whatever offers the programs or their models (the dialog, the `+`
   menu, Start, the profile and agent editors, and the phone's sheet, which
-  hears the host itself) asks again while it is up. For a host before 4.15 the
-  window narrows by `setup:status` as before. `setup:status` itself runs a program's
-  `--version` only when the file it runs changed (`KeptVersion`), and its
-  sign-in check each time.
+  hears the host itself) asks again while it is up. The host tells the same
+  with no names once a program has answered with other models or levels than it
+  was offered with (`AgentBackend::tell_choices_read`). For a host before 4.15
+  the window narrows by `setup:status` as before. `setup:status` itself runs a
+  program's `--version` only when the file it runs changed (`KeptVersion`), and
+  its sign-in check each time.
 - What stands beside a session is found in one picker (`app/picker`): the
   arrangement's host's sessions, terminals, artifacts, projects and the files of
   the project in front, ranked by the finder Ctrl+P uses, and this PC's web pages.

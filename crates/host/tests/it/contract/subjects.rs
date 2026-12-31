@@ -9,7 +9,8 @@ use floti_host::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
 use floti_host::agent::codex::server_name;
 use floti_host::platform::process_tree::Native as NativeTree;
 use floti_host::testkit::{
-    FakeAntigravity, FakeCodex, FakePi, HookRun, OtherAgent, OtherAgentRecord, TestDirs,
+    FakeAntigravity, FakeCodex, FakeOpenCode, FakePi, HookRun, OtherAgent, OtherAgentRecord,
+    TestDirs,
 };
 use floti_protocol::channels::common::SessionRecord;
 use serde_json::Value;
@@ -665,6 +666,94 @@ fn pi_run(log: &Value) -> Run {
         .flatten()
         .filter_map(|(name, file)| Some((name.clone(), resolved(Path::new(file.as_str()?)))))
         .collect();
+    run
+}
+
+// ---------------------------------------------------------------------------
+// OpenCode, on the fake `opencode` installed as npm installs it
+// ---------------------------------------------------------------------------
+
+/// OpenCode, running `test/fake-agents/opencode.mjs` through npm's layout with
+/// folders of the test's own, on Floti's own plugin.
+pub struct OpenCode {
+    pub install: FakeOpenCode,
+}
+
+impl Subject for OpenCode {
+    const ID: &'static str = "opencode";
+
+    const ALLOWS: &'static str = "\r";
+
+    const DECLINES: &'static str = "\u{1b}";
+
+    /// Its config's instructions beside the files it walks to.
+    const ORDERS_ITS_OWN_INSTRUCTIONS: bool = true;
+
+    const BEGINS_ANOTHER: Option<&'static str> = Some("/new");
+
+    /// A subagent there keeps its parent's turn from ending.
+    const RECORDS_TASKS: &'static [&'static str] = &["command"];
+
+    /// Its to-do tool is off unless the user turns it on.
+    const RECORDS_TODOS: bool = false;
+
+    fn new(dirs: &TestDirs) -> Self {
+        Self {
+            install: FakeOpenCode::install(dirs),
+        }
+    }
+
+    fn backend(&self) -> Arc<dyn AgentBackend> {
+        Arc::new(self.install.backend())
+    }
+
+    fn runs(&self) -> Vec<Run> {
+        let mut runs: Vec<Run> = self.install.logs().iter().map(opencode_run).collect();
+        runs.sort_by_key(|run| run.pid);
+        runs
+    }
+
+    /// Its store holds the turn.
+    fn kept(&self, conversation: &str, line: &str) -> bool {
+        self.install
+            .session(conversation)
+            .is_some_and(|session| session.to_string().contains(&format!("Noted: {line}")))
+    }
+
+    fn reading_hold(&self) -> PathBuf {
+        self.install.dir().join("hold-reading")
+    }
+
+    /// Its status is its own reports.
+    fn turn_end_hook_hold(&self) -> Option<PathBuf> {
+        None
+    }
+
+    fn tool_hold(&self) -> Option<PathBuf> {
+        Some(self.install.dir().join("hold-tool"))
+    }
+
+    fn hook_delay(&self) -> Option<PathBuf> {
+        Some(self.install.dir().join("hook-delay-ms"))
+    }
+
+    fn report_version(&self, version: &str) {
+        self.install.report_version(version);
+    }
+}
+
+/// A run of the fake `opencode`: the run log Codex's fake writes, with the
+/// events Floti's plugin runs the hook at. Its first message is typed into it,
+/// as every other.
+fn opencode_run(log: &Value) -> Run {
+    let mut run = run_as_named(log, |event| {
+        Some(match event {
+            "session" => "start",
+            "evaluate" => "tool",
+            _ => return None,
+        })
+    });
+    run.opening_prompt = run.received.first().cloned();
     run
 }
 

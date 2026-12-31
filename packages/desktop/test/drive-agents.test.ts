@@ -8,6 +8,7 @@ import { openStore, readSettings, writeSettings, type AppSettings } from '@floti
 import {
   ANTIGRAVITY_STATE_ENV,
   DRIVE_AGENT_ENV,
+  OPENCODE_DIR_ENV,
   PI_AGENT_ENV,
   type DevHostSettings,
   devHostDatabase,
@@ -70,6 +71,7 @@ describe('the agents a driven dev window runs', () => {
       'codex',
       'antigravity',
       'pi',
+      'opencode',
       'other-agent'
     ])
     const [claude] = drive.agents
@@ -172,6 +174,7 @@ describe('the agents a driven dev window runs', () => {
       CODEX_HOME: drive.codexHome,
       [ANTIGRAVITY_STATE_ENV]: drive.antigravityState,
       [PI_AGENT_ENV]: drive.piAgentDir,
+      [OPENCODE_DIR_ENV]: drive.opencodeDir,
       [DRIVE_AGENT_ENV]: drive.otherAgentHome
     })
     expect(JSON.parse(readFileSync(join(drive.claudeConfigDir, '.claude.json'), 'utf8'))).toMatchObject({
@@ -295,7 +298,7 @@ describe('the agents a plain dev window runs after a driven one', () => {
 
     const { dropped, through } = await forgetDriveAgents(dataDir, base, NO_HOST)
 
-    expect(dropped.sort()).toEqual(['antigravity', 'claude-code', 'codex', 'other-agent', 'pi'])
+    expect(dropped.sort()).toEqual(['antigravity', 'claude-code', 'codex', 'opencode', 'other-agent', 'pi'])
     expect(through).toBe('database')
     expect(hostRows(dataDir)).toEqual({ backendPaths: { 'my-agent': real }, updateCheck: false })
     expect((await forgetDriveAgents(dataDir, base, NO_HOST)).dropped).toEqual([])
@@ -344,7 +347,7 @@ describe('the agents a plain dev window runs after a driven one', () => {
 
     const forgotten = await forgetDriveAgents(dataDir, base, { reach: host.reach })
 
-    expect(forgotten).toEqual({ dropped: ['claude-code', 'antigravity', 'pi', 'other-agent'], through: 'host' })
+    expect(forgotten).toEqual({ dropped: ['claude-code', 'antigravity', 'pi', 'opencode', 'other-agent'], through: 'host' })
     expect(host.chosen).toEqual([{ codex: real }])
     expect(host.closed()).toBe(true)
     expect(hostRows(dataDir)).toEqual({ backendPaths: held })

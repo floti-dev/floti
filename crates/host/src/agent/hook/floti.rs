@@ -179,7 +179,7 @@ impl EventFormat for FlotiFormat {
     fn reply(&self, answer: Answer, _point: Option<&Point>) -> Reply {
         let output = match answer {
             Answer::Allow => serde_json::json!({ "answer": "allow" }),
-            Answer::Ask => serde_json::json!({ "answer": "ask" }),
+            Answer::Ask | Answer::AskByRule => serde_json::json!({ "answer": "ask" }),
             Answer::Deny(why) => serde_json::json!({ "answer": "deny", "reason": why }),
             Answer::None => return Reply::silent(),
         };

@@ -23,6 +23,8 @@ mod fake_agent;
 mod fake_agent_input;
 #[path = "it/fake_antigravity.rs"]
 mod fake_antigravity;
+#[path = "it/fake_opencode.rs"]
+mod fake_opencode;
 #[path = "it/fake_pi.rs"]
 mod fake_pi;
 #[path = "it/hearing.rs"]

@@ -199,6 +199,21 @@ fn test_startup_grace(data: &Path) -> Option<Duration> {
     }
 }
 
+/// The same for how long a session has to be ready for its first message.
+#[cfg(any(test, feature = "testkit"))]
+pub const TEST_READY_GRACE_MARKER: &str = "floti-test-ready-grace";
+
+/// How long a session has to be ready: [`hosted::READY_WITHIN`], but in a
+/// test build that [`TEST_READY_GRACE_MARKER`] in `data` tells otherwise.
+fn ready_grace(data: &Path) -> Duration {
+    #[cfg(any(test, feature = "testkit"))]
+    if let Some(grace) = test_millis(data, TEST_READY_GRACE_MARKER) {
+        return grace;
+    }
+    let _ = data;
+    hosted::READY_WITHIN
+}
+
 /// The milliseconds the file `marker` in `data` says, when it says some.
 #[cfg(any(test, feature = "testkit"))]
 fn test_millis(data: &Path, marker: &str) -> Option<Duration> {
@@ -457,7 +472,7 @@ type Adapter = fn(&UserEnv) -> Option<Arc<dyn AgentBackend>>;
 /// Every agent adapter this host has, in the order clients list them. The
 /// first is the default a launch that names no backend gets: Claude Code.
 #[cfg(not(feature = "testkit"))]
-const ADAPTERS: &[Adapter] = &[claude_code, codex, antigravity, pi];
+const ADAPTERS: &[Adapter] = &[claude_code, codex, antigravity, pi, opencode];
 
 /// Every agent adapter this host has, in the order clients list them. The
 /// first is the default a launch that names no backend gets: Claude Code.
@@ -465,7 +480,14 @@ const ADAPTERS: &[Adapter] = &[claude_code, codex, antigravity, pi];
 /// `pnpm dev --drive` window asks for it ([`drive_other_agent`]); a release
 /// build, which has no `testkit` feature, cannot.
 #[cfg(feature = "testkit")]
-const ADAPTERS: &[Adapter] = &[claude_code, codex, antigravity, pi, drive_other_agent];
+const ADAPTERS: &[Adapter] = &[
+    claude_code,
+    codex,
+    antigravity,
+    pi,
+    opencode,
+    drive_other_agent,
+];
 
 /// The other fake agent, as a drive window's host offers it beside Claude
 /// Code so its backend pickers can be walked: only where the window's
@@ -497,6 +519,11 @@ fn antigravity(env: &UserEnv) -> Option<Arc<dyn AgentBackend>> {
 fn pi(env: &UserEnv) -> Option<Arc<dyn AgentBackend>> {
     let settings = crate::agent::pi::PiSettings::from_env(env)?;
     Some(Arc::new(crate::agent::PiBackend::new(settings)))
+}
+
+fn opencode(env: &UserEnv) -> Option<Arc<dyn AgentBackend>> {
+    let settings = crate::agent::opencode::OpenCodeSettings::from_env(env)?;
+    Some(Arc::new(crate::agent::OpenCodeBackend::new(settings)))
 }
 
 /// A backend for every agent adapter the host has, in [`ADAPTERS`] order,
@@ -611,7 +638,14 @@ impl Host {
         let deadline = handshake_deadline(&folders.data);
         let hello_deadline = hello_deadline(&folders.data);
         // Launch folders a crashed run left, once their owners are gone.
-        sweep_launch_folders(&folders.data, &process_tree::Native);
+        for backend in &backends {
+            backend.use_data_folder(&folders.data);
+        }
+        sweep_launch_folders(&folders.data, &process_tree::Native, &|folder| {
+            for backend in &backends {
+                backend.launch_over(folder);
+            }
+        });
         let listener = socket::Native.bind(&endpoint)?;
         let relay = socket::Native.bind(&endpoint.relay())?;
         let store = Store::open(&folders.data)?;
@@ -624,7 +658,9 @@ impl Host {
         // What an agent has to be asked for its choices is read from here on,
         // on threads of its own: nothing the host serves waits for it.
         for backend in &backends {
-            backend.read_choices_ahead();
+            if backend.reads_choices_at_start() {
+                backend.read_choices_ahead();
+            }
             let (file, id) = (store.file().to_owned(), backend.id().clone());
             backend.use_whereabouts(Arc::new(move || crate::history::whereabouts(&file, &id)));
         }
@@ -999,6 +1035,11 @@ fn start_agent_tools(
         hosted.queue_moments(),
         Arc::downgrade(hosted),
     ));
+    // One that is not ready for a message as it starts is followed until it is.
+    tokio::spawn(hosted::watch_starts(
+        Arc::downgrade(hosted),
+        ready_grace(&folders.data),
+    ));
     hosted.use_agent_tools(Arc::clone(&tools));
     hosted.tell_who_restarted(&folders.data);
     // Parents that ended while no host was running left children behind.
@@ -1247,7 +1288,7 @@ mod registry_tests {
 
     use super::*;
     use crate::agent::claude_code::{MODELS, efforts as claude_efforts};
-    use crate::testkit::TestDirs;
+    use crate::testkit::{FakeOpenCode, TestDirs};
 
     fn ids(backends: &[Arc<dyn AgentBackend>]) -> Vec<String> {
         backends
@@ -1272,7 +1313,13 @@ mod registry_tests {
         let agents = agent_backends(&env);
         assert_eq!(
             ids(&agents),
-            [BackendId::CLAUDE_CODE, "codex", "antigravity", "pi"]
+            [
+                BackendId::CLAUDE_CODE,
+                "codex",
+                "antigravity",
+                "pi",
+                "opencode"
+            ]
         );
         let all = host_backends(&env);
         assert_eq!(
@@ -1282,6 +1329,7 @@ mod registry_tests {
                 "codex",
                 "antigravity",
                 "pi",
+                "opencode",
                 "shell"
             ]
         );
@@ -1404,9 +1452,22 @@ mod registry_tests {
         const MARKER: &str = "MARKER-credential-registry-41c9";
         let dirs = TestDirs::new();
         let env = dirs.user_env();
-        let agents = agent_backends(&env);
-        assert!(!agents.is_empty());
+        let mut agents = agent_backends(&env);
+        // OpenCode's reader is its own server, so there has to be one to ask.
+        let fake = FakeOpenCode::install(&dirs);
+        fake.write("config/opencode/service.json", "{}");
+        fake.keep_session(&serde_json::json!({
+            "id": "ses_a", "title": "Read by its reader", "directory": "/w", "created": 1, "updated": 2,
+            "messages": [{ "id": "msg_1", "type": "user", "text": "hello", "time": { "created": 1 } }],
+        }));
+        let opencode: Arc<dyn AgentBackend> = Arc::new(fake.backend());
+        let own = agents
+            .iter_mut()
+            .find(|agent| agent.id() == opencode.id())
+            .expect("the host has OpenCode");
+        *own = opencode;
         for backend in &agents {
+            backend.use_data_folder(&dirs.data);
             let name = backend.name();
             let executable = backend
                 .executable()
@@ -1427,13 +1488,24 @@ mod registry_tests {
             let answers = format!(
                 "{:?}{:?}{:?}{:?}",
                 backend.registry(),
-                backend.history().map(|history| history.conversations()),
+                backend.history().map(|history| {
+                    history.look();
+                    let found = history.conversations().unwrap();
+                    let said: Vec<_> = found
+                        .iter()
+                        .map(|each| history.transcript(&each.id))
+                        .collect();
+                    (found, said)
+                }),
                 backend
                     .config()
                     .map(|config| config.config_files(Some(&project))),
                 backend.sign_in().map(|check| check.signed_in()),
             );
             assert!(!answers.contains(MARKER), "{name} carried a credential");
+            if backend.id().as_str() == "opencode" {
+                assert!(answers.contains("Read by its reader"), "{answers}");
+            }
         }
     }
 }

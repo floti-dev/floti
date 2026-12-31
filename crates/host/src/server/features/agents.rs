@@ -78,6 +78,19 @@ struct AgentsState {
 impl Agents {
     pub fn new(context: &FeatureContext) -> crate::Result<Self> {
         context.events.serve_events::<AgentsChanged>();
+        // What an agent's own program answered after a list was given: the
+        // agents are not others, what they can be started with is.
+        for backend in context.hosted.backends() {
+            let events = Arc::downgrade(&context.events);
+            backend.tell_choices_read(Arc::new(move || {
+                if let Some(events) = events.upgrade()
+                    && let Err(err) =
+                        events.emit::<AgentsChanged>(&AgentsChange { names: Vec::new() })
+                {
+                    log_line!("floti host: {err}");
+                }
+            }));
+        }
         Ok(Self {
             state: Arc::new(AgentsState {
                 hosted: Arc::clone(&context.hosted),
@@ -140,8 +153,8 @@ impl AgentsState {
     /// The host's backends as they are now: an agent's choices read since
     /// the connection was made (a CLI updated in place) are offered. A read
     /// that is due is started and not waited for, because a launcher lists
-    /// these as it opens: its client asks again on its next opening, which
-    /// then carries what was read.
+    /// these as it opens: `agents:changed` tells its client when there is
+    /// something else to offer, and it asks again.
     fn installed(&self) -> Vec<BackendDescriptor> {
         let backends = self.hosted.backends();
         for backend in backends {

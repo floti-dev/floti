@@ -28,10 +28,16 @@ impl Verdict {
     }
 
     /// The more restrictive of `self` and `other`, `self` on a tie, so the
-    /// first of several parts that reach the decision is the one named.
+    /// first of several parts that reach the decision is the one named. Of two
+    /// asks, one a rule makes goes before the mode's.
     #[must_use]
     pub fn or_worse(self, other: Self) -> Self {
-        if other.decision > self.decision {
+        let is_by_mode = |verdict: &Self| verdict.reason.as_ref().is_some_and(Reason::is_by_mode);
+        let is_ruled = self.decision == Decision::Ask
+            && other.decision == Decision::Ask
+            && is_by_mode(&self)
+            && !is_by_mode(&other);
+        if other.decision > self.decision || is_ruled {
             other
         } else {
             self
@@ -44,6 +50,13 @@ impl Verdict {
 pub struct Reason {
     pub action: Acted,
     pub cause: Cause,
+}
+
+impl Reason {
+    /// Whether the mode alone made it, and no rule.
+    pub fn is_by_mode(&self) -> bool {
+        matches!(self.cause, Cause::Mode { .. })
+    }
 }
 
 /// The part of an action a reason names.

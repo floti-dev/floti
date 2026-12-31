@@ -469,7 +469,7 @@ value: string, };
 export type AgentsChange = { 
 /**
  * The agents whose files came, went or have other text, by the files'
- * names without `.md`, sorted.
+ * names without `.md`, sorted. None where no file did.
  */
 names: Array<string>, };
 

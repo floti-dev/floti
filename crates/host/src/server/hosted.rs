@@ -86,9 +86,10 @@ use as_agent::Starting;
 pub(crate) use children::{
     AgentDid, AgentEntry, AgentsAvailable, ChildEntry, ChildRead, ChildSent, ChildStopped,
     ChildrenListed, Closing, ConversationSource, Holding, LocalModelsUndo, NAME_SHOWN, OwnResumed,
-    PeerSent, PeerState, ProfileWish, ReadChild, RunCommand, SendChild, SendPeer, StartChild,
-    Starter, TakeBack, WaitCut, WaitEnd, WaitFor, WaitRequest, Waited, after_each_launch,
-    deliver_at_each_moment, end_children_at_exit, judged, off_runtime,
+    PeerSent, PeerState, ProfileWish, READY_WITHIN, ReadChild, RunCommand, SendChild, SendPeer,
+    StartChild, Starter, TakeBack, WaitCut, WaitEnd, WaitFor, WaitRequest, Waited,
+    after_each_launch, deliver_at_each_moment, end_children_at_exit, judged, off_runtime,
+    watch_starts,
 };
 #[cfg(test)]
 pub(crate) use children::{BackendState, EventKind, Facts, Hold, LocalModelsAvailable, News};
@@ -267,7 +268,7 @@ impl Hosted {
         }
         let children = Children::new(&inherited_env);
         let inherited_names = inherited_env.iter().map(|(name, _)| name.clone()).collect();
-        let ledger = Arc::new(HostLedger::new(store));
+        let ledger = Arc::new(HostLedger::new(store).telling(backends.clone()));
         let session_ledger = Arc::clone(&ledger) as Arc<dyn crate::session::SessionLedger>;
         let (sessions, terminals) = match &keeper {
             Some(keeper) => (
@@ -1040,10 +1041,10 @@ impl Hosted {
             }
         };
         let mut model_asked = false;
-        if let Some(chosen) = request.chosen {
+        let not_taken = request.chosen.and_then(|chosen| {
             model_asked = non_empty(chosen.model.clone()).is_some();
-            narrow_chosen(&mut composition, chosen, backend.as_ref(), &self.backends);
-        }
+            narrow_chosen(&mut composition, chosen, backend.as_ref(), &self.backends)
+        });
         let (folder, name, prompt) = match &history {
             Some(history) => (PathBuf::from(&history.project), history_name(history), None),
             None => {
@@ -1061,7 +1062,7 @@ impl Hosted {
             }
             _ => None,
         };
-        let launched = self.run(
+        let mut launched = self.run(
             Plan {
                 origin: SessionOrigin {
                     project_path: history
@@ -1092,6 +1093,9 @@ impl Hosted {
             TermSize::new(request.cols, request.rows),
             Some(client),
         );
+        if let Ok(launched) = &mut launched {
+            launched.warnings.extend(not_taken);
+        }
         // A worktree made for a session that never started holds no work.
         if launched.is_err()
             && let Some(Err(err)) = made.as_ref().map(Made::discard)
@@ -1761,8 +1765,9 @@ impl Hosted {
                     spec,
                     overlays,
                     composed_instructions,
-                    warnings,
+                    mut warnings,
                     not_taken,
+                    first_message,
                 } = launch;
                 let conversation_id = spec.conversation_id.clone();
                 // An agent's child has no client, so no device either: a quit
@@ -1788,6 +1793,12 @@ impl Hosted {
                     lock(&self.devices).sessions.insert(session.id(), device);
                 }
                 self.settle();
+                if let Some(text) = first_message
+                    && let Err(err) = self.queue_first(session.id(), &text)
+                {
+                    warnings.push(format!("The first message was not sent: {err}"));
+                }
+                self.has_started();
                 Ok((
                     session,
                     overlays,
@@ -1948,10 +1959,25 @@ impl Hosted {
     /// Ends session `id` as a person's Stop does: its tree is asked
     /// politely, then ended, for the agent of session `agent` where one asked:
     /// a child's parent is told who stopped it. A session that has ended is
-    /// closed already.
+    /// closed already. Where its turn is stopped first, that and its end go on
+    /// after this returns.
     pub fn end(&self, request: &CloseSessionRequest, agent: Option<SessionId>) {
-        if let Ok(session) = self.running(request.id) {
-            self.note_asked_stop(session.id(), agent);
+        let Ok(session) = self.running(request.id) else {
+            return;
+        };
+        self.note_asked_stop(session.id(), agent);
+        let Some(folder) = self.to_stop_first(&session) else {
+            session.close();
+            return;
+        };
+        let ending = Arc::clone(&session);
+        let begun = std::thread::Builder::new()
+            .name(format!("session {} ending", session.id()))
+            .spawn(move || {
+                children::stop_and_wait(&folder);
+                ending.close();
+            });
+        if begun.is_err() {
             session.close();
         }
     }
@@ -2649,13 +2675,14 @@ fn composition_of(profile: Option<&Profile>, backend: &BackendId) -> Composition
 /// lists and `backend` does not is that provider's, not this one's, so the
 /// composition's stays; a model nobody lists is one typed by hand and is
 /// passed on. An effort the model on `backend` lacks leaves the
-/// composition's where the model takes it, and none otherwise.
+/// composition's where the model takes it, and none otherwise. Answers a
+/// sentence where the effort chosen is not the one it starts with.
 fn narrow_chosen(
     composition: &mut Composition,
     chosen: LaunchChoices,
     backend: &dyn AgentBackend,
     backends: &[Arc<dyn AgentBackend>],
-) {
+) -> Option<String> {
     let model = non_empty(chosen.model).map(|model| model.trim().to_owned());
     composition.model = match model {
         Some(model) if belongs_elsewhere(&model, backend, backends) => composition.model.take(),
@@ -2666,11 +2693,17 @@ fn narrow_chosen(
         None => backend.efforts_for_start(),
     };
     let previous = composition.effort.take();
-    composition.effort = match chosen.effort {
-        None => None,
-        Some(effort) if takes.contains(&effort) => Some(effort),
-        Some(_) => previous.filter(|effort| takes.contains(effort)),
-    };
+    let chosen = chosen.effort?;
+    if takes.contains(&chosen) {
+        composition.effort = Some(chosen);
+        return None;
+    }
+    composition.effort = previous.filter(|effort| takes.contains(effort));
+    let on = composition.model.as_deref().unwrap_or(backend.name());
+    Some(format!(
+        "{on} has no {} effort, so the session started without it.",
+        chosen.as_str()
+    ))
 }
 
 /// Whether `model` is another backend's: one of `backends` other than

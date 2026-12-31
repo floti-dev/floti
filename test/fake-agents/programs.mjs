@@ -27,6 +27,7 @@ export const FAKE_AGENTS = Object.freeze({
     npmPackage: '@earendil-works/pi-coding-agent',
     bin: 'dist/bundle/cli.js'
   }),
+  opencode: Object.freeze({ program: 'opencode', script: 'opencode.mjs', npmPackage: '@opencode/cli' }),
   'other-agent': Object.freeze({ program: 'other-agent', script: 'other-agent.mjs' })
 })
 
@@ -36,7 +37,7 @@ const HERE = dirname(fileURLToPath(import.meta.url))
  * The fake for `backend` in `bin`: a `<program>.cmd` batch shim on Windows,
  * the way npm installs one, and an executable `<program>` shell script on
  * macOS and Linux. Either runs the fake's script with `node` and hands it
- * every argument unchanged. A fake of an npm package (Codex, Pi) is written as
+ * every argument unchanged. A fake of an npm package (Codex, Pi, OpenCode) is written as
  * npm's global install leaves the package: `bin` is its prefix, holding
  * `node_modules/<package>` whose own script loads the fake, and on
  * Windows the shim is the one npm's `cmd-shim` writes, which the host runs

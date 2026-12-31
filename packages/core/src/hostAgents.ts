@@ -166,6 +166,17 @@ export const AGENT_FIXES: Readonly<Record<string, AgentFix>> = {
       windows: 'npm install -g --ignore-scripts @earendil-works/pi-coding-agent'
     },
     login: 'pi'
+  },
+  // The npm line of OpenCode's own README, the same on every system. Version 1
+  // is another package with the same command.
+  opencode: {
+    name: 'OpenCode',
+    command: 'opencode',
+    install: {
+      posix: 'npm install -g @opencode/cli',
+      windows: 'npm install -g @opencode/cli'
+    },
+    login: 'opencode auth login'
   }
 }
 

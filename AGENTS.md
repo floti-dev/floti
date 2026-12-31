@@ -1,6 +1,6 @@
 # Floti - Agent Instructions
 
-Floti runs coding agents (Claude Code, Codex, Antigravity, Pi) in terminals it
+Floti runs coding agents (Claude Code, Codex, Antigravity, Pi, OpenCode) in terminals it
 hosts, with a desktop app in Electron and React, a phone app, and one Rust host
 per computer that owns every session. It runs each agent's own CLI and never
 reimplements it.
@@ -93,8 +93,8 @@ build` builds.
   byte on untouched; it reads only OSC 7501 reports and a plain terminal's
   title. A chat comes from the agent's own records. Floti adds no approval: its
   hook allows, refuses, or leaves the question to the agent's own prompt, which
-  a client may answer with the backend's declared keys while the host says the
-  session waits on it.
+  a client may answer with the backend's declared keys or its plugin's reply
+  while the host says the session waits on it.
 
 ## Credentials and keys
 

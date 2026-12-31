@@ -897,7 +897,7 @@
       "description": "What changed in the agents folder.",
       "properties": {
         "names": {
-          "description": "The agents whose files came, went or have other text, by the files'\nnames without `.md`, sorted.",
+          "description": "The agents whose files came, went or have other text, by the files'\nnames without `.md`, sorted. None where no file did.",
           "items": {
             "type": "string"
           },

@@ -44,6 +44,7 @@ mod client;
 mod codex;
 mod gguf;
 mod node;
+mod opencode;
 mod other_agent;
 #[path = "../testkit/owner.rs"]
 pub mod owner;
@@ -58,6 +59,7 @@ pub use client::{PATIENCE, TestClient, eventually, names_unserved_channel};
 pub use codex::{FakeCodex, OutsideCodex};
 pub use gguf::gguf_model;
 pub use node::node;
+pub use opencode::FakeOpenCode;
 pub use other_agent::{
     HookEnd, HookRun, LOCAL_MODELS_FILE, OTHER_AGENT_HOME_VAR, OtherAgent, OtherAgentBackend,
     OtherAgentRecord, OtherAgentServer, Pasted, ShellRun, launch_rules_in,

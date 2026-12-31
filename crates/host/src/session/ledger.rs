@@ -7,7 +7,7 @@
 //! still running, so an exit reported twice keeps the first code.
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use floti_protocol::BackendId;
@@ -119,6 +119,10 @@ pub trait SessionLedger: Send + Sync {
     /// parent is told them with its exit. A ledger that keeps none does
     /// nothing.
     fn screen_ended(&self, _id: SessionId, _last_lines: Vec<String>) {}
+
+    /// A session has ended, and the folder of its launch is about to be
+    /// removed. A ledger that keeps nothing of it does nothing.
+    fn launch_over(&self, _launch_folder: &Path) {}
 
     /// Records that the host is about to end session `id` itself - a close, a
     /// stop, its parent ending, a quit - before its program exits, so the

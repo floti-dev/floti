@@ -1400,7 +1400,7 @@ impl SessionsWorld for HostWorld {
 
     fn stop_turn(&self, me: u64, session: u64) -> Result<(String, bool), String> {
         let (hosted, me, _, name) = self.caller_and(me, session)?;
-        let stopped = hosted.interrupt_from_client(session)?;
+        let stopped = hosted.interrupt_from_client(session, false)?;
         if stopped {
             let name = name.clone();
             hosted.tell_user(me, AgentDid::TurnStopped { session, name });

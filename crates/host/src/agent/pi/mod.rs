@@ -537,6 +537,7 @@ impl PiBackend {
             composed_instructions: instructions.is_some(),
             warnings,
             not_taken: layer.not_taken(&self.workspace()),
+            first_message: None,
         })
     }
 }
@@ -808,6 +809,10 @@ impl AgentBackend for PiBackend {
 
     fn read_choices_ahead(&self) {
         let _ = self.choices_known();
+    }
+
+    fn tell_choices_read(&self, told: super::ChoicesRead) {
+        self.catalogs.tell(told);
     }
 
     fn choices_read_within(&self, within: Duration) {

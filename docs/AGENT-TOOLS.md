@@ -64,6 +64,13 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   to find, with the session's token in `FLOTI_AGENT_TOKEN`. Pi calls their tools
   `mcp__floti_agents__<tool>`, so a rule compares a server's name with every
   character but letters and digits as `_`.
+  For OpenCode they are `mcp.servers` of the launch's inline config, each with
+  the session's token named as `{env:FLOTI_AGENT_TOKEN}`, `codemode` on, so
+  that the tools are called from a script (`execute`) and none is declared, and
+  `pool` off, so that the connection is the session's own. OpenCode sends a
+  request without the tools of a server that is still starting, so the plugin
+  holds the first message for Floti's, up to 20 s, and then says in the session
+  which are missing.
   A launch folder a crash left is swept at host start, and only when every
   owner is provably gone.
 - What a launch may run without asking reaches it as allow rules in Floti's
@@ -115,6 +122,7 @@ it is short, and what it says is where the agent sees it.
 | Codex | none; a line for each server | the start of the first paragraph, about 250 characters | its own tool search |
 | Antigravity | their names, by server | never shown | reads the definition from a file and calls it through `call_mcp_tool` |
 | Pi | `session_title`, and `agents_report` for a child; a line for each other server | never shown | its `tool_search`, which declares what it finds |
+| OpenCode | `agents_report` for a child; a line for each family, about 300 tokens with all on | whole | searches for it and calls it, in a script (`execute`) |
 
 - Antigravity is not told what a server is for, so Floti's instructions say how
   it calls a tool (`tool_call_guidance`) and give a line for each server, a
@@ -128,8 +136,8 @@ it is short, and what it says is where the agent sees it.
   `--exclude-tools`), is given all its tools at once, as `direct`.
 - Each adapter's tests hold what Floti adds to a plain session, one with no
   agent's body and no plugin, to a budget: 1,400 tokens on Claude Code, 700 on
-  Codex, 1,000 on Antigravity and 1,000 on Pi, held in characters
-  (`agent/first_message.rs`). A rule comes before the budget: when one needs
+  Codex, 1,000 on Antigravity, 1,000 on Pi and 900 on OpenCode beside the
+  tools it declares, held in characters (`agent/first_message.rs`). A rule comes before the budget: when one needs
   more, the budget goes up.
 
 ## floti-browser
@@ -805,6 +813,8 @@ The queue below also carries the peer messages of `sessions_send`
   its first message, an interrupt too, only once it has reported, since it may
   open on a menu the submit key would answer; a session taken back after a
   host restart is not waited for, as it reports nothing until its next turn.
+  An OpenCode session takes no message before Floti's plugin is in it
+  (`AgentBackend::readiness`), and is ended if that takes more than 30 s.
   A turn a message gave that shows no sign in 10 seconds (`UNSEEN_TURN_GRACE`, on
   Tokio's clock) is taken as over. The queue is tried at once on a send, at
   each moment the activity reader sees a child's activity move or a turn end,
@@ -870,9 +880,9 @@ The queue below also carries the peer messages of `sessions_send`
   news at once, in order, and holds for the next only where the caller's
   backend can: `backgrounds_long_calls` for the tool, and
   `background_command_wakes` with the shell header for `floti agent wait`.
-  Pi keeps a long call open in its turn (`keeps_long_calls`), so its wait
-  holds up the turn, and ends as well once a message waits in the parent's own
-  queue (`messageWaits`), which only the turn's end delivers. Its guide says
+  Pi and OpenCode keep a long call open in the turn (`keeps_long_calls`), so
+  their wait holds up the turn, and ends as well once a message waits in the parent's own
+  queue (`messageWaits`), which only the turn's end delivers. Their guide says
   so. Anywhere else it answers at once, saying nothing is new yet and to call
   again after the next piece of work. Antigravity is one of those: agy 1.6.0
   held a 90-second MCP call in its turn to the end and moved nothing to the
@@ -1151,13 +1161,14 @@ The queue below also carries the peer messages of `sessions_send`
   the agent in its order until one is Ready, so a sign-in check of a backend
   it passes by is never run. A start that names none takes the first that
   can run it and is Ready, then the first whose sign-in could not be told; a
-  missing, signed-out or not-set-up one (an agent whose own first-run setup
-  is unfinished, such as agy before its onboarding) is never taken. A start
-  that names one that is missing, signed out or not set up is refused with
+  missing, signed-out, too-old (OpenCode 1) or not-set-up one (an agent whose
+  own first-run setup is unfinished, such as agy before its onboarding) is
+  never taken. A start
+  that names one that is missing, too old, signed out or not set up is refused with
   that reason in one sentence naming its CLI, and never moved to another.
   `agents_available` lists for each agent the backends a start may take, in
   the order it takes them, and marks every backend that can run the agent
-  `ready`, `signed-out`, `not-set-up`, `missing` or `unknown`, with the
+  `ready`, `signed-out`, `not-set-up`, `too-old`, `missing` or `unknown`, with the
   reason for one that cannot run here. A
   person's launch or reopen as an agent takes the same order, then falls to
   the first capable backend that is installed, and runs a backend it names

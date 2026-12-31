@@ -318,7 +318,7 @@ async fn act<S: Subject>(
         )
         .await;
     if asked {
-        world.press(session, "n").await;
+        world.press(session, S::DECLINES).await;
     }
     let outcome = world
         .until(&format!("{kind} {target} to be settled"), session, |run| {
@@ -339,11 +339,11 @@ async fn act<S: Subject>(
 // ---------------------------------------------------------------------------
 
 /// The subscription a scenario hears what sessions are doing on.
-const ACTIVITY: u64 = 8;
+pub const ACTIVITY: u64 = 8;
 
 /// The next state of session `id` on `client`'s activity subscription that
 /// `wanted` accepts.
-async fn next_state(
+pub async fn next_state(
     client: &mut TestClient,
     id: u64,
     wanted: impl Fn(&SessionActivityState) -> bool,
@@ -422,7 +422,7 @@ pub async fn status_through_a_blocked_prompt<S: Subject>() {
         blocked.conversation_id.as_deref(),
         Some(conversation.as_str())
     );
-    world.press(&session, "y").await;
+    world.press(&session, S::ALLOWS).await;
     next_state(&mut watcher, id, |state| {
         state.activity == Some(SessionActivity::Idle)
     })
@@ -473,6 +473,12 @@ pub async fn conversation_and_resume<S: Subject>() {
     assert_eq!(first.run.conversation, conversation);
     assert!(!first.run.resumed);
     assert_eq!(resolved(&first.run.cwd), folder);
+    // The host may still have its task to type.
+    world
+        .until("the child to have its task", &first, |run| {
+            run.opening_prompt.clone()
+        })
+        .await;
     world.type_line(&first, SAID).await;
     eventually("the turn to be kept", || {
         world.subject.kept(&conversation, SAID).then_some(())
@@ -988,8 +994,9 @@ pub async fn waits_on_its_own_tasks<S: Subject>() {
 }
 
 /// A client stops a turn in progress with the key the agent stops on, once.
-/// With no turn to stop, or its prompt up, it is told so and the agent takes
-/// no key.
+/// With no turn to stop it is told so and the agent takes no key, and with its
+/// prompt up too, but for an agent that stops by an order: that one refuses
+/// what it asks and stops.
 pub async fn interrupted_by_a_client<S: Subject>() {
     async fn interrupt(client: &mut TestClient, id: u64) -> bool {
         client
@@ -1002,6 +1009,10 @@ pub async fn interrupted_by_a_client<S: Subject>() {
     }
 
     let world = World::<S>::new();
+    let by_order = world
+        .backend()
+        .input()
+        .is_some_and(|input| input.takes_orders);
     let host = world.host().await;
     let mut watcher = world.client().await;
     watcher.subscribe_on(ACTIVITY, "session:activity").await;
@@ -1020,8 +1031,10 @@ pub async fn interrupted_by_a_client<S: Subject>() {
         state.activity == Some(SessionActivity::Waiting)
     })
     .await;
-    assert!(!interrupt(&mut phone, id).await, "at a prompt");
-    world.press(&session, "y").await;
+    assert_eq!(interrupt(&mut phone, id).await, by_order, "at a prompt");
+    if !by_order {
+        world.press(&session, S::ALLOWS).await;
+    }
     next_state(&mut watcher, id, idle).await;
 
     world.type_line(&session, "/busy hold").await;
@@ -1032,7 +1045,8 @@ pub async fn interrupted_by_a_client<S: Subject>() {
     assert!(interrupt(&mut phone, id).await, "in a turn");
     next_state(&mut watcher, id, idle).await;
     assert!(!interrupt(&mut phone, id).await, "stopped already");
-    assert_eq!(world.reread(&session).interrupts, 1);
+    let stops = if by_order { 2 } else { 1 };
+    assert_eq!(world.reread(&session).interrupts, stops);
     host.stop(HostStopReason::Stop).await;
 }
 
@@ -1082,7 +1096,7 @@ pub async fn prompt_answered_by_a_client<S: Subject>() {
         assert_eq!(state.prompt, None);
         let refused = answer(&mut phone, id, "any", PromptAnswer::AllowOnce).await;
         assert!(refused.unwrap_err().contains("in the session's terminal"));
-        world.press(&session, "y").await;
+        world.press(&session, S::ALLOWS).await;
         next_state(&mut watcher, id, idle).await;
         host.stop(HostStopReason::Stop).await;
         return;
@@ -1118,7 +1132,7 @@ pub async fn prompt_answered_by_a_client<S: Subject>() {
                     .expect("the prompt that is open");
             }
             // In its terminal.
-            None => world.press(&session, "y").await,
+            None => world.press(&session, S::ALLOWS).await,
         }
         let refused = answer(&mut phone, id, &prompt.id, PromptAnswer::AllowOnce).await;
         assert!(refused.unwrap_err().contains("no longer open"));
@@ -1140,7 +1154,7 @@ pub async fn prompt_answered_by_a_client<S: Subject>() {
         .start(world.request(&world.project("other"), "other"))
         .await;
     next_state(&mut watcher, other.id(), idle).await;
-    for (line, keys) in [("/wait two", "yy"), ("/wait unhooked", "y")] {
+    for (line, asks) in [("/wait two", 2), ("/wait unhooked", 1)] {
         world.type_line(&session, line).await;
         next_state(&mut watcher, id, waiting).await;
         world
@@ -1158,9 +1172,9 @@ pub async fn prompt_answered_by_a_client<S: Subject>() {
         assert_eq!(state.prompt, None, "{line}");
         let refused = answer(&mut phone, id, &last, PromptAnswer::AllowOnce).await;
         assert!(refused.unwrap_err().contains("no longer open"), "{line}");
-        world.press(&other, "y").await;
+        world.press(&other, S::ALLOWS).await;
         next_state(&mut watcher, other.id(), idle).await;
-        world.press(&session, keys).await;
+        world.press(&session, &S::ALLOWS.repeat(asks)).await;
         next_state(&mut watcher, id, idle).await;
     }
     host.stop(HostStopReason::Stop).await;
@@ -1241,7 +1255,7 @@ async fn settles<S: Subject>(world: &World<S>, session: &Session, watcher: &mut 
     next_state(watcher, session.id(), is(SessionActivity::Idle)).await;
     world.type_line(session, "/wait").await;
     next_state(watcher, session.id(), is(SessionActivity::Waiting)).await;
-    world.press(session, "y").await;
+    world.press(session, S::ALLOWS).await;
     next_state(watcher, session.id(), is(SessionActivity::Idle)).await;
 }
 
@@ -1350,7 +1364,7 @@ pub async fn told_on_a_phone<S: Subject>() {
             .expect("the prompt the message named");
     } else {
         assert_eq!(text, "Waiting on a permission prompt");
-        world.press(&session, "y").await;
+        world.press(&session, S::ALLOWS).await;
     }
     let mut over = [false; 2];
     while over != [true; 2] {
@@ -1450,7 +1464,7 @@ pub async fn agent_notifies_its_user<S: Subject>() {
     session.sessions("notify_user", arguments).await;
     let (_, asked) = next_told(&mut relay, &phones).await;
     assert_eq!(asked.text.as_deref(), Some("As you asked."));
-    world.press(&session, "y").await;
+    world.press(&session, S::ALLOWS).await;
     next_state(&mut watcher, session.id(), is(SessionActivity::Idle)).await;
     phones[0].client.request::<ClientUsed>(&()).await.unwrap();
 
@@ -1460,7 +1474,7 @@ pub async fn agent_notifies_its_user<S: Subject>() {
         next_told(&mut relay, &phones).await.1.kind,
         PushKind::NeedsYou
     );
-    world.press(&session, "y").await;
+    world.press(&session, S::ALLOWS).await;
     // A prompt that was read late has followed in a message of its own.
     let mut told = next_told(&mut relay, &phones).await.1;
     if told.kind == PushKind::NeedsYou {
@@ -2409,7 +2423,15 @@ pub async fn model_and_effort<S: Subject>() {
                 model: Some(narrow.clone()),
                 effort: Some(level.clone()),
             });
-            let narrowed = world.launch(chosen).await;
+            let launched = world
+                .client()
+                .await
+                .request::<SessionLaunch>(&chosen)
+                .await
+                .expect("it launches");
+            let said = launched.warnings.join(" ");
+            assert!(said.contains(&effort_word(&level)), "{said}");
+            let narrowed = world.session_of(launched.session, &[]).await;
             assert_eq!(narrowed.run.model.as_deref(), Some(narrow.as_str()));
             assert_eq!(narrowed.run.effort, None, "the effort the model lacks");
 
@@ -3026,6 +3048,9 @@ pub async fn artifacts_skill<S: Subject>() {
     {
         const SAID: &str = "remember this";
         let conversation = child.record.conversation_id.clone().unwrap();
+        // Its task may still be being typed in, and what is typed now would
+        // join it.
+        assert_eq!(started_with(&world, &child).await, "first task");
         world.type_line(&child, SAID).await;
         eventually("the turn to be kept", || {
             world.subject.kept(&conversation, SAID).then_some(())

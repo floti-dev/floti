@@ -55,7 +55,7 @@ use floti_protocol::channels::common::PermissionMode;
 
 use super::launch_folder::{ContextTold, HookState, HookStatus, write_context, write_status};
 use super::rules::{Action, Cause, Decision, LaunchRules, RULES_FILE, Reason, Rule, Verdict};
-use super::{ToolRule, antigravity, claude_code, codex, pi};
+use super::{ToolRule, antigravity, claude_code, codex, opencode, pi};
 use crate::session::{BlockedKind, LAUNCH_DIR_ENV};
 
 pub use floti::FlotiFormat;
@@ -131,7 +131,10 @@ impl NotUnderstood {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
     Allow,
+    /// A person is asked, as the session's mode asks about what no rule names.
     Ask,
+    /// A person is asked, as a rule says so.
+    AskByRule,
     /// A refusal, with the one sentence that says why ([`Reason`]'s, or the
     /// hook's own when it could not decide). It goes only to the agent that
     /// tried the action, and is never logged.
@@ -253,12 +256,13 @@ pub trait EventFormat: Send + Sync {
 
 /// The format `floti hook <name>` reads, or `None` for a name no format has.
 pub fn format(name: &str) -> Option<&'static dyn EventFormat> {
-    let formats: [&'static dyn EventFormat; 5] = [
+    let formats: [&'static dyn EventFormat; 6] = [
         &FlotiFormat,
         &claude_code::hook::ClaudeCodeFormat,
         &codex::hook::CodexFormat,
         &antigravity::hook::AntigravityFormat,
         &pi::hook::PiFormat,
+        &opencode::hook::OpenCodeFormat,
     ];
     formats.into_iter().find(|format| format.name() == name)
 }
@@ -375,7 +379,9 @@ pub fn handle(
         // the agent's own prompt shows.
         Point::PermissionRequest(_) => Some(match answer {
             Answer::Allow | Answer::Deny(_) => HookState::Working,
-            Answer::Ask | Answer::None => HookState::Blocked(BlockedKind::Permission),
+            Answer::Ask | Answer::AskByRule | Answer::None => {
+                HookState::Blocked(BlockedKind::Permission)
+            }
         }),
         Point::Failed(message) => Some(HookState::Error(message.clone())),
         Point::Other => None,
@@ -432,7 +438,10 @@ fn answer_for(mode: PermissionMode, verdict: Verdict) -> Answer {
                 action: reason.action,
             }))
         }
-        Decision::Ask => Answer::Ask,
+        Decision::Ask => match verdict.reason {
+            Some(reason) if !reason.is_by_mode() => Answer::AskByRule,
+            _ => Answer::Ask,
+        },
         Decision::Deny => refusal(verdict.reason),
     }
 }

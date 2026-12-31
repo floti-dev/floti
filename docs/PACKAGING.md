@@ -370,7 +370,9 @@ already exists.
 Floti's Pi extension (`crates/host/src/agent/pi/extension/floti.ts`) is part
 of the floti binary on every OS, not a file beside it. The host writes it into
 the launch folder of each Pi session, under its own data folder, and nothing
-of it goes under `~/.pi` or into a repository.
+of it goes under `~/.pi` or into a repository. Floti's OpenCode plugin
+(`crates/host/src/agent/opencode/plugin/`) is given the same way, and nothing of
+it goes into OpenCode's folders.
 
 Where each run keeps its data, on each OS (`appMode` in `paths.ts` decides):
 

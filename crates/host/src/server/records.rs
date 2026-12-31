@@ -11,6 +11,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::ops::{Deref, DerefMut};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -24,6 +25,7 @@ use floti_protocol::channels::sessions::{HistorySession, Profile};
 use rusqlite::{OptionalExtension, Row, params};
 use tokio::sync::{broadcast, watch};
 
+use crate::agent::AgentBackend;
 use crate::agent::transcript::session_title_from;
 use crate::agent_tools::KeptGrant;
 use crate::history::index::{AGENT_TITLES, CONVERSATION_AGENTS};
@@ -93,6 +95,8 @@ pub(crate) struct HostLedger {
     /// What each session last had on its screen, taken from it as it went
     /// ([`HostLedger::last_lines_of`]).
     last_lines: Mutex<KeptLines>,
+    /// Told of each launch that is over.
+    backends: Vec<Arc<dyn AgentBackend>>,
 }
 
 /// The most sessions whose last lines are kept: the oldest are let go first,
@@ -176,7 +180,13 @@ impl HostLedger {
             exits,
             changed: watch::Sender::new(()),
             last_lines: Mutex::new(KeptLines::default()),
+            backends: Vec::new(),
         }
+    }
+
+    /// The same ledger, which tells `backends` of each launch that is over.
+    pub fn telling(self, backends: Vec<Arc<dyn AgentBackend>>) -> Self {
+        Self { backends, ..self }
     }
 
     /// The last lines on session `id`'s screen, kept when it ended, so that a
@@ -304,6 +314,12 @@ impl SessionLedger for HostLedger {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .keep(id, last_lines);
+    }
+
+    fn launch_over(&self, launch_folder: &Path) {
+        for backend in &self.backends {
+            backend.launch_over(launch_folder);
+        }
     }
 
     /// The host is ending the session: its row says so before its program
