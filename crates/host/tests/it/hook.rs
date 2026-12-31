@@ -4,7 +4,7 @@
 //! whose backend's status the hook reports: the record names the session's
 //! conversation, and one whose agent has gone says nothing.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::Arc;
@@ -327,6 +327,153 @@ fn it_reads_and_answers_claude_codes_events_as_claude_code_sent_them() {
         read_context(&folder).unwrap().window,
         Some(("claude-opus-5-6".to_owned(), 1_000_000))
     );
+}
+
+/// A process that stands in for an agent and runs until it is ended.
+struct Agent(Child);
+
+impl Agent {
+    fn start() -> Self {
+        let child = Command::new(floti_host::testkit::node())
+            .args(["-e", "process.stdin.resume()"])
+            .stdin(Stdio::piped())
+            .spawn()
+            .expect("run node");
+        Self(child)
+    }
+
+    fn end(&mut self) {
+        self.0.kill().unwrap();
+        self.0.wait().unwrap();
+    }
+}
+
+impl Drop for Agent {
+    fn drop(&mut self) {
+        // One already ended refuses both.
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// What `read` answers, which must come within [`PATIENCE`].
+fn in_time<T: Send + 'static>(what: &str, read: impl FnOnce() -> T + Send + 'static) -> T {
+    let (sender, answered) = std::sync::mpsc::channel();
+    std::thread::spawn(move || sender.send(read()));
+    answered
+        .recv_timeout(PATIENCE)
+        .unwrap_or_else(|_| panic!("{what} did not end"))
+}
+
+/// Far more than a pipe holds, so that writing it returns only once the hook
+/// is reading.
+fn more_than_a_pipe_holds() -> Vec<u8> {
+    vec![b' '; 1 << 20]
+}
+
+/// `floti hook claude-code` for the agent `agent`, its input held open.
+fn hook_of(folder: &Path, agent: &Agent) -> Child {
+    Command::new(env!("CARGO_BIN_EXE_floti"))
+        .args(["hook", "claude-code"])
+        .env("PATH", path_without_agents())
+        .env(LAUNCH_DIR_ENV, folder)
+        .env("CLAUDE_PID", agent.0.id().to_string())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run floti hook")
+}
+
+fn allowed_event(dirs: &TestDirs) -> Vec<u8> {
+    json!({ "session_id": "c-1", "cwd": dirs.folder("my app"),
+            "hook_event_name": "PreToolUse", "tool_name": "Bash",
+            "tool_input": { "command": "git status" } })
+    .to_string()
+    .into_bytes()
+}
+
+fn decision(printed: &[u8]) -> String {
+    let output: Value = serde_json::from_slice(printed).unwrap();
+    output["hookSpecificOutput"]["permissionDecision"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn a_hook_whose_agent_has_ended_stops_waiting_for_its_input_and_does_not_allow() {
+    let dirs = TestDirs::new();
+    let folder = launch_folder(&dirs, PermissionMode::Manual);
+    let mut agent = Agent::start();
+    let mut child = hook_of(&folder, &agent);
+    let mut input = child.stdin.take().unwrap();
+    // A whole event the rules allow, of which the hook cannot know it is
+    // whole: the input never ends.
+    input.write_all(&allowed_event(&dirs)).unwrap();
+    input.write_all(&more_than_a_pipe_holds()).unwrap();
+    agent.end();
+    let output = in_time("the hook", move || child.wait_with_output().unwrap());
+    drop(input);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(decision(&output.stdout), "ask");
+    assert!(read_status(&folder).is_none());
+}
+
+#[test]
+fn an_agent_that_is_still_writing_gets_its_answer_from_the_whole_event() {
+    let dirs = TestDirs::new();
+    let folder = launch_folder(&dirs, PermissionMode::Manual);
+    let agent = Agent::start();
+    let mut child = hook_of(&folder, &agent);
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(&more_than_a_pipe_holds()).unwrap();
+    input.write_all(&allowed_event(&dirs)).unwrap();
+    drop(input);
+    let output = in_time("the hook", move || child.wait_with_output().unwrap());
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(decision(&output.stdout), "allow");
+}
+
+#[test]
+fn a_hook_whose_shell_is_ended_stops_waiting_for_its_input() {
+    use floti_host::agent::HookCommand;
+    use floti_host::agent::antigravity::hook_line;
+    use floti_host::platform::command_shell::{CommandShell, Native as NativeShell};
+    use floti_host::platform::launcher::{Native as NativeLauncher, ProgramLauncher};
+
+    let dirs = TestDirs::new();
+    let folder = launch_folder(&dirs, PermissionMode::Manual);
+    let format = floti_host::agent::hook::format("floti").unwrap();
+    let hook = HookCommand::new(env!("CARGO_BIN_EXE_floti"), format);
+    // With a command after it, the shell stays as the hook's parent rather
+    // than becoming it.
+    let line = format!("{} && exit 0", hook_line(&hook, &NativeShell));
+    let run = NativeShell.system_run(&dirs.user_env(), &line);
+    let mut command = Command::new(&run.program);
+    command.args(&run.args);
+    NativeLauncher.append_as_written(&mut command, &run.as_written);
+    let mut shell = command
+        .env("PATH", path_without_agents())
+        .env(LAUNCH_DIR_ENV, &folder)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("run the system shell");
+    let mut input = shell.stdin.take().unwrap();
+    input.write_all(&command_event("git status")).unwrap();
+    input.write_all(&more_than_a_pipe_holds()).unwrap();
+    shell.kill().unwrap();
+    shell.wait().unwrap();
+    // The hook holds the other end of the output until it has ended.
+    let mut output = shell.stdout.take().unwrap();
+    let printed = in_time("the hook", move || {
+        let mut printed = String::new();
+        output.read_to_string(&mut printed).unwrap();
+        printed
+    });
+    drop(input);
+    assert_eq!(printed, answer("ask"));
 }
 
 /// `floti hook claude-code` given `event`, once `break_pipes` closed what it

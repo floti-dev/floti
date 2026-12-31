@@ -128,9 +128,13 @@ impl EventFormat for ClaudeCodeFormat {
             conversation_id: text("session_id")
                 .filter(|id| !id.is_empty())
                 .map(str::to_owned),
-            agent_pid: env("CLAUDE_PID").and_then(|pid| pid.trim().parse().ok()),
+            agent_pid: self.agent_pid(env),
             point,
         })
+    }
+
+    fn agent_pid(&self, env: &dyn Fn(&str) -> Option<String>) -> Option<u32> {
+        env("CLAUDE_PID").and_then(|pid| pid.trim().parse().ok())
     }
 
     fn refusal_code(&self) -> Option<u8> {

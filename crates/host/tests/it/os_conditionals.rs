@@ -20,8 +20,8 @@
 //! (`login_env`), the computer's name (`computer_name`), what a download
 //! needs of the disk (`downloads`), how much memory is free (`memory`),
 //! where llama.cpp caches models (`model_folders`), the graphics cards
-//! (`graphics`), the drive a folder is on (`drives`) and the processor's
-//! cores (`cores`). A
+//! (`graphics`), the drive a folder is on (`drives`), the processor's
+//! cores (`cores`) and the processes a program answers to (`starter`). A
 //! compile-time OS conditional (`cfg`, `cfg!` or `cfg_attr` naming `windows`, `unix`, `target_os`,
 //! `target_family`, `target_vendor` or `target_env`) may appear only in
 //! those folders, and in `src/platform/mod.rs`, which refuses any other OS.
@@ -63,6 +63,7 @@ const CONCERNS: &[&str] = &[
     "graphics",
     "drives",
     "cores",
+    "starter",
 ];
 
 /// The words that make a `cfg` depend on the OS.
