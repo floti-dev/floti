@@ -633,3 +633,9 @@ it('carries the request a session waits on, for its chat to answer', () => {
   expect(asking?.prompt).toEqual(prompt)
   expect(plain).not.toHaveProperty('prompt')
 })
+
+it('carries what a session on a local model waits for, and how far that is', () => {
+  const reading = { id: 9, activity: 'busy', waitingFor: null, message: null, conversationId: null, doing: { kind: 'readingMessage' }, progress: 64 } as unknown as P.SessionActivityState
+  const [state] = activityFromHost([reading])
+  expect(state).toMatchObject({ doing: { kind: 'readingMessage' }, progress: 64 })
+})

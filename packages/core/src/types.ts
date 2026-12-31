@@ -12,7 +12,7 @@
 
 // Imported as well as re-exported: `AppSettings.browserReach` names it, and
 // a re-export alone does not bring a name into this file's scope.
-import type { SessionPrompt } from '../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { SessionDoing, SessionPrompt } from '../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { BrowserReach, BrowserSearch } from './browser/reach'
 import type { SavedPaneLayout } from './layout/panes'
 import type { PiOptions } from './piOptions'
@@ -22,7 +22,7 @@ import type { PluginParams, PluginRailId } from './plugins/tabs'
 // `AppSettings.hosts` names it, and `quitEndsSessions` reads the key.
 import { LOCAL_HOST_KEY, type RemoteHost } from './hosts'
 
-export type { SessionPrompt }
+export type { SessionDoing, SessionPrompt }
 
 /**
  * The browser pane's URL rules, re-exported here rather than from the package
@@ -591,6 +591,11 @@ export interface SessionActivityState {
   message: string | null
   /** How far a `busy` session's program says it is, 0 to 100. Absent where it does not say. */
   progress?: number
+  /**
+   * What a `busy` session on a local model waits for before its answer
+   * begins; `progress` then says how far that is. Absent otherwise.
+   */
+  doing?: SessionDoing
   /** The question a `waiting` session has open, where its host knows what it asks. */
   prompt?: SessionPrompt
   /**

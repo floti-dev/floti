@@ -2160,6 +2160,10 @@ does (§5d), in the desktop's own sizes. It is drawn from the agent's records.
   stands on it, one column of numbers, then the sign, then the line, which wraps.
   "Started 3 child sessions" opens onto their names, and a press on one goes to it;
   a single one is named in the line itself.
+- **While it works** an open ring turns under the last row beside "Working" and
+  how long. A session on a local model says instead what comes before the
+  answer: "Waiting for" or "Loading" and the model's name, then "Reading your
+  message" with how far that is in mono. The phone says the same.
 - **An artifact** is a row with its mark, title and version. It opens at that
   version, and reads Deleted once it is gone.
 - **The message box** is one field with a sheet's corners, which says whom it

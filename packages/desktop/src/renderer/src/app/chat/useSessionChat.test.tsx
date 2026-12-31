@@ -206,3 +206,10 @@ it('says how a session ended, and takes no message for it', () => {
   expect(result.current.ended).toEqual({ says: 'Session exited with code 0', onResume })
   expect(result.current).toMatchObject({ live: false, status: null, stop: null })
 })
+
+it('says what a local model does before it answers', async () => {
+  const { result, given, rerender } = open()
+  await turn()
+  rerender({ ...given, activity: activity({ doing: { kind: 'loadingModel', model: 'Finch Code 8B' } }) })
+  expect(result.current.status).toEqual({ state: 'working', since: 1, doing: { kind: 'loadingModel', model: 'Finch Code 8B' } })
+})

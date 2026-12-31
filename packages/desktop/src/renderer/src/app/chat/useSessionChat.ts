@@ -123,7 +123,11 @@ export function useSessionChat({ host, session, agent, project, activity, since,
     takesPictures: takes && backend !== PLAIN,
     facts: { model: using?.model === undefined ? null : modelName(using.model), project, branch: session.branch ?? null, context: contextFacts(using) },
     status:
-      does === 'busy' ? { state: 'working', since } : does === 'error' ? { state: 'error', says: activity?.message ?? null } : null,
+      does === 'busy'
+        ? { state: 'working', since, ...(activity?.doing === undefined ? {} : { doing: activity.doing, progress: activity.progress }) }
+        : does === 'error'
+          ? { state: 'error', says: activity?.message ?? null }
+          : null,
     stop: offersStop({ state: does === 'busy' ? 'working' : (does ?? '') }, live, standing) ? standing : null,
     request: prompt !== undefined && asked !== null && asked.standing !== 'answered' ? { prompt, state: asked } : null,
     asks: live && does === 'waiting' && prompt === undefined ? (activity?.waitingFor ? waitsOnLine(activity.waitingFor) : 'Waiting for you') : null,

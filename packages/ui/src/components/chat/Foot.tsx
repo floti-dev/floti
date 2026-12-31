@@ -1,5 +1,6 @@
 import { useEffect, useState, type JSX } from 'react'
-import { lasting, troubleOf, type Outgoing } from '@floti/core/chat'
+import type { SessionDoing } from '@floti/core/types'
+import { doingSays, lasting, troubleOf, type Outgoing } from '@floti/core/chat'
 import { cn } from '../../lib/cn'
 import { Button } from '../Button'
 import { Facts } from '../Facts'
@@ -85,11 +86,26 @@ function Stands({ item, live }: { item: Outgoing; live: boolean }): JSX.Element 
 
 /** What the session is doing, under what was said. */
 export function StatusLine({ status }: { status: ChatStatus }): JSX.Element {
-  if (status.state === 'working') return <Working since={status.since} />
+  if (status.state === 'working') {
+    return status.doing === undefined ? <Working since={status.since} /> : <Before doing={status.doing} progress={status.progress} />
+  }
   return (
     <p role="status" className="flex items-center gap-2 pt-[18px] text-secondary text-danger">
       <StateMark state="error" />
       <span className="min-w-0 break-words">{['Stopped on an error', status.says].filter(Boolean).join(': ')}</span>
+    </p>
+  )
+}
+
+/** What a local model does before it answers. Only the words are announced, not each step of the percentage. */
+function Before({ doing, progress }: { doing: SessionDoing; progress: number | undefined }): JSX.Element {
+  return (
+    <p className="flex items-center gap-2 pt-[18px] text-secondary text-fg-muted">
+      <StateMark state="busy" className="animate-spin motion-reduce:animate-none" />
+      <span role="status" className="min-w-0 truncate">
+        {doingSays(doing)}
+      </span>
+      {doing.kind === 'readingMessage' && progress !== undefined && <span className="font-mono text-meta tabular-nums">{progress}%</span>}
     </p>
   )
 }

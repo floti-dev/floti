@@ -206,6 +206,7 @@ export function activityFromHost(states: readonly P.SessionActivityState[]): Ses
     waitingFor: state.waitingFor,
     message: state.message,
     ...(state.progress === undefined ? {} : { progress: state.progress }),
+    ...(state.doing === undefined ? {} : { doing: state.doing }),
     ...(state.prompt === undefined ? {} : { prompt: state.prompt }),
     claudeSessionId: state.conversationId
   }))
