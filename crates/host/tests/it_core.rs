@@ -43,6 +43,8 @@ mod history;
 mod host;
 #[path = "it/keeper.rs"]
 mod keeper;
+#[path = "it/local_models.rs"]
+mod local_models;
 #[path = "it/login_env.rs"]
 mod login_env;
 #[path = "it/noise_sessions.rs"]

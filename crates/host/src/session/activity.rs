@@ -329,6 +329,7 @@ impl ActivityTracker {
                     waiting_for: status.waiting_for.clone(),
                     message: status.message.clone(),
                     progress: status.progress,
+                    doing: None,
                     conversation_id: hooked.clone(),
                     prompt: None,
                 });
@@ -377,6 +378,7 @@ impl ActivityTracker {
                 waiting_for: status.waiting_for.clone(),
                 message: status.message.clone(),
                 progress: status.progress,
+                doing: None,
                 conversation_id: found.conversation_id.clone(),
                 prompt: None,
             });
@@ -1055,6 +1057,7 @@ mod tests {
                 waiting_for: None,
                 message: None,
                 progress: None,
+                doing: None,
                 conversation_id: Some("c-1".into()),
                 prompt: None,
             }]

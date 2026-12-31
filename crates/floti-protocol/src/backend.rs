@@ -155,6 +155,13 @@ pub struct BackendDescriptor {
     /// names no command.
     #[serde(default)]
     pub resume_command: Option<String>,
+    /// Whether it can run on the models of the host's computer
+    /// (`localModels:status`), which a launch then names
+    /// [`LOCAL_MODEL_PREFIX`](crate::channels::local_models::LOCAL_MODEL_PREFIX)
+    /// and the model's id. They are not among `models`. A host before protocol
+    /// 4.48 sends none, which reads as no.
+    #[serde(default)]
+    pub local_models: bool,
 }
 
 impl BackendDescriptor {
@@ -180,6 +187,7 @@ impl BackendDescriptor {
             auto: false,
             sandbox_runs_workspace_actions: false,
             resume_command: None,
+            local_models: false,
         }
     }
 
@@ -241,6 +249,12 @@ impl BackendDescriptor {
     /// The same backend, reopened by `command` and a conversation's id.
     pub fn with_resume_command(mut self, command: Option<impl Into<String>>) -> Self {
         self.resume_command = command.map(Into::into);
+        self
+    }
+
+    /// The same backend, saying whether it runs on the computer's models.
+    pub fn with_local_models(mut self, runs: bool) -> Self {
+        self.local_models = runs;
         self
     }
 

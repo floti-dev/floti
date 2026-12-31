@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 47 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 48 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -983,7 +983,15 @@ sandboxRunsWorkspaceActions: boolean,
  * that cannot resume, or a host before protocol 4.6, and the line then
  * names no command.
  */
-resumeCommand: string | null, };
+resumeCommand: string | null, 
+/**
+ * Whether it can run on the models of the host's computer
+ * (`localModels:status`), which a launch then names
+ * [`LOCAL_MODEL_PREFIX`](crate::channels::local_models::LOCAL_MODEL_PREFIX)
+ * and the model's id. They are not among `models`. A host before protocol
+ * 4.48 sends none, which reads as no.
+ */
+localModels: boolean, };
 
 /**
  * Something Floti can do or show for a backend's sessions.
@@ -2888,7 +2896,28 @@ speechCleanup: boolean,
  * Words voice typing writes the user's way. A host before protocol 4.45
  * sends none.
  */
-speechWords: Array<SpeechWord>, };
+speechWords: Array<SpeechWord>, 
+/**
+ * Folders local models are looked for in beside the programs' own
+ * (`localModels:*`). A host before protocol 4.48 sends none of the
+ * `localModel` settings.
+ */
+localModelFolders: Array<string>, 
+/**
+ * The graphics card local models run on: `automatic`, `none` for the
+ * processor alone, or a card's id in `localModels:status`.
+ */
+localModelCard: string, 
+/**
+ * The most of the computer's memory local models may take, in bytes, or
+ * null for automatic.
+ */
+localModelMemoryLimit: number | null, 
+/**
+ * The folder llama.cpp is downloaded to, or null for one in Floti's own
+ * data.
+ */
+localModelProgramFolder: string | null, };
 
 /**
  * A change to some settings. A field left out is unchanged; a nullable
@@ -2898,7 +2927,7 @@ export type HostSettingsPatch = { scanRoots?: Array<string>, pinnedProjects?: Ar
 /**
  * Replaces the whole map.
  */
-backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, artifacts?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, defaultBackend?: BackendId, reachAnywhere?: boolean, reachSshPort?: number, reachRelay?: string, pushRelay?: string, notifyDefault?: NotifyLevel, notifyFromComputer?: boolean, sharePages?: boolean, speech?: boolean, speechCleanup?: boolean, speechWords?: Array<SpeechWord>, };
+backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, artifacts?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, defaultBackend?: BackendId, reachAnywhere?: boolean, reachSshPort?: number, reachRelay?: string, pushRelay?: string, notifyDefault?: NotifyLevel, notifyFromComputer?: boolean, sharePages?: boolean, speech?: boolean, speechCleanup?: boolean, speechWords?: Array<SpeechWord>, localModelFolders?: Array<string>, localModelCard?: string, localModelMemoryLimit?: number | null, localModelProgramFolder?: string | null, };
 
 /**
  * Why the host is being stopped, which decides what its sessions become.
@@ -3277,6 +3306,191 @@ sharedProcess?: boolean,
  * otherwise.
  */
 detailsPending?: boolean, };
+
+export type LocalModel = { 
+/**
+ * The same after a restart. A launch names the model
+ * [`LOCAL_MODEL_PREFIX`] and this.
+ */
+id: string, 
+/**
+ * What to show. Models that would read the same have their quantization
+ * in it.
+ */
+name: string, quantization: string | null, 
+/**
+ * All its files together.
+ */
+bytes: number, fit: LocalModelFit, standing: LocalModelStanding, 
+/**
+ * How far a load is, 0 to 100, where that is known.
+ */
+progress?: number, 
+/**
+ * Why it could not be loaded the last time, as a sentence, until it is
+ * loaded or its options change.
+ */
+problem?: string, 
+/**
+ * The longest context it was trained for, in tokens. Null where its file
+ * does not say.
+ */
+contextMax: number | null, 
+/**
+ * What the user set for it. Null while all of it is automatic.
+ */
+options: LocalModelOptions | null, };
+
+export type LocalModelCard = { 
+/**
+ * What the setting `localModelCard` names it by. The same after a
+ * restart.
+ */
+id: string, name: string, 
+/**
+ * Its memory. Null where it is not known.
+ */
+bytes: number | null, };
+
+/**
+ * The computer as it was found, with what the settings choose of it.
+ */
+export type LocalModelComputer = { cards: Array<LocalModelCard>, 
+/**
+ * Whether the cards could be looked for. Where not, `cards` is empty and
+ * says nothing.
+ */
+cardKnown: boolean, 
+/**
+ * The id of the card in use, chosen by the user or by itself. Null for
+ * the processor alone.
+ */
+card: string | null, 
+/**
+ * All the memory there is, in bytes. Null where the OS would not say.
+ */
+memory: number | null, 
+/**
+ * The most of it models may take, as set. Null is automatic.
+ */
+memoryLimit: number | null, };
+
+/**
+ * Where a model would run, by its size and what is chosen of the computer:
+ * an estimate.
+ */
+export type LocalModelFit = "card" | "partly" | "tooBig" | "unknown";
+
+/**
+ * A folder models are looked for in.
+ */
+export type LocalModelFolder = { path: string, 
+/**
+ * The program whose folder it is, or the folder's own name.
+ */
+name: string, 
+/**
+ * The user added it (`localModelFolders`).
+ */
+own: boolean, 
+/**
+ * How many models were found in it.
+ */
+models: number, 
+/**
+ * Whether it could be read. A folder the user added that is not there
+ * could not.
+ */
+readable: boolean, };
+
+/**
+ * How a model is run. Each is null for automatic.
+ */
+export type LocalModelOptions = { 
+/**
+ * In tokens.
+ */
+contextSize: number | null, 
+/**
+ * The most of the card's memory it may take, in bytes.
+ */
+cardLimit: number | null, 
+/**
+ * The most of the computer's memory it may take, in bytes, instead of the
+ * limit for all models.
+ */
+memoryLimit: number | null, 
+/**
+ * How long it stays loaded once no open session uses it. 0 is not at all.
+ * Automatic is [`KEEP_LOADED_MINUTES`].
+ */
+keepLoadedMinutes: number | null, 
+/**
+ * Further options of llama.cpp's server, word for word as its command
+ * line takes them.
+ */
+extra: Array<string> | null, };
+
+/**
+ * The llama.cpp that runs the models.
+ */
+export type LocalModelProgram = { standing: LocalModelProgramStanding, 
+/**
+ * It is the user's own, found on their `PATH`: nothing is downloaded or
+ * removed.
+ */
+own: boolean, 
+/**
+ * The bytes its download takes, all told. 0 where there is none.
+ */
+bytes: number, 
+/**
+ * How many of them are on the host's disk.
+ */
+here: number, 
+/**
+ * The folder the download is in or would go to.
+ */
+folder: string, 
+/**
+ * The version there is, or that would be downloaded. Null where it is not
+ * known.
+ */
+version: string | null, };
+
+export type LocalModelProgramStanding = { "kind": "missing" } | { "kind": "downloading" } | { "kind": "ready" } | { "kind": "failed", why: string, } | { "kind": "unavailable" };
+
+/**
+ * Names a model.
+ */
+export type LocalModelRequest = { id: string, };
+
+export type LocalModelSetOptionsRequest = { id: string, 
+/**
+ * All of them, in place of those there were. Null makes all automatic.
+ */
+options: LocalModelOptions | null, };
+
+export type LocalModelStanding = "unloaded" | "loading" | "loaded";
+
+export type LocalModelsState = { program: LocalModelProgram, computer: LocalModelComputer, 
+/**
+ * By name.
+ */
+models: Array<LocalModel>, 
+/**
+ * Those that are there, and every one the user added.
+ */
+folders: Array<LocalModelFolder>, 
+/**
+ * The look stopped at its limit of files, so there may be more models.
+ */
+partial: boolean, 
+/**
+ * The host is looking now. Before its first look is done `models` and
+ * `folders` are empty because nothing is known yet.
+ */
+looking: boolean, };
 
 /**
  * An executable for a backend, as the client's file picker produced it.
@@ -5157,6 +5371,12 @@ message: string | null,
  */
 progress?: number, 
 /**
+ * What a `busy` session on a local model waits for before its answer
+ * begins; `progress` then says how far that is, where it is known.
+ * Absent otherwise. Added in 4.48.
+ */
+doing?: SessionDoing, 
+/**
  * The conversation id the agent reports now. Not necessarily the
  * record's: a cleared conversation gets a new one in the same process.
  */
@@ -5225,6 +5445,19 @@ endingIds?: Array<number>,
  * outlive it, which keep running.
  */
 outlivingIds?: Array<number>, };
+
+/**
+ * What a local model does before it answers. Added in 4.48.
+ */
+export type SessionDoing = { "kind": "waitingForModel", 
+/**
+ * The name of the model it is to run on.
+ */
+model: string, } | { "kind": "loadingModel", 
+/**
+ * The model's name.
+ */
+model: string, } | { "kind": "readingMessage" };
 
 /**
  * How one session ended, as its row holds it: the status fields of its
@@ -6850,6 +7083,12 @@ export interface RequestChannels {
   "host:ping": { request: null; response: null; capability: null };
   "host:quit": { request: HostQuitRequest; response: null; capability: null };
   "host:stop": { request: HostStopRequest; response: null; capability: null };
+  "localModels:download": { request: null; response: null; capability: null };
+  "localModels:look": { request: null; response: null; capability: null };
+  "localModels:removeProgram": { request: null; response: null; capability: null };
+  "localModels:setOptions": { request: LocalModelSetOptionsRequest; response: null; capability: null };
+  "localModels:stopDownload": { request: null; response: null; capability: null };
+  "localModels:unload": { request: LocalModelRequest; response: null; capability: null };
   "notices:allowMore": { request: AllowMoreStartsRequest; response: AllowMoreStartsResult; capability: null };
   "notices:dismiss": { request: DismissNoticeRequest; response: null; capability: null };
   "panels:add": { request: PanelAddRequest; response: KeptPanel; capability: null };
@@ -6987,6 +7226,7 @@ export interface EventChannels {
   "git:updated": { event: { [key in string]?: GitState | null }; snapshot: { [key in string]?: GitState | null }; capability: null };
   "groups:list": { event: KeptGroups; snapshot: KeptGroups; capability: null };
   "history:changed": { event: HistorySummary; snapshot: HistorySummary; capability: null };
+  "localModels:status": { event: LocalModelsState; snapshot: LocalModelsState; capability: null };
   "notices:changed": { event: Array<StandingNotice>; snapshot: Array<StandingNotice>; capability: null };
   "panels:list": { event: KeptPanels; snapshot: KeptPanels; capability: null };
   "phones:state": { event: Array<AddedPhone>; snapshot: Array<AddedPhone>; capability: null };
@@ -7109,6 +7349,13 @@ export const CHANNELS = [
   { name: "host:ping", kind: "request", capability: null },
   { name: "host:quit", kind: "request", capability: null },
   { name: "host:stop", kind: "request", capability: null },
+  { name: "localModels:download", kind: "request", capability: null },
+  { name: "localModels:look", kind: "request", capability: null },
+  { name: "localModels:removeProgram", kind: "request", capability: null },
+  { name: "localModels:setOptions", kind: "request", capability: null },
+  { name: "localModels:status", kind: "event", capability: null },
+  { name: "localModels:stopDownload", kind: "request", capability: null },
+  { name: "localModels:unload", kind: "request", capability: null },
   { name: "notices:allowMore", kind: "request", capability: null },
   { name: "notices:changed", kind: "event", capability: null },
   { name: "notices:dismiss", kind: "request", capability: null },

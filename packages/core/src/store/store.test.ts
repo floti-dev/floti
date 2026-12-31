@@ -301,6 +301,10 @@ describe('settings', () => {
       speech: true,
       speechCleanup: true,
       speechWords: [{ word: 'Trackr', heard: ['tracker'], what: null }],
+      localModelFolders: [join(dir, 'models')],
+      localModelCard: 'none',
+      localModelMemoryLimit: 8_589_934_592,
+      localModelProgramFolder: join(dir, 'programs'),
       reachSshPort: 2222,
       reachRelay: 'https://relay.example',
       pushRelay: 'https://push.example',
@@ -1122,6 +1126,26 @@ describe('settings validation', () => {
       bad: [null, 'Trackr', ['Trackr'], [{ word: '', heard: [], what: null }], [{ word: 'Trackr', heard: 'tracker', what: null }]]
     },
     {
+      key: 'localModelFolders',
+      good: [[], [join(tmpdir(), 'models')]],
+      bad: [null, 'models', ['models'], [''], [tmpdir(), tmpdir()], [4]]
+    },
+    {
+      key: 'localModelCard',
+      good: ['automatic', 'none', 'a-card-2'],
+      bad: ['', 'A Card', null, 4]
+    },
+    {
+      key: 'localModelMemoryLimit',
+      good: [null, 2 ** 30, 2 ** 50],
+      bad: [0, 2 ** 30 - 1, 2 ** 51, 2.5, '8']
+    },
+    {
+      key: 'localModelProgramFolder',
+      good: [null, tmpdir()],
+      bad: ['', 'llama', 4]
+    },
+    {
       key: 'reachSshPort',
       good: [1, 22, 65_535],
       bad: [0, 65_536, 22.5, '22', null, {}]
@@ -1460,6 +1484,10 @@ describe('settings validation', () => {
       speech: true,
       speechCleanup: true,
       speechWords: [{ word: 'Trackr', heard: ['tracker'], what: null }],
+      localModelFolders: [join(dir, 'models')],
+      localModelCard: 'none',
+      localModelMemoryLimit: 8_589_934_592,
+      localModelProgramFolder: join(dir, 'programs'),
       reachSshPort: 2222,
       reachRelay: 'https://relay.example',
       pushRelay: 'https://push.example',
@@ -1534,6 +1562,10 @@ const DEFAULT_SETTINGS_SHAPE = (dir: string): typeof DEFAULT_SETTINGS => ({
   speech: true,
   speechCleanup: true,
   speechWords: [{ word: 'Trackr', heard: ['tracker'], what: null }],
+  localModelFolders: [join(dir, 'models')],
+  localModelCard: 'none',
+  localModelMemoryLimit: 8_589_934_592,
+  localModelProgramFolder: join(dir, 'programs'),
   reachSshPort: 2222,
   reachRelay: 'https://relay.example',
   pushRelay: 'https://push.example',

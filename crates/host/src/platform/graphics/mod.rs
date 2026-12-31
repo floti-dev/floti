@@ -1,7 +1,5 @@
 //! The graphics cards of this computer, and what each can run.
 //!
-//! Nothing calls this yet but its tests.
-//!
 //! Each OS says what adapters it has ([`Adapter`]), and on Windows and Linux
 //! NVIDIA's `nvidia-smi` adds what only it says of an NVIDIA card. What of
 //! that is a card is worked out here, the same on every OS. Nothing is decided

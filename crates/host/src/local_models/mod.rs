@@ -1,7 +1,7 @@
 //! The GGUF models on this computer: in the folders Hugging Face, LM Studio
-//! and llama.cpp keep theirs in, and in the folders it is given.
-//!
-//! Nothing calls this yet but its tests.
+//! and llama.cpp keep theirs in, and in the folders it is given ([`Finder`]);
+//! what of the computer they run on ([`computer`]), and all of it as clients
+//! are told it ([`service`]).
 //!
 //! Only the header of a file is read (`gguf`), and what was read is kept by
 //! the file's path, size and time, so a second look reads no unchanged file
@@ -14,9 +14,12 @@
 //! name starts with `mtp-` or another such mark), embedding and rerank models
 //! and vocabularies are not listed.
 
+pub mod computer;
 mod gguf;
 mod models;
+mod options;
 mod places;
+pub mod service;
 mod walk;
 
 #[cfg(test)]
@@ -33,6 +36,7 @@ use std::time::SystemTime;
 use crate::platform::folders::UserEnv;
 
 pub use places::{ModelFolder, folders};
+pub use service::{Given, LocalModelsFrom};
 
 /// How many directory entries one look reads, over all its folders.
 const MAX_ENTRIES: usize = 200_000;

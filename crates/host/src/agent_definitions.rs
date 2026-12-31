@@ -55,7 +55,7 @@ use floti_protocol::BackendId;
 use floti_protocol::channels::common::PermissionMode;
 use floti_protocol::channels::sessions::{EffortLevel, PiOptions};
 
-use crate::agent::{AgentBackend, ToolRules};
+use crate::agent::{AgentBackend, ToolRules, local_model_refused};
 
 pub use folder::{FolderDefinitions, agents_folder};
 pub use parse::DefinitionProblem;
@@ -248,6 +248,14 @@ impl AgentDefinition {
                     ),
                 });
             }
+        }
+        let model = self.model_for(backend.id());
+        if local_model_refused(backend, model).is_some() {
+            return Some(format!(
+                "The role {} gives a local model for {}, which does not run on one",
+                self.name,
+                backend.id()
+            ));
         }
         if !self.instructions.is_empty() && !backend.takes_instructions() {
             return Some(format!(

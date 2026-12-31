@@ -12,6 +12,8 @@ import {
   AGENT_STARTS_PER_PARENT,
   CORNER_RADIUS,
   DEFAULT_SETTINGS,
+  LOCAL_MODEL_FOLDERS_MAX,
+  LOCAL_MODEL_MEMORY,
   NOTIFY_LEVEL_LABELS,
   NOTIFY_LEVELS,
   PANE_GAP,
@@ -112,6 +114,12 @@ export type SettingValues =
   | { kind: 'folders'; most: number | null; unique: boolean }
   /** Words Speech dictation writes the user's way, each a `SpeechWord`. */
   | { kind: 'words' }
+  /** `automatic`, `none` or the id of a graphics card on the host. */
+  | { kind: 'card' }
+  /** Null for automatic, or bytes. */
+  | { kind: 'bytes'; min: number; max: number }
+  /** Null for Floti's own, or one absolute path. */
+  | { kind: 'folder' }
 
 /** Where a setting is kept: once on this device, or once for each host. */
 export type SettingScope = 'device' | 'host'
@@ -686,6 +694,43 @@ function build(): readonly SettingEntry[] {
       scope: 'host'
     }),
     plain({
+      key: 'localModelFolders',
+      label: 'Model folders',
+      description:
+        'Folders on this computer to look for local models in. The folders of Hugging Face, LM Studio and llama.cpp are looked in without being added.',
+      hint: null,
+      section: 'programs',
+      values: { kind: 'folders', most: LOCAL_MODEL_FOLDERS_MAX, unique: true },
+      scope: 'host'
+    }),
+    plain({
+      key: 'localModelCard',
+      label: 'Graphics card',
+      description: 'The graphics card local models run on.',
+      hint: null,
+      section: 'programs',
+      values: { kind: 'card' },
+      scope: 'host'
+    }),
+    plain({
+      key: 'localModelMemoryLimit',
+      label: 'Memory limit',
+      description: 'The most of this computer’s memory local models may take. Automatic leaves a quarter for everything else.',
+      hint: null,
+      section: 'programs',
+      values: { kind: 'bytes', ...LOCAL_MODEL_MEMORY },
+      scope: 'host'
+    }),
+    plain({
+      key: 'localModelProgramFolder',
+      label: 'llama.cpp folder',
+      description: 'The folder llama.cpp, which runs local models, is downloaded to.',
+      hint: null,
+      section: 'programs',
+      values: { kind: 'folder' },
+      scope: 'host'
+    }),
+    plain({
       key: 'reachRelay',
       label: 'Relay',
       description: 'The https:// address of a relay you run. Leave it empty to use the public ones.',
@@ -770,6 +815,9 @@ export function settingHint(key: SettingKey, value?: unknown): string | undefine
 
 /** Whether `value` can be the name of a microphone. */
 export const isMicrophoneName = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '' && value.length <= 300
+
+/** Whether `value` can be the choice of a graphics card, as the host checks it. */
+export const isLocalModelCard = (value: unknown): value is string => typeof value === 'string' && /^[a-z0-9-]{1,100}$/.test(value)
 
 /** Whether `value` is a list of words Speech dictation can be given, as the host checks it. */
 export function isSpeechWords(value: unknown): value is SpeechWord[] {
@@ -857,6 +905,12 @@ export function describeSettingValues(values: SettingValues): string {
       return `a list of ${values.most === null ? '' : `at most ${String(values.most)} `}absolute folder paths${values.unique ? ', each once' : ''}`
     case 'words':
       return `a list of at most ${String(SPEECH_WORDS.most)} words, each as {"word": "Trackr", "heard": ["tracker"], "what": null}: the word, what it sounds like, which the word replaces, and its meaning or null, none over ${String(SPEECH_WORDS.letters)} letters`
+    case 'card':
+      return 'automatic, none for the processor alone, or the id of a graphics card on that computer'
+    case 'bytes':
+      return `null for automatic, or a whole number of bytes from ${String(values.min)} to ${String(values.max)}`
+    case 'folder':
+      return 'null for a folder of Floti’s own, or a folder’s absolute path'
   }
 }
 
@@ -925,6 +979,15 @@ export function settingValueProblem(values: SettingValues, value: unknown): stri
       }
       case 'words':
         return isSpeechWords(value)
+      case 'card':
+        return isLocalModelCard(value)
+      case 'bytes':
+        return (
+          value === null ||
+          (typeof value === 'number' && Number.isInteger(value) && value >= values.min && value <= values.max)
+        )
+      case 'folder':
+        return value === null || (typeof value === 'string' && value.trim() !== '' && ABSOLUTE.test(value))
     }
   })()
   return fits ? null : `it takes ${describeSettingValues(values)}`
@@ -944,6 +1007,8 @@ export function settingValueWords(values: SettingValues, value: unknown): string
     if (values.kind === 'program') return 'found by Floti'
     if (values.kind === 'key' || values.kind === 'sessionKey' || values.kind === 'speechKey') return 'the standard key'
     if (values.kind === 'microphone') return 'the system’s own'
+    if (values.kind === 'bytes') return 'automatic'
+    if (values.kind === 'folder') return 'Floti’s own'
   }
   if (values.kind === 'words' && isSpeechWords(value)) {
     return value.length === 0 ? 'none' : value.map((entry) => entry.word).join(', ')

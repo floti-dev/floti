@@ -375,6 +375,11 @@ export function settingsWithHost(own: AppSettings, host: P.HostSettings | null):
     // Nor one older than 4.46 of this.
     speechCleanup: host.speechCleanup ?? false,
     speechWords: host.speechWords ?? [],
+    // Nor one older than 4.48 of these.
+    localModelFolders: host.localModelFolders ?? [],
+    localModelCard: host.localModelCard ?? 'automatic',
+    localModelMemoryLimit: host.localModelMemoryLimit ?? null,
+    localModelProgramFolder: host.localModelProgramFolder ?? null,
     reachSshPort: host.reachSshPort,
     reachRelay: host.reachRelay,
     pushRelay: host.pushRelay,
@@ -461,6 +466,10 @@ export function splitSettingsPatch(patch: Partial<AppSettings>): {
   if (patch.speech !== undefined) kept.speech = patch.speech
   if (patch.speechCleanup !== undefined) kept.speechCleanup = patch.speechCleanup
   if (patch.speechWords !== undefined) kept.speechWords = patch.speechWords
+  if (patch.localModelFolders !== undefined) kept.localModelFolders = patch.localModelFolders
+  if (patch.localModelCard !== undefined) kept.localModelCard = patch.localModelCard
+  if (patch.localModelMemoryLimit !== undefined) kept.localModelMemoryLimit = patch.localModelMemoryLimit
+  if (patch.localModelProgramFolder !== undefined) kept.localModelProgramFolder = patch.localModelProgramFolder
   if (patch.reachSshPort !== undefined) kept.reachSshPort = patch.reachSshPort
   if (patch.reachRelay !== undefined) kept.reachRelay = patch.reachRelay
   if (patch.pushRelay !== undefined) kept.pushRelay = patch.pushRelay

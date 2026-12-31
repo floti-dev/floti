@@ -64,6 +64,7 @@ impl HostWorld {
                 tailscale: Default::default(),
                 speech: Default::default(),
                 speech_cleanup: Default::default(),
+                local_models: Default::default(),
             },
         });
         let client = TestClient::connect(&endpoint, &[]).await;

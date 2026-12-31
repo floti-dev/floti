@@ -60,6 +60,7 @@ export function installedBackends(
       ...(Object.keys(backend.modelEfforts).length === 0 ? {} : { modelEfforts: modelEfforts(backend.modelEfforts) }),
       auto: backend.auto,
       sandboxRunsWorkspaceActions: backend.sandboxRunsWorkspaceActions,
+      ...(backend.localModels ? { localModels: true } : {}),
       ...(backend.resumeCommand === null ? {} : { resumeCommand: backend.resumeCommand })
     }))
 }

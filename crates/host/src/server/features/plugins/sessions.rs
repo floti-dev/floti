@@ -290,6 +290,7 @@ mod tests {
             waiting_for: Some("Allow Bash?".to_owned()),
             message: None,
             progress: None,
+            doing: None,
             conversation_id: Some("a-conversation".to_owned()),
             prompt: Some(SessionPrompt {
                 id: "a-prompt".to_owned(),

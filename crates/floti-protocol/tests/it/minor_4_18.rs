@@ -180,6 +180,7 @@ fn a_4_17_client_reads_a_session_that_waits_on_a_prompt() {
         waiting_for: Some("permission prompt".into()),
         message: None,
         progress: None,
+        doing: None,
         conversation_id: None,
         prompt: Some(SessionPrompt {
             id: "12-3".into(),

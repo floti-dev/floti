@@ -222,6 +222,7 @@ mod tests {
             waiting_for: None,
             message: None,
             progress: None,
+            doing: None,
             conversation_id: None,
             prompt: None,
         }

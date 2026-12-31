@@ -237,6 +237,10 @@ fn settings() -> HostSettings {
             heard: vec!["tracker".into()],
             what: Some("where the work is written down".into()),
         }],
+        local_model_folders: vec!["D:\\models".into()],
+        local_model_card: "none".into(),
+        local_model_memory_limit: Some(8 << 30),
+        local_model_program_folder: Some("D:\\programs".into()),
     }
 }
 

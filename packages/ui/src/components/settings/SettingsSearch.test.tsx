@@ -71,7 +71,13 @@ const selected = (): string | null | undefined => document.querySelector('[data-
 const pageOnShow = (): string | null | undefined => document.querySelector('[data-settings-section]')?.getAttribute('data-settings-section')
 
 /** On no page and in no result. */
-const LEFT_OUT: readonly SettingKey[] = ['pushRelay']
+const LEFT_OUT: readonly SettingKey[] = [
+  'pushRelay',
+  'localModelFolders',
+  'localModelCard',
+  'localModelMemoryLimit',
+  'localModelProgramFolder'
+]
 
 it('has every setting of the table once, on the page the table names', () => {
   const rows = settingRows(settingsData({ speech: speech() }))

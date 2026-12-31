@@ -23,7 +23,8 @@ function descriptor(id: string, name: string, features: P.BackendFeature[]): P.B
     modelEfforts: {},
     auto: false,
     sandboxRunsWorkspaceActions: false,
-    resumeCommand: null
+    resumeCommand: null,
+    localModels: false
   }
 }
 

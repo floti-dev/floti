@@ -251,6 +251,8 @@ describe('desktop_set in the window', () => {
       speech: true,
       speechCleanup: true,
       speechWords: [{ word: 'Trackr', heard: ['tracker'], what: null }],
+      localModelFolders: ['D:\\models'],
+      localModelMemoryLimit: 8_589_934_592,
       reachAnywhere: true,
       reachRelay: 'https://relay.example.com',
       reachSshPort: 2222,

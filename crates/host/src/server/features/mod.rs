@@ -20,6 +20,7 @@
 //!   and the texts clients queue for it.
 //! - [`links`]: the pages of plugins a session and those below it are about
 //!   (`session:links`, `session:takeLink`).
+//! - [`local_models`]: the language models on this computer (`localModels:*`).
 //! - [`speech`]: voice typing (`speech:*`): sound in, text out.
 //! - [`commands`]: what a session takes behind a `/` (`session:commands`).
 //! - [`forwards`]: connections to the loopback ports a session's own process
@@ -80,6 +81,7 @@ mod files;
 mod forwards;
 mod history;
 mod links;
+mod local_models;
 mod notices;
 mod panels;
 mod phones;
@@ -362,6 +364,8 @@ impl Features {
     pub fn new(hosted: Arc<Hosted>, folders: Folders, run: HostRun) -> crate::Result<Self> {
         let wsl_program = run.wsl.clone();
         let tailscale = run.tailscale.clone();
+        let models_from = run.local_models.clone();
+        let home = run.home.clone();
         let speech_from = speech::From {
             speech: run.speech.clone(),
             cleanup: run.speech_cleanup.clone(),
@@ -474,6 +478,12 @@ impl Features {
             &data,
             &speech_from,
             names,
+        )?));
+        features.push(Box::new(local_models::LocalModelsFeature::new(
+            &context,
+            models_from,
+            home,
+            &data,
         )?));
         Ok(Self {
             features,
