@@ -146,8 +146,9 @@ test('what a host offers is read again when it says its agents changed, until it
   await settle()
   expect(told.at(-1)).toEqual(['read/later'])
 
-  stop()
+  // A read under way as it is left is not told.
   changed()
+  stop()
   await settle()
   expect(followed).toBe(false)
   expect(told).toHaveLength(2)

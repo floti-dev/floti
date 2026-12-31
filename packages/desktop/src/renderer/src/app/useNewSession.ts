@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { LOCAL_HOST_KEY, type HistorySession, type LaunchAgents } from '@floti/core/types'
 import type { LaunchedSession, LaunchSessionRequest } from '../../../shared/ipc'
 import { bridgeFor } from './bridge'
