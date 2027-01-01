@@ -7,7 +7,7 @@ use serde_json::json;
 
 use super::*;
 use crate::agent::AgentBackend;
-use crate::conversation::{Found, Tail, page, whole};
+use crate::conversation::{Found, Readings, Tail, page, whole};
 use crate::testkit::{FakePi, TestDirs, pictures::png};
 
 const ID: &str = "0b1d2e3f-0000-4000-8000-000000000001";
@@ -58,13 +58,13 @@ impl Fixture {
     }
 
     fn tail(&self) -> Tail {
-        Tail::new(Arc::clone(&self.backend), ID.to_owned())
+        Readings::default().follow(&self.backend, ID.to_owned())
     }
 
     fn blocks(&self) -> Vec<ConversationBlock> {
         let mut tail = self.tail();
         tail.read().unwrap();
-        tail.latest().0
+        tail.latest().blocks
     }
 }
 
@@ -200,7 +200,7 @@ fn a_call_the_conversation_went_on_without_has_failed_and_an_error_is_told() {
     let mut tail = fx.tail();
     tail.read().unwrap();
     assert_eq!(
-        states(&tail.latest().0),
+        states(&tail.latest().blocks),
         [ToolState::Failed, ToolState::Running]
     );
     fx.says("u2", Some("a2"), "again");
@@ -209,7 +209,7 @@ fn a_call_the_conversation_went_on_without_has_failed_and_an_error_is_told() {
     failed["errorMessage"] = json!("Rate limited");
     fx.message("a3", Some("u2"), failed);
     tail.read().unwrap();
-    let blocks = tail.latest().0;
+    let blocks = tail.latest().blocks;
     assert_eq!(states(&blocks), [ToolState::Failed; 2]);
     assert_eq!(
         tool(&blocks[4]),
@@ -268,15 +268,22 @@ fn a_conversation_that_goes_back_is_read_again_on_the_way_it_took() {
     assert!(matches!(tail.read(), Ok(Found::More { .. })));
     fx.says("u4", Some("u1"), "the other way");
     assert!(matches!(tail.read(), Ok(Found::Afresh)));
-    assert_eq!(ids(&tail.latest().0), ["u1", "u4"]);
+    assert_eq!(ids(&tail.latest().blocks), ["u1", "u4"]);
     fx.says("u5", Some("u4"), "on from it");
     assert!(matches!(tail.read(), Ok(Found::More { .. })));
-    assert_eq!(ids(&tail.latest().0), ["u1", "u4", "u5"]);
+    assert_eq!(ids(&tail.latest().blocks), ["u1", "u4", "u5"]);
 
     // Read from its start, it is the same.
     let all = whole(&fx.backend, ID, &|_| String::new()).unwrap().unwrap();
     assert_eq!(all.blocks.len(), 3);
-    let before = page(&fx.backend, ID, &format!("{ID}:u5"), 10).unwrap();
+    let before = page(
+        &Readings::default(),
+        &fx.backend,
+        ID,
+        &format!("{ID}:u5"),
+        10,
+    )
+    .unwrap();
     assert_eq!(ids(&before.unwrap().blocks), ["u1", "u4"]);
 }
 
@@ -316,7 +323,7 @@ fn a_picture_a_message_names_is_the_file_until_pi_has_read_it_and_then_the_recor
     let mut opened = fx.tail();
     opened.read().unwrap();
     for tail in [&tail, &opened] {
-        let blocks = tail.latest().0;
+        let blocks = tail.latest().blocks;
         assert_eq!(
             blocks[0].body,
             BlockBody::User {

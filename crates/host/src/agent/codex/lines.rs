@@ -13,6 +13,7 @@ use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::ops::ControlFlow;
 use std::path::Path;
+use std::thread;
 
 use ruzstd::decoding::errors::{FrameDecoderError, ReadFrameHeaderError};
 use ruzstd::decoding::{BlockDecodingStrategy, FrameDecoder};
@@ -30,6 +31,12 @@ pub(crate) const MAX_LINE: usize = 32 * 1024 * 1024;
 /// 128 MiB. Codex's records ask for 2 MiB, or for their whole size when
 /// that is smaller, and a frame asking for more is refused as corrupt.
 pub(super) const MAX_WINDOW: u64 = 32 * 1024 * 1024;
+
+/// How much of a file is read at once.
+const PIECE: usize = 256 * 1024;
+
+/// How many threads count a long file's lines.
+const COUNTING: u64 = 4;
 
 /// What Codex keeps a rollout's lines as, from its file name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,7 +107,12 @@ pub(crate) fn for_each_line_from(
     match encoding {
         Encoding::Plain => {
             opened.seek(SeekFrom::Start(from.start))?;
-            split_lines(BufReader::new(opened), MAX_LINE, from, each)
+            split_lines(
+                BufReader::with_capacity(PIECE, opened),
+                MAX_LINE,
+                from,
+                each,
+            )
         }
         Encoding::Zstd => split_lines(
             BufReader::new(Frames::new(BufReader::new(opened))),
@@ -109,6 +121,69 @@ pub(crate) fn for_each_line_from(
             each,
         ),
     }
+}
+
+/// Where the first line that begins at `from` or after it begins in plain
+/// `file`, or `None` where none does before `to`.
+pub(crate) fn line_from(file: &Path, from: u64, to: u64) -> io::Result<Option<u64>> {
+    if from == 0 {
+        return Ok(Some(0));
+    }
+    let mut opened = File::open(file)?;
+    opened.seek(SeekFrom::Start(from - 1))?;
+    let mut reader = BufReader::with_capacity(PIECE, opened);
+    let mut at = from - 1;
+    while at < to {
+        let available = reader.fill_buf()?;
+        if available.is_empty() {
+            break;
+        }
+        if let Some(end) = memchr::memchr(b'\n', available) {
+            let begins = at + end as u64 + 1;
+            return Ok((begins < to).then_some(begins));
+        }
+        let read = available.len();
+        reader.consume(read);
+        at += read as u64;
+    }
+    Ok(None)
+}
+
+/// How many lines of plain `file` end between `from` and `to`.
+pub(crate) fn count_lines(file: &Path, from: u64, to: u64) -> io::Result<usize> {
+    let count = |from: u64, to: u64| -> io::Result<usize> {
+        let mut opened = File::open(file)?;
+        opened.seek(SeekFrom::Start(from))?;
+        let mut reader = BufReader::with_capacity(PIECE, opened.take(to - from));
+        let mut lines = 0;
+        loop {
+            let available = reader.fill_buf()?;
+            if available.is_empty() {
+                return Ok(lines);
+            }
+            lines += memchr::memchr_iter(b'\n', available).count();
+            let read = available.len();
+            reader.consume(read);
+        }
+    };
+    let share = (to.saturating_sub(from) / COUNTING).max(PIECE as u64);
+    thread::scope(|scope| {
+        let mut counting = Vec::new();
+        let mut at = from;
+        while at < to {
+            let end = to.min(at + share);
+            counting.push(scope.spawn(move || count(at, end)));
+            at = end;
+        }
+        counting
+            .into_iter()
+            .map(|lines| {
+                lines
+                    .join()
+                    .unwrap_or_else(|_| Err(io::Error::other("the lines could not be counted")))
+            })
+            .sum()
+    })
 }
 
 /// Cuts `reader` into lines at `\n`, the first of them the file's line `first`,
@@ -134,7 +209,7 @@ fn split_lines(
                 // What is left never ended: a line still being written.
                 return Ok(read);
             }
-            let end = available.iter().position(|&byte| byte == b'\n');
+            let end = memchr::memchr(b'\n', available);
             let piece = &available[..end.unwrap_or(available.len())];
             if !overlong {
                 if line.len() + piece.len() > max_line {
@@ -337,6 +412,29 @@ mod tests {
             }
         });
         assert_eq!(read.unwrap(), LinesRead { bytes: 5, lines: 2 });
+    }
+
+    #[test]
+    fn a_line_is_found_from_any_byte_and_the_lines_before_it_are_counted() {
+        let dirs = crate::testkit::TestDirs::new();
+        let file = dirs.root().join("a record.jsonl");
+        let lines: Vec<String> = (0..60)
+            .map(|n| "x".repeat(n * n * 20 % 30_011) + "\n")
+            .collect();
+        let text = lines.concat() + "half";
+        std::fs::write(&file, &text).unwrap();
+        let len = text.len() as u64;
+        let mut start = 0;
+        for (n, line) in lines.iter().enumerate() {
+            assert_eq!(line_from(&file, start, len).unwrap(), Some(start));
+            assert_eq!(count_lines(&file, 0, start).unwrap(), n);
+            let next = start + line.len() as u64;
+            assert_eq!(line_from(&file, start + 1, len).unwrap(), Some(next));
+            assert_eq!(count_lines(&file, start, next).unwrap(), 1);
+            start = next;
+        }
+        assert_eq!(line_from(&file, start + 1, len).unwrap(), None);
+        assert_eq!(line_from(&file, 1, 1).unwrap(), None);
     }
 
     #[test]

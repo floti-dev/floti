@@ -5,8 +5,8 @@
 //! **It is told only while a client follows it**, though the same look tells
 //! which idle session has work behind it ([`super::behind`]). Where the session's
 //! conversation is followed too, as a client that shows one does, that
-//! reading of the record answers; only a client that follows this alone has
-//! the record read for it.
+//! look at the record answers, once the whole of it was read. Whoever asks, the
+//! record is read once ([`crate::conversation`]).
 //!
 //! **Nothing is listed that is not known to run.** What an agent runs ends
 //! with the agent, and a record outlives it: a start from before the
@@ -80,11 +80,12 @@ impl Running {
         } else {
             let tail = match &mut self.tail {
                 Some(tail) if tail.conversation_id() == conversation => tail,
-                tail => tail.insert(Tail::new(backend, conversation)),
+                tail => tail.insert(source.readings.look_in(&backend, conversation)),
             };
             match tail.read() {
                 Ok(Found::NoRecord) => Some(Vec::new()),
-                Ok(_) => tail.background(),
+                // Not told where another follower began to read it anew.
+                Ok(_) => tail.background().flatten(),
                 Err(_) => None,
             }
         };
@@ -157,6 +158,7 @@ mod tests {
             conversation: Some("one".into()),
             runs_since,
             launched: Default::default(),
+            readings: Arc::default(),
         }
     }
 

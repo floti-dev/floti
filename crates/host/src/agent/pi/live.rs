@@ -35,13 +35,15 @@ use super::note;
 use crate::agent::edits;
 use crate::agent::live::{
     BlockChange, LaunchedWith, LineAt, RecordReader, block, parse_line, prompt, report, tell,
-    tool_call, tool_failed, tool_result, tool_subject, with_edits,
+    tool_call, tool_failed, tool_result, tool_subject, value_bytes, with_edits,
 };
 use crate::agent::pictures::{self, Picture, PictureAt};
+use crate::conversation::weight;
 
 /// What says what a tool was called on, the most telling first.
 const SUBJECT_KEYS: [&str; 6] = ["command", "path", "pattern", "url", "query", "task"];
 
+#[derive(Clone)]
 pub(super) struct Reader {
     conversation: String,
     branch: Branch,
@@ -54,6 +56,7 @@ pub(super) struct Reader {
 }
 
 /// A message with pictures that are files it names.
+#[derive(Clone)]
 struct Named {
     block: ConversationBlock,
     pictures: Vec<Picture>,
@@ -68,6 +71,7 @@ impl Named {
 }
 
 /// A call with no result yet.
+#[derive(Clone)]
 struct Call {
     id: String,
     name: String,
@@ -79,9 +83,20 @@ impl Reader {
     /// A reader of `file`, which conversation `conversation` is in. A file
     /// that cannot be read here fails the read this is for as well.
     pub fn new(conversation: &str, file: &Path) -> Self {
+        Self::on(conversation, Branch::read(file).unwrap_or_default())
+    }
+
+    /// A reader of `file` from the line `at` on, or `None` for a file whose
+    /// entries have no ids of their own.
+    pub fn within(conversation: &str, file: &Path, at: LineAt) -> Option<Self> {
+        let branch = Branch::read_from(file, at).ok()??;
+        Some(Self::on(conversation, branch))
+    }
+
+    fn on(conversation: &str, branch: Branch) -> Self {
         Self {
             conversation: conversation.to_owned(),
-            branch: Branch::read(file).unwrap_or_default(),
+            branch,
             branched: false,
             running: Vec::new(),
             named: Vec::new(),
@@ -326,6 +341,24 @@ impl RecordReader for Reader {
             }
             _ => {}
         }
+    }
+
+    fn bytes(&self) -> usize {
+        let running = self.running.iter().map(|call| {
+            size_of::<Call>()
+                + call.id.len()
+                + call.name.len()
+                + value_bytes(&call.arguments)
+                + weight(&call.block)
+        });
+        let named = self.named.iter().map(|named| {
+            weight(&named.block) + named.pictures.iter().map(Picture::bytes).sum::<usize>()
+        });
+        running.chain(named).sum::<usize>() + self.branch.bytes()
+    }
+
+    fn fork(&self) -> Box<dyn RecordReader> {
+        Box::new(self.clone())
     }
 
     fn branched(&self) -> bool {

@@ -54,6 +54,7 @@ use super::send::NO_STOP_KEY;
 use crate::agent::live::LaunchedWith;
 use crate::agent::transcript::parse_instant;
 use crate::agent::{AgentBackend, AgentInput, hex};
+use crate::conversation::Readings;
 use crate::server::hosted::{Hosted, session_id};
 use crate::server::records;
 use crate::session::SessionId;
@@ -83,6 +84,8 @@ pub(crate) struct ConversationSource {
     pub runs_since: Option<u64>,
     /// What it was started with.
     pub launched: LaunchedWith,
+    /// What reads it.
+    pub readings: Arc<Readings>,
 }
 
 impl Hosted {
@@ -120,6 +123,7 @@ impl Hosted {
                     .get(id)
                     .and_then(|session| session.launch_folder().map(Path::to_path_buf)),
             },
+            readings: Arc::clone(&self.readings),
         })
     }
 

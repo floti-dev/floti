@@ -1,10 +1,11 @@
 //! What a conversation changed in files, by its agent's record.
 //!
-//! A [`Tail`](super::Tail) keeps every edit of the conversation it follows as
-//! a [`Change`]: which file and how many lines, and not the lines, which
-//! [`edits_in`] reads from the record again when somebody looks at them.
+//! The reading of a conversation keeps every edit in it as a [`Change`]: which
+//! file and how many lines, and not the lines, which [`edits_in`] reads from
+//! the record again when somebody looks at them.
 
 use std::collections::{HashMap, HashSet};
+use std::io;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,10 +16,11 @@ use floti_protocol::channels::sessions::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{encoding_of, last_written, source};
+use super::places::{self, Near, Start};
+use super::reading::Place;
+use super::{Readings, from_ever_further_back};
 use crate::agent::AgentBackend;
-use crate::agent::codex::lines;
-use crate::agent::live::{BlockChange, LineAt};
+use crate::agent::live::BlockChange;
 use crate::{Error, Result};
 
 /// What one tool call changed.
@@ -120,41 +122,79 @@ impl Changes {
 
 /// What each of the blocks `wanted` of conversation `conversation_id` changed,
 /// with its lines, by the block's id. One the record does not hold is not
-/// there. It reads the record as far as the last of them.
+/// there.
 ///
 /// # Errors
 ///
 /// When the record cannot be read.
 pub fn edits_in(
+    readings: &Readings,
     backend: &Arc<dyn AgentBackend>,
     conversation_id: &str,
     wanted: &HashSet<String>,
 ) -> Result<HashMap<String, Vec<FileEdit>>> {
-    let source = source(backend)?;
-    let copies = source.records(conversation_id)?;
+    let known = (readings.held(backend.id(), conversation_id))
+        .and_then(|reading| reading.with_whole(|place| near_each(place, wanted))?);
     let mut found = HashMap::new();
-    let Some(file) = last_written(&copies, None) else {
-        return Ok(found);
-    };
-    let mut reader = source.reader(conversation_id, file);
-    let mut changes = Vec::new();
-    lines::for_each_line_from(file, encoding_of(file), LineAt::default(), |at, line| {
-        reader.line(at, line, &mut changes);
-        for change in changes.drain(..) {
-            if let BlockChange::New(block) | BlockChange::Changed(block) = change
-                && wanted.contains(&block.id)
-                && !edits_of(&block).is_empty()
-            {
-                let edits = edits_of(&block).to_vec();
-                found.insert(block.id, edits);
+    if let Some((file, starts)) = known {
+        for (block, near) in starts {
+            if !found.contains_key(&block) {
+                read_edits(&file, near.start, wanted, &mut found, |found| {
+                    found.contains_key(&block)
+                })
+                .map_err(|err| Error::path("read", &file, err))?;
             }
         }
-        if found.len() == wanted.len() {
+        return Ok(found);
+    }
+    from_ever_further_back(backend, conversation_id, readings.sizes(), |file, start| {
+        found.clear();
+        read_edits(file, start, wanted, &mut found, |found| {
+            found.len() == wanted.len()
+        })?;
+        Ok((found.len() == wanted.len()).then_some(()))
+    })?;
+    Ok(found)
+}
+
+/// The record `place` is of, and where to read it for each of `wanted` that
+/// changed files, in their order. `None` where no place is kept.
+fn near_each(place: &Place, wanted: &HashSet<String>) -> Option<(PathBuf, Vec<(String, Near)>)> {
+    let mut all: Vec<(usize, &String)> = wanted
+        .iter()
+        .filter(|block| place.changes.places.contains_key(*block))
+        .filter_map(|block| Some((place.places.find(block)?, block)))
+        .collect();
+    all.sort_unstable();
+    let starts = all
+        .into_iter()
+        .map(|(at, block)| Some((block.clone(), place.places.near(at, at)?)))
+        .collect::<Option<_>>()?;
+    Some((place.file.clone(), starts))
+}
+
+/// Adds the edits of each of `wanted` it meets in `file` from `start` on to
+/// `found`, until that `is_enough`.
+fn read_edits(
+    file: &Path,
+    start: Start,
+    wanted: &HashSet<String>,
+    found: &mut HashMap<String, Vec<FileEdit>>,
+    is_enough: impl Fn(&HashMap<String, Vec<FileEdit>>) -> bool,
+) -> io::Result<()> {
+    places::changes_from(file, start, |change| {
+        if let BlockChange::New(block) | BlockChange::Changed(block) = change
+            && wanted.contains(&block.id)
+            && !edits_of(&block).is_empty()
+        {
+            let edits = edits_of(&block).to_vec();
+            found.insert(block.id, edits);
+        }
+        if is_enough(found) {
             ControlFlow::Break(())
         } else {
             ControlFlow::Continue(())
         }
     })
-    .map_err(|err| Error::path("read", file, err))?;
-    Ok(found)
+    .map(drop)
 }

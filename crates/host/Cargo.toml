@@ -107,6 +107,7 @@ html5ever.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
 jiff.workspace = true
+memchr.workspace = true
 minisign-verify.workspace = true
 notify.workspace = true
 portable-pty.workspace = true

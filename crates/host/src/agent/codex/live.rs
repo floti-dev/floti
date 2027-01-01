@@ -31,6 +31,10 @@
 //! After a compaction nothing is known of it until the next one.
 
 use std::collections::HashMap;
+use std::io;
+use std::ops::ControlFlow;
+use std::path::Path;
+use std::sync::Arc;
 
 use floti_protocol::channels::sessions::{
     ArchiveRole, BackgroundTaskKind, BlockBody, ContextUse, ConversationBlock, EditChange,
@@ -39,16 +43,18 @@ use floti_protocol::channels::sessions::{
 use serde_json::{Value, json};
 
 use super::history::{item, kind, shown_prompt};
+use super::lines::{self, Encoding};
 use super::local::PROVIDER;
 use crate::agent::edits;
 use crate::agent::live::{
     Background, BackgroundLog, BlockChange, Called, LineAt, RecordReader, block, joined_texts,
-    parse_line, prompt, tell, todo_list, tool_call, tool_failed, tool_result, tool_subject,
-    with_edits, with_todos,
+    parse_line, prompt, tell, todo_list, todos_bytes, tool_call, tool_failed, tool_result,
+    tool_subject, with_edits, with_todos,
 };
 use crate::agent::local::RECORDED_PREFIX;
 use crate::agent::pictures::{self, Picture};
 use crate::agent::transcript::parse_instant;
+use crate::conversation::{edit_weight, weight};
 
 /// What says what a tool was called on, the most telling first.
 const SUBJECT_KEYS: [&str; 9] = [
@@ -63,6 +69,7 @@ const SUBJECT_KEYS: [&str; 9] = [
     "cell_id",
 ];
 
+#[derive(Clone)]
 pub(super) struct Reader {
     id: String,
     /// The rollout shows prompts as the TUI did, so the items are not read
@@ -75,7 +82,7 @@ pub(super) struct Reader {
     /// The calls with no output yet, by `call_id`.
     running: HashMap<String, Call>,
     /// The `apply_patch` calls answered before any event of their patch.
-    answered: HashMap<String, ConversationBlock>,
+    answered: HashMap<String, Arc<ConversationBlock>>,
     background: BackgroundLog,
     using: ModelUse,
     /// The conversation runs on this computer's models.
@@ -83,6 +90,7 @@ pub(super) struct Reader {
 }
 
 /// A call with no output yet.
+#[derive(Clone)]
 struct Call {
     block: ConversationBlock,
     /// It is a call of `apply_patch` itself.
@@ -101,6 +109,9 @@ struct Call {
 /// its prompt and tools always take it (`BASELINE_TOKENS` in its source).
 const ALWAYS_THERE: u64 = 12_000;
 
+/// How far into a rollout its first prompt is looked for.
+const HEAD_BYTES: u64 = 1024 * 1024;
+
 impl Reader {
     pub fn new(id: &str) -> Self {
         Self {
@@ -114,6 +125,27 @@ impl Reader {
             using: ModelUse::default(),
             is_local: false,
         }
+    }
+
+    /// A reader that begins within the plain rollout `file`. Whether it shows
+    /// prompts and whose models it runs on is told at its beginning.
+    pub fn within(id: &str, file: &Path) -> io::Result<Self> {
+        let mut head = Self::new(id);
+        let mut changes = Vec::new();
+        lines::for_each_line_from(file, Encoding::Plain, LineAt::default(), |at, line| {
+            head.line(at, line, &mut changes);
+            changes.clear();
+            if head.shown || at.start > HEAD_BYTES {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        })?;
+        Ok(Self {
+            shown: head.shown,
+            is_local: head.is_local,
+            ..Self::new(id)
+        })
     }
 
     /// Takes what `line` says of the model and the context.
@@ -224,6 +256,7 @@ impl RecordReader for Reader {
                 return;
             }
             if let Some(call) = patch.id.and_then(|named| self.answered.remove(named)) {
+                let call = Arc::unwrap_or_clone(call);
                 changes.push(BlockChange::Changed(if patch.failed {
                     tool_failed(call)
                 } else {
@@ -300,7 +333,7 @@ impl RecordReader for Reader {
                     let failed = failed || declined;
                     let mut block = with_edits(tool_result(call.block, failed, &output), edits);
                     if call.patches && !told {
-                        self.answered.insert(named, block.clone());
+                        self.answered.insert(named, Arc::new(block.clone()));
                     }
                     if !failed {
                         block = with_todos(block, call.todos);
@@ -340,6 +373,35 @@ impl RecordReader for Reader {
                 }
             }
         }
+    }
+
+    fn bytes(&self) -> usize {
+        let running = self.running.iter().map(|(id, call)| {
+            let patched = call.patched.iter().flat_map(|(edits, _)| edits);
+            size_of::<Call>()
+                + id.len()
+                + weight(&call.block)
+                + patched.map(edit_weight).sum::<usize>()
+                + todos_bytes(&call.todos)
+                + call.called.bytes()
+                + call.waits_for.as_ref().map_or(0, String::len)
+        });
+        let answered = self.answered.iter().map(|(id, block)| {
+            // Its first fork and the reader have it.
+            let is_first = Arc::strong_count(block) <= 2;
+            size_of::<String>() + id.len() + if is_first { weight(block) } else { 0 }
+        });
+        running.chain(answered).sum::<usize>()
+            + self.held.as_ref().map_or(0, weight)
+            + self.attached.iter().map(Picture::bytes).sum::<usize>()
+            + self.background.bytes()
+    }
+
+    fn fork(&self) -> Box<dyn RecordReader> {
+        Box::new(Self {
+            background: BackgroundLog::default(),
+            ..self.clone()
+        })
     }
 
     fn background(&self) -> Option<Vec<Background>> {

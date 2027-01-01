@@ -89,7 +89,7 @@ use super::{ConfigSource, LiveRecord};
 use crate::agent::ask;
 use crate::agent::commands::AgentCommands;
 use crate::agent::launch_folder::HookState;
-use crate::agent::live::{LiveConversations, RecordReader};
+use crate::agent::live::{LineAt, LiveConversations, RecordReader};
 use crate::agent_cli::TOKEN_VAR;
 use crate::history::reading::{Listed, ReadOn, Reading};
 use crate::platform::command_shell::{CommandShell, Native as NativeShell, ShellFamily};
@@ -821,6 +821,19 @@ impl LiveConversations for AntigravityBackend {
 
     fn reader(&self, conversation_id: &str, _file: &Path) -> Box<dyn RecordReader> {
         Box::new(live::Reader::new(conversation_id))
+    }
+
+    fn reader_at(
+        &self,
+        conversation_id: &str,
+        file: &Path,
+        _: LineAt,
+    ) -> Option<Box<dyn RecordReader>> {
+        Some(self.reader(conversation_id, file))
+    }
+
+    fn names_by_line(&self) -> bool {
+        true
     }
 }
 

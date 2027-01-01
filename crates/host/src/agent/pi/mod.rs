@@ -75,7 +75,7 @@ use super::ask;
 use super::availability;
 use super::catalogs::{self, Catalogs};
 use super::commands::{AgentCommands, BuiltIn, FromFile};
-use super::live::{LaunchedWith, LiveConversations, RecordReader};
+use super::live::{LaunchedWith, LineAt, LiveConversations, RecordReader};
 use super::local::{RECORDED_PREFIX, RecordedModel};
 use super::rules::Rule;
 use super::shipped_skills;
@@ -961,6 +961,16 @@ impl LiveConversations for PiBackend {
 
     fn reader(&self, conversation_id: &str, file: &Path) -> Box<dyn RecordReader> {
         Box::new(live::Reader::new(conversation_id, file))
+    }
+
+    fn reader_at(
+        &self,
+        conversation_id: &str,
+        file: &Path,
+        at: LineAt,
+    ) -> Option<Box<dyn RecordReader>> {
+        let reader = live::Reader::within(conversation_id, file, at)?;
+        Some(Box::new(reader))
     }
 
     fn counted(

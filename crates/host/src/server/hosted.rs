@@ -61,6 +61,7 @@ use crate::agent::{
 };
 use crate::agent_definitions::{AgentDefinition, is_plain_command};
 use crate::agent_tools::{Grant, GrantScope, KeptGrant};
+use crate::conversation::Readings;
 use crate::keeper::{HeldKind, Keeper};
 use crate::local_models::servers;
 use crate::platform::launcher::{self, ProgramLauncher as _};
@@ -143,6 +144,8 @@ pub(crate) struct Hosted {
     ledger: Arc<HostLedger>,
     /// Every backend the host can run; the first is the default.
     backends: Vec<Arc<dyn AgentBackend>>,
+    /// The conversations read, each once for all that want to know of it.
+    readings: Arc<Readings>,
     /// Floti's data folder, which holds each launch's own folder.
     data: PathBuf,
     /// The session keeper that holds every session and plain terminal, or
@@ -336,6 +339,7 @@ impl Hosted {
             inherited_names,
             children,
             devices: Mutex::new(devices),
+            readings: Arc::default(),
             held_distros: AtomicUsize::new(0),
             reachable: AtomicBool::new(false),
             title_revision: AtomicU64::new(0),
@@ -723,6 +727,11 @@ impl Hosted {
     /// Every backend the host can run, the default first.
     pub fn backends(&self) -> &[Arc<dyn AgentBackend>] {
         &self.backends
+    }
+
+    /// The conversations read, each once for all that want to know of it.
+    pub(crate) fn readings(&self) -> &Arc<Readings> {
+        &self.readings
     }
 
     fn find_backend(&self, id: &BackendId) -> Option<&Arc<dyn AgentBackend>> {

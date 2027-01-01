@@ -12,8 +12,7 @@
 
 use std::any::Any;
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::{self, Read as _, Seek as _, SeekFrom};
+use std::io;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -23,10 +22,7 @@ use floti_protocol::channels::sessions::ArchiveMessage;
 
 use crate::agent::codex::lines::{self, Encoding};
 use crate::agent::live::LineAt;
-
-/// The bytes before the place a read stopped at, by which the next one knows
-/// the record is the one it read with more after it.
-const MARK_BYTES: u64 = 256;
+use crate::conversation::mark_before;
 
 /// How long a record may go without growing before its reading is dropped.
 const QUIET: Duration = Duration::from_secs(30 * 60);
@@ -231,16 +227,6 @@ fn finish<G: Gather>(
         reading,
         read,
     })
-}
-
-/// The bytes of `file` just before `offset`.
-fn mark_before(file: &Path, offset: u64) -> io::Result<Vec<u8>> {
-    let from = offset.saturating_sub(MARK_BYTES);
-    let mut opened = File::open(file)?;
-    opened.seek(SeekFrom::Start(from))?;
-    let mut mark = Vec::new();
-    opened.take(offset - from).read_to_end(&mut mark)?;
-    Ok(mark)
 }
 
 /// A file's size and modification time.

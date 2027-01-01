@@ -103,7 +103,7 @@ use super::{
 };
 use crate::agent::ask;
 use crate::agent::commands::AgentCommands;
-use crate::agent::live::{LiveConversations, RecordReader};
+use crate::agent::live::{LineAt, LiveConversations, RecordReader};
 use crate::agent::local::{LOCAL_KEY_ENV, LocalModelGiven, RecordedModel};
 use crate::agent_cli::TOKEN_VAR;
 use crate::agent_tools::DirectAccess;
@@ -914,6 +914,20 @@ impl LiveConversations for CodexBackend {
 
     fn reader(&self, conversation_id: &str, _file: &Path) -> Box<dyn RecordReader> {
         Box::new(live::Reader::new(conversation_id))
+    }
+
+    fn reader_at(
+        &self,
+        conversation_id: &str,
+        file: &Path,
+        _: LineAt,
+    ) -> Option<Box<dyn RecordReader>> {
+        let reader = live::Reader::within(conversation_id, file).ok()?;
+        Some(Box::new(reader))
+    }
+
+    fn names_by_line(&self) -> bool {
+        true
     }
 }
 

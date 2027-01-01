@@ -44,6 +44,28 @@ pub trait LiveConversations: Send + Sync {
     /// first line.
     fn reader(&self, conversation_id: &str, file: &Path) -> Box<dyn RecordReader>;
 
+    /// A reader of the same record from the line `at` on, for its latest
+    /// blocks before the whole of it has been read. It makes the blocks a
+    /// reader from the first line makes there, but for what it cannot tell
+    /// without the lines before: that it leaves out and says so
+    /// ([`RecordReader::left_out`]). A line there again long after its first
+    /// it takes for a new one.
+    /// `None`, the default, where a record is only read from its first line.
+    fn reader_at(
+        &self,
+        _conversation_id: &str,
+        _file: &Path,
+        _at: LineAt,
+    ) -> Option<Box<dyn RecordReader>> {
+        None
+    }
+
+    /// Whether a block's id has the number of its line, which a reader that
+    /// begins within a record must then be told.
+    fn names_by_line(&self) -> bool {
+        false
+    }
+
     /// `using`, as an agent of `version` recorded it, with the size the agent
     /// itself counts the context against in the session `launched`. As it was
     /// recorded, the default, for an agent whose records say that size.
@@ -81,6 +103,21 @@ pub trait RecordReader: Send {
     /// what it changed to `changes`. A line that is nobody's turn, or not a
     /// record at all, changes nothing.
     fn line(&mut self, at: LineAt, line: &[u8], changes: &mut Vec<BlockChange>);
+
+    /// Another reader that makes the same blocks of the lines to come, to read
+    /// them again later. It may have let go of what it knows of the background
+    /// and of which lines were there twice.
+    fn fork(&self) -> Box<dyn RecordReader>;
+
+    /// About how much memory it takes beside its own size. What a fork shares
+    /// with the reader it came from counts for the first fork that has it.
+    fn bytes(&self) -> usize;
+
+    /// Whether a block lacks what only the lines before those read could tell.
+    /// The default is for a reader whose blocks never do.
+    fn left_out(&self) -> bool {
+        false
+    }
 
     /// Whether a line taken left what the lines before it made: the
     /// conversation went back and on another way, and its record is to be
@@ -120,6 +157,29 @@ pub struct Background {
     pub ends_by_ms: Option<u64>,
 }
 
+/// About how much memory `value` takes.
+pub fn value_bytes(value: &Value) -> usize {
+    /// What an entry of an object takes besides its name and value.
+    const ENTRY: usize = 32;
+    size_of::<Value>()
+        + match value {
+            Value::String(text) => text.len(),
+            Value::Array(values) => values.iter().map(value_bytes).sum(),
+            Value::Object(fields) => fields
+                .iter()
+                .map(|(name, value)| ENTRY + name.len() + value_bytes(value))
+                .sum(),
+            Value::Null | Value::Bool(_) | Value::Number(_) => 0,
+        }
+}
+
+/// About how much memory `todos` take.
+pub fn todos_bytes(todos: &[TodoItem]) -> usize {
+    let each = todos.iter();
+    each.map(|todo| size_of::<TodoItem>() + todo.text.len())
+        .sum()
+}
+
 /// What something in the background goes by.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Called {
@@ -128,6 +188,11 @@ pub struct Called {
 }
 
 impl Called {
+    /// About how much memory it takes beside its own size.
+    pub fn bytes(&self) -> usize {
+        self.name.len()
+    }
+
     /// What the agent called it.
     pub fn named(name: &str) -> Self {
         Self {
@@ -152,7 +217,7 @@ impl Called {
 
 /// What an agent's record says runs in the background, kept as its lines are
 /// taken.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct BackgroundLog {
     running: Vec<Background>,
     /// The ends that name nothing running: one may be recorded before the
@@ -161,6 +226,18 @@ pub struct BackgroundLog {
 }
 
 impl BackgroundLog {
+    /// About how much memory it takes beside its own size.
+    pub fn bytes(&self) -> usize {
+        let running = self.running.iter().map(|Background { task, .. }| {
+            size_of::<Background>()
+                + task.id.len()
+                + task.name.len()
+                + task.output.as_ref().map_or(0, String::len)
+        });
+        let ended = self.ended.iter().map(|id| size_of::<String>() + id.len());
+        running.chain(ended).sum()
+    }
+
     /// `id` was started at `at`, goes by `called` and writes to the file
     /// `output`, where the record names one.
     pub fn started(

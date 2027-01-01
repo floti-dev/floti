@@ -44,7 +44,7 @@ use tokio::sync::Notify;
 use super::family::{Family, Member, family};
 use crate::agent::AgentBackend;
 use crate::agent_config::normalize;
-use crate::conversation::{self, Change, Found, RecordStamp, Tail, Touched};
+use crate::conversation::{self, Change, Found, Readings, RecordStamp, Tail, Touched};
 use crate::platform::windows_path::comparable;
 use crate::server::topics::Followed;
 use crate::store::Store;
@@ -76,6 +76,7 @@ pub(super) struct ChangedBySession {
     pub backends: Vec<Arc<dyn AgentBackend>>,
     pub home: Option<PathBuf>,
     pub followed: Box<InConversation>,
+    pub readings: Arc<Readings>,
     /// Held while a record is read from its start.
     pub reading: Mutex<()>,
     /// The clock that says when a record is tried again.
@@ -412,7 +413,7 @@ impl ChangedBySession {
                 record.settled = !running;
                 return Looked::done(changed);
             }
-            let tail = Tail::for_changes(Arc::clone(backend), key.1.clone());
+            let tail = self.readings.look_in(backend, key.1.clone());
             return self.read(
                 record.tail.insert(tail).read(),
                 record,
@@ -446,12 +447,14 @@ impl ChangedBySession {
                 record.stamp = None;
             }
             Ok(_) => {
-                let stamp = record.tail.as_ref().and_then(Tail::stamp);
-                if let Some(tail) = &record.tail
-                    && stamp != record.stamp
-                {
-                    let changes = tail.changes().to_vec();
-                    changed = record.set(stamp, changes, &member.cwd);
+                let held = record.stamp.as_ref();
+                let tail = record.tail.as_ref();
+                let Some(found) = tail.and_then(|tail| tail.changes(held)) else {
+                    // Another follower began to read it anew meanwhile.
+                    return Looked::waits();
+                };
+                if let Some((stamp, changes)) = found {
+                    changed = record.set(Some(stamp), changes, &member.cwd);
                 }
             }
             Err(err) => {
@@ -582,7 +585,7 @@ impl ChangedBySession {
             let Some(backend) = self.backend(&key.0) else {
                 continue;
             };
-            let found = conversation::edits_in(backend, &key.1, &blocks)
+            let found = conversation::edits_in(&self.readings, backend, &key.1, &blocks)
                 .map_err(|err| conversation::without_path(&err))?;
             read.insert(key, found);
         }

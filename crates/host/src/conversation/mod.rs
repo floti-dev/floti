@@ -1,8 +1,11 @@
 //! A conversation read from its agent's record while the agent writes it.
 //!
-//! [`Tail`] follows one conversation: it reads the record once, line by line,
-//! and from then on only what was added, keeping the latest blocks and how
-//! far it got. The file is never held whole, however long the conversation.
+//! [`Tail`] follows one conversation. Its record is read once for everybody in
+//! the host that wants to know of it, line by line, and from then on only what
+//! was added, keeping the latest blocks and how far it got ([`reading`]). Of a
+//! long one the end is read first, and a part further back is read from a place
+//! near it ([`places`]). The file is never held whole, however long the
+//! conversation.
 //!
 //! **Where it got to** is the byte after the last line that ended. A line
 //! still being written stays unread, and is read whole once it ends.
@@ -17,11 +20,11 @@
 //! another copy once the agent writes to that one. The copies known are
 //! compared at every read; the agent's folders are searched for them only
 //! when one of those goes, when asked ([`Tail::look_again`]), and every
-//! [`SEARCH_EVERY`].
+//! half a minute.
 //!
 //! What a line means is the backend's ([`crate::agent::live`]). [`page`]
-//! reads a conversation once for the blocks before one a client has, and
-//! [`whole`] reads it once from start to end, for an agent.
+//! reads the blocks before one a client has, and [`whole`] a conversation once
+//! from start to end, for an agent.
 //! [`watch`] says when a record may have grown.
 //!
 //! **Of a picture only its place in the record is kept** ([`PictureAt`]), for
@@ -32,31 +35,34 @@
 
 pub mod changes;
 pub mod picture;
+mod places;
+mod reading;
 mod watch;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime};
 
 use floti_protocol::channels::sessions::{
     BlockBody, CONVERSATION_BLOCKS, ConversationBlock, ConversationPage, ConversationSnapshot,
-    DiffHunk, EarlierWork, EditChange, FileEdit, ModelUse, ToolState,
+    DiffHunk, EarlierWork, EditChange, FileEdit, ToolState,
 };
 
 use crate::agent::AgentBackend;
 use crate::agent::codex::lines::{self, Encoding};
-use crate::agent::live::{
-    Background, BlockChange, LaunchedWith, LineAt, LiveConversations, RecordReader,
-};
+use crate::agent::live::{BlockChange, LineAt, LiveConversations};
 use crate::agent::pictures::PictureAt;
 use crate::{Error, Result};
 
 pub use changes::{Change, RecordStamp, Touched, edits_in};
+pub use reading::{Found, Latest, Readings, Tail};
 pub use watch::{RecordWatch, Watched};
+
+use places::{Back, Sizes, Start};
+use reading::Place;
 
 /// The most bytes of blocks in one message: half a frame, which leaves the
 /// rest for how they are encoded.
@@ -65,11 +71,6 @@ pub const MESSAGE_BYTES: usize = floti_protocol::MAX_FRAME_LEN as usize / 2;
 /// How many of the bytes before the place a read got to are looked at again
 /// before the next: enough to tell an agent's record from any other text.
 const MARK_BYTES: u64 = 256;
-
-/// How long the files found for a conversation, or that there are none, stand
-/// before the agent's folders are searched again unasked. A search lists
-/// every one of them.
-const SEARCH_EVERY: Duration = Duration::from_secs(30);
 
 /// What a block takes in a message besides its texts: its id, time and the
 /// names of its fields.
@@ -83,7 +84,7 @@ const PART_OVERHEAD: usize = 96;
 const LINE_OVERHEAD: usize = 3;
 
 /// About how many bytes `block` takes in a message.
-fn weight(block: &ConversationBlock) -> usize {
+pub(crate) fn weight(block: &ConversationBlock) -> usize {
     let texts = match &block.body {
         BlockBody::User { text } | BlockBody::Assistant { text } | BlockBody::Thinking { text } => {
             text.len()
@@ -113,7 +114,7 @@ fn weight(block: &ConversationBlock) -> usize {
     BLOCK_OVERHEAD + block.id.len() + PART_OVERHEAD * block.pictures.len() + texts
 }
 
-fn edit_weight(edit: &FileEdit) -> usize {
+pub(crate) fn edit_weight(edit: &FileEdit) -> usize {
     let hunk = |hunk: &DiffHunk| {
         let lines = hunk.lines.iter().map(|line| LINE_OVERHEAD + line.len());
         PART_OVERHEAD + lines.sum::<usize>()
@@ -145,13 +146,17 @@ pub fn in_messages(blocks: Vec<ConversationBlock>) -> Vec<Vec<ConversationBlock>
 }
 
 /// `snapshot` with its last `most` blocks alone. What those before them came to
-/// is counted with what was before it.
+/// is counted with what was before it, where it says that.
 pub fn last_of(mut snapshot: ConversationSnapshot, most: usize) -> ConversationSnapshot {
     if snapshot.blocks.len() > most {
-        let before = snapshot.before.get_or_insert_default();
+        if !snapshot.has_earlier {
+            snapshot.before.get_or_insert_default();
+        }
         let gone = snapshot.blocks.len() - most;
         for block in snapshot.blocks.drain(..gone) {
-            count(before, &block);
+            if let Some(before) = &mut snapshot.before {
+                count(before, &block);
+            }
         }
         snapshot.has_earlier = true;
     }
@@ -204,8 +209,10 @@ struct Window {
     most: usize,
     blocks: VecDeque<ConversationBlock>,
     bytes: usize,
-    /// Whether an earlier block was let go.
+    /// Whether there are blocks before them.
     has_earlier: bool,
+    /// How many blocks were let go.
+    gone: usize,
     /// What the blocks let go came to.
     before: EarlierWork,
 }
@@ -217,6 +224,7 @@ impl Window {
             blocks: VecDeque::new(),
             bytes: 0,
             has_earlier: false,
+            gone: 0,
             before: EarlierWork::default(),
         }
     }
@@ -251,359 +259,15 @@ impl Window {
             if let Some(gone) = self.blocks.pop_front() {
                 self.bytes -= weight(&gone);
                 self.has_earlier = true;
+                self.gone += 1;
                 count(&mut self.before, &gone);
             }
         }
     }
 
-    fn running(&self) -> bool {
-        self.blocks.iter().any(|block| {
-            matches!(
-                block.body,
-                BlockBody::Tool {
-                    state: ToolState::Running,
-                    ..
-                }
-            )
-        })
-    }
-}
-
-/// What a read of a tail found.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Found {
-    /// The agent has no record of the conversation.
-    NoRecord,
-    /// Nothing the conversation did not have at the last read.
-    Same,
-    /// `new` blocks, in order, and blocks from before them that `changed`.
-    /// A new block that changed in the same read is given as it is now.
-    More {
-        new: Vec<ConversationBlock>,
-        changed: Vec<ConversationBlock>,
-    },
-    /// The record was read from its start, for the first time or again: what
-    /// was given before does not lead to what is there now.
-    Afresh,
-}
-
-/// How far into a record a tail has read.
-struct Place {
-    file: PathBuf,
-    /// The line after the last one read.
-    next: LineAt,
-    /// The bytes just before it, as they were read.
-    mark: Vec<u8>,
-    /// The file's length and time when it was read to its end.
-    stamp: Option<(u64, Option<SystemTime>)>,
-    reader: Box<dyn RecordReader>,
-    window: Window,
-    /// Where the pictures of each block that has any are, by its id.
-    pictures: HashMap<String, Vec<PictureAt>>,
-    /// What its calls changed in files.
-    changes: changes::Changes,
-}
-
-impl Place {
-    fn at_start_of(file: PathBuf, reader: Box<dyn RecordReader>, most: usize) -> Self {
-        Self {
-            file,
-            next: LineAt::default(),
-            mark: Vec::new(),
-            stamp: None,
-            reader,
-            window: Window::new(most),
-            pictures: HashMap::new(),
-            changes: changes::Changes::default(),
-        }
-    }
-}
-
-/// The last search of an agent's folders for a conversation's files.
-struct Search {
-    at: Instant,
-    /// Whether the folder they are under was there. Where it was not, a
-    /// search costs one look at it.
-    rooted: bool,
-    /// Why it could not tell, where it could not.
-    failed: Option<String>,
-}
-
-/// One conversation, followed.
-pub struct Tail {
-    backend: Arc<dyn AgentBackend>,
-    conversation_id: String,
-    /// The files it was in at the last search.
-    copies: Vec<PathBuf>,
-    search: Option<Search>,
-    place: Option<Place>,
-    /// The most of the latest blocks it keeps.
-    most: usize,
-}
-
-impl Tail {
-    /// Conversation `conversation_id` of `backend`, not read yet.
-    pub fn new(backend: Arc<dyn AgentBackend>, conversation_id: String) -> Self {
-        Self {
-            backend,
-            conversation_id,
-            copies: Vec::new(),
-            search: None,
-            place: None,
-            most: CONVERSATION_BLOCKS,
-        }
-    }
-
-    /// The same, for what it changed in files alone: it keeps no blocks.
-    pub fn for_changes(backend: Arc<dyn AgentBackend>, conversation_id: String) -> Self {
-        Self {
-            most: 0,
-            ..Self::new(backend, conversation_id)
-        }
-    }
-
-    pub fn conversation_id(&self) -> &str {
-        &self.conversation_id
-    }
-
-    /// What to watch for the next change: the record it reads, or while it
-    /// has none the folder one would appear under, once that is there.
-    pub fn watched(&self) -> Option<Watched> {
-        if let Some(place) = &self.place {
-            return Some(Watched::Record(place.file.clone()));
-        }
-        let root = source(&self.backend).ok()?.root();
-        root.is_dir().then(|| Watched::Under {
-            root,
-            id: self.conversation_id.to_lowercase(),
-        })
-    }
-
-    /// The next read searches the agent's folders for the record.
-    pub fn look_again(&mut self) {
-        self.search = None;
-    }
-
-    /// The latest blocks, and whether there are any before them.
-    pub fn latest(&self) -> (Vec<ConversationBlock>, bool) {
-        self.place.as_ref().map_or_else(
-            || (Vec::new(), false),
-            |place| {
-                (
-                    place.window.blocks.iter().cloned().collect(),
-                    place.window.has_earlier,
-                )
-            },
-        )
-    }
-
-    /// What the blocks before the latest came to, where there are any.
-    pub fn before(&self) -> Option<EarlierWork> {
-        let window = &self.place.as_ref()?.window;
-        window.has_earlier.then(|| window.before.clone())
-    }
-
-    /// What the conversation changed in files, as far as the record was read.
-    pub fn changes(&self) -> &[Change] {
-        self.place.as_ref().map_or(&[], |place| place.changes.all())
-    }
-
-    /// The record as it was when it was read last.
-    pub fn stamp(&self) -> Option<RecordStamp> {
-        let place = self.place.as_ref()?;
-        let (len, modified) = place.stamp?;
-        Some(RecordStamp {
-            file: place.file.clone(),
-            len,
-            modified,
-        })
-    }
-
-    /// What the record says runs in the background, as far as it was read.
-    /// `None` where it does not say.
-    pub fn background(&self) -> Option<Vec<Background>> {
-        self.place.as_ref()?.reader.background()
-    }
-
-    /// The model the record says the conversation is on and how full its
-    /// context is, as far as it was read.
-    pub fn using(&self) -> ModelUse {
-        self.place
-            .as_ref()
-            .map(|place| place.reader.using())
-            .unwrap_or_default()
-    }
-
-    /// [`using`](Self::using) with the size the agent counts the context
-    /// against in the session `launched`.
-    pub fn counted(&self, launched: &LaunchedWith) -> ModelUse {
-        let using = self.using();
-        match (&self.place, self.backend.live_conversations()) {
-            (Some(place), Some(source)) => source.counted(using, place.reader.version(), launched),
-            _ => using,
-        }
-    }
-
-    /// The size and time of the file beside the record that
-    /// [`counted`](Self::counted) reads in the session `launched`: another
-    /// one is to be counted again.
-    pub fn counted_stamp(&self, launched: &LaunchedWith) -> Option<(u64, Option<SystemTime>)> {
-        let file = self.backend.live_conversations()?.counted_from(launched)?;
-        let meta = std::fs::metadata(file).ok()?;
-        Some((meta.len(), meta.modified().ok()))
-    }
-
-    /// Where picture `index` of block `block` is, and the record it is in or
-    /// named by, as far as the record was read.
-    pub fn picture(&self, block: &str, index: usize) -> Option<(PathBuf, PictureAt)> {
-        let place = self.place.as_ref()?;
-        let at = place.pictures.get(block)?.get(index)?;
-        Some((place.file.clone(), at.clone()))
-    }
-
-    /// Reads what the record has now that it did not at the last read.
-    ///
-    /// # Errors
-    ///
-    /// When the record cannot be found out or read. The next read starts
-    /// from the record's start.
-    pub fn read(&mut self) -> Result<Found> {
-        self.read_at(Instant::now())
-    }
-
-    fn read_at(&mut self, now: Instant) -> Result<Found> {
-        let found = self.read_on(now);
-        if found.is_err() {
-            self.place = None;
-        }
-        found
-    }
-
-    /// Brings [`copies`](Self::copies) up to `now`, searching only where the
-    /// last search does not stand any more.
-    fn find_copies(&mut self, source: &dyn LiveConversations, now: Instant) -> Result<()> {
-        let known = self.copies.len();
-        self.copies.retain(|file| file.is_file());
-        let stands = self.search.as_ref().is_some_and(|search| {
-            search.rooted && now.saturating_duration_since(search.at) < SEARCH_EVERY
-        });
-        // One that went was moved or compressed, or is gone.
-        if !stands || self.copies.len() < known {
-            let rooted = source.root().is_dir();
-            let found = source.records(&self.conversation_id);
-            self.search = Some(Search {
-                at: now,
-                rooted,
-                failed: found.as_ref().err().map(without_path),
-            });
-            match found {
-                Ok(files) => self.copies = files,
-                // The files known are still there to read.
-                Err(_) if !self.copies.is_empty() => {}
-                Err(err) => return Err(err),
-            }
-        }
-        match &self.search {
-            Some(Search {
-                failed: Some(why), ..
-            }) if self.copies.is_empty() => Err(Error::Refused(why.clone())),
-            _ => Ok(()),
-        }
-    }
-
-    fn read_on(&mut self, now: Instant) -> Result<Found> {
-        let backend = Arc::clone(&self.backend);
-        let source = source(&backend)?;
-        self.find_copies(source, now)?;
-        let reading = self.place.as_ref().map(|place| place.file.as_path());
-        let Some(file) = last_written(&self.copies, reading).map(Path::to_path_buf) else {
-            self.place = None;
-            return Ok(Found::NoRecord);
-        };
-        let held = self.place.take().filter(|place| place.file == file);
-        let mut afresh = held.is_none();
-        let at_start = |file: PathBuf| {
-            let reader = source.reader(&self.conversation_id, &file);
-            Place::at_start_of(file, reader, self.most)
-        };
-        let mut place = held.unwrap_or_else(|| at_start(file));
-        let failed = |file: &Path| {
-            let file = file.to_path_buf();
-            move |err: io::Error| Error::path("read", &file, err)
-        };
-        let meta = std::fs::metadata(&place.file).map_err(failed(&place.file))?;
-        let stamp = Some((meta.len(), meta.modified().ok()));
-        if !afresh && stamp == place.stamp {
-            self.place = Some(place);
-            return Ok(Found::Same);
-        }
-        if !afresh && !continues(&place, meta.len()).map_err(failed(&place.file))? {
-            afresh = true;
-            place = at_start(place.file);
-        }
-        let mut new: Vec<ConversationBlock> = Vec::new();
-        let mut changed: Vec<ConversationBlock> = Vec::new();
-        let mut changes = Vec::new();
-        let Place {
-            file,
-            next,
-            reader,
-            window,
-            pictures,
-            changes: changed_files,
-            ..
-        } = &mut place;
-        let read = lines::for_each_line_from(file, encoding_of(file), *next, |at, line| {
-            reader.line(at, line, &mut changes);
-            for change in changes.drain(..) {
-                match change {
-                    BlockChange::New(block) => {
-                        changed_files.take(&block);
-                        if !afresh {
-                            new.push(block.clone());
-                        }
-                        window.push(block);
-                    }
-                    BlockChange::Changed(block) => {
-                        changed_files.take(&block);
-                        window.change(&block);
-                        if afresh {
-                            continue;
-                        }
-                        match new.iter_mut().rev().find(|given| given.id == block.id) {
-                            Some(given) => *given = block,
-                            None => changed.push(block),
-                        }
-                    }
-                    BlockChange::Pictured { id, at } => {
-                        pictures.insert(id, at);
-                    }
-                }
-            }
-            if reader.branched() {
-                ControlFlow::Break(())
-            } else {
-                ControlFlow::Continue(())
-            }
-        })
-        .map_err(failed(&place.file))?;
-        if place.reader.branched() {
-            // What was made of it stands no more. A new reader begins with
-            // the way the conversation takes now.
-            return self.read_on(now);
-        }
-        place.next.start += read.bytes;
-        place.next.number += read.lines;
-        place.mark = mark_before(&place.file, place.next.start).map_err(failed(&place.file))?;
-        place.stamp = stamp;
-        self.place = Some(place);
-        Ok(if afresh {
-            Found::Afresh
-        } else if new.is_empty() && changed.is_empty() {
-            Found::Same
-        } else {
-            Found::More { new, changed }
-        })
+    /// About how much memory its blocks take.
+    fn bytes(&self) -> usize {
+        self.bytes
     }
 }
 
@@ -616,46 +280,169 @@ impl Tail {
 ///
 /// When the record cannot be read.
 pub fn page(
+    readings: &Readings,
     backend: &Arc<dyn AgentBackend>,
     conversation_id: &str,
     before: &str,
     limit: usize,
 ) -> Result<Option<ConversationPage>> {
+    let most = limit.clamp(1, CONVERSATION_BLOCKS);
+    let known = |place: &Place| {
+        let Some(at) = place.places.find(before) else {
+            return Some(None);
+        };
+        let near = place.places.near(at.saturating_sub(most + 1), at)?;
+        Some(Some((place.file.clone(), near)))
+    };
+    let known = (readings.held(backend.id(), conversation_id))
+        .and_then(|reading| reading.with_whole(known)?);
+    if let Some(known) = known {
+        let Some((file, near)) = known else {
+            return Ok(None);
+        };
+        let mut page = Page::new(before, most);
+        page.window.has_earlier = near.before > 0;
+        page.known = Some((near.blocks, near.running));
+        return page
+            .read(&file, near.start)
+            .map_err(|err| Error::path("read", &file, err));
+    }
+    let sizes = readings.sizes();
+    from_ever_further_back(backend, conversation_id, sizes, |file, start| {
+        let is_within = start.at.start > 0;
+        let mut page = Page::new(before, most);
+        page.window.has_earlier = is_within;
+        page.spare = if is_within { sizes.spare } else { 0 };
+        page.read(file, start)
+    })
+}
+
+/// A page being read.
+struct Page<'a> {
+    before: &'a str,
+    window: Window,
+    /// How many blocks it has to have let go of.
+    spare: usize,
+    /// The blocks there are from where it begins, and the calls that never
+    /// had a result, where the whole record was read.
+    known: Option<(HashSet<u64>, HashSet<u64>)>,
+}
+
+impl<'a> Page<'a> {
+    fn new(before: &'a str, most: usize) -> Self {
+        Self {
+            before,
+            window: Window::new(most),
+            spare: 0,
+            known: None,
+        }
+    }
+
+    /// Reads it from `start` of `file`. `None` where `before` is not there, or
+    /// what comes before the start is needed to tell.
+    fn read(mut self, file: &Path, start: Start) -> io::Result<Option<ConversationPage>> {
+        let mut reached = false;
+        let is_all = places::changes_from(file, start, |change| {
+            match change {
+                BlockChange::New(block) if !reached => {
+                    let number = places::number_of(&block.id);
+                    let is_there =
+                        (self.known.as_ref()).is_none_or(|(blocks, _)| blocks.contains(&number));
+                    if block.id == self.before {
+                        reached = true;
+                    } else if is_there {
+                        self.window.push(block);
+                    }
+                }
+                BlockChange::New(_) | BlockChange::Pictured { .. } => {}
+                BlockChange::Changed(block) => self.window.change(&block),
+            }
+            if reached && !self.waits() {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        })?;
+        Ok(
+            (reached && is_all && self.window.gone >= self.spare).then(|| ConversationPage {
+                blocks: self.window.blocks.into(),
+                has_earlier: self.window.has_earlier,
+            }),
+        )
+    }
+
+    /// Whether the result of one of its calls is still to come.
+    fn waits(&self) -> bool {
+        let never = |block: &ConversationBlock| {
+            (self.known.as_ref())
+                .is_some_and(|(_, running)| running.contains(&places::number_of(&block.id)))
+        };
+        let mut blocks = self.window.blocks.iter();
+        blocks.any(|block| places::is_running(block) && !never(block))
+    }
+}
+
+/// Where picture `index` of block `block` of conversation `conversation_id`
+/// is, and the record it is in or named by. `None` when the conversation holds
+/// no such picture.
+///
+/// # Errors
+///
+/// When the record cannot be read.
+pub fn picture_in(
+    readings: &Readings,
+    backend: &Arc<dyn AgentBackend>,
+    conversation_id: &str,
+    block: &str,
+    index: usize,
+) -> Result<Option<(PathBuf, PictureAt)>> {
+    let known = |place: &Place| {
+        let at = place.pictures.get(block)?.get(index)?;
+        Some((place.file.clone(), at.clone()))
+    };
+    let known = (readings.held(backend.id(), conversation_id))
+        .and_then(|reading| reading.with_whole(known));
+    if let Some(known) = known {
+        return Ok(known);
+    }
+    from_ever_further_back(backend, conversation_id, readings.sizes(), |file, start| {
+        let mut found = None;
+        places::changes_from(file, start, |change| {
+            if let BlockChange::Pictured { id, at } = change
+                && id == block
+            {
+                found = at.into_iter().nth(index);
+            }
+            ControlFlow::Continue(())
+        })?;
+        Ok(found.map(|at| (file.to_path_buf(), at)))
+    })
+}
+
+/// What `read` finds of conversation `conversation_id` in its record, from a
+/// start near the record's end, then from ones further back until it finds
+/// something, and from the record's start last.
+fn from_ever_further_back<R>(
+    backend: &Arc<dyn AgentBackend>,
+    conversation_id: &str,
+    sizes: Sizes,
+    mut read: impl FnMut(&Path, Start) -> io::Result<Option<R>>,
+) -> Result<Option<R>> {
     let source = source(backend)?;
     let copies = source.records(conversation_id)?;
     let Some(file) = last_written(&copies, None) else {
         return Ok(None);
     };
-    let mut reader = source.reader(conversation_id, file);
-    let mut window = Window::new(limit.clamp(1, CONVERSATION_BLOCKS));
-    let mut reached = false;
-    let mut changes = Vec::new();
-    lines::for_each_line_from(file, encoding_of(file), LineAt::default(), |at, line| {
-        reader.line(at, line, &mut changes);
-        for change in changes.drain(..) {
-            match change {
-                BlockChange::New(block) if !reached => {
-                    if block.id == before {
-                        reached = true;
-                    } else {
-                        window.push(block);
-                    }
-                }
-                BlockChange::New(_) | BlockChange::Pictured { .. } => {}
-                BlockChange::Changed(block) => window.change(&block),
+    let mut look = || {
+        let mut back = Back::new(source, conversation_id, file, sizes)?;
+        while let Some(start) = back.next_start()? {
+            if let Some(found) = read(file, start)? {
+                return Ok(Some(found));
             }
         }
-        if reached && !window.running() {
-            ControlFlow::Break(())
-        } else {
-            ControlFlow::Continue(())
-        }
-    })
-    .map_err(|err| Error::path("read", file, err))?;
-    Ok(reached.then(|| ConversationPage {
-        blocks: window.blocks.into(),
-        has_earlier: window.has_earlier,
-    }))
+        Ok(None)
+    };
+    look().map_err(|err| Error::path("read", file, err))
 }
 
 /// A conversation read from its start to its end.
@@ -757,17 +544,9 @@ fn encoding_of(file: &Path) -> Encoding {
         .map_or(Encoding::Plain, |(_, encoding)| encoding)
 }
 
-/// Whether the file at `place`, `len` bytes long now, is the one read there
-/// with nothing but more after it.
-fn continues(place: &Place, len: u64) -> io::Result<bool> {
-    Ok(encoding_of(&place.file) == Encoding::Plain
-        && len >= place.next.start
-        && mark_before(&place.file, place.next.start)? == place.mark)
-}
-
 /// The bytes of `file` just before `offset`; none for a compressed one,
 /// whose offsets are not its own.
-fn mark_before(file: &Path, offset: u64) -> io::Result<Vec<u8>> {
+pub(crate) fn mark_before(file: &Path, offset: u64) -> io::Result<Vec<u8>> {
     if encoding_of(file) != Encoding::Plain {
         return Ok(Vec::new());
     }

@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::io;
 use std::ops::ControlFlow;
 use std::path::Path;
+use std::sync::Arc;
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -39,13 +40,13 @@ struct Link {
 
 /// The way through a session file that is its conversation, as the file was
 /// when it was read.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct Branch {
     /// The lines of the entries on another way.
-    off: HashSet<usize>,
+    off: Arc<HashSet<usize>>,
     /// The id of the last entry.
     leaf: Option<String>,
-    /// How many lines were read.
+    /// The number of the line after the last one read.
     lines: usize,
 }
 
@@ -60,8 +61,28 @@ pub(super) enum Place {
 }
 
 impl Branch {
+    /// About how much memory it takes beside its own size. What its clones
+    /// share counts for the first of them.
+    pub fn bytes(&self) -> usize {
+        let is_first = Arc::strong_count(&self.off) <= 2;
+        let off = if is_first { self.off.len() } else { 0 };
+        2 * size_of::<usize>() * off + self.leaf.as_ref().map_or(0, String::len)
+    }
+
     /// Reads `file` for its last entry and the way to it.
     pub fn read(file: &Path) -> io::Result<Self> {
+        Self::read_lines(file, LineAt::default()).map(|(branch, _)| branch)
+    }
+
+    /// The same of its lines from `from` on alone, where the way comes from an
+    /// entry before them. `None` where an entry has no id.
+    pub fn read_from(file: &Path, from: LineAt) -> io::Result<Option<Self>> {
+        Self::read_lines(file, from).map(|(branch, named)| named.then_some(branch))
+    }
+
+    /// The way through the lines from `from` on, and whether each entry there
+    /// has an id.
+    fn read_lines(file: &Path, from: LineAt) -> io::Result<(Self, bool)> {
         /// An entry's line, and the one it follows by its place in the list.
         struct Node {
             line: usize,
@@ -70,40 +91,46 @@ impl Branch {
         let mut nodes: Vec<Node> = Vec::new();
         let mut by_id: HashMap<String, usize> = HashMap::new();
         let mut leaf = None;
-        let read =
-            lines::for_each_line_from(file, Encoding::Plain, LineAt::default(), |at, line| {
-                let Some(link) = link_of(line).filter(|link| link.kind.as_deref() != Some(HEADER))
-                else {
-                    return ControlFlow::Continue(());
-                };
-                let last = nodes.len().checked_sub(1);
-                let after = match (&link.id, &link.parent_id) {
-                    (Some(_), None) => None,
-                    // One whose parent could not be read goes on from what was.
-                    (Some(_), Some(parent)) => by_id.get(parent).copied().or(last),
-                    (None, _) => last,
-                };
-                if let Some(id) = &link.id {
-                    by_id.insert(id.clone(), nodes.len());
+        let mut named = true;
+        let is_within = from.start > 0;
+        let read = lines::for_each_line_from(file, Encoding::Plain, from, |at, line| {
+            let Some(link) = link_of(line).filter(|link| link.kind.as_deref() != Some(HEADER))
+            else {
+                return ControlFlow::Continue(());
+            };
+            let last = nodes.len().checked_sub(1);
+            let after = match (&link.id, &link.parent_id) {
+                (Some(_), None) => None,
+                // One whose parent could not be read goes on from what was,
+                // unless it may be before the lines read.
+                (Some(_), Some(parent)) => {
+                    by_id.get(parent).copied().or(last.filter(|_| !is_within))
                 }
-                leaf = link.id;
-                nodes.push(Node {
-                    line: at.number,
-                    after,
-                });
-                ControlFlow::Continue(())
-            })?;
+                (None, _) => last,
+            };
+            if let Some(id) = &link.id {
+                by_id.insert(id.clone(), nodes.len());
+            }
+            named &= link.id.is_some();
+            leaf = link.id;
+            nodes.push(Node {
+                line: at.number,
+                after,
+            });
+            ControlFlow::Continue(())
+        })?;
         let mut off: HashSet<usize> = nodes.iter().map(|node| node.line).collect();
         let mut on = nodes.last();
         while let Some(node) = on {
             off.remove(&node.line);
             on = node.after.map(|after| &nodes[after]);
         }
-        Ok(Self {
-            off,
+        let branch = Self {
+            off: Arc::new(off),
             leaf,
-            lines: read.lines,
-        })
+            lines: from.number + read.lines,
+        };
+        Ok((branch, named))
     }
 
     /// Whether line `number` was there when the file was read, and is on

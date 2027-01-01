@@ -40,7 +40,7 @@ use tokio::sync::Notify;
 use tokio::time::{sleep, timeout};
 use url::Url;
 
-use crate::agent::{AgentBackend, fill_random};
+use crate::agent::fill_random;
 use crate::conversation::{RecordWatch, Tail, Watched};
 use kept::{Phone, Registered};
 use rules::{Look, Order, Phones, Rules, Who};
@@ -62,8 +62,8 @@ pub trait Sessions: Send + Sync {
     fn watching(&self, session: u64) -> Phones;
     /// Which session it is, or `None` for what nobody is told of.
     fn who(&self, session: u64) -> Option<Who>;
-    /// Where what is said in `session` is read, if it is anywhere.
-    fn conversation(&self, session: u64) -> Option<(Arc<dyn AgentBackend>, String)>;
+    /// What is said in `session`, if that is read anywhere.
+    fn conversation(&self, session: u64) -> Option<Tail>;
     /// Whether the conversation of `session`, which has ended, runs in another.
     fn resumed(&self, session: u64) -> bool;
 }
@@ -83,7 +83,8 @@ struct Shared {
     relay: Mutex<String>,
     /// Phones are told also while Floti was last used on a computer.
     from_computer: AtomicBool,
-    /// The records read before, each to where it was read, by its session.
+    /// The conversations read before, each by its session, which keeps them
+    /// read to where they were.
     tails: Mutex<HashMap<u64, Tail>>,
     runtime: Handle,
     /// Something may be held back until another moment.
@@ -293,21 +294,17 @@ impl Shared {
     /// Reads what `session`'s record has now. Its last text, if that is of a
     /// turn that began at `from`, and what to watch for more. Blocking.
     fn read(&self, session: u64, from: u64, look_again: bool) -> (Option<String>, Option<Watched>) {
-        let Some((backend, conversation)) = self.sessions.conversation(session) else {
+        let Some(mut tail) = self.sessions.conversation(session) else {
             return (None, None);
         };
-        let known = lock(&self.tails).remove(&session);
-        let mut tail = known
-            .filter(|tail| tail.conversation_id() == conversation)
-            .unwrap_or_else(|| Tail::new(backend, conversation));
         if look_again {
             tail.look_again();
         }
         // One that cannot be read now may be a moment later.
         let text = tail
-            .read()
+            .read_latest()
             .ok()
-            .and_then(|_| last_said(&tail.latest().0, from));
+            .and_then(|_| last_said(&tail.latest().blocks, from));
         let watched = tail.watched();
         if !self.phones.all(now_ms()).is_empty() {
             lock(&self.tails).insert(session, tail);
