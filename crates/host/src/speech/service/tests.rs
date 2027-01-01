@@ -58,7 +58,7 @@ struct Played {
     say: Sender<FromEngine>,
     /// The pieces it is made of.
     of: Vec<String>,
-    _heard: Receiver<ToEngine>,
+    heard: Receiver<ToEngine>,
 }
 
 /// Lays the models out as a test plays it.
@@ -96,7 +96,7 @@ impl Engines for Stage {
         let played = Played {
             say,
             of: self.of.clone(),
-            _heard: heard,
+            heard,
         };
         let _ = lock(&self.started).send(played);
         Running::new(to, said, || {})
@@ -502,7 +502,7 @@ async fn who_had_it_on_dictates_with_the_old_files_until_the_new_are_whole() {
     assert_eq!(part.standing, SpeechStanding::Ready);
     assert!(part.here < part.bytes, "the new ones are to come");
     let id = world.begin(ClientId(1)).await;
-    let old = world.engine();
+    let mut old = world.engine();
     assert_eq!(old.of, ["earlier engine"]);
     world.answer.send(true).unwrap();
     // All of it came, and the old stay while somebody talks.
@@ -511,6 +511,8 @@ async fn who_had_it_on_dictates_with_the_old_files_until_the_new_are_whole() {
     assert!(world.has_earlier());
     let talks = world.speech.talks();
     let text = talks.finish(ClientId(1), id);
+    // What it says before it is asked would be nobody's.
+    while old.heard.recv().await.expect("it is still sent to") != ToEngine::Finish {}
     old.say.send(FromEngine::Text("old".into())).await.unwrap();
     assert_eq!(text.await.unwrap().text, "old");
     drop(old);

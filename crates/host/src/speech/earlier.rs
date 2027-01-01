@@ -115,7 +115,7 @@ mod tests {
             folder.join("another.gguf"),
             read.join("notes.read"),
             read.join("0123456789abcdef-notes.read"),
-            read.join("0123456789ABCDEF-0.1.0.read"),
+            read.join("ABCDEF0123456789-0.1.0.read"),
         ];
         for file in &theirs {
             fs::write(file, "theirs").unwrap();
