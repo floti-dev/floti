@@ -94,7 +94,7 @@ fn missing(name: &str) -> String {
 }
 
 /// The graphs of the encoder among the `names` of a model's files: its parts,
-/// `encoder-0.onnx`, `encoder-1.onnx` and so on, or a whole one, as
+/// `encoder-0.int8.onnx`, `encoder-1.int8.onnx` and so on, or a whole one, as
 /// `encoder.int8.onnx`. None when a part between two others is not there.
 fn encoder(names: impl Iterator<Item = String>) -> Vec<String> {
     let (mut parts, mut whole) = (Vec::new(), Vec::new());
@@ -226,8 +226,10 @@ mod tests {
 
     #[test]
     fn the_models_encoder_is_its_parts_in_order_or_a_whole_one() {
-        let others = ["encoder-0.weights", "decoder.int8.onnx", "tokens.txt"];
-        let parts: Vec<String> = (0..11).map(|at| format!("encoder-{at}.onnx")).collect();
+        let others = ["encoder-0.int8.weights", "decoder.int8.onnx", "tokens.txt"];
+        let parts: Vec<String> = (0..11)
+            .map(|at| format!("encoder-{at}.int8.onnx"))
+            .collect();
         let mut names: Vec<&str> = parts.iter().map(String::as_str).chain(others).collect();
         names.reverse();
         assert_eq!(of(&names), parts);

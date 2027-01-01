@@ -5,6 +5,8 @@ by further training of Parakeet TDT 0.6B v3, created by NVIDIA Corporation
 https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
 and exported to ONNX by the sherpa-onnx project
 https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra
+with the shape of the encoder's graph from Parakeet Redux, created by Moondream
+https://huggingface.co/moondream/parakeet-redux
 
 Licensed under the Creative Commons Attribution 4.0 International License
 (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/legalcode
