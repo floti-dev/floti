@@ -33,6 +33,10 @@ fn is_right(given: &[f32]) -> bool {
 /// One test, as a process has one runtime.
 #[test]
 fn a_graph_answers_the_same_as_it_came_and_laid_out_for_this_processor() {
+    // A test of the pages counts the whole program's memory on macOS.
+    let _alone = crate::pages::ONE_LOOKS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let folder = std::env::temp_dir().join(format!("floti-runtime-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let (came, laid) = (folder.join("came.onnx"), folder.join("laid.onnx"));
@@ -54,7 +58,6 @@ fn a_graph_answers_the_same_as_it_came_and_laid_out_for_this_processor() {
     let mut session = runtime.load(&laid, 2, For::Speech).unwrap();
     assert_eq!(answer(&mut session), given);
     // What is taken out of the memory comes back when it is read.
-    let _alone = crate::pages::ONE_LOOKS.lock().unwrap();
     Seen::default().new_ones();
     assert_eq!(answer(&mut session), given);
 

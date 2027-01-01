@@ -108,7 +108,8 @@ mod system {
     pub use super::macos::mapped;
 
     /// What is found is a file's pages as the file has them, so they are only
-    /// forgotten here and read from it again. A refusal leaves them.
+    /// forgotten here and read from it again. A refusal leaves them, and macOS
+    /// only puts them aside.
     pub fn let_go(start: usize, size: usize) {
         advise(start, size, libc::MADV_DONTNEED);
     }
