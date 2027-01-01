@@ -290,11 +290,25 @@ fn a_long_text_is_closed_in_a_pause_and_every_sample_is_heard_once() {
     program.sound(60 * FRAME, 20);
     let first = program.begins();
     assert_eq!(first, 825 * FRAME);
-    // What follows is softer than the room was, and is heard all the same.
-    program.sound(50 * FRAME, 10);
+    // What follows is so soft that it ends no pause, and is heard all the same.
+    program.sound(50 * FRAME, 90);
     program.send(ToEngine::Finish);
     let rest = (60 - 25 + 50) * FRAME;
     assert_eq!(program.text(), format!("{first} from 20. {rest} from 20."));
+}
+
+#[test]
+fn the_rest_of_the_pause_that_closed_a_text_is_not_heard() {
+    let mut program = Program::ready();
+    talk(&mut program);
+    program.sound(700 * FRAME, 5_000);
+    program.sound(60 * FRAME, 20);
+    let first = program.begins();
+    // The key that ends it.
+    program.sound(2 * FRAME, 5_000);
+    program.send(ToEngine::Finish);
+    assert_eq!(program.text(), format!("{first} from 20."));
+    assert!(program.begun.try_recv().is_err());
 }
 
 #[test]
