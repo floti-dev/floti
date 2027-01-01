@@ -1,47 +1,53 @@
 #!/usr/bin/env bash
-# Fetches the speech runtime the program is linked with, checks it, and writes
-# down how to build with it. Needed for `model`, the crate's one feature:
+# Fetches the runtime the program is linked with, checks it, and writes down how
+# to build with it. Needed for `model`, the crate's one feature:
 #
 #   bash crates/speech-engine/scripts/runtime.sh <windows-x64|windows-arm64|macos-arm64|linux-x64|linux-arm64> <folder>
 #   cargo build --release -p floti-speech-engine --features model --config <folder>/cargo.toml --target <its target>
 #
-# The libraries are sherpa-onnx's own static ones, with ONNX Runtime among
-# them. Left to itself, the build script of its crate downloads them without
-# checking them.
+# It is ONNX Runtime as static libraries, built by the maker of sherpa-onnx, as
+# Microsoft publishes none. Without this the build links nothing and fails.
 #
 # The program asks nothing of the computer but its system: the C++ runtime is
 # linked in, on Windows and on Linux. glibc is not: it is LGPL, and Linux has it.
 # So build on an old Linux: a program may ask for the glibc it was built with.
 set -euo pipefail
 
-version=2.0.4 # the crate's, in Cargo.toml
+# The one src/engine/layout.rs writes weights for, and third-party/ has the licences of.
+version=1.32.0
 case ${1:-} in
-  windows-x64) target=x86_64-pc-windows-msvc library=win-x64-static-MT-Release-no-tts-lib
-    sha256=3cc576a557948d327cbc5fac0892917a5923fb59c9d1ed6b075398a092bbfaf1 ;;
-  windows-arm64) target=aarch64-pc-windows-msvc library=win-arm64-static-MT-Release-no-tts-lib
-    sha256=9ce0355e37e3ea7082cf22a34e46435ca3e82c030c0af24ae4e767791e11248c ;;
-  macos-arm64) target=aarch64-apple-darwin library=osx-arm64-static-no-tts-lib
-    sha256=c59422852f4af8d8efbc797785b9e0c0b09c973b2fc01020b375f33b08e71d2c ;;
-  linux-x64) target=x86_64-unknown-linux-gnu library=linux-x64-static-no-tts-lib
-    sha256=31bb4ea43502323c734f9203aa9ba3f15a6c605b8a9e303eabf9de36f310a562 ;;
-  linux-arm64) target=aarch64-unknown-linux-gnu library=linux-aarch64-static-lib
-    sha256=c0bf26fb6bee71201992fed8b331d5788041f95c5a38697f10d4926787502916 ;;
+  windows-x64) target=x86_64-pc-windows-msvc library=win-x64-static_lib-MT-Release-$version.tar.bz2
+    sha256=f4405f6b18ac08b20f16da437053c6edefb42b655a66cfe803d318de36c75e90 ;;
+  windows-arm64) target=aarch64-pc-windows-msvc library=win-arm64-static_lib-MT-Release-$version.tar.bz2
+    sha256=ac1e0128db472e9e613e54f904e844be14a8fca4a7df63a009eedbf7a7d2999b ;;
+  macos-arm64) target=aarch64-apple-darwin library=osx-arm64-static_lib-$version.zip
+    sha256=29a8e32619a9b2b227d4e19429d0c2a50dafa3f1b624b125a63fcab3d162ba7a ;;
+  linux-x64) target=x86_64-unknown-linux-gnu library=linux-x64-static_lib-$version-glibc2_28-cxx11-abi.zip
+    sha256=9c74214ca9046abffc61229103c37beae13ff5dffb9addcdf04bd472a4578ee3 ;;
+  linux-arm64) target=aarch64-unknown-linux-gnu library=linux-aarch64-static_lib-$version-glibc2_28-cxx11-abi.zip
+    sha256=731a0150054339b20832ae6ab3a29637f5a7e4a9b9855876ec33774b86809530 ;;
   *) echo "usage: runtime.sh <system> <folder>" >&2; exit 2 ;;
 esac
 mkdir -p "$2"
 folder=$(cd "$2" && { pwd -W 2>/dev/null || pwd; })
-name=sherpa-onnx-v$version-$library
-archive=$folder/$name.tar.bz2
+archive=onnxruntime-$library
+name=${archive%.zip}
+name=${name%.tar.bz2}
 
-[ -f "$archive" ] || curl -sSfL --retry 5 -o "$archive" "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$version/$name.tar.bz2"
-if command -v sha256sum >/dev/null; then sum=$(sha256sum <"$archive"); else sum=$(shasum -a 256 <"$archive"); fi
+[ -f "$2/$archive" ] || curl -sSfL --retry 5 -o "$2/$archive" "https://github.com/csukuangfj/onnxruntime-libs/releases/download/v$version/$archive"
+if command -v sha256sum >/dev/null; then sum=$(sha256sum <"$2/$archive"); else sum=$(shasum -a 256 <"$2/$archive"); fi
 [ "${sum%% *}" = "$sha256" ] || { echo "$archive is not the file it should be: its SHA-256 is ${sum%% *}" >&2; exit 1; }
-(cd "$folder" && tar -xjf "$name.tar.bz2")
+if [ ! -d "$2/$name/lib" ]; then
+  case $archive in
+    *.zip) (cd "$2" && unzip -q "$archive") ;;
+    *) (cd "$2" && tar -xjf "$archive") ;;
+  esac
+fi
 libraries=$folder/$name/lib
 
 {
   echo "[env]"
-  echo "SHERPA_ONNX_LIB_DIR = \"$libraries\""
+  echo "ORT_LIB_PATH = \"$libraries\""
   echo
   echo "[profile.release]"
   echo "strip = true"
@@ -54,15 +60,9 @@ libraries=$folder/$name/lib
     linux-*)
       # In place of what the crate's build script says, which asks for the C++
       # library as a shared one. gcc_eh is what else would be asked of libgcc_s.
-      echo "[target.$target.sherpa-onnx]"
+      echo "[target.$target.onnxruntime]"
       echo "rustc-link-search = [\"native=$libraries\", \"native=$(dirname "$(realpath "$(g++ -print-file-name=libstdc++.a)")")\"]"
-      printf 'rustc-link-lib = ['
-      for each in sherpa-onnx-c-api sherpa-onnx-core kaldi-hmm-gmm-core kaldi-native-io-core kaldi-decoder-core \
-        sherpa-onnx-kaldifst-core sherpa-onnx-fstfar sherpa-onnx-fstlookahead sherpa-onnx-fstngram sherpa-onnx-fst \
-        kaldi-native-fbank-core kissfft-float onnxruntime ssentencepiece_core utf8proc stdc++ gcc_eh; do
-        printf '"static=%s", ' $each
-      done
-      echo ']'
+      echo 'rustc-link-lib = ["static=onnxruntime", "static=stdc++", "static=gcc_eh"]'
       ;;
   esac
 } >"$folder/cargo.toml"
