@@ -162,7 +162,8 @@ fn probe() {
     for (kind, protection) in [("rw", libc::PROT_READ | libc::PROT_WRITE), ("r", libc::PROT_READ)] {
         let mut file = Mapped::new(kind);
         // SAFETY: the whole mapping, which nothing else uses.
-        let set = |to| unsafe { libc::mprotect(file.start.cast(), SIZE, to) };
+        let start = file.start;
+        let set = |to| unsafe { libc::mprotect(start.cast(), SIZE, to) };
         set(protection);
         now(&format!("{kind} mapped"));
         system::ask(&[(file.start as usize, SIZE)]);
