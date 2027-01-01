@@ -3,8 +3,9 @@
 //! The model writes "um", words said twice and "question mark", and does not
 //! know the names of the user's things. [`tidy`] first applies the [`rules`],
 //! then writes the [`names`] right. It uses no model and reads nothing: the
-//! names are given to it.
+//! names are given to it, and a few Floti brings along.
 
+mod brought;
 mod chunk;
 mod names;
 mod ordinary;

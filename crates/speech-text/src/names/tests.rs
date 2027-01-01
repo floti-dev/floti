@@ -175,13 +175,13 @@ fn a_known_name_is_written_right() {
 fn ordinary_words_that_look_like_a_known_name_stay() {
     let known = [
         "Trackr",
-        "Tailscale",
+        "Moonbase",
         "Release",
         "Voice Trial",
         "todo",
         "LogIn",
         "Overvu",
-        "Floti",
+        "Lumori",
         "Fix the login page",
         "3.6",
         "lunaro",
@@ -195,12 +195,12 @@ fn ordinary_words_that_look_like_a_known_name_stay() {
         &[
             // With a capital too, unlike for an own word.
             "The Tracker is open",
-            "A tail scale of it",
+            "A moon base of it",
             "the release of the voice trial",
             "I have to do it, so log in",
             "Give me an over view",
             // Two letters off is close enough only for an own word.
-            "Open Floaty",
+            "Open Lumary",
             "please fix the login page in 3 6",
             // The capital is the sentence's.
             "Lunaro is open",
@@ -257,4 +257,150 @@ mod speed {
         println!("{best:?}");
         assert!(best < Duration::from_millis(50), "{best:?}");
     }
+}
+
+#[test]
+fn a_brought_name_is_written_right_without_being_listed() {
+    becomes(
+        &[],
+        &[],
+        &[
+            ("Ask kodex about it", "Ask Codex about it"),
+            ("Push it to git hub, then", "Push it to GitHub, then"),
+            ("Open the vs code window", "Open the VS Code window"),
+            ("It runs on llama cpp here", "It runs on llama.cpp here"),
+            ("Ask claude code to fix it", "Ask Claude Code to fix it"),
+            ("Reach it over tail scale", "Reach it over Tailscale"),
+            // One letter off, whatever it sounds like.
+            (
+                "Reach it over Tailscape today",
+                "Reach it over Tailscale today",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn ordinary_words_stay_among_brought_names() {
+    stays(
+        &[],
+        &[],
+        &[
+            "Open the door to the cloud",
+            "The llama stood in the code of the house",
+            "I will float the idea and flow with it",
+        ],
+    );
+}
+
+#[test]
+fn the_users_own_word_wins_over_a_brought_one() {
+    becomes(
+        &[own("Kodix", &[])],
+        &[],
+        &[("ask kodex today", "ask Kodix today")],
+    );
+    becomes(
+        &[own("GitHUB", &[])],
+        &[],
+        &[("push to github now", "push to GitHUB now")],
+    );
+    // What they say is heard for one of theirs is not the brought name.
+    becomes(
+        &[own("Pagemill", &["open code"])],
+        &[],
+        &[("start open code now", "start Pagemill now")],
+    );
+}
+
+#[test]
+fn a_text_in_another_language_gets_no_brought_name() {
+    stays(
+        &[],
+        &[],
+        &["Das ist heute flott und klappt sonnt wunderbar"],
+    );
+}
+
+#[test]
+fn a_folder_in_small_letters_is_not_made_of_words_said_apart() {
+    stays(&[], &["lunaro-sync"], &["The lunaro sync is closed"]);
+    becomes(
+        &[],
+        &["lunaro-sync"],
+        &[("Look in lunarosync", "Look in lunaro-sync")],
+    );
+}
+
+#[test]
+fn a_button_word_is_not_a_longer_own_word() {
+    stays(
+        &[own("Opena", &[])],
+        &[],
+        &["Press the Oven button and wait"],
+    );
+    becomes(
+        &[own("Tailscale", &[])],
+        &[],
+        &[("Use Tailscule for it", "Use Tailscale for it")],
+    );
+}
+
+#[test]
+fn a_brought_name_is_not_written_over_another_name() {
+    stays(
+        &[],
+        &[],
+        &[
+            "We saw Claudia there",
+            "We saw Claudio there",
+            "Claudia was there too",
+            "We saw Clyde there",
+            "Ask Heiko about it",
+            "Kwan was there too",
+            // Two letters off with a capital, whoever it is.
+            "We saw Floaty there",
+        ],
+    );
+    becomes(
+        &[],
+        &[],
+        &[
+            // One letter off, or all in small letters, is the brought name.
+            ("Ask Kodex about it", "Ask Codex about it"),
+            ("Ask Cloude about it", "Ask Claude about it"),
+            ("we saw floaty there", "we saw Floti there"),
+        ],
+    );
+    // A word of the user's own is met as closely as before.
+    becomes(
+        &[own("Claude", &[])],
+        &[],
+        &[("We saw Claudia there", "We saw Claude there")],
+    );
+}
+
+#[test]
+fn a_real_word_is_not_taken_for_a_brought_name() {
+    stays(
+        &[],
+        &[],
+        &[
+            "two codecs are enough",
+            // The capital is the sentence's.
+            "Codecs differ a lot",
+            "It is an entropic mess",
+            "Ask Gemma and Ollie and Sonny and Jiminy",
+            "We asked Quin today",
+        ],
+    );
+}
+
+#[test]
+fn what_the_model_writes_for_a_brought_name_is_that_name() {
+    becomes(
+        &[],
+        &[],
+        &[("We asked Codecs today", "We asked Codex today")],
+    );
 }

@@ -11,15 +11,26 @@
 //!
 //! What runs the model is the caller's ([`Model`]). Nothing here is kept,
 //! logged or read from the disk.
+//!
+//! [`meant`] does the same without a language model: rules round the [`Tag`]s of
+//! a small model that marks words, for a text cut in [`windows`] where it is
+//! long.
 
 mod corrections;
 mod guards;
+mod meant;
 mod numbers;
 mod prompts;
+mod tags;
+mod windows;
 
 use std::fmt;
 
 use floti_speech_text::{OwnWord, words};
+
+pub use meant::meant;
+pub use tags::{Case, Kind, Mark, Tag};
+pub use windows::{Window, windows};
 
 /// What a model is to go on with.
 #[derive(Clone, Copy)]
