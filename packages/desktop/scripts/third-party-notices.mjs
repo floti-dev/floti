@@ -571,7 +571,7 @@ export function speechEngineNotices({
       { pkg: { name: 'ONNX Runtime', version: runtime, license: 'MIT, with the code by others in it' }, texts: vendoredText(onnxRuntimeVendoredName(runtime)) },
       { pkg: { name: 'Parakeet Ultra', version: '0.6B', license: 'CC-BY-4.0, a speech model' }, texts: vendoredText('parakeet-ultra.txt') },
       { pkg: { name: 'Dettivo Cleanup Tagger', version: 'v1', license: 'MIT, a model that marks words' }, texts: vendoredText('dettivo.txt') },
-      { pkg: { name: 'libstdc++ and libgcc', version: '11', license: 'GPL-3.0-or-later WITH GCC-exception-3.1, in the programs for Linux' }, texts: vendoredText('gcc-runtime.txt') }
+      { pkg: { name: 'libstdc++ and libgcc', version: '14', license: 'GPL-3.0-or-later WITH GCC-exception-3.1, in the programs for Linux' }, texts: vendoredText('gcc-runtime.txt') }
     ]
   })
 }

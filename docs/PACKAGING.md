@@ -2011,9 +2011,10 @@ that `crates/host/src/speech/pieces.rs` names.
   out at each start. The program takes that folder as its second argument, and
   uses it only while its key names this processor, this runtime and these files
   (`src/engine/layout.rs`). Otherwise it runs the model as it came.
-- On Linux it needs glibc 2.34 or later, as the AppImage does. It is built on
-  Ubuntu 22.04 with glibc as a shared library, and the workflow
-  refuses a program that asks for a newer one or for any library but glibc's.
+- On Linux it needs glibc 2.28 or later. It is built in the `manylinux_2_28`
+  image, where ONNX Runtime's libraries were built, with glibc as a shared
+  library, and the workflow refuses a program that asks for a newer one or for
+  any library but glibc's.
   GCC's C++ library and libgcc are linked in.
 - `gh workflow run speech-engine.yml --ref <branch>` builds it for the five
   systems and tries each one's runtime with a small graph. With
