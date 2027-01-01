@@ -798,8 +798,9 @@ the user runs. Clients are told of them on
   options go through the check of the extra options; one that is not on that list
   is left out. It is read again once it changed, with a look, before each request
   and before each load, which waits for it for 10 seconds at most and then goes by
-  what was read last. A model that is loaded stays, with what it was loaded with,
-  until it is unloaded, also when the file names it no more. A file is not used,
+  what was read last. A loaded model that only the file named stays, with what it
+  was loaded with, until it is unloaded or its own file is deleted, also when the
+  preset file names it no more. One of a folder goes with it. A file is not used,
   and the state says why, when it is broken (with the line), is over 256 KB, gives
   a model more than 16 KB of options, is no plain file or is the one Floti writes
   for llama.cpp itself. What a model's context held is kept with a mark of the
