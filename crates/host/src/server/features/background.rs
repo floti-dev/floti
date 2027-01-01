@@ -84,7 +84,8 @@ impl Running {
             };
             match tail.read() {
                 Ok(Found::NoRecord) => Some(Vec::new()),
-                Ok(_) => tail.background(),
+                // Not told where another follower began to read it anew.
+                Ok(_) => tail.background().flatten(),
                 Err(_) => None,
             }
         };

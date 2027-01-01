@@ -640,10 +640,11 @@ impl Tail {
         self.reading.with(Place::stamp)?
     }
 
-    /// What the record says runs in the background, as far as it was read.
-    /// `None` where it does not say.
-    pub fn background(&self) -> Option<Vec<Background>> {
-        self.reading.with(|place| place.reader.background())?
+    /// What the record says runs in the background. `None` unless the whole
+    /// record was read, and the inner one where it does not say.
+    pub fn background(&self) -> Option<Option<Vec<Background>>> {
+        self.reading
+            .with(|place| place.is_whole().then(|| place.reader.background()))?
     }
 
     /// The model the record says the conversation is on and how full its

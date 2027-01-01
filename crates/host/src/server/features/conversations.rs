@@ -493,15 +493,14 @@ impl Followee {
     }
 
     /// What conversation `conversation` says runs in the background, as
-    /// [`Tail::background`] answers it, where this is that one and the whole
-    /// of it was read.
+    /// [`Tail::background`] answers it, where this is that one.
     pub(super) fn background(&self, conversation: &str) -> Option<Option<Vec<Background>>> {
         let tail = self.tail.as_ref()?;
-        (tail.conversation_id() == conversation && tail.is_whole()).then(|| match self.state {
+        (tail.conversation_id() == conversation).then(|| match self.state {
             ConversationState::Ready => tail.background(),
-            ConversationState::None => Some(Vec::new()),
-            ConversationState::Unknown => None,
-        })
+            ConversationState::None => Some(Some(Vec::new())),
+            ConversationState::Unknown => Some(None),
+        })?
     }
 
     /// What conversation `conversation` changed in files and the record that

@@ -425,7 +425,7 @@ fn all_of(tail: &Tail) -> (Latest, Vec<Change>, Option<Vec<Background>>, ModelUs
     (
         tail.latest(),
         changes_of(tail),
-        tail.background(),
+        tail.background().expect("it was read whole"),
         tail.using(),
     )
 }
@@ -520,6 +520,7 @@ async fn the_rest_is_read_beside_the_end_and_told_as_a_start_over() {
     assert_eq!(tail.latest().before, None);
     assert!(tail.stamp().is_some());
     assert_eq!(tail.changes(None), None, "not what its end says alone");
+    assert_eq!(tail.background(), None, "nor what runs by that");
     let wake = Arc::new(Notify::new());
     tail.read_the_rest(&wake);
     let read = tokio::time::timeout(crate::testkit::PATIENCE, wake.notified());
@@ -528,6 +529,7 @@ async fn the_rest_is_read_beside_the_end_and_told_as_a_start_over() {
     assert_eq!(tail.read_latest().unwrap(), Found::Afresh);
     assert_eq!(all_of(&tail), all_of(&world.plainly()));
     assert_eq!(tail.changes(tail.stamp().as_ref()), Some(None));
+    assert_eq!(tail.background(), Some(Some(Vec::new())));
     assert_eq!(tail.read_latest().unwrap(), Found::Same);
 }
 
