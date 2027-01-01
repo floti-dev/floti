@@ -523,7 +523,8 @@ the same look.
 - **Turning on what has a download** (`TurnOnDialog`, `TurnOffDialog`): the size is in
   the line under the switch, and how far the download is while it runs, also where newer files come and dictation works meanwhile. Turning it on
   asks first, with the size, Download and Cancel, unless it is here already. Turning it
-  off asks whether to remove what is here, with the space that frees: Remove or Keep.
+  off asks whether to remove what is here, without a size, as what is made of the download
+  is larger than it: Remove or Keep.
   Closing the dialog changes nothing.
 - **Stepper**: − and + buttons either side of
   a tabular mono readout. For a small bounded integer someone nudges while

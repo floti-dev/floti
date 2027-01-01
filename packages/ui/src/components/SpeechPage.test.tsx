@@ -56,7 +56,7 @@ it('turns on without a question where its model is here', async () => {
 it('asks whether to remove what is here as it is turned off', async () => {
   const { onTurnOff } = show(READY, BYTES)
   await userEvent.click(toggle())
-  within(screen.getByRole('dialog', { name: 'Turn off Speech dictation' })).getByText('Remove the model too? That frees 672 MB.')
+  within(screen.getByRole('dialog', { name: 'Turn off Speech dictation' })).getByText('Remove the model too?')
   await press('Close')
   await userEvent.click(toggle())
   await userEvent.keyboard('{Escape}')
@@ -69,7 +69,7 @@ it('asks whether to remove what is here as it is turned off', async () => {
   expect(onTurnOff).toHaveBeenLastCalledWith(true)
 })
 
-it.each([0, 168_000_000])('asks that without a size while it has older files, with %i of the new', async (here) => {
+it.each([0, 168_000_000])('asks that while it has older files too, with %i of the new', async (here) => {
   const { onTurnOff } = show(READY, here)
   await userEvent.click(toggle())
   within(screen.getByRole('dialog', { name: 'Turn off Speech dictation' })).getByText('Remove the model too?')
