@@ -1,26 +1,25 @@
 //! The speech model, a Parakeet TDT: what makes frames of the sound's bands,
 //! what makes sense of them, and the two that find the words in that.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use ort::session::{RunOptions, Session};
-use ort::value::TensorRef;
+use ort::session::{RunOptions, Session, SessionInputValue};
+use ort::value::{DynValue, Tensor, TensorRef};
 
 use crate::engine::Stop;
 use crate::engine::features::{BANDS, Bands, Features};
 use crate::engine::greedy::{Joint, greedy, highest};
 use crate::engine::sound::{MOST, RATE};
 use crate::engine::tokens::{self, Tokens};
+use crate::pages::{Pages, Seen};
 use crate::runtime::{self, For, Runtime};
 
 pub const FRONTEND: &str = "frontend.onnx";
 pub const DECODER: &str = "decoder.int8.onnx";
 pub const JOINER: &str = "joiner.int8.onnx";
 pub const TOKENS: &str = "tokens.txt";
-/// With weights of 8 bits or of 4: a model has one of them.
-pub const ENCODERS: [&str; 2] = ["encoder.int8.onnx", "encoder.int4.onnx"];
-
 /// The fewest samples it is given, a tenth of a second.
 const FEWEST: usize = RATE / 10;
 
@@ -40,31 +39,43 @@ const STATE: [usize; 3] = [2, 1, 640];
 pub struct Speech {
     features: Features,
     frontend: Session,
-    encoder: Session,
+    /// Its parts, in their order, and where the weights of each are.
+    encoder: Vec<(Session, Pages)>,
     decoder: Session,
     joiner: Session,
+    /// Of all but the encoder.
+    pages: Pages,
     tokens: Tokens,
 }
 
 impl Speech {
-    /// Loads the graphs from `graphs`, and `encoder` is the name of the one.
+    /// Loads the graphs from `graphs`, and `encoder` are the names of its parts.
     pub fn load(
         runtime: &Runtime,
         graphs: &Path,
-        encoder: &str,
+        encoder: &[String],
         tokens: Tokens,
         threads: usize,
+        seen: &mut Seen,
     ) -> ort::Result<Self> {
         let load = |name: &str, threads| runtime.load(&graphs.join(name), threads, For::Speech);
+        let part = |name: &String| Ok((load(name, threads)?, seen.new_ones()));
+        let encoder = encoder.iter().map(part).collect::<ort::Result<_>>()?;
         Ok(Self {
             features: Features::new(),
             frontend: load(FRONTEND, threads)?,
-            encoder: load(encoder, threads)?,
+            encoder,
             // So small that a second thread only costs.
             decoder: load(DECODER, 1)?,
             joiner: load(JOINER, 1)?,
+            pages: seen.new_ones(),
             tokens,
         })
+    }
+
+    /// It has nothing to do for a while.
+    pub fn rest(&self) {
+        self.pages.let_go();
     }
 
     /// What is said in `sound`. `None` when the model failed or `stop` was asked.
@@ -84,8 +95,7 @@ impl Speech {
         };
         let bands = self.features.of(sound);
         let hidden = self.frames(&bands, stop)?;
-        let (encoded, frames) = self.encode(&hidden, halved(bands.valid), stop)?;
-        drop(hidden);
+        let (encoded, frames) = self.encode(hidden, halved(bands.valid), stop)?;
         let blank = self.tokens.blank();
         let mut words = Words {
             decoder: &mut self.decoder,
@@ -134,18 +144,38 @@ impl Speech {
     }
 
     /// What the encoder makes of them, number by number, and how many frames of it are sound.
-    fn encode(&mut self, hidden: &[f32], valid: usize, stop: &Stop) -> Option<(Vec<f32>, usize)> {
-        let valid = [valid as i64];
-        let inputs = ort::inputs![
-            "hidden" => TensorRef::from_array_view(([1, hidden.len() / WIDE, WIDE], hidden)).ok()?,
-            "length" => TensorRef::from_array_view(([1_usize], &valid[..])).ok()?,
-        ];
-        let options = Arc::new(runtime::run_and_give_back().ok()?);
-        let encoded = ending(stop, &options, || {
-            self.encoder.run_with_options(inputs, &*options).ok()
-        })?;
-        let (_, numbers) = encoded[0].try_extract_tensor::<f32>().ok()?;
-        let (_, length) = encoded[1].try_extract_tensor::<i64>().ok()?;
+    fn encode(&mut self, hidden: Vec<f32>, valid: usize, stop: &Stop) -> Option<(Vec<f32>, usize)> {
+        let hidden = Tensor::from_array(([1, hidden.len() / WIDE, WIDE], hidden)).ok()?;
+        let valid = Tensor::from_array(([1_usize], vec![valid as i64])).ok()?;
+        // By its name, as each part takes what it needs of all those before it.
+        let mut made: HashMap<String, DynValue> = HashMap::from([
+            ("hidden".to_owned(), hidden.into_dyn()),
+            ("length".to_owned(), valid.into_dyn()),
+        ]);
+        for (part, pages) in &mut self.encoder {
+            let inputs: Option<Vec<_>> = part
+                .inputs()
+                .iter()
+                .map(|input| {
+                    let name = input.name();
+                    Some((name.to_owned(), SessionInputValue::from(made.get(name)?)))
+                })
+                .collect();
+            let inputs = inputs?;
+            let options = Arc::new(runtime::run_and_give_back().ok()?);
+            let gives = ending(stop, &options, || {
+                part.run_with_options(inputs, &*options).ok()
+            });
+            // So there is never more than one part of it in memory.
+            pages.let_go();
+            let gives = gives?.into_iter();
+            made.extend(gives.map(|(name, value)| (name.to_owned(), value)));
+        }
+        let (_, numbers) = made.get("outputs")?.try_extract_tensor::<f32>().ok()?;
+        let (_, length) = made
+            .get("encoded_lengths")?
+            .try_extract_tensor::<i64>()
+            .ok()?;
         let frames = usize::try_from(*length.first()?).ok()?;
         (frames <= numbers.len() / WIDE).then(|| (numbers.to_vec(), frames))
     }

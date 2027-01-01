@@ -54,22 +54,6 @@ fn a_pause_goes_on_over_a_click() {
 }
 
 #[test]
-fn a_piece_is_closed_where_it_was_heard_to_once_it_is_long_enough() {
-    let mut watcher = talking(600);
-    // 13 s.
-    assert_eq!(events(&mut watcher, &SOFT, 50), [(25, Event::Hear)]);
-    events(&mut watcher, &LOUD_ONE, 100);
-    let at = (50 + 600 + 50 + 100 + 25) * FRAME;
-    assert_eq!(
-        events(&mut watcher, &SOFT, 200),
-        [(25, Event::Hear), (40, Event::Close(at))]
-    );
-    assert!(!watcher.is_ahead(), "the next piece has nothing in it");
-    events(&mut watcher, &LOUD_ONE, 10);
-    assert_eq!(events(&mut watcher, &SOFT, 30), [(25, Event::Hear)]);
-}
-
-#[test]
 fn without_a_pause_it_is_cut_before_it_is_too_long() {
     let mut watcher = Watcher::default();
     let most = PIECE / FRAME + 1;

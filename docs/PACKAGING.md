@@ -2001,11 +2001,13 @@ that `crates/host/src/speech/pieces.rs` names.
   turns it on. Another version of the runtime is a change of `version` and the
   sums there, of the version `src/runtime/tests.rs` wants, and
   `third-party-notices.mjs vendor-onnxruntime`.
-- Its models are in one folder: `frontend.onnx`, `encoder.int8.onnx` or
-  `encoder.int4.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx` and `tokens.txt`
-  hear, and `cleanup_tagger.int8_compact.onnx`, `runtime_config.json` and
-  `tokens.npz`, which may be left out together, mark the words. Weights are in
-  a graph or beside it in a file that ends in `.weights`.
+- Its models are in one folder: `frontend.onnx`, the encoder, `decoder.int8.onnx`,
+  `joiner.int8.onnx` and `tokens.txt` hear. The encoder is one graph, as
+  `encoder.int8.onnx`, or several that run one after the other, `encoder-0.onnx`,
+  `encoder-1.onnx` and so on, of which only one is in memory at a time.
+  `cleanup_tagger.int8_compact.onnx`, `runtime_config.json` and `tokens.npz`,
+  which may be left out together, mark the words. Weights are in a graph or
+  beside it in a file that ends in `.weights`.
 - `floti-speech-engine pack <model> <folder>` writes the weights as the
   computer's own processor multiplies them, so that they are mapped and not laid
   out at each start. The program takes that folder as its second argument, and

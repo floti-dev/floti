@@ -206,6 +206,7 @@ async function sounds(program, model, files, { pace, show, packed }) {
 
 async function damaged(program, model, folder) {
   const cases = { missing: ['joiner.int8.onnx', null], cut: ['decoder.int8.onnx', 1000], junk: ['tokens.txt', 'x\n'], 'no words': ['tokens.txt', ''] }
+  if (existsSync(join(model, 'encoder-1.onnx'))) cases['a part missing'] = ['encoder-1.onnx', null]
   for (const [name, [file, change]] of Object.entries(cases)) {
     // A folder as a user's may be called.
     const made = join(folder, `é 日本 ${name}`)

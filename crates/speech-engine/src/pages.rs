@@ -2,18 +2,27 @@
 //! without them: they stay in the system's cache while there is room, and come
 //! back from there when they are read.
 
-/// Where some of them are.
-#[derive(Default)]
+/// Where those of one model are.
 pub struct Pages(Vec<(usize, usize)>);
 
-impl Pages {
-    /// Those of every file of weights that is mapped now and not in `others`.
-    pub fn mapped(others: &Self) -> Self {
-        let mut all = system::mapped();
-        all.retain(|region| !others.0.contains(region));
-        Self(all)
-    }
+/// Tells whose they are, as the models are loaded one after the other.
+#[derive(Default)]
+pub struct Seen(Vec<(usize, usize)>);
 
+impl Seen {
+    /// Those of every file of weights that was mapped since the last call, and
+    /// takes them out of this program's memory: loading has read them.
+    pub fn new_ones(&mut self) -> Pages {
+        let mut found = system::mapped();
+        found.retain(|region| !self.0.contains(region));
+        self.0.extend(&found);
+        let pages = Pages(found);
+        pages.let_go();
+        pages
+    }
+}
+
+impl Pages {
     /// Takes them out of this program's memory.
     pub fn let_go(&self) {
         for &(start, size) in &self.0 {

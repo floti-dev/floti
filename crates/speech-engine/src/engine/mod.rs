@@ -106,8 +106,8 @@ struct Talk {
     looked: usize,
     /// The first byte of a sample whose second has not come.
     half: Option<u8>,
-    /// Whether the piece begins in the pause that closed the one before.
-    in_pause: bool,
+    /// Whether the piece begins after a cut.
+    is_cut: bool,
     /// What is heard, in its order. What was heard ahead is the last one.
     pieces: VecDeque<Piece>,
     /// Whether the last one is ahead, and not yet known to be a piece.
@@ -145,17 +145,12 @@ impl Talk {
                     self.has_ahead = true;
                 }
                 Some(Event::GoOn) => self.give_up(),
-                Some(Event::Close(at)) => {
-                    self.has_ahead = false;
-                    self.begin(at);
-                    self.in_pause = true;
-                }
                 Some(Event::Cut) => {
                     self.give_up();
                     let at = sound::cut(&self.sound[..self.looked]);
                     self.hear(at, next);
                     self.begin(at);
-                    self.in_pause = false;
+                    self.is_cut = true;
                     self.watcher.begin(at);
                 }
             }
@@ -193,8 +188,10 @@ impl Talk {
             self.has_ahead = false;
         } else if self.lost.is_none() {
             self.give_up();
-            // Of the rest of a pause alone the model likes to make a word.
-            if !self.in_pause || ahead::has_talk(&self.sound) {
+            // Of a pause alone that is left after a cut the model likes to make a word.
+            let may_have_words =
+                !self.is_cut || self.watcher.is_worth_it() || ahead::has_talk(&self.sound);
+            if may_have_words {
                 self.hear(self.sound.len(), next);
             }
         }

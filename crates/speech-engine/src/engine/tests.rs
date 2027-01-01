@@ -282,33 +282,37 @@ fn what_was_heard_in_a_pause_is_given_up_when_the_talk_goes_on() {
     assert_eq!(program.text(), format!("{} from 20.", said + 50 * FRAME));
 }
 
-#[test]
-fn a_long_text_is_closed_in_a_pause_and_every_sample_is_heard_once() {
-    let mut program = Program::ready();
-    talk(&mut program);
-    program.sound(700 * FRAME, 5_000);
-    program.sound(60 * FRAME, 20);
-    let first = program.begins();
-    assert_eq!(first, 825 * FRAME);
-    // What follows is so soft that it ends no pause, and is heard all the same.
-    program.sound(50 * FRAME, 90);
-    program.send(ToEngine::Finish);
-    let rest = (60 - 25 + 50) * FRAME;
-    assert_eq!(program.text(), format!("{first} from 20. {rest} from 20."));
+/// Talk that is cut in the pause after it, and how much of it is heard first.
+fn talk_and_a_pause(program: &mut Program) -> usize {
+    talk(program);
+    program.sound(1_300 * FRAME, 5_000);
+    program.sound(50 * FRAME, 20);
+    assert_eq!(program.begins(), 1_425 * FRAME);
+    program.sound(50 * FRAME, 20);
+    // Once more, up to the cut.
+    program.begins()
 }
 
 #[test]
-fn the_rest_of_the_pause_that_closed_a_text_is_not_heard() {
+fn of_a_pause_that_a_cut_leaves_nothing_is_heard() {
     let mut program = Program::ready();
-    talk(&mut program);
-    program.sound(700 * FRAME, 5_000);
-    program.sound(60 * FRAME, 20);
-    let first = program.begins();
+    let first = talk_and_a_pause(&mut program);
     // The key that ends it.
     program.sound(2 * FRAME, 5_000);
     program.send(ToEngine::Finish);
     assert_eq!(program.text(), format!("{first} from 20."));
     assert!(program.begun.try_recv().is_err());
+}
+
+#[test]
+fn soft_talk_after_a_cut_is_heard() {
+    let mut program = Program::ready();
+    let first = talk_and_a_pause(&mut program);
+    // So soft that it ends no pause.
+    program.sound(50 * FRAME, 90);
+    program.send(ToEngine::Finish);
+    let rest = 1_550 * FRAME - first;
+    assert_eq!(program.text(), format!("{first} from 20. {rest} from 20."));
 }
 
 #[test]

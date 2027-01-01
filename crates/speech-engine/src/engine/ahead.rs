@@ -5,10 +5,9 @@
 //! When it does not, the text is there, or nearly so, by the time the user says
 //! that it was all.
 //!
-//! - A piece is closed in a longer pause once it is long enough. What was heard
-//!   ahead is then its text, so closing costs nothing.
-//! - With no such pause it is cut where it is quietest, before it is longer than
-//!   the model takes ([`super::sound::cut`]).
+//! A piece goes on over every pause, as the model sets its marks by what comes
+//! after. It is cut where it is quietest, before it is longer than the model
+//! takes ([`super::sound::cut`]).
 //!
 //! Nothing here looks at a clock or has a model: all follows from the sound.
 
@@ -19,10 +18,6 @@ pub const FRAME: usize = RATE / 50;
 
 /// So many quiet frames are a pause, in which what was said is heard ahead: half a second.
 const PAUSE: usize = 25;
-
-/// So many close a piece, 0.8 s, once it has so many samples, 15 s.
-const REST: usize = 40;
-const CLOSES: usize = 15 * RATE;
 
 /// So many loud frames in a pause are talk again, whether in a row or not. Fewer
 /// are a click, such as that of the key that ends the dictation, and the pause
@@ -39,8 +34,6 @@ pub enum Event {
     Hear,
     /// The talk goes on: what is heard ahead is not the whole piece.
     GoOn,
-    /// What was heard ahead is a piece. The next begins so many samples into this one.
-    Close(usize),
     /// The piece is as long as can be: cut it, and [`Watcher::begin`] the next.
     Cut,
 }
@@ -57,8 +50,8 @@ pub struct Watcher {
     clicks: usize,
     /// Loud frames of this piece.
     loud: usize,
-    /// Up to where it was heard ahead, while no more was said since.
-    ahead: Option<usize>,
+    /// Whether it was heard ahead, and no more was said since.
+    ahead: bool,
 }
 
 impl Watcher {
@@ -76,35 +69,34 @@ impl Watcher {
         } else {
             self.quiet = 0;
             self.clicks = 0;
-            event = self.ahead.take().map(|_| Event::GoOn);
+            event = std::mem::take(&mut self.ahead).then_some(Event::GoOn);
         }
         if self.length > PIECE {
             return Some(Event::Cut);
         }
-        match self.ahead {
-            None if self.quiet >= PAUSE && self.loud >= WORTH => {
-                self.ahead = Some(self.length);
-                Some(Event::Hear)
-            }
-            Some(at) if self.quiet >= REST && self.length >= CLOSES => {
-                self.begin(at);
-                Some(Event::Close(at))
-            }
-            _ => event,
+        if !self.ahead && self.quiet >= PAUSE && self.is_worth_it() {
+            self.ahead = true;
+            return Some(Event::Hear);
         }
+        event
     }
 
     /// The next piece begins, so many samples into this one.
     pub fn begin(&mut self, at: usize) {
         self.length -= at;
-        self.ahead = None;
+        self.ahead = false;
         // What is loud after a cut is counted from here on.
         self.loud = if self.quiet == 0 { WORTH } else { 0 };
     }
 
     /// Whether what was heard ahead is all that was said of this piece.
     pub fn is_ahead(&self) -> bool {
-        self.ahead.is_some()
+        self.ahead
+    }
+
+    /// Whether enough is loud since the last cut to be talk.
+    pub fn is_worth_it(&self) -> bool {
+        self.loud >= WORTH
     }
 }
 
