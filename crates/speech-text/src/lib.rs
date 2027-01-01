@@ -18,7 +18,7 @@ pub struct OwnWord {
     pub word: String,
     /// What the model writes for it, always replaced, ordinary words or not.
     pub heard: Vec<String>,
-    /// What it is. Of no use here; it is for a language model that cleans up.
+    /// What it is, where the user said. No rule uses it.
     pub what: Option<String>,
 }
 

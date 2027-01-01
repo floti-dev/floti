@@ -272,9 +272,10 @@ fn any_other_failure_of_the_breakaway_start_is_not_tried_inside() {
 /// when the host starting it has no console: the launcher's `windowless` or
 /// a `prepare_*` here (each `CREATE_NO_WINDOW` on Windows), or the flag
 /// itself, or `DETACHED_PROCESS`, which gives it no console at all.
-const NO_WINDOW_MARKS: [&str; 6] = [
+const NO_WINDOW_MARKS: [&str; 7] = [
     "windowless(",
     "prepare_root(",
+    "prepare_background_root(",
     "prepare_lasting_root(",
     "prepare_orphan_root(",
     "CREATE_NO_WINDOW",

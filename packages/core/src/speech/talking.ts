@@ -48,7 +48,7 @@ export interface TalkPlace {
   mark: () => unknown
   /**
    * Puts the words at the cursor. Answers null, or why they were not. Where
-   * they were improved, `original` is the text before that.
+   * they were cleaned up, `original` is the text before that.
    */
   say: (words: string, mark: unknown, original: string | null) => string | null
   /** Gives it the keyboard. */
@@ -292,11 +292,6 @@ export class Talking<P extends TalkPlace = TalkPlace> {
     if (says?.what === 'lost') this.#deps.lost(says.words)
   }
 
-  /** Whether `heard` is the text before it was improved. A host that improves none answers what its model wrote. */
-  #improves(): boolean {
-    return (this.#deps.speech.state.get()?.cleanup ?? null) !== null
-  }
-
   #standing(): string {
     return this.#deps.speech.state.get()?.speech.standing.kind ?? 'unavailable'
   }
@@ -385,7 +380,7 @@ export class Talking<P extends TalkPlace = TalkPlace> {
     this.#set(REST)
     this.#tell()
     if (words === '') return this.#say(run.place, { what: 'trouble', text: 'Nothing was heard.', canRetry: false })
-    const why = run.to.say(words, run.mark, this.#improves() && heard.trim() !== words ? heard.trim() : null)
+    const why = run.to.say(words, run.mark, heard.trim() === words ? null : heard.trim())
     if (why !== null) this.#say(run.place, { what: 'lost', text: why, words })
   }
 

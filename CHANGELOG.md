@@ -14,6 +14,19 @@ A version with no section here does not release: the workflow fails rather than
 publishing an empty body, because the step a person can skip is the step that
 gets skipped.
 
+## 3.8.0
+
+**Speech dictation**
+
+- Speech dictation is one thing now, with one switch. It leaves out slips and
+  follows corrections such as "scratch that" by itself, in English. Other
+  languages are written down as they are heard. In a message box, the words it
+  changed are underlined until you edit or send them.
+- It is faster and lighter: the separate language model is gone, and its files
+  are deleted from your disk.
+- If you had dictation on, it stays on. The new files download by themselves, and
+  you can go on dictating meanwhile.
+
 ## 3.7.0
 
 **Speech dictation**

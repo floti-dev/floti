@@ -2900,8 +2900,9 @@ sharePages: boolean,
  */
 speech: boolean, 
 /**
- * Whether it cleans that up with a language model, which turning it on
- * downloads. A host before protocol 4.46 sends none, which reads as off.
+ * For a host whose `speech:status` has a cleanup; another keeps it and
+ * does nothing with it. A host before protocol 4.46 sends none, which
+ * reads as off.
  */
 speechCleanup: boolean, 
 /**
@@ -6202,13 +6203,14 @@ bytes: number,
 here: number, 
 /**
  * What there is to know beside its standing, as a sentence: why it is not
- * available, or why it did nothing for the last text. A host before
- * protocol 4.46 sends none.
+ * available, why it did nothing for the last text, or, while it is ready
+ * with fewer bytes here than it needs, why its newer files did not come. A
+ * host before protocol 4.46 sends none.
  */
 note?: string, };
 
 /**
- * A part of voice typing that is turned on by itself.
+ * What is turned on by itself.
  */
 export type SpeechPartName = "speech" | "cleanup";
 
@@ -6229,7 +6231,8 @@ id: number, };
 
 export type SpeechState = { speech: SpeechPart, 
 /**
- * Null on a host that has none.
+ * Null on a host where it is not turned on by itself, which cleans up
+ * whatever it writes down, and on one that cannot.
  */
 cleanup: SpeechPart | null, };
 
@@ -6245,7 +6248,7 @@ export type SpeechText = {
 heard: string, 
 /**
  * As the user would have typed it: the one to use. The same as `heard`
- * where the cleanup is off or did nothing.
+ * where there was nothing to clean up.
  */
 text: string, };
 

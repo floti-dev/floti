@@ -299,7 +299,6 @@ describe('settings', () => {
       reachAnywhere: true,
       sharePages: true,
       speech: true,
-      speechCleanup: true,
       speechWords: [{ word: 'Trackr', heard: ['tracker'], what: null }],
       localModelFolders: [join(dir, 'models')],
       localModelCard: 'none',
@@ -1119,11 +1118,6 @@ describe('settings validation', () => {
       bad: ['true', 1, null, {}]
     },
     {
-      key: 'speechCleanup',
-      good: [true, false],
-      bad: ['true', 1, null, {}]
-    },
-    {
       key: 'speechWords',
       good: [[], [{ word: 'Trackr', heard: ['tracker'], what: null }]],
       bad: [null, 'Trackr', ['Trackr'], [{ word: '', heard: [], what: null }], [{ word: 'Trackr', heard: 'tracker', what: null }]]
@@ -1500,7 +1494,6 @@ describe('settings validation', () => {
       reachAnywhere: true,
       sharePages: true,
       speech: true,
-      speechCleanup: true,
       speechWords: [{ word: 'Trackr', heard: ['tracker'], what: null }],
       localModelFolders: [join(dir, 'models')],
       localModelCard: 'none',
@@ -1581,7 +1574,6 @@ const DEFAULT_SETTINGS_SHAPE = (dir: string): typeof DEFAULT_SETTINGS => ({
   reachAnywhere: true,
   sharePages: true,
   speech: true,
-  speechCleanup: true,
   speechWords: [{ word: 'Trackr', heard: ['tracker'], what: null }],
   localModelFolders: [join(dir, 'models')],
   localModelCard: 'none',

@@ -24,7 +24,7 @@ changes, not for a refactor. Add a line here only for a new rule.
 (Electron), `mobile` (Expo; its own workspace), `relay` (Cloudflare Worker; its
 own workspace), `plugin-sdk`. `crates/`: `host` (the `floti` binary),
 `floti-protocol` (generates `generated/`), `route`, `mobile-core`, `push-open`,
-`screen-resize`, `speech-*`, `cleanup-engine`. `test/fake-*`: the agents,
+`screen-resize`, `speech-*`. `test/fake-*`: the agents,
 tailscale and ssh that tests drive. `core` and `ui` export TypeScript source,
 so there is one build step.
 

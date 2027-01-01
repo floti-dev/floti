@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { AppSettings } from '@floti/core/types'
-import { keysBeside, type SpeechPageProps, type SpeechPartOf } from '@floti/ui'
+import { keysBeside, type SpeechPageProps } from '@floti/ui'
 import { desktop, hostSpeech } from '../bridge'
 import { microphoneNames } from './microphone'
 
@@ -14,18 +14,17 @@ export interface SpeechSettings {
 /** What Settings > Speech dictation shows, always of this PC's host: the sound goes there, wherever a session runs. */
 export function useSpeechSettings({ settings, onChange, shown }: SpeechSettings): SpeechPageProps {
   const state = useSyncExternalStore(hostSpeech.state.subscribe, hostSpeech.state.get)
-  const [problem, setProblem] = useState<SpeechPageProps['problem']>(null)
+  const [problem, setProblem] = useState<string | null>(null)
   const microphones = useMicrophones(shown)
-  const ask = (part: SpeechPartOf, asked: Promise<void>): void => {
+  const ask = (asked: Promise<void>): void => {
     setProblem(null)
-    asked.catch((error: unknown) => setProblem({ part, why: error instanceof Error ? error.message : String(error) }))
+    asked.catch((error: unknown) => setProblem(error instanceof Error ? error.message : String(error)))
   }
   return {
     speech: state?.speech ?? null,
-    improved: state?.cleanup ?? null,
     problem,
-    onTurnOn: (part) => ask(part, hostSpeech.turnOn(part)),
-    onTurnOff: (part, remove) => ask(part, hostSpeech.turnOff(part, remove)),
+    onTurnOn: () => ask(hostSpeech.turnOn()),
+    onTurnOff: (remove) => ask(hostSpeech.turnOff(remove)),
     speechKey: {
       value: settings.speechKey,
       taken: keysBeside('speechKey', settings),

@@ -202,7 +202,6 @@ describe('settings over IPC', () => {
       reachAnywhere: true,
       sharePages: true,
       speech: true,
-      speechCleanup: true,
       speechWords: [{ word: 'Trackr', heard: ['tracker'], what: null }],
       localModelFolders: [dirname(process.execPath)],
       localModelCard: 'none',

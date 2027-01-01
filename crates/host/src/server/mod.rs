@@ -386,8 +386,6 @@ pub struct HostRun {
     pub tailscale: TailscaleAt,
     /// Where voice typing gets its engine and its model.
     pub speech: SpeechFrom,
-    /// And the cleanup its.
-    pub speech_cleanup: SpeechFrom,
     /// The computer local models are looked for and run on.
     pub local_models: LocalModelsFrom,
 }
@@ -416,7 +414,6 @@ impl HostRun {
             config_read_only,
             tailscale: TailscaleAt::from_env(env),
             speech: SpeechFrom::Published,
-            speech_cleanup: SpeechFrom::Published,
             local_models: LocalModelsFrom::Computer(servers::from_env(env)),
         }
     }
@@ -437,7 +434,6 @@ impl Default for HostRun {
             updates: None,
             tailscale: TailscaleAt::Nowhere,
             speech: SpeechFrom::Nowhere,
-            speech_cleanup: SpeechFrom::Nowhere,
             local_models: LocalModelsFrom::Nowhere,
         }
     }

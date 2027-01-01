@@ -1359,10 +1359,8 @@ export interface IpcRequests {
    * hands it to that phone's push service, Google's or Apple's. Both the relay
    * and the push service see that a message was sent and when, and only the
    * phone can read it. Speech dictation, which is off until you turn it on,
-   * downloads its speech model from Hugging Face and its engine from GitHub
-   * once, and then writes down what you say on that computer. Improved
-   * dictation, off until you turn it on too, downloads a language model and
-   * its engine from the same two places once, and runs on that computer.
+   * downloads its speech model and its engine from GitHub once, and then writes
+   * down what you say on that computer.
    * llama.cpp, which runs local models, is downloaded from GitHub once, when you
    * ask for it, and runs the models on that computer. When it looks for local
    * models, Floti asks at ports 11434, 1234 and 8080 of that computer alone

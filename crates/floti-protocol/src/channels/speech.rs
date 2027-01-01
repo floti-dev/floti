@@ -11,7 +11,7 @@
 //!
 //! No sound and no text of it is written to a disk or a log, and the `Debug`
 //! of the types that carry them says only how long they are. Added in 4.45;
-//! hosts have a cleanup since 4.46.
+//! a host since 4.46 may have a cleanup that is turned on by itself.
 
 use std::fmt;
 
@@ -84,14 +84,14 @@ pub const SPEECH_PIECE_MAX: usize = 1024 * 1024;
 /// The most sound in one text, in seconds.
 pub const SPEECH_SECONDS_MAX: u32 = 600;
 
-/// A part of voice typing that is turned on by itself.
+/// What is turned on by itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum SpeechPartName {
     /// Writing down what is said.
     Speech,
-    /// Cleaning it up with a language model: slips of the tongue go, and what
-    /// was taken back is undone.
+    /// Cleaning it up, on a host whose state has it. One that has none takes
+    /// this and does nothing.
     Cleanup,
 }
 
@@ -99,7 +99,8 @@ pub enum SpeechPartName {
 #[serde(rename_all = "camelCase")]
 pub struct SpeechState {
     pub speech: SpeechPart,
-    /// Null on a host that has none.
+    /// Null on a host where it is not turned on by itself, which cleans up
+    /// whatever it writes down, and on one that cannot.
     pub cleanup: Option<SpeechPart>,
 }
 
@@ -115,8 +116,9 @@ pub struct SpeechPart {
     #[ts(type = "number")]
     pub here: u64,
     /// What there is to know beside its standing, as a sentence: why it is not
-    /// available, or why it did nothing for the last text. A host before
-    /// protocol 4.46 sends none.
+    /// available, why it did nothing for the last text, or, while it is ready
+    /// with fewer bytes here than it needs, why its newer files did not come. A
+    /// host before protocol 4.46 sends none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub note: Option<String>,
@@ -128,7 +130,8 @@ pub enum SpeechStanding {
     /// It does not run on the host's computer, whatever its setting says.
     Unavailable,
     Off,
-    /// On, and its files are still coming.
+    /// On, and its files are still coming. One that works with older files
+    /// meanwhile is `ready`, with fewer bytes here than it needs.
     Downloading,
     Ready,
     /// On, and cannot be used: why, as a sentence.
@@ -227,7 +230,7 @@ pub struct SpeechText {
     /// host before protocol 4.46 sends what the speech model wrote.
     pub heard: String,
     /// As the user would have typed it: the one to use. The same as `heard`
-    /// where the cleanup is off or did nothing.
+    /// where there was nothing to clean up.
     pub text: String,
 }
 

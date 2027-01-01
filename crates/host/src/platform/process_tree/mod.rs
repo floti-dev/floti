@@ -200,6 +200,13 @@ pub trait ProcessTree {
     }
 
     /// Makes `command` the root of a tree as [`ProcessTree::prepare_root`]
+    /// does, and has it run only where nothing else wants the processor: work
+    /// nobody waits for.
+    fn prepare_background_root(&self, command: &mut std::process::Command) {
+        self.prepare_root(command);
+    }
+
+    /// Makes `command` the root of a tree as [`ProcessTree::prepare_root`]
     /// does, and one that outlives this process: it is not tied to this
     /// process's life ([`ProcessTree::end_tree_with_this_process`]). The
     /// session keeper starts this way. On Windows it leaves this process's

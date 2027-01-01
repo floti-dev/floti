@@ -1,15 +1,18 @@
 //! Voice typing (`speech:*`), told to clients and asked for by them.
 //!
-//! The work is [`Speech`]'s and [`Cleaning`]'s, each of which follows a setting
-//! of its own. This tells how both stand, and writes a text the way the user
-//! would have typed it, with the names Floti knows ([`KnownNames`]) and the
-//! user's own words. Where the cleanup is on it has the last word, and where it
-//! has none to say the text stands as it was. Where the user has their dictations
-//! kept, what became of this one goes to [`Samples`].
+//! The work is [`Speech`]'s, which follows its setting. This tells how it
+//! stands, and writes a text the way the user would have typed it: with the
+//! names Floti knows ([`KnownNames`]) and the user's own words, and, where it is
+//! in English, cleaned up by what the engine says of its words. A text in
+//! another language is written as the model heard it. Where the user has their
+//! dictations kept, what became of this one goes to [`Samples`].
+//!
+//! A client one version older may ask for a cleanup of its own beside it, which
+//! no host here has: it is told so, and its asking does nothing.
 
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Weak};
 use std::time::Instant;
 
 use floti_protocol::channel::{Later, Router};
@@ -19,25 +22,22 @@ use floti_protocol::channels::speech::{
     SpeechStarted, SpeechState, SpeechStatus, SpeechText, SpeechTurnOff, SpeechTurnOn,
 };
 use floti_protocol::channels::workspace::{HostSettings, HostSettingsPatch, SpeechWord};
-use floti_speech_cleanup::is_for_cleanup;
+use floti_speech_cleanup::{is_for_cleanup, meant};
 use floti_speech_text::{Names, OwnWord, tidy};
 
 use super::blocking::{BlockingRoutes, Ordered};
-use super::{Caller, Events, Feature, FeatureContext, LinkBook, ProjectsHandle, WorkspaceContext};
+use super::{Caller, Feature, FeatureContext, LinkBook, ProjectsHandle, WorkspaceContext};
 use crate::plugins::Registry;
 use crate::server::hosted::{Hosted, label_of, off_runtime};
 use crate::session::ClientId;
 use crate::speech::SpeechFrom;
-use crate::speech::cleanup::{Cleaning, Ready};
 use crate::speech::samples::{Finishing, Improved, Sample, Samples, Took};
-use crate::speech::service::{Speech, Tell};
-use crate::speech::talks::Said;
+use crate::speech::service::Speech;
+use crate::speech::talks::{Said, Talks};
 use crate::workspace::settings::SettingsService;
 
 pub(crate) struct SpeechFeature {
     speech: Arc<Speech>,
-    /// `None` where there is none for this kind of computer.
-    cleaning: Option<Arc<Cleaning>>,
     workspace: Arc<WorkspaceContext>,
     names: Arc<KnownNames>,
     samples: Arc<Samples>,
@@ -45,34 +45,13 @@ pub(crate) struct SpeechFeature {
     turned: Ordered,
 }
 
-/// Where the programs and the models come from.
-pub(crate) struct From {
-    pub speech: SpeechFrom,
-    pub cleanup: SpeechFrom,
-}
-
-/// How both parts stand, told whenever one of them changes. `None` until both
-/// are there.
-type Stands = Arc<Mutex<Option<SpeechState>>>;
-
-/// What tells a change of one part, for which `put` writes it down.
-fn telling(
-    stands: &Stands,
-    events: &Arc<Events>,
-    put: impl Fn(&mut SpeechState, SpeechPart) + Send + Sync + 'static,
-) -> Tell {
-    let (stands, events) = (Arc::clone(stands), Arc::clone(events));
-    Box::new(move |part| {
-        // Held while it is told, so nothing older is told after something newer.
-        let mut stands = stands.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(state) = &mut *stands else {
-            return;
-        };
-        put(state, part.clone());
-        if let Err(err) = events.set_state::<SpeechStatus, _>(state) {
-            log_line!("floti host: how voice typing stands could not be told: {err}");
-        }
-    })
+/// What clients are told of it: one thing, with no cleanup that is turned on by
+/// itself.
+fn state(speech: SpeechPart) -> SpeechState {
+    SpeechState {
+        speech,
+        cleanup: None,
+    }
 }
 
 /// What Floti knows the names of, for a text to be written with them right.
@@ -122,102 +101,46 @@ impl SpeechFeature {
     pub fn new(
         context: &FeatureContext,
         data: &Path,
-        from: &From,
+        from: &SpeechFrom,
         names: KnownNames,
     ) -> crate::Result<Self> {
-        let events = &context.events;
-        let stands = Stands::default();
-        let told = telling(&stands, events, |state, part| state.speech = part);
-        let speech = Speech::new(from.speech.pieces(), data, told);
-        let told = telling(&stands, events, |state, part| state.cleanup = Some(part));
-        let settings = &context.workspace.settings;
-        let words = Arc::clone(&context.workspace);
-        let own = Box::new(move || own_words(&words.settings));
-        let cleaning = Cleaning::new(&from.cleanup, data, &speech, own, told).map(Arc::new);
-        let state = SpeechState {
-            speech: speech.state(),
-            cleanup: cleaning.as_ref().map(|cleaning| cleaning.state()),
-        };
-        events.serve_state::<SpeechStatus, _>(&state)?;
-        *stands.lock().unwrap_or_else(PoisonError::into_inner) = Some(state);
-
-        let turn_speech = speech.follow();
-        let turn_cleaning = cleaning.as_ref().map(|cleaning| cleaning.follow());
-        let turn = move |settings: &HostSettings| {
-            turn_speech(settings.speech);
-            // Without what was said there is nothing to clean up.
-            if let Some(turn) = &turn_cleaning {
-                turn(settings.speech && settings.speech_cleanup);
-            }
-        };
-        let now = settings.read().ok();
-        if let Some(now) = &now {
-            turn(now);
-        }
-        // Its prompts have the user's own words in them, and are read anew when
-        // those change, before anybody waits for it.
-        let reads_anew = cleaning.as_ref().map(Arc::downgrade);
-        let last = Mutex::new(now.map(|now| now.speech_words).unwrap_or_default());
-        settings.on_change(move |settings: &HostSettings| {
-            turn(settings);
-            let mut last = last.lock().unwrap_or_else(PoisonError::into_inner);
-            if *last == settings.speech_words {
-                return;
-            }
-            last.clone_from(&settings.speech_words);
-            let cleaning = reads_anew.as_ref().and_then(Weak::upgrade);
-            if let Some(cleaner) = cleaning.and_then(|cleaning| cleaning.ready()) {
-                cleaner.wake(as_own(&settings.speech_words));
+        let events = Arc::clone(&context.events);
+        let tell = Box::new(move |part: &SpeechPart| {
+            if let Err(err) = events.set_state::<SpeechStatus, _>(&state(part.clone())) {
+                log_line!("floti host: how voice typing stands could not be told: {err}");
             }
         });
+        let speech = Speech::new(from, data, tell);
+        context
+            .events
+            .serve_state::<SpeechStatus, _>(&state(speech.state()))?;
+
+        let turn = speech.follow();
+        let settings = &context.workspace.settings;
+        if let Ok(now) = settings.read() {
+            if now.speech {
+                turn(true);
+            } else {
+                speech.clear_earlier();
+            }
+        }
+        settings.on_change(move |settings: &HostSettings| turn(settings.speech));
         Ok(Self {
             speech: Arc::new(speech),
-            cleaning,
             workspace: Arc::clone(&context.workspace),
             names: Arc::new(names),
-            samples: Arc::new(Samples::new(
-                data,
-                from.speech.pieces(),
-                from.cleanup.cleanup_pieces(),
-            )),
+            samples: Arc::new(Samples::new(data, from.pieces())),
             turned: Ordered::default(),
         })
     }
-
-    /// Who cleans up a text, while that is on and ready.
-    fn cleaner(&self) -> Option<Ready> {
-        self.cleaning.as_ref()?.ready()
-    }
-
-    /// Has the cleanup ready for when somebody who begins to talk is done.
-    fn wake_cleaner(&self) {
-        let Some(cleaner) = self.cleaner() else {
-            return;
-        };
-        let workspace = Arc::clone(&self.workspace);
-        tokio::spawn(off_runtime(move || {
-            cleaner.wake(own_words(&workspace.settings));
-            Ok(())
-        }));
-    }
 }
 
-/// What turning it on says where it is not known at all.
-const NO_CLEANUP: &str = "Improved dictation is not available on this computer.";
-
-const SPEECH_FIRST: &str = "Improved dictation needs Speech dictation, which is off.";
-
-/// The settings of the two parts, each left as it is where it is `None`.
-fn only(speech: Option<bool>, speech_cleanup: Option<bool>) -> HostSettingsPatch {
-    HostSettingsPatch {
-        speech,
-        speech_cleanup,
+fn set(settings: &SettingsService, speech: bool) -> Result<(), String> {
+    let patch = HostSettingsPatch {
+        speech: Some(speech),
         ..HostSettingsPatch::default()
-    }
-}
-
-fn set(settings: &SettingsService, patch: &HostSettingsPatch) -> Result<(), String> {
-    let written = settings.write(patch).map(|_| ());
+    };
+    let written = settings.write(&patch).map(|_| ());
     written.map_err(|err| err.to_string())
 }
 
@@ -246,32 +169,37 @@ impl Written {
         let (own, known) = (&self.own, &self.known);
         tidy(said, &Names { own, known })
     }
+}
 
-    /// What was meant with `heard`, or it where the cleanup says nothing, and
-    /// how that came about.
-    async fn cleaned(&self, heard: &str, cleaner: Option<Ready>) -> (String, Improved) {
-        let (asked, cleaned) = match cleaner {
-            Some(cleaner) if is_for_cleanup(heard) => (true, cleaner.clean(heard, &self.own).await),
-            Some(_) => (false, Err("too short, or not English")),
-            None => (false, Err("it is off, or not ready")),
-        };
-        let improved = Improved {
-            asked,
-            turned_down: cleaned.as_ref().ok().and_then(|done| done.turned_down),
-            left_alone: cleaned.as_ref().err().copied(),
-        };
-        let text = cleaned.map_or_else(|_| heard.to_owned(), |cleaned| cleaned.text);
-        (text, improved)
-    }
+/// What was meant with `heard`, and how that came about. A text that is not for
+/// the cleanup, as one in another language, stands as it is.
+async fn cleaned(heard: &str, talks: &Talks) -> (String, Improved) {
+    let asked = is_for_cleanup(heard);
+    let tags = if asked {
+        talks.mark(heard.to_owned()).await
+    } else {
+        Err("too short, or not English")
+    };
+    let improved = Improved {
+        asked,
+        turned_down: None,
+        left_alone: tags.as_ref().err().copied(),
+    };
+    let text = if asked {
+        meant(heard, tags.ok().as_deref())
+    } else {
+        heard.to_owned()
+    };
+    (text, improved)
 }
 
 /// The answer to a text that is finished, which is `said` once the engine wrote
-/// it. `with` reads what it is written with, and `finishing` keeps it where it is
-/// to be kept.
+/// it. `with` reads what it is written with, `talks` has its words marked, and
+/// `finishing` keeps it where it is to be kept.
 async fn answered(
     said: Later<Said>,
     with: impl FnOnce() -> Written + Send + 'static,
-    cleaner: Option<Ready>,
+    talks: Talks,
     finishing: Option<Finishing>,
 ) -> Result<SpeechText, String> {
     let finished = Instant::now();
@@ -288,7 +216,7 @@ async fn answered(
     })
     .await?;
     let tidied = Instant::now();
-    let (text, improved) = written.cleaned(&heard, cleaner).await;
+    let (text, improved) = cleaned(&heard, &talks).await;
     if let (Some(recording), Some(finishing)) = (recording, finishing) {
         let id = finishing.id();
         // The answer does not wait for it.
@@ -318,44 +246,25 @@ impl Feature for SpeechFeature {
         router
             .handle_ordered::<SpeechTurnOn, _>(&self.turned, move |request| {
                 let speech = Arc::clone(&self.speech);
-                let cleaning = self.cleaning.clone();
                 let workspace = Arc::clone(&self.workspace);
                 move || {
-                    match request.part {
-                        SpeechPartName::Speech => {
-                            speech.available()?;
-                            set(&workspace.settings, &only(Some(true), None))?;
-                            speech.again();
-                        }
-                        SpeechPartName::Cleanup => {
-                            let cleaning = cleaning.ok_or(NO_CLEANUP)?;
-                            cleaning.available()?;
-                            let now = workspace.settings.read();
-                            if !now.map_err(|err| err.to_string())?.speech {
-                                return Err(SPEECH_FIRST.to_owned());
-                            }
-                            set(&workspace.settings, &only(None, Some(true)))?;
-                            cleaning.again();
-                        }
+                    if request.part == SpeechPartName::Speech {
+                        speech.available()?;
+                        set(&workspace.settings, true)?;
+                        speech.again();
                     }
                     Ok(())
                 }
             })
             .handle_ordered::<SpeechTurnOff, _>(&self.turned, move |request| {
                 let speech = Arc::clone(&self.speech);
-                let cleaning = self.cleaning.clone();
                 let workspace = Arc::clone(&self.workspace);
                 move || {
-                    // The cleanup goes with it, setting and files.
-                    let all = request.part == SpeechPartName::Speech;
-                    let off = only(all.then_some(false), Some(false));
-                    set(&workspace.settings, &off)?;
-                    if request.remove {
-                        let cleaning = cleaning.as_ref().map_or(Ok(()), |each| each.remove());
-                        if all {
+                    if request.part == SpeechPartName::Speech {
+                        set(&workspace.settings, false)?;
+                        if request.remove {
                             speech.remove()?;
                         }
-                        cleaning?;
                     }
                     Ok(())
                 }
@@ -374,7 +283,6 @@ impl Feature for SpeechFeature {
                 let recording = self.samples.recording(encoding);
                 let kept = recording.is_some().then(|| Arc::clone(&self.samples));
                 let begun = self.speech.start(client, encoding, recording)?;
-                self.wake_cleaner();
                 Ok(Box::pin(async move {
                     let id = begun.await?;
                     // Before the client knows the id, and so can cancel it.
@@ -390,14 +298,14 @@ impl Feature for SpeechFeature {
             .handle_later::<SpeechFinish>(move |request| {
                 let said = talks.finish(client, request.id);
                 let finishing = self.samples.finishing(client, request.id);
-                let cleaner = self.cleaner();
+                let marking = talks.clone();
                 let names = Arc::clone(&self.names);
                 let workspace = Arc::clone(&self.workspace);
                 let with = move || Written {
                     own: own_words(&workspace.settings),
                     known: names.all(),
                 };
-                Ok(Box::pin(answered(said, with, cleaner, finishing)))
+                Ok(Box::pin(answered(said, with, marking, finishing)))
             })
             .handle_later::<SpeechCancel>(move |request| {
                 talks.cancel(client, request.id);
@@ -417,8 +325,26 @@ mod tests {
     use floti_protocol::channels::panels::{KeptPanel, OwnerPanels, PanelOwner};
 
     use super::*;
+    use crate::speech::engine::{Engines, Packing, Running};
     use crate::speech::samples::tests::{names_in, on_a_slow_disk, recording};
     use crate::testkit::{TestDirs, eventually};
+
+    /// Starts none: a text that is marked by nobody.
+    struct NoEngines;
+
+    impl Engines for NoEngines {
+        fn start(&self) -> Running {
+            unreachable!("nobody talks")
+        }
+
+        fn pack(&self) -> Packing {
+            unreachable!("nothing is laid out")
+        }
+    }
+
+    fn nobody_talks() -> Talks {
+        Talks::new(Arc::new(NoEngines), Box::new(|| {}))
+    }
 
     /// The answer to "hello" from a client whose dictation `samples` keeps.
     async fn answer_to_hello(samples: &Arc<Samples>, id: u64) -> Result<SpeechText, String> {
@@ -434,7 +360,13 @@ mod tests {
         };
         let finishing = samples.finishing(client, id);
         assert!(finishing.is_some());
-        answered(Box::pin(async { Ok(said) }), with, None, finishing).await
+        answered(
+            Box::pin(async { Ok(said) }),
+            with,
+            nobody_talks(),
+            finishing,
+        )
+        .await
     }
 
     #[tokio::test]
@@ -474,6 +406,20 @@ mod tests {
         assert!(text.contains("Longship"), "{text}");
         assert!(text.contains("Trackr"), "{text}");
         assert!(!text.contains("um "), "{text}");
+    }
+
+    #[tokio::test]
+    async fn without_marks_the_rules_clean_up_a_text_in_english_and_no_other() {
+        let talks = nobody_talks();
+        let (text, improved) =
+            cleaned("Open the first, scratch that, the second page.", &talks).await;
+        assert!(!text.contains("scratch that"), "{text}");
+        assert!(improved.asked && improved.left_alone.is_some());
+
+        let german = "Ich war in dem Haus, und der Hund ist mit mir gekommen.";
+        let (text, improved) = cleaned(german, &talks).await;
+        assert_eq!(text, german);
+        assert!(!improved.asked);
     }
 
     #[test]

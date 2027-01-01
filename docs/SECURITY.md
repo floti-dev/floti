@@ -436,7 +436,7 @@ rules of its own:
 
 ## Speech dictation
 
-A host whose **Basic dictation** is on, which it is not until the user or an agent
+A host whose **Speech dictation** is on, which it is not until the user or an agent
 of theirs turns it on, writes down what is said to a client
 (`crates/host/src/speech`).
 
@@ -451,14 +451,10 @@ of theirs turns it on, writes down what is said to a client
   link the user made, to another disk for example. Floti never makes the
   folder, deletes nothing in it and sends nothing of it anywhere
   (`speech/samples.rs`).
-- **The language model is given what was said and nothing else hears of it.**
-  With Improved dictation on, the text goes from the host to the cleanup engine
-  over its standard input and back, in memory. The one thing that program writes
-  to the disk is the start of its prompts, already read, in `speech-cleanup/read`:
-  its instructions and the user's own words, which the settings have too. The
-  folder is the user's alone (`platform/private_files`), and never a link. The
-  text cannot give it orders: it is never read as the model's own marks, and an
-  answer that says something else than was said is turned down.
+- **What is cleaned up is cleaned up there too.** The text goes back to the same
+  engine for its words to be marked, in memory, and rules in the host do the
+  rest (`crates/speech-cleanup`). They leave words out and move them, and cannot
+  write one that was not said, but for a name that stands for one.
 - **A recording is its connection's.** No other client can add to it, finish it
   or cancel it, and it goes with the connection. It holds 10 minutes at most,
   and one nobody finishes is thrown away after 11.

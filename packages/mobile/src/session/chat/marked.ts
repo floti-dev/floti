@@ -1,4 +1,4 @@
-import type { Stretch } from '../../../../core/src/speech/improved'
+import type { Stretch } from '../../../../core/src/speech/marks'
 
 export interface Piece {
   readonly start: number

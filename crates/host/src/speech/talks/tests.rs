@@ -46,15 +46,41 @@ impl Played {
     fn was_ended(&self) -> bool {
         self.ended.load(Ordering::SeqCst) > 0
     }
+
+    /// One text of `client` said and written down, which leaves it with nothing
+    /// to do.
+    async fn writes_down(&mut self, talks: &Talks, client: ClientId) {
+        let id = talks.start(client, SoundEncoding::Pcm16, None);
+        let id = id.await.unwrap();
+        talks.sound(client, id, vec![1]).await.unwrap();
+        let text = talks.finish(client, id);
+        self.hears_text(&[1]).await;
+        self.says("hello");
+        text.await.unwrap();
+    }
 }
 
 /// The frames an engine that does not read has waiting.
 const QUEUE: usize = 2;
 
 /// Hands each engine that is started to the test.
-struct Stage(Mutex<UnboundedSender<Played>>);
+struct Stage(Mutex<UnboundedSender<Played>>, Packers);
+
+/// Hands each laying out of the models to the test: what it says how it went
+/// on, and how often it was ended.
+type Packers = Mutex<UnboundedSender<(oneshot::Sender<Result<(), String>>, Arc<AtomicUsize>)>>;
 
 impl Engines for Stage {
+    fn pack(&self) -> Packing {
+        let (tell, done) = oneshot::channel();
+        let ended = Arc::new(AtomicUsize::new(0));
+        let ending = Arc::clone(&ended);
+        let _ = self.1.lock().unwrap().send((tell, ended));
+        Packing::new(done, move || {
+            ending.fetch_add(1, Ordering::SeqCst);
+        })
+    }
+
     fn start(&self) -> Running {
         let (to, heard) = channel(QUEUE);
         let (say, said) = channel(QUEUE);
@@ -79,7 +105,10 @@ fn counting() -> (Talks, UnboundedReceiver<Played>, Arc<AtomicUsize>) {
     let unloaded = Arc::new(AtomicUsize::new(0));
     let count = Arc::clone(&unloaded);
     let talks = Talks::new(
-        Arc::new(Stage(Mutex::new(started))),
+        Arc::new(Stage(
+            Mutex::new(started),
+            Mutex::new(unbounded_channel().0),
+        )),
         Box::new(move || {
             count.fetch_add(1, Ordering::SeqCst);
         }),
@@ -105,12 +134,9 @@ async fn sound_goes_to_the_engine_as_it_comes_and_the_text_comes_back() {
     assert_eq!(engine.hears().await, ToEngine::Sound(vec![2]));
     let text = talks.finish(ME, id);
     assert_eq!(engine.hears().await, ToEngine::Finish);
-    let loaded = talks.loaded();
-    assert!(!loaded.load(Ordering::Relaxed));
     engine.is_loaded();
     engine.says("hello");
     assert_eq!(text.await.unwrap().text, "hello");
-    assert!(loaded.load(Ordering::Relaxed));
     assert_eq!(talks.finish(ME, id).await.unwrap_err(), UNKNOWN);
 
     // The next goes to the same engine.
@@ -445,7 +471,7 @@ async fn turned_off_it_fails_every_text_and_waits_for_the_engine_to_exit() {
 fn recording(encoding: SoundEncoding) -> Option<Recording> {
     let dirs = TestDirs::new();
     std::fs::create_dir(dirs.data.join(SAMPLES_FOLDER)).unwrap();
-    Samples::new(&dirs.data, None, None).recording(encoding)
+    Samples::new(&dirs.data, None).recording(encoding)
 }
 
 #[tokio::test(start_paused = true)]
@@ -479,4 +505,177 @@ async fn a_text_begun_with_a_recording_gives_it_back_with_its_sound_as_the_engin
     engine.hears_text(&[3]).await;
     engine.says("hello");
     assert!(text.await.unwrap().recording.is_none());
+}
+
+fn tags(count: usize) -> Option<Vec<Tag>> {
+    Some(vec![Tag::default(); count])
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_words_of_a_text_are_marked_by_the_engine_that_wrote_it_down() {
+    let (talks, mut engines) = world();
+    assert!(talks.mark("nobody".into()).await.is_err(), "there is none");
+    assert!(engines.try_recv().is_err(), "and none is started for it");
+
+    let id = talks.start(ME, SoundEncoding::Pcm16, None).await.unwrap();
+    let mut engine = engines.recv().await.unwrap();
+    engine.is_loaded();
+    let text = talks.finish(ME, id);
+    assert_eq!(engine.hears().await, ToEngine::Begin(Form::SPEECH));
+    assert_eq!(engine.hears().await, ToEngine::Finish);
+    engine.says("hello");
+    text.await.unwrap();
+
+    // Another talks meanwhile, and two are marked in the order they came.
+    let yours = talks.start(YOU, SoundEncoding::Pcm16, None).await.unwrap();
+    assert_eq!(engine.hears().await, ToEngine::Begin(Form::SPEECH));
+    let marking = async {
+        let marked = tokio::join!(talks.mark("a b".into()), talks.mark("a b c".into()));
+        (marked.0.unwrap().len(), marked.1.unwrap().len())
+    };
+    let answering = async {
+        assert_eq!(engine.hears().await, ToEngine::Mark("a b".into()));
+        assert_eq!(engine.hears().await, ToEngine::Mark("a b c".into()));
+        engine.say.try_send(FromEngine::Tags(tags(2))).unwrap();
+        engine.say.try_send(FromEngine::Tags(tags(3))).unwrap();
+    };
+    assert_eq!(tokio::join!(marking, answering).0, (2, 3));
+    let your_text = talks.finish(YOU, yours);
+    assert_eq!(engine.hears().await, ToEngine::Finish);
+    engine.says("yours");
+    assert_eq!(your_text.await.unwrap().text, "yours");
+
+    let without = engine.say.try_send(FromEngine::Tags(None));
+    let marked = talks.mark("a".into());
+    without.unwrap();
+    assert!(marked.await.is_err());
+    let too_long = "a ".repeat(MOST_TEXT);
+    assert!(talks.mark(too_long).await.is_err());
+}
+
+#[tokio::test(start_paused = true)]
+async fn nobody_waits_long_for_marks_and_late_ones_are_not_taken_for_the_next() {
+    let (talks, mut engines) = world();
+    talks.start(ME, SoundEncoding::Pcm16, None).await.unwrap();
+    let mut engine = engines.recv().await.unwrap();
+    assert_eq!(engine.hears().await, ToEngine::Begin(Form::SPEECH));
+    engine.is_loaded();
+    // It is taken in before what is asked for next is.
+    engine.say.reserve_many(QUEUE).await.unwrap();
+    let asked = Instant::now();
+    assert!(talks.mark("a".into()).await.is_err());
+    assert_eq!(asked.elapsed(), MARKED_WITHIN);
+    assert_eq!(engine.hears().await, ToEngine::Mark("a".into()));
+
+    let answering = async {
+        assert_eq!(engine.hears().await, ToEngine::Mark("a b".into()));
+        engine.say.try_send(FromEngine::Tags(tags(1))).unwrap();
+        engine.say.try_send(FromEngine::Tags(tags(2))).unwrap();
+    };
+    let (marked, ()) = tokio::join!(talks.mark("a b".into()), answering);
+    assert_eq!(marked.unwrap().len(), 2);
+
+    // One that ends leaves nobody waiting.
+    let ending = async {
+        assert_eq!(engine.hears().await, ToEngine::Mark("a".into()));
+        drop(engine);
+    };
+    let asked = Instant::now();
+    assert!(tokio::join!(talks.mark("a".into()), ending).0.is_err());
+    assert!(asked.elapsed() < MARKED_WITHIN);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_engine_that_says_no_version_is_never_asked_for_marks() {
+    let (talks, mut engines) = world();
+    let id = talks.start(ME, SoundEncoding::Pcm16, None).await.unwrap();
+    let mut engine = engines.recv().await.unwrap();
+    engine
+        .say
+        .try_send(FromEngine::Loaded(String::new()))
+        .unwrap();
+    let text = talks.finish(ME, id);
+    assert_eq!(engine.hears().await, ToEngine::Begin(Form::SPEECH));
+    assert_eq!(engine.hears().await, ToEngine::Finish);
+    engine.says("hello");
+    text.await.unwrap();
+    assert!(talks.mark("a b".into()).await.is_err());
+    assert!(engine.heard.try_recv().is_err(), "it is sent nothing");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_engines_change_once_nobody_talks_and_whoever_begins_then_waits() {
+    let (talks, mut engines) = world();
+    let id = talks.start(ME, SoundEncoding::Pcm16, None).await.unwrap();
+    let mut first = engines.recv().await.unwrap();
+    let mut paused = talks.pause();
+    settled(&talks).await;
+    assert!(paused.try_recv().is_err(), "somebody talks");
+    talks.sound(ME, id, vec![1]).await.unwrap();
+    let text = talks.finish(ME, id);
+    first.hears_text(&[1]).await;
+    first.says("mine");
+    assert_eq!(text.await.unwrap().text, "mine");
+    settled(&talks).await;
+    assert!(first.was_ended());
+    assert!(paused.try_recv().is_err(), "it has not exited yet");
+    drop(first);
+    paused.await.unwrap();
+
+    // Who talks now notices nothing but that it takes longer.
+    let id = talks.start(YOU, SoundEncoding::Pcm16, None).await.unwrap();
+    talks.sound(YOU, id, vec![2]).await.unwrap();
+    let text = talks.finish(YOU, id);
+    settled(&talks).await;
+    assert!(engines.try_recv().is_err(), "none runs while it changes");
+    let (started, mut others) = unbounded_channel();
+    let (packer, _) = unbounded_channel();
+    let stage = Stage(Mutex::new(started), Mutex::new(packer));
+    talks.resume(Some(Arc::new(stage)));
+    let mut second = others.recv().await.unwrap();
+    second.hears_text(&[2]).await;
+    second.says("yours");
+    assert_eq!(text.await.unwrap().text, "yours");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_models_are_laid_out_while_nobody_talks_and_it_is_begun_again_after() {
+    let (started, mut engines) = unbounded_channel();
+    let (packer, mut packers) = unbounded_channel();
+    let stage = Stage(Mutex::new(started), Mutex::new(packer));
+    let talks = Talks::new(Arc::new(stage), Box::new(|| {}));
+    // With nobody having talked there is nothing to wait for.
+    let packed = talks.pack();
+    let (tell, ended) = packers.recv().await.unwrap();
+
+    talks.start(ME, SoundEncoding::Pcm16, None).await.unwrap();
+    settled(&talks).await;
+    assert_eq!(ended.load(Ordering::SeqCst), 1, "somebody talks");
+    let mut gone = talks.gone();
+    settled(&talks).await;
+    assert!(gone.try_recv().is_err(), "it has not exited yet");
+    drop(tell);
+    gone.await.unwrap();
+
+    let mut engine = engines.recv().await.unwrap();
+    assert_eq!(engine.hears().await, ToEngine::Begin(Form::SPEECH));
+    talks.left(ME);
+    assert_eq!(engine.hears().await, ToEngine::Cancel);
+    engine.writes_down(&talks, ME).await;
+    let quiet = Instant::now();
+    let (tell, ended) = packers.recv().await.unwrap();
+    assert!(quiet.elapsed() >= QUIET, "{:?}", quiet.elapsed());
+    tell.send(Ok(())).unwrap();
+    assert_eq!(packed.await.unwrap(), Ok(()));
+    assert_eq!(ended.load(Ordering::SeqCst), 0);
+    settled(&talks).await;
+    assert!(packers.try_recv().is_err(), "it is done once");
+
+    // Turned off it ends without an answer.
+    let packed = talks.pack();
+    let (_tell, ended) = packers.recv().await.unwrap();
+    talks.end(TURNED_OFF);
+    assert!(packed.await.is_err());
+    settled(&talks).await;
+    assert_eq!(ended.load(Ordering::SeqCst), 1);
 }

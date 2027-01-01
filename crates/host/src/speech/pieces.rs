@@ -1,6 +1,8 @@
-//! What voice typing and the cleanup download, each for itself: an engine, a
-//! program for each kind of computer, and the model's files, which are the same
-//! on all of them.
+//! What voice typing downloads: an engine, a program for each kind of computer,
+//! and the models' files, which are the same on all of them.
+//!
+//! Beside those this build names the ones the Floti before it downloaded
+//! ([`SpeechFrom::earlier`]), which are used until the new are whole.
 
 use url::Url;
 
@@ -22,30 +24,21 @@ impl SpeechFrom {
     /// The pieces voice typing needs on this computer, or `None` where it does
     /// not run on it.
     pub fn pieces(&self) -> Option<Vec<Piece>> {
-        self.of(ENGINES, MODEL)
-    }
-
-    /// The same for the cleanup.
-    pub fn cleanup_pieces(&self) -> Option<Vec<Piece>> {
-        self.of(CLEANUP_ENGINES, CLEANUP_MODEL)
-    }
-
-    /// How much memory a computer needs in all for the cleanup's pieces.
-    /// Those a test brings are small and need none.
-    pub fn cleanup_memory_needed(&self) -> u64 {
-        match self {
-            Self::Published => CLEANUP_NEEDS,
-            Self::Nowhere | Self::Pieces(_) => 0,
-        }
-    }
-
-    fn of(&self, engines: &[Published], model: &[Published]) -> Option<Vec<Piece>> {
-        let (os, arch) = (std::env::consts::OS, std::env::consts::ARCH);
         match self {
             Self::Nowhere => None,
-            Self::Published => published(engines, model, os, arch),
+            Self::Published => published_here(ENGINES, MODEL),
             Self::Pieces(pieces) => Some(pieces.clone()),
         }
+    }
+
+    /// Those a Floti before this one downloaded, which work as well until the
+    /// new ones are here. None where there were none.
+    pub fn earlier(&self) -> Vec<Piece> {
+        let earlier = match self {
+            Self::Published => published_here(ENGINES_0_1, MODEL_0_1),
+            Self::Nowhere | Self::Pieces(_) => None,
+        };
+        earlier.unwrap_or_default()
     }
 }
 
@@ -61,20 +54,25 @@ struct Published {
     program: bool,
 }
 
-/// An engine at a version, for one kind of computer.
+/// The engine for each kind of computer it is built for, from a GitHub release
+/// of its own (`.github/workflows/speech-engine.yml`), whose `SHA256SUMS` has
+/// these hashes. A computer with none here has no voice typing, and nothing is
+/// downloaded to it.
+const ENGINES: &[Published] = ENGINES_0_1;
+
+/// The models' files that engine reads.
+const MODEL: &[Published] = MODEL_0_1;
+
+/// The speech engine at a version, for one kind of computer.
 macro_rules! engine {
-    ($engine:literal, $version:literal, $os:literal, $arch:literal, $name:literal, $bytes:literal, $sha256:literal) => {
+    ($version:literal, $os:literal, $arch:literal, $name:literal, $bytes:literal, $sha256:literal) => {
         Published {
-            name: concat!("floti-", $engine, "-", $version, "-", $name),
+            name: concat!("floti-speech-engine-", $version, "-", $name),
             target: Some(($os, $arch)),
             url: concat!(
-                "https://github.com/floti-dev/floti/releases/download/",
-                $engine,
-                "-v",
+                "https://github.com/floti-dev/floti/releases/download/speech-engine-v",
                 $version,
-                "/floti-",
-                $engine,
-                "-",
+                "/floti-speech-engine-",
                 $version,
                 "-",
                 $name
@@ -86,13 +84,9 @@ macro_rules! engine {
     };
 }
 
-/// The engine for each kind of computer it is built for, from a GitHub release
-/// of its own (`.github/workflows/speech-engine.yml`), whose `SHA256SUMS` has
-/// these hashes. A computer with none here has no voice typing, and nothing is
-/// downloaded to it.
-const ENGINES: &[Published] = &[
+/// The engine that has no marks for the words of a text and lays no model out.
+const ENGINES_0_1: &[Published] = &[
     engine!(
-        "speech-engine",
         "0.1.0",
         "windows",
         "x86_64",
@@ -101,7 +95,6 @@ const ENGINES: &[Published] = &[
         "bad70cadcca91d80005fdd4d70d38b2d7ceb2e5936cc6a389f4865a94eae09a2"
     ),
     engine!(
-        "speech-engine",
         "0.1.0",
         "windows",
         "aarch64",
@@ -110,7 +103,6 @@ const ENGINES: &[Published] = &[
         "3083627a7c0e33e029af6ebc72f5e5e1e1332acc3055b7c569a6bbbcded484c5"
     ),
     engine!(
-        "speech-engine",
         "0.1.0",
         "macos",
         "aarch64",
@@ -119,7 +111,6 @@ const ENGINES: &[Published] = &[
         "f8680e6acd123dcfb6dfad8ab337be210e891aa46de91a9ce8019b957a7f5c1c"
     ),
     engine!(
-        "speech-engine",
         "0.1.0",
         "linux",
         "x86_64",
@@ -128,7 +119,6 @@ const ENGINES: &[Published] = &[
         "d70f8558b8e2dab50db955f6f4e67edf58b6e31700c061c03601cedbc51ad4b2"
     ),
     engine!(
-        "speech-engine",
         "0.1.0",
         "linux",
         "aarch64",
@@ -158,7 +148,7 @@ macro_rules! model {
 /// Parakeet TDT 0.6B v3 by NVIDIA, under CC-BY-4.0, as int8 ONNX files. The
 /// revision is pinned, so the files behind an address never change.
 /// `third-party/parakeet.txt` is the credit its licence asks for.
-const MODEL: &[Published] = &[
+const MODEL_0_1: &[Published] = &[
     model!(
         "encoder.int8.onnx",
         653_312_901,
@@ -181,74 +171,9 @@ const MODEL: &[Published] = &[
     ),
 ];
 
-/// The program that runs the language model, for each kind of computer it is
-/// built for, as [`ENGINES`] are (`.github/workflows/cleanup-engine.yml`). A
-/// computer with none here has no cleanup.
-const CLEANUP_ENGINES: &[Published] = &[
-    engine!(
-        "cleanup-engine",
-        "0.1.0",
-        "windows",
-        "x86_64",
-        "windows-x64.exe",
-        4_842_496,
-        "db838b4ddef47031817df37e8d21ccf08558694c503bbb8f4176aa7341164a92"
-    ),
-    engine!(
-        "cleanup-engine",
-        "0.1.0",
-        "windows",
-        "aarch64",
-        "windows-arm64.exe",
-        4_477_952,
-        "c5b730ca87fab68ea66794aaf46dc17e15034c8ecbc5b3f01e76e635a21d265f"
-    ),
-    engine!(
-        "cleanup-engine",
-        "0.1.0",
-        "macos",
-        "aarch64",
-        "macos-arm64",
-        4_073_104,
-        "08c2ca6c50d92ec308fa9ef0bb6b1fa8678c499fc2cd962a54528df3df945d91"
-    ),
-    engine!(
-        "cleanup-engine",
-        "0.1.0",
-        "linux",
-        "x86_64",
-        "linux-x64",
-        6_116_096,
-        "aa14cc297740b1be8dca0cb584c6fbfde6ef739e8932b9fd3fc80e3f774e9dff"
-    ),
-    engine!(
-        "cleanup-engine",
-        "0.1.0",
-        "linux",
-        "aarch64",
-        "linux-arm64",
-        5_042_944,
-        "aa25266316e47c377dbb7ea2faa6da07e918aac88e8b9a3e148fa7176a0f52d6"
-    ),
-];
-
-/// With less memory in all than this a computer has no room for the model
-/// beside what else runs. One sold with 8 GB is under it, one with 16 GB over.
-const CLEANUP_NEEDS: u64 = 10_000_000_000;
-
-/// Gemma 4 E2B by Google, Apache-2.0, as llama.cpp's authors publish it.
-const CLEANUP_MODEL: &[Published] = &[Published {
-    name: "gemma-4-E2B-it-Q4_0.gguf",
-    target: None,
-    url: concat!(
-        "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF",
-        "/resolve/2a8538c2e2d4687953a86c422c7c623cfd022880/",
-        "gemma-4-E2B-it-Q4_0.gguf"
-    ),
-    bytes: 2_841_481_184,
-    sha256: "8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52",
-    program: false,
-}];
+fn published_here(engines: &[Published], model: &[Published]) -> Option<Vec<Piece>> {
+    published(engines, model, std::env::consts::OS, std::env::consts::ARCH)
+}
 
 fn published(
     engines: &[Published],
@@ -287,6 +212,9 @@ mod tests {
         program: true,
     };
 
+    /// What this build names, and what the one before it did.
+    const SETS: [(&[Published], &[Published]); 2] = [(ENGINES, MODEL), (ENGINES_0_1, MODEL_0_1)];
+
     #[test]
     fn a_computer_gets_its_own_engine_and_the_model() {
         let pieces = published(&[ENGINE], MODEL, "windows", "x86_64").unwrap();
@@ -298,10 +226,11 @@ mod tests {
     fn a_computer_with_no_engine_downloads_no_model() {
         assert!(published(&[ENGINE], MODEL, "windows", "aarch64").is_none());
         assert!(SpeechFrom::Nowhere.pieces().is_none());
+        assert!(SpeechFrom::Nowhere.earlier().is_empty());
     }
 
     #[test]
-    fn every_system_floti_has_gets_one_engine_of_each_kind() {
+    fn every_system_floti_has_gets_one_engine() {
         for (os, arch) in [
             ("windows", "x86_64"),
             ("windows", "aarch64"),
@@ -309,7 +238,7 @@ mod tests {
             ("linux", "x86_64"),
             ("linux", "aarch64"),
         ] {
-            for (engines, model) in [(ENGINES, MODEL), (CLEANUP_ENGINES, CLEANUP_MODEL)] {
+            for (engines, model) in SETS {
                 let pieces = published(engines, model, os, arch).unwrap();
                 let programs: Vec<_> = pieces.iter().filter(|piece| piece.program).collect();
                 assert_eq!(programs.len(), 1, "{os} {arch}");
@@ -321,24 +250,23 @@ mod tests {
 
     #[test]
     fn every_published_piece_is_whole() {
-        let mut named = BTreeSet::new();
-        for piece in [ENGINES, MODEL, CLEANUP_ENGINES, CLEANUP_MODEL]
-            .into_iter()
-            .flatten()
-        {
-            assert!(piece.url.starts_with("https://"), "{}", piece.name);
-            assert_eq!(piece.sha256.len(), 64, "{}", piece.name);
-            let hex = |c: char| c.is_ascii_digit() || ('a'..='f').contains(&c);
-            assert!(piece.sha256.chars().all(hex), "{}", piece.name);
-            assert!(!piece.name.contains(['/', '\\']), "{}", piece.name);
-            assert!(named.insert((piece.name, piece.target)), "{}", piece.name);
+        for (engines, model) in SETS {
+            let mut named = BTreeSet::new();
+            for piece in engines.iter().chain(model) {
+                assert!(piece.url.starts_with("https://"), "{}", piece.name);
+                assert_eq!(piece.sha256.len(), 64, "{}", piece.name);
+                let hex = |c: char| c.is_ascii_digit() || ('a'..='f').contains(&c);
+                assert!(piece.sha256.chars().all(hex), "{}", piece.name);
+                assert!(!piece.name.contains(['/', '\\']), "{}", piece.name);
+                assert!(named.insert((piece.name, piece.target)), "{}", piece.name);
+            }
         }
-        let speech = published(ENGINES, MODEL, "linux", "x86_64").unwrap();
+        let speech = published(ENGINES_0_1, MODEL_0_1, "linux", "x86_64").unwrap();
         assert_eq!(
             speech[0].url.as_str(),
             "https://github.com/floti-dev/floti/releases/download/speech-engine-v0.1.0/floti-speech-engine-0.1.0-linux-x64"
         );
-        let model: u64 = MODEL.iter().map(|piece| piece.bytes).sum();
+        let model: u64 = MODEL_0_1.iter().map(|piece| piece.bytes).sum();
         assert_eq!(model, 671_607_391);
     }
 }

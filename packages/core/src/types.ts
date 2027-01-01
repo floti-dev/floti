@@ -1975,12 +1975,6 @@ export interface AppSettings {
    * nothing for it. The host keeps it, and the words.
    */
   speech: boolean
-  /**
-   * Whether what was written down is improved by a language model on this host.
-   * It has a download of its own, and is used only with `speech` on. The host
-   * keeps it.
-   */
-  speechCleanup: boolean
   /** Words Speech dictation writes the user's way. */
   speechWords: SpeechWord[]
   /**
@@ -2362,7 +2356,6 @@ export const HOST_SETTING_KEYS = [
   'reachAnywhere',
   'sharePages',
   'speech',
-  'speechCleanup',
   'speechWords',
   'localModelFolders',
   'localModelCard',
@@ -2392,7 +2385,7 @@ export interface SpeechWord {
   word: string
   /** What it sounds like: what the speech model writes for it, which is always replaced. */
   heard: string[]
-  /** Its meaning, in a few words, or null. Read only while what is said is improved. */
+  /** Its meaning, in a few words, or null. Nothing asks for one; one that was written is kept. */
   what: string | null
 }
 
@@ -2471,7 +2464,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   reachAnywhere: false,
   sharePages: false,
   speech: false,
-  speechCleanup: false,
   speechWords: [],
   localModelFolders: [],
   localModelCard: 'automatic',

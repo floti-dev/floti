@@ -4,15 +4,18 @@ use std::sync::mpsc;
 
 use floti_speech_engine::{FromEngine, ToEngine};
 use tokio::sync::mpsc::{Receiver, Sender, channel};
+use tokio::sync::oneshot;
 use url::Url;
 
 use super::*;
+use crate::downloads::RECORD;
 use crate::sha256::hex_digest;
-use crate::speech::engine::Running;
-use crate::testkit::{PATIENCE, TestDirs};
+use crate::speech::engine::{Packing, Running};
+use crate::testkit::{PATIENCE, TestDirs, link_folder};
 use crate::update::network::{FetchError, Resume};
 
 const ENGINE: &[u8] = b"an engine";
+const EARLIER: &[u8] = b"an older engine";
 
 /// A server that is asked for nothing until the test lets it answer, and
 /// fails when the test says so.
@@ -53,21 +56,55 @@ impl Resume for Server {
 /// was told.
 struct Played {
     say: Sender<FromEngine>,
+    /// The pieces it is made of.
+    of: Vec<String>,
     _heard: Receiver<ToEngine>,
 }
 
-/// Hands each engine that is started to the test.
-struct Stage(Mutex<mpsc::Sender<Played>>);
+/// Lays the models out as a test plays it.
+type Packer = oneshot::Sender<Result<(), String>>;
+
+/// Hands each engine that is started to the test, with the names of its pieces,
+/// and each laying out of them.
+struct Stage {
+    of: Vec<String>,
+    started: Mutex<mpsc::Sender<Played>>,
+    packing: Mutex<mpsc::Sender<Packer>>,
+}
 
 impl Engines for Stage {
+    fn pack(&self) -> Packing {
+        let (tell, done) = oneshot::channel();
+        let (end, ended) = oneshot::channel::<()>();
+        let (handed, told) = oneshot::channel();
+        // Ended, it exits without a word.
+        tokio::spawn(async move {
+            tokio::select! {
+                how = told => if let Ok(how) = how {
+                    let _ = tell.send(how);
+                },
+                _ = ended => {}
+            }
+        });
+        let _ = lock(&self.packing).send(handed);
+        Packing::new(done, move || drop(end))
+    }
+
     fn start(&self) -> Running {
         let (to, heard) = channel(100);
         let (say, said) = channel(100);
-        let played = Played { say, _heard: heard };
-        let _ = lock(&self.0).send(played);
+        let played = Played {
+            say,
+            of: self.of.clone(),
+            _heard: heard,
+        };
+        let _ = lock(&self.started).send(played);
         Running::new(to, said, || {})
     }
 }
+
+/// Where the Floti before had its cleanup's files.
+const CLEANUP: &str = "speech-cleanup";
 
 /// The one file the tests download.
 fn engine_piece() -> Piece {
@@ -80,8 +117,19 @@ fn engine_piece() -> Piece {
     }
 }
 
+/// That file as the Floti before had it.
+fn earlier_piece() -> Piece {
+    Piece {
+        name: "earlier engine".into(),
+        sha256: hex_digest(EARLIER),
+        bytes: EARLIER.len() as u64,
+        ..engine_piece()
+    }
+}
+
 struct World {
     engines: mpsc::Receiver<Played>,
+    packers: mpsc::Receiver<Packer>,
     speech: Speech,
     told: mpsc::Receiver<SpeechPart>,
     answer: mpsc::Sender<bool>,
@@ -101,29 +149,77 @@ impl World {
         let asked = Arc::new(AtomicU32::new(0));
         let asking = Arc::clone(&asked);
         let (started, engines) = mpsc::channel();
-        let speech = Speech::with(
-            Some(vec![engine_piece()]),
-            &dirs.data,
-            Box::new(move |state| {
-                let _ = tell.send(state.clone());
+        let (packing, packers) = mpsc::channel();
+        let (started, packing) = (Mutex::new(started), Mutex::new(packing));
+        let speech = Speech::make(Made {
+            pieces: Some(vec![engine_piece()]),
+            earlier: vec![earlier_piece()],
+            data: dirs.data.clone(),
+            engines: Box::new(move |pieces| {
+                Arc::new(Stage {
+                    of: pieces.iter().map(|piece| piece.name.clone()).collect(),
+                    started: Mutex::new(lock(&started).clone()),
+                    packing: Mutex::new(lock(&packing).clone()),
+                })
             }),
-            Box::new(move || {
+            networks: Box::new(move || {
                 Ok(Box::new(Server {
                     answers: Arc::clone(&answers),
                     asked: Arc::clone(&asking),
                 }))
             }),
-            &[],
-            Arc::new(Stage(Mutex::new(started))),
-        );
+            pauses: &[],
+            tell: Box::new(move |state| {
+                let _ = tell.send(state.clone());
+            }),
+        });
         Self {
             engines,
+            packers,
             speech,
             told,
             answer,
             asked,
             dirs,
         }
+    }
+
+    /// One over what the Floti before left: its speech files and its cleanup's.
+    fn updated() -> Self {
+        let dirs = TestDirs::new();
+        for (folder, file, hash) in [
+            (SPEECH_FOLDER, "earlier engine", hex_digest(EARLIER)),
+            (CLEANUP, "a model", String::new()),
+        ] {
+            let folder = dirs.data.join(folder);
+            std::fs::create_dir(&folder).unwrap();
+            std::fs::write(folder.join(file), EARLIER).unwrap();
+            let record = serde_json::json!({ file: hash }).to_string();
+            std::fs::write(folder.join(RECORD), record).unwrap();
+        }
+        Self::over(dirs)
+    }
+
+    /// The names in the folder of the pieces.
+    fn names(&self) -> Vec<String> {
+        let folder = std::fs::read_dir(self.dirs.data.join(SPEECH_FOLDER)).unwrap();
+        let mut names: Vec<String> = folder
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    async fn begin(&self, client: ClientId) -> u64 {
+        let begun = self.speech.start(client, SoundEncoding::Pcm16, None);
+        begun.expect("it is ready").await.unwrap()
+    }
+
+    /// The next time the models are laid out.
+    fn packer(&self) -> Packer {
+        self.packers
+            .recv_timeout(PATIENCE)
+            .expect("they are laid out")
     }
 
     /// One that is on and ready, and its following of the setting.
@@ -241,61 +337,24 @@ async fn turned_off_a_download_stops_and_what_came_can_be_deleted() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn where_it_cannot_run_nothing_is_downloaded_and_what_is_there_can_be_deleted() {
-    const WHY: &str = "This computer is too small.";
-    // Downloaded before the computer counted as too small.
-    let (world, turn) = World::ready();
-    turn(false);
-    let World { speech, dirs, .. } = world;
-    drop(speech);
-    let (tell, told) = mpsc::channel();
-    let folder = dirs.data.join(SPEECH_FOLDER);
-    let made = Made {
-        pieces: Some(vec![engine_piece()]),
-        unfit: Some(WHY),
-        files: Files::new(folder.clone(), "voice typing"),
-        networks: Box::new(|| unreachable!("nothing is downloaded")),
-        pauses: &[],
-        tell: Box::new(move |state| tell.send(state.clone()).unwrap()),
-    };
-    let stage = Arc::new(Stage(Mutex::new(mpsc::channel().0)));
-    let speech = Speech::make(made, |_| Talks::new(stage, Box::new(|| {})));
-    let part = speech.state();
-    assert_eq!(part.standing, SpeechStanding::Unavailable);
-    assert_eq!((part.bytes, part.here), (0, ENGINE.len() as u64));
-    assert_eq!(part.note.as_deref(), Some(WHY));
-    assert_eq!(speech.available().unwrap_err(), WHY);
-    let turn = speech.follow();
-    turn(true);
-    speech.again();
-    turn(false);
-    assert_eq!(told.try_iter().count(), 0);
-
-    tokio::task::block_in_place(|| speech.remove()).unwrap();
-    let part = told.try_recv().expect("it is told");
-    assert_eq!(part.standing, SpeechStanding::Unavailable);
-    assert_eq!(part.here, 0);
-    assert_eq!(std::fs::read_dir(folder).unwrap().count(), 0);
-}
-
-#[test]
-fn the_speech_model_is_reckoned_at_what_was_measured() {
-    let published = speech_takes(671_607_391);
-    assert!((1_400_000_000..=1_500_000_000).contains(&published));
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn where_there_is_no_engine_it_is_not_available_on_or_off() {
     let dirs = TestDirs::new();
     let (tell, told) = mpsc::channel();
-    let speech = Speech::with(
-        None,
-        &dirs.data,
-        Box::new(move |state| tell.send(state.clone()).unwrap()),
-        Box::new(|| unreachable!("nothing is downloaded")),
-        &[],
-        Arc::new(Stage(Mutex::new(mpsc::channel().0))),
-    );
+    let speech = Speech::make(Made {
+        pieces: None,
+        earlier: Vec::new(),
+        data: dirs.data.clone(),
+        engines: Box::new(|_| {
+            Arc::new(Stage {
+                of: Vec::new(),
+                started: Mutex::new(mpsc::channel().0),
+                packing: Mutex::new(mpsc::channel().0),
+            })
+        }),
+        networks: Box::new(|| unreachable!("nothing is downloaded")),
+        pauses: &[],
+        tell: Box::new(move |state| tell.send(state.clone()).unwrap()),
+    });
     let turn = speech.follow();
     turn(true);
     speech.again();
@@ -408,4 +467,109 @@ async fn nobody_begins_to_talk_past_its_being_turned_off() {
         turn(true);
         while world.engines.try_recv().is_ok() {}
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn who_had_it_on_dictates_with_the_old_files_until_the_new_are_whole() {
+    let world = World::updated();
+    world.speech.follow()(true);
+    let part = world.told(|_| true);
+    assert_eq!(part.standing, SpeechStanding::Ready);
+    assert!(part.here < part.bytes, "the new ones are to come");
+    let id = world.begin(ClientId(1)).await;
+    let old = world.engine();
+    assert_eq!(old.of, ["earlier engine"]);
+    world.answer.send(true).unwrap();
+    // All of it came, and the old stay while somebody talks.
+    let whole = ENGINE.len() as u64;
+    world.told(|part| part.here == whole && part.standing == SpeechStanding::Ready);
+    assert!(world.names().contains(&"earlier engine".to_owned()));
+    let talks = world.speech.talks();
+    let text = talks.finish(ClientId(1), id);
+    old.say.send(FromEngine::Text("old".into())).await.unwrap();
+    assert_eq!(text.await.unwrap().text, "old");
+    drop(old);
+
+    // Once the new are in place the old go, the cleanup's last.
+    let gone = || (!world.dirs.data.join(CLEANUP).exists()).then_some(());
+    crate::testkit::eventually("the old are gone", gone).await;
+    assert_eq!(world.names(), ["engine", RECORD]);
+    world.begin(ClientId(1)).await;
+    assert_eq!(world.engine().of, ["engine"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn new_files_that_do_not_come_are_told_and_it_goes_on_with_the_old() {
+    let world = World::updated();
+    world.speech.follow()(true);
+    world.answer.send(false).unwrap();
+    world.answer.send(false).unwrap();
+    let part = world.told(|part| part.note.is_some());
+    assert_eq!(part.standing, SpeechStanding::Ready);
+    assert!(world.dirs.data.join(CLEANUP).exists());
+    world.begin(ClientId(1)).await;
+    drop(world.engine());
+
+    world.speech.again();
+    let part = world.told(|_| true);
+    assert_eq!((part.standing, part.note), (SpeechStanding::Ready, None));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn while_it_is_off_what_an_earlier_floti_left_goes() {
+    let world = World::updated();
+    world.speech.clear_earlier();
+    // Turned on, it waits for that and has nothing to dictate with.
+    let gone = || !world.dirs.data.join(CLEANUP).exists();
+    crate::testkit::eventually("it is gone", || gone().then_some(())).await;
+    world.speech.follow()(true);
+    world.told(|part| part.standing == SpeechStanding::Downloading);
+    assert!(!world.names().contains(&"earlier engine".to_owned()));
+    world.answer.send(true).unwrap();
+    world.told(|part| part.standing == SpeechStanding::Ready);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_models_are_laid_out_once_for_each_set_of_pieces() {
+    let (world, turn) = World::ready();
+    let ours = packed_name(&[engine_piece()]);
+    let folder = world.dirs.data.join(SPEECH_FOLDER);
+    let packer = world.packer();
+    // As the engine does, before it says so. Beside it is what fits nothing.
+    let old = folder.join("packed-0123456789ab");
+    let theirs = world.dirs.folder("theirs");
+    std::fs::write(theirs.join("a letter"), "dear").unwrap();
+    link_folder(&theirs, &old);
+    std::fs::create_dir(folder.join(&ours)).unwrap();
+    packer.send(Ok(())).unwrap();
+    turn(false);
+    turn(true);
+    crate::testkit::eventually("the old one is gone", || (!old.exists()).then_some(())).await;
+    assert!(theirs.join("a letter").exists(), "a link is not followed");
+    assert_eq!(
+        world.names(),
+        ["engine".to_owned(), ours, RECORD.to_owned()]
+    );
+    assert!(world.packers.try_recv().is_err());
+
+    // Turned off for good, it goes with the rest.
+    turn(false);
+    tokio::task::block_in_place(|| world.speech.remove()).unwrap();
+    assert_eq!(world.names(), Vec::<String>::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn models_that_cannot_be_laid_out_are_left_as_they_are_until_the_next_start() {
+    let (world, turn) = World::ready();
+    world.packer().send(Err("no room".into())).unwrap();
+    let failed = || lock(&world.speech.0.now).unpacked.then_some(());
+    crate::testkit::eventually("the failure is taken in", failed).await;
+    turn(false);
+    tokio::task::block_in_place(|| world.speech.remove()).unwrap();
+    world.answer.send(true).unwrap();
+    turn(true);
+    world.told(|part| part.standing == SpeechStanding::Ready);
+    turn(false);
+    tokio::task::block_in_place(|| world.speech.remove()).unwrap();
+    assert!(world.packers.try_recv().is_err(), "it is not tried again");
 }

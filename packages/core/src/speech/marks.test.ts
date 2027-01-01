@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { marksOf } from './improved'
+import { marksOf } from './marks'
 
 /** The improved text with what differs from `original` in brackets. */
 const changed = (original: string, improved: string): string =>

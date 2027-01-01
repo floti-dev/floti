@@ -11,7 +11,6 @@ use floti_host::agent::AgentBackend;
 use floti_host::fake_agent;
 use floti_host::server::{HostConfig, HostRun};
 use floti_host::sha256::hex_digest;
-use floti_host::speech::cleanup::CLEANUP_FOLDER;
 use floti_host::speech::samples::SAMPLES_FOLDER;
 use floti_host::speech::service::SPEECH_FOLDER;
 use floti_host::speech::{Piece, SpeechFrom};
@@ -51,7 +50,6 @@ impl World {
         let server = Server::start();
         let engine = Path::new(env!("CARGO_BIN_EXE_floti-fake-engine"));
         let name = engine.file_name().unwrap().to_str().unwrap();
-        // The cleanup has the same program, given its model in another way.
         let mut pieces = Vec::new();
         for (name, body, program) in [
             (name, std::fs::read(engine).unwrap(), true),
@@ -68,8 +66,7 @@ impl World {
         }
         let config = HostConfig {
             run: HostRun {
-                speech: SpeechFrom::Pieces(pieces.clone()),
-                speech_cleanup: SpeechFrom::Pieces(pieces),
+                speech: SpeechFrom::Pieces(pieces),
                 ..HostRun::default()
             },
             folders: dirs.folders(),
@@ -101,10 +98,7 @@ impl World {
     }
 
     async fn turn_on(&mut self) {
-        self.turn_on_part(SpeechPartName::Speech).await;
-    }
-
-    async fn turn_on_part(&mut self, part: SpeechPartName) {
+        let part = SpeechPartName::Speech;
         self.client
             .request::<SpeechTurnOn>(&SpeechTurnOnRequest { part })
             .await
@@ -112,10 +106,7 @@ impl World {
     }
 
     async fn turn_off(&mut self, remove: bool) {
-        self.turn_off_part(SpeechPartName::Speech, remove).await;
-    }
-
-    async fn turn_off_part(&mut self, part: SpeechPartName, remove: bool) {
+        let part = SpeechPartName::Speech;
         self.client
             .request::<SpeechTurnOff>(&SpeechTurnOffRequest { part, remove })
             .await
@@ -129,16 +120,6 @@ impl World {
             })
             .await
             .speech
-    }
-
-    async fn cleanup_stands(&mut self, wanted: impl Fn(&SpeechPart) -> bool) -> SpeechPart {
-        self.client
-            .event_on(STATUS, "how the cleanup stands", |state: &SpeechState| {
-                state.cleanup.as_ref().is_some_and(&wanted)
-            })
-            .await
-            .cleanup
-            .expect("there is one")
     }
 
     async fn begin(&mut self) -> Result<u64, String> {
@@ -195,9 +176,7 @@ impl World {
     }
 
     fn files(&self) -> Vec<PathBuf> {
-        let mut files = files_under(&self.dirs.data.join(SPEECH_FOLDER));
-        files.extend(files_under(&self.dirs.data.join(CLEANUP_FOLDER)));
-        files
+        files_under(&self.dirs.data.join(SPEECH_FOLDER))
     }
 
     async fn stop(self) {
@@ -237,8 +216,7 @@ async fn what_is_said_comes_back_as_the_user_would_have_typed_it_and_is_kept_now
     assert_eq!(before.speech.standing, SpeechStanding::Off);
     assert_eq!(before.speech.here, 0);
     assert!(before.speech.bytes > 7, "the size is said before");
-    let cleanup = before.cleanup.expect("there is one for this computer");
-    assert_eq!(cleanup.standing, SpeechStanding::Off);
+    assert_eq!(before.cleanup, None, "there is one dictation");
     assert_eq!(world.begin().await.unwrap_err(), "Speech dictation is off.");
     assert!(world.files().is_empty(), "nothing is downloaded");
 
@@ -296,7 +274,7 @@ async fn what_is_said_comes_back_as_the_user_would_have_typed_it_and_is_kept_now
 
     let said = "um the xylophone in longship and runestone goes to tracker";
     let text = world.say(said).await.unwrap();
-    assert_eq!(text.heard, text.text, "nothing cleaned it up");
+    assert_eq!(text.heard, text.text, "nothing in it is to be cleaned up");
     for name in ["Longship", "Runestone", "Trackr"] {
         assert!(text.text.contains(name), "{}", text.text);
     }
@@ -377,61 +355,52 @@ async fn turned_off_it_keeps_the_model_unless_it_is_to_go_too() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn cleaned_up_a_text_has_the_last_word_of_the_model_and_the_heard_one_beside_it() {
+async fn a_text_in_english_is_cleaned_up_by_what_the_engine_says_of_its_words() {
     let mut world = World::ready("a model").await;
-    world.turn_on_part(SpeechPartName::Cleanup).await;
-    let is_ready = |part: &SpeechPart| part.standing == SpeechStanding::Ready;
-    world.cleanup_stands(is_ready).await;
-    let own = SpeechWord {
-        word: "Trackr".into(),
-        heard: vec!["tracker".into()],
-        what: Some("keeps tasks and epics".into()),
+    let text = world.say("basically, we keep the epic in the list").await;
+    let text = text.unwrap();
+    assert_eq!(text.heard, "basically, we keep the epic in the list");
+    assert_eq!(text.text, "We keep the epic in the list");
+
+    // One in another language stands as it was heard.
+    let german = "basically ich war in dem Haus und der Hund ist gekommen";
+    let text = world.say(german).await.unwrap();
+    assert_eq!((text.heard.as_str(), text.text.as_str()), (german, german));
+    let text = world.say("basically this unmarked text stays").await;
+    let text = text.unwrap();
+    assert_eq!(text.text, text.heard, "the engine had no tags for it");
+    world.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_that_turns_the_cleanup_on_and_off_by_itself_does_no_harm() {
+    let mut world = World::ready("a model").await;
+    let write = HostSettingsPatch {
+        speech_cleanup: Some(true),
+        ..HostSettingsPatch::default()
     };
+    world.client.request::<WriteSettings>(&write).await.unwrap();
+    let part = SpeechPartName::Cleanup;
     world
         .client
-        .request::<WriteSettings>(&HostSettingsPatch {
-            speech_words: Some(vec![own]),
-            ..HostSettingsPatch::default()
-        })
-        .await
-        .expect("the words are kept");
-
-    let text = world.say("we basically keep the epic in tracker").await;
-    let text = text.unwrap();
-    assert_eq!(text.heard, "we basically keep the epic in Trackr");
-    assert_eq!(text.text, "we keep the epic in Trackr");
-    let text = world.say("basically a tracker").await.unwrap();
-    assert_eq!(text.text, text.heard, "three words are too few");
-
-    world.turn_off_part(SpeechPartName::Cleanup, false).await;
-    let is_off = |part: &SpeechPart| part.standing == SpeechStanding::Off;
-    world.cleanup_stands(is_off).await;
-    let text = world.say("we basically keep it as it is").await.unwrap();
-    assert_eq!(text.text, text.heard);
-
-    // It goes with what it works on.
-    world.turn_on_part(SpeechPartName::Cleanup).await;
-    world.cleanup_stands(is_ready).await;
-    world.turn_off(true).await;
-    let settings = world.client.request::<ReadSettings>(&()).await.unwrap();
-    assert!(!settings.speech && !settings.speech_cleanup);
-    assert_eq!(world.files(), Vec::<PathBuf>::new());
-    let part = SpeechPartName::Cleanup;
-    let alone = world
-        .client
         .request::<SpeechTurnOn>(&SpeechTurnOnRequest { part })
-        .await;
-    assert!(alone.unwrap_err().message.contains("Speech dictation"));
+        .await
+        .expect("it is taken");
+    let off = SpeechTurnOffRequest { part, remove: true };
+    world
+        .client
+        .request::<SpeechTurnOff>(&off)
+        .await
+        .expect("it is taken");
+    let settings = world.client.request::<ReadSettings>(&()).await.unwrap();
+    assert!(settings.speech);
+    assert_eq!(world.say("hello").await.unwrap().text, "hello");
     world.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn with_the_folder_for_it_there_a_dictation_is_kept_as_a_sample() {
     let mut world = World::ready("a model").await;
-    world.turn_on_part(SpeechPartName::Cleanup).await;
-    world
-        .cleanup_stands(|part| part.standing == SpeechStanding::Ready)
-        .await;
     let folder = world.dirs.data.join(SAMPLES_FOLDER);
     std::fs::create_dir(&folder).unwrap();
 
@@ -440,8 +409,8 @@ async fn with_the_folder_for_it_there_a_dictation_is_kept_as_a_sample() {
     let request = SpeechTextRequest { id };
     let cancelled = world.client.request::<SpeechCancel>(&request).await;
     cancelled.unwrap();
-    let said = "um we basically keep the epic open";
-    let from_a_phone = "um we basically open a second page";
+    let said = "um basically, we keep the epic open";
+    let from_a_phone = "um basically, we open a third page";
     world.say(said).await.unwrap();
     world.say_from_a_phone(from_a_phone).await.unwrap();
 
@@ -459,14 +428,14 @@ async fn with_the_folder_for_it_there_a_dictation_is_kept_as_a_sample() {
     for (said, heard, text, encoding) in [
         (
             said,
-            "we basically keep the epic open",
-            "we keep the epic open",
+            "basically, we keep the epic open",
+            "We keep the epic open",
             "pcm16",
         ),
         (
             from_a_phone,
-            "we basically open a second page",
-            "we open a second page",
+            "basically, we open a third page",
+            "We open a third page",
             "imaAdpcm",
         ),
     ] {

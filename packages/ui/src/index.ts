@@ -28,7 +28,7 @@ export { EmptyState, type EmptyStateAction, type EmptyStateProps } from './compo
 export { CommandPalette, commandScore, type CommandPaletteProps, type PaletteCommand } from './components/CommandPalette'
 export { PluginIcon } from './components/PluginIcon'
 export { keysBeside } from './components/PanelKeySetting'
-export { SpeechPage, type SpeechPageProps, type SpeechPartOf, type SpeechStands } from './components/SpeechPage'
+export { SpeechPage, type SpeechPageProps, type SpeechStands } from './components/SpeechPage'
 export { PiPage, type PiPageProps } from './components/PiSettings'
 export type { LocalModelsData } from './components/settings/localModelsData'
 export { LocalModelsContext, type PickerLocalModels } from './components/LocalModelsContext'

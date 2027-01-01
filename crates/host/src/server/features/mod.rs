@@ -367,10 +367,7 @@ impl Features {
         let tailscale = run.tailscale.clone();
         let models_from = run.local_models.clone();
         let home = run.home.clone();
-        let speech_from = speech::From {
-            speech: run.speech.clone(),
-            cleanup: run.speech_cleanup.clone(),
-        };
+        let speech_from = run.speech.clone();
         let data = folders.data.clone();
         let events = Arc::new(Events::new());
         let updates = Updates::new(

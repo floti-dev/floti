@@ -372,6 +372,38 @@ fn a_newer_piece_takes_the_place_of_the_old_and_the_rest_stays() {
     );
 }
 
+#[test]
+fn what_is_in_place_can_be_used_until_all_that_is_new_has_come() {
+    let mut world = World::new();
+    let old = [
+        piece("engine-1", ENGINE, true),
+        piece("model", MODEL, false),
+    ];
+    let server = Server::answering([Answer::Rest(ENGINE), Answer::Rest(MODEL)]);
+    world.complete(&server, &old).unwrap();
+
+    // Of the same name, and another file.
+    let newer: &[u8] = b"a newer model";
+    let new = [
+        piece("engine-2", ENGINE, true),
+        piece("model", newer, false),
+    ];
+    let broken = Server::answering([Answer::Rest(ENGINE), Answer::Cut(newer, 5), Answer::Silence]);
+    assert!(world.complete(&broken, &new).is_err());
+    assert!(world.files.are_whole(&old));
+    assert_eq!(world.files.here(&new), ENGINE.len() as u64 + 5);
+    // What is cleared is what neither needs.
+    world.files.clear_old(&new);
+    assert!(!world.files.are_whole(&old));
+    assert_eq!(world.files.here(&new), ENGINE.len() as u64 + 5);
+
+    let server = Server::answering([Answer::Rest(newer)]);
+    world.complete(&server, &new).unwrap();
+    assert_eq!(server.asked(), [5], "only the rest of it comes");
+    assert!(world.files.are_whole(&new));
+    assert_eq!(world.names(), ["engine-2", "model", RECORD]);
+}
+
 /// A world with the model in place, and that piece.
 fn with_model() -> (World, [Piece; 1]) {
     let mut world = World::new();

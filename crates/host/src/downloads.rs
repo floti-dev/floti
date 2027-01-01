@@ -1,6 +1,6 @@
 //! Getting files from the network onto the disk, each pinned by its size and
-//! SHA-256: what voice typing, the cleanup and local models need. Nothing
-//! begins a download but what a user asked for.
+//! SHA-256: what voice typing and local models need. Nothing begins a download
+//! but what a user asked for.
 //!
 //! Each file comes in under a name of its own, `<name>.<hash>.part`, so a
 //! download that broke off goes on where it stopped, after a restart of the
@@ -168,6 +168,14 @@ impl Files {
     /// Downloads what is not in place, and takes away what is no longer any
     /// piece's.
     pub fn complete(&self, pieces: &[Piece], means: &mut Means<'_>) -> Result<(), Ended> {
+        self.fetch_all(pieces, means)?;
+        self.put_in_place(pieces)
+    }
+
+    /// Downloads what is not in place, and leaves it beside: whatever is in
+    /// place, under the same names too, can be used until
+    /// [`put_in_place`](Self::put_in_place).
+    pub fn fetch_all(&self, pieces: &[Piece], means: &mut Means<'_>) -> Result<(), Ended> {
         fs::create_dir_all(&self.folder).map_err(|err| unwritten(&err))?;
         let missing = pieces
             .iter()
@@ -189,40 +197,65 @@ impl Files {
             if self.has(&record, piece) {
                 continue;
             }
-            // What is there under its name is not it.
-            record.remove(&piece.name);
             record.insert(part_name(piece), piece.sha256.clone());
             self.write_down(&record).map_err(|err| unwritten(&err))?;
             let before = self.here(pieces) - length(&self.part(piece)).min(piece.bytes);
             self.fetch(piece, before, means)?;
-            let place = self.folder.join(&piece.name);
             if piece.program {
                 means
                     .disk
                     .let_run(&self.part(piece))
                     .map_err(|err| unwritten(&err))?;
             }
+        }
+        Ok(())
+    }
+
+    /// Puts what [`fetch_all`](Self::fetch_all) has just brought in place, and
+    /// takes away what is no longer any piece's.
+    pub fn put_in_place(&self, pieces: &[Piece]) -> Result<(), Ended> {
+        let mut record = self.record();
+        for piece in pieces {
+            if self.has(&record, piece) {
+                continue;
+            }
+            // What is there under its name is not it.
+            if record.remove(&piece.name).is_some() {
+                self.write_down(&record).map_err(|err| unwritten(&err))?;
+            }
+            let place = self.folder.join(&piece.name);
             unlink(&place).map_err(|err| unwritten(&err))?;
             retry(&mut || fs::rename(self.part(piece), &place)).map_err(|err| unwritten(&err))?;
             record.remove(&part_name(piece));
             record.insert(piece.name.clone(), piece.sha256.clone());
             self.write_down(&record).map_err(|err| unwritten(&err))?;
         }
-        if let Err(err) = self.clear_old(pieces, record) {
+        self.clear_old(pieces);
+        Ok(())
+    }
+
+    /// Deletes what the record names and is none of the pieces, nor what came
+    /// of one.
+    pub fn clear_old(&self, pieces: &[Piece]) {
+        if let Err(err) = self.try_clear_old(pieces) {
             log_line!(
                 "floti host: old files of {} could not be deleted: {err}",
                 self.of
             );
         }
-        Ok(())
     }
 
-    /// Deletes what the record names and no piece is any more.
-    fn clear_old(&self, pieces: &[Piece], mut record: BTreeMap<String, String>) -> io::Result<()> {
+    fn try_clear_old(&self, pieces: &[Piece]) -> io::Result<()> {
+        let mut record = self.record();
+        let is_wanted = |(name, hash): &(&String, &String)| {
+            pieces.iter().any(|piece| {
+                piece.sha256 == **hash && (piece.name == **name || part_name(piece) == **name)
+            })
+        };
         let old: Vec<String> = record
-            .keys()
-            .filter(|name| !pieces.iter().any(|piece| piece.name == **name))
-            .cloned()
+            .iter()
+            .filter(|recorded| !is_wanted(recorded))
+            .map(|(name, _)| name.clone())
             .collect();
         if old.is_empty() {
             return Ok(());
