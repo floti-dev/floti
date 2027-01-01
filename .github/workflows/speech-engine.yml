@@ -2,14 +2,18 @@ name: Speech engine
 
 # The program voice typing runs (crates/speech-engine, feature `model`), which
 # has a version and a release of its own. A pull request and a push to main
-# only lint it, without its libraries. By hand it is built for the five systems
-# floti has, and each is tried on a machine of its own with the real model:
+# only lint it, without its runtime. By hand it is built for the five systems
+# floti has, and each is tried on a machine of its own, with the models when it
+# is said where they are, as the address of a folder with their files:
 #
-#   gh workflow run speech-engine.yml --ref <branch>
+#   gh workflow run speech-engine.yml --ref <branch> [-f model=https://... -f sums=<SHA-256>]
 #
-# and, on main, published:
+# and, on main, published, which wants the models:
 #
-#   gh workflow run speech-engine.yml -f publish=true
+#   gh workflow run speech-engine.yml -f publish=true -f model=https://... -f sums=<SHA-256>
+#
+# `sums` is that of the folder's list, SHA256SUMS, so what is tried is what was
+# meant. Without `model` a run says in its summary that the models were not tried.
 #
 # The release is `speech-engine-v<version>`, with the version in the crate's
 # Cargo.toml, and is never `latest`: floti's updater, its releases page and
@@ -32,6 +36,14 @@ on:
         description: Publish what was built and tried as a release
         type: boolean
         default: false
+      model:
+        description: The address of the folder that has the models' files and their SHA256SUMS; empty builds without trying them
+        type: string
+        default: ""
+      sums:
+        description: The SHA-256 of that SHA256SUMS, which goes with the address
+        type: string
+        default: ""
 
 # A run that publishes is never cancelled, nor is one beside it.
 concurrency:
@@ -53,7 +65,7 @@ jobs:
       - uses: actions/checkout@v5
       - run: rustup toolchain install
       # The crate's tests need no model, and host.yml runs them. DOCS_RS keeps
-      # sherpa-onnx's build script from downloading its libraries.
+      # ort-sys's build script from looking for the runtime.
       - run: cargo clippy -p floti-speech-engine --all-targets --features model --locked -- -D warnings
         env:
           DOCS_RS: "1"
@@ -64,27 +76,45 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Linux on the oldest Ubuntu there is here, so that it asks for an old glibc.
+        # Linux in the image the runtime itself was built in, manylinux_2_28 of
+        # 2026.12.31: its C++ library is the one the runtime was compiled for,
+        # and its glibc is old, so the program asks for no newer one.
         include:
           - { system: windows-x64, runner: windows-latest, suffix: .exe }
           - { system: windows-arm64, runner: windows-11-arm, suffix: .exe }
           - { system: macos-arm64, runner: macos-latest }
-          - { system: linux-x64, runner: ubuntu-22.04 }
-          - { system: linux-arm64, runner: ubuntu-22.04-arm }
+          - { system: linux-x64, runner: ubuntu-latest, image: quay.io/pypa/manylinux_2_28_x86_64@sha256:25f75f7332e4b98ba5076ee23a4214d7e4234a558dd926fc547dac0b6f7400be }
+          - { system: linux-arm64, runner: ubuntu-24.04-arm, image: quay.io/pypa/manylinux_2_28_aarch64@sha256:457de0f08c04a2e0ad0949feb63463c9793f112da2c169fdb8d224c9b5ea7627 }
     runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.image }}
     timeout-minutes: 45
     defaults:
       run:
         shell: bash
     env:
       SYSTEM: ${{ matrix.system }}
-      # The one the host downloads (crates/host/src/speech/pieces.rs).
-      MODEL: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/1b9656b62082e659d631466eedad15e7fa75b2e0
+      MODEL: ${{ inputs.model }}
+      SUMS: ${{ inputs.sums }}
+      # NVIDIA's test sounds, in the order of their words in check.mjs.
+      SOUNDS: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/1b9656b62082e659d631466eedad15e7fa75b2e0/test_wavs
     steps:
+      - name: The models are named where it publishes
+        if: inputs.publish && inputs.model == ''
+        run: echo "::error::A release is tried with the models first. Say where they are with -f model=<address>."; exit 1
+      - name: The models' list is named with them
+        if: inputs.model != ''
+        run: '[[ $SUMS =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Say which list of files it is, with -f sums=<the SHA-256 of its SHA256SUMS>."; exit 1; }'
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+
+      - name: Rust, which the image for Linux does not have
+        if: matrix.image
+        run: |
+          set -euo pipefail
+          curl -sSf --retry 5 https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "${CARGO_HOME:-$HOME/.cargo}/bin" >>"$GITHUB_PATH"
 
       - name: Build
         run: |
@@ -101,11 +131,13 @@ jobs:
           echo "PROGRAM=$program" >>"$GITHUB_ENV"
           echo "TARGET=$target" >>"$GITHUB_ENV"
 
-      - name: Its cores
+      # The runtime answers with a graph of its own kinds of weights, and takes
+      # them laid out for this processor.
+      - name: Its cores and its runtime
         run: |
           set -euo pipefail
           cargo test --release --locked -p floti-speech-engine --features model --config runtime/cargo.toml --target "$TARGET" \
-            --lib -- cores --nocapture
+            --lib --bin floti-speech-engine -- cores cpus models runtime --nocapture
 
       # No C++ runtime or library that a computer may lack.
       - name: What it asks of the computer
@@ -118,7 +150,7 @@ jobs:
               ! grep -v '^\(libc\|libm\|libdl\|libpthread\|librt\|ld-linux-[a-z0-9_-]*\)\.so\.[0-9]$' asks.txt
               newest=$(objdump -T "$PROGRAM" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
               echo "It asks for $newest."
-              [[ $(printf '%s\n' "$newest" GLIBC_2.34 | sort -V | tail -1) == GLIBC_2.34 ]] ;;
+              [[ $(printf '%s\n' "$newest" GLIBC_2.28 | sort -V | tail -1) == GLIBC_2.28 ]] ;;
             macos-*) otool -L "$PROGRAM" | tail -n +2 | tee asks.txt; ! grep -v '/usr/lib/\|/System/Library/' asks.txt ;;
             windows-*)
               studio=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property installationPath)
@@ -127,27 +159,42 @@ jobs:
               ! grep -i 'msvcp\|vcruntime\|api-ms-win-crt' asks.txt ;;
           esac
 
-      - name: The model and its test sounds
+      - name: Without a model
+        run: node crates/speech-engine/scripts/check.mjs "$PROGRAM" none
+
+      - name: The models were not tried
+        if: inputs.model == ''
+        run: echo "$SYSTEM was built. It was **not tried with the models**, as the run did not say where they are." >>"$GITHUB_STEP_SUMMARY"
+
+      - name: The models and the test sounds
+        if: inputs.model != ''
         run: |
           set -euo pipefail
           mkdir -p model sounds
-          curl -sSfL --retry 5 --parallel --remote-name-all --output-dir model \
-            "$MODEL/encoder.int8.onnx" "$MODEL/decoder.int8.onnx" "$MODEL/joiner.int8.onnx" "$MODEL/tokens.txt"
-          curl -sSfL --retry 5 --parallel --remote-name-all --output-dir sounds "$MODEL/test_wavs/"{de,en,es,fr}.wav
-          # Each with the SHA-256 the host wants of it.
-          for file in model/*; do
-            if command -v sha256sum >/dev/null; then sum=$(sha256sum <"$file"); else sum=$(shasum -a 256 <"$file"); fi
-            grep -q "\"${sum%% *}\"" crates/host/src/speech/pieces.rs || { echo "::error::$file is not the model's"; exit 1; }
-          done
+          sum_of() { if command -v sha256sum >/dev/null; then sha256sum <"$1"; else shasum -a 256 <"$1"; fi | cut -d' ' -f1; }
+          curl -sSfL --retry 5 -o SHA256SUMS "$MODEL/SHA256SUMS"
+          [[ $(sum_of SHA256SUMS) == "$SUMS" ]] || { echo "::error::SHA256SUMS is not the list it should be"; exit 1; }
+          while read -r sum file; do
+            file=${file#\*}
+            [[ $file =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::$file is no name of a file"; exit 1; }
+            curl -sSfL --retry 5 -o "model/$file" "$MODEL/$file"
+            [[ $(sum_of "model/$file") == "$sum" ]] || { echo "::error::$file is not the file it should be"; exit 1; }
+          done <SHA256SUMS
+          curl -sSfL --retry 5 --parallel --remote-name-all --output-dir sounds "$SOUNDS/"{de,en,es,fr}.wav
 
       - name: Try it
+        if: inputs.model != ''
         run: |
           set -euo pipefail
           check=crates/speech-engine/scripts/check.mjs
           s=sounds
+          long=$s/en.wav+$s/fr.wav+$s/de.wav+$s/es.wav+$s/en.wav+$s/fr.wav+$s/de.wav+$s/es.wav+$s/en.wav+$s/fr.wav
           node $check "$PROGRAM" model $s/de.wav $s/en.wav $s/es.wav $s/fr.wav
-          node $check "$PROGRAM" model --show $s/en.wav+$s/fr.wav+$s/de.wav+$s/es.wav+$s/en.wav+$s/fr.wav+$s/de.wav+$s/es.wav+$s/en.wav+$s/fr.wav
+          node $check "$PROGRAM" model --show $long
           node $check "$PROGRAM" model --damaged damaged
+          # As the host runs it, laid out for this processor.
+          "$PROGRAM" pack model packed
+          node $check "$PROGRAM" model --packed packed $s/de.wav $s/en.wav $s/es.wav $s/fr.wav $long
 
       - uses: actions/upload-artifact@v4
         with:

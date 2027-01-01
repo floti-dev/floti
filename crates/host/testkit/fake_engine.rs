@@ -26,7 +26,7 @@ fn main() {
         say(FromEngine::Failed("The model could not be read.".into()));
         return;
     }
-    say(FromEngine::Loaded);
+    say(FromEngine::Loaded("0.2.0".into()));
 
     let mut input = BufReader::new(stdin().lock());
     let mut sound = Vec::new();
@@ -43,6 +43,7 @@ fn main() {
                 say(FromEngine::Text(text.expect("words for a sound")));
             }
             ToEngine::Cancel => sound.clear(),
+            ToEngine::Mark(_) => say(FromEngine::Tags(None)),
         }
     }
 }

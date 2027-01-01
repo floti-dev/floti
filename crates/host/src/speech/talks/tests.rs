@@ -38,7 +38,9 @@ impl Played {
     }
 
     fn is_loaded(&self) {
-        self.say.try_send(FromEngine::Loaded).unwrap();
+        self.say
+            .try_send(FromEngine::Loaded("0.2.0".into()))
+            .unwrap();
     }
 
     fn was_ended(&self) -> bool {

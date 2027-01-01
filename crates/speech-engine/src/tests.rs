@@ -1,4 +1,13 @@
+use floti_speech_cleanup::{Case, Kind, Mark};
+
 use super::*;
+
+const TAG: Tag = Tag {
+    kind: Kind::Cue,
+    sure: 0.75,
+    case: Case::AllCapitals,
+    mark: Some(Mark::Colon),
+};
 
 #[test]
 fn what_one_side_writes_the_other_reads() {
@@ -13,6 +22,7 @@ fn what_one_side_writes_the_other_reads() {
             channels: 2,
         }),
         ToEngine::Cancel,
+        ToEngine::Mark("Où est-il ?".into()),
     ];
     let mut wire = Vec::new();
     for frame in &sent {
@@ -25,10 +35,13 @@ fn what_one_side_writes_the_other_reads() {
     assert_eq!(ToEngine::read(&mut from).unwrap(), None);
 
     let answered = [
-        FromEngine::Loaded,
+        FromEngine::Loaded("0.2.0".into()),
         FromEngine::Text("Où est-il ?".into()),
         FromEngine::Text(String::new()),
         FromEngine::Failed("The model’s file is not there.".into()),
+        FromEngine::Tags(Some(vec![Tag::default(), TAG])),
+        FromEngine::Tags(Some(Vec::new())),
+        FromEngine::Tags(None),
     ];
     let mut wire = Vec::new();
     for frame in &answered {
@@ -91,6 +104,29 @@ fn a_frame_carries_no_more_than_the_most() {
 }
 
 #[test]
+fn a_loaded_frame_without_a_version_is_read_as_0_1_sends_it() {
+    let loaded = FromEngine::read(&mut &[0, 0, 0, 0, LOADED][..]).unwrap();
+    assert_eq!(loaded, Some(FromEngine::Loaded(String::new())));
+}
+
+#[test]
+fn the_tags_of_the_longest_text_fit_in_a_frame_and_a_longer_text_is_refused() {
+    let text = "a ".repeat(MOST_TEXT / 2);
+    let tags = vec![TAG; text.split_whitespace().count()];
+    let mut wire = Vec::new();
+    ToEngine::Mark(text.clone()).write(&mut wire).unwrap();
+    assert!(ToEngine::read(&mut wire.as_slice()).unwrap().is_some());
+    wire.clear();
+    FromEngine::Tags(Some(tags)).write(&mut wire).unwrap();
+
+    wire.clear();
+    assert!(ToEngine::Mark(text.clone() + "a").write(&mut wire).is_err());
+    assert!(wire.is_empty(), "nothing of it was written");
+    write(&mut wire, MARK, (text + "a").as_bytes()).unwrap();
+    assert!(ToEngine::read(&mut wire.as_slice()).is_err());
+}
+
+#[test]
 fn neither_sound_nor_text_is_printed() {
     assert_eq!(
         format!("{:?}", ToEngine::Sound(vec![42; 3])),
@@ -99,5 +135,13 @@ fn neither_sound_nor_text_is_printed() {
     assert_eq!(
         format!("{:?}", FromEngine::Text("a secret".into())),
         "Text(8 bytes)"
+    );
+    assert_eq!(
+        format!("{:?}", ToEngine::Mark("a secret".into())),
+        "Mark(8 bytes)"
+    );
+    assert_eq!(
+        format!("{:?}", FromEngine::Tags(Some(vec![TAG]))),
+        "Tags(1 words)"
     );
 }

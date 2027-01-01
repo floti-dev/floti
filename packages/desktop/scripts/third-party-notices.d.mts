@@ -45,17 +45,6 @@ export interface V8Library {
   fallback?: { url: string; ref: string; file: string }
 }
 
-/** One library of sherpa-onnx whose license files the vendored notices hold. */
-export interface SherpaLibrary {
-  name: string
-  /** The file in sherpa-onnx's `cmake` folder that pins it, without its ending. */
-  cmake: string
-  /** License files below the root of its repository. */
-  more?: string[]
-  /** All its license files, where its repository cannot be listed. */
-  files?: string[]
-}
-
 /** Where a repository's files are read from. */
 export type RepositoryHost =
   | { kind: 'github'; owner: string; repo: string; url: string }
@@ -92,7 +81,6 @@ export const CLEANUP_ENGINE_TITLE: string
 export const DESKTOP_TITLE: string
 export const VENDORED: Readonly<Record<string, { file: (version: string) => string; how: string }>>
 export const V8_LIBRARIES: readonly V8Library[]
-export const SHERPA_LIBRARIES: readonly SherpaLibrary[]
 
 export function isLicenseFileName(name: string): boolean
 export function normalizeText(text: string): string
@@ -102,7 +90,8 @@ export function licenseChoices(expression: string | null | undefined): string[] 
 export function mitText(holders: string): string
 export function copyrightHolders(pkg: Pick<NoticePackage, 'name' | 'authors'>): string
 export function v8VendoredName(version: string): string
-export function sherpaVendoredName(version: string): string
+export function onnxRuntimeVendoredName(version: string): string
+export function onnxRuntimeVersion(script: string): string
 export function llamaVendoredName(version: string): string
 export function vendorLlama(version: string, dir: string): string
 export function crateClosure(metadata: CargoMetadata, root?: string): NoticePackage[]
@@ -124,5 +113,4 @@ export function lockedVersions(lockText: string, name: string): string[]
 export function parseGitmodules(text: string): Record<string, string>
 export function repositoryHost(url: string): RepositoryHost
 export function vendorV8(version: string, options?: { get?: (url: string) => Promise<string> }): Promise<string>
-export function pinnedArchive(cmake: string): { url: string; ref: string }
-export function vendorSherpa(version: string, options?: { get?: (url: string) => Promise<string> }): Promise<string>
+export function vendorOnnxRuntime(version: string, options?: { get?: (url: string) => Promise<string> }): Promise<string>

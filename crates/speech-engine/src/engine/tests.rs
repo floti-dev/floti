@@ -14,17 +14,32 @@ const PATIENCE: Duration = Duration::from_secs(60);
 struct Counts {
     begun: Sender<usize>,
     go_on: Receiver<()>,
+    /// Is told of each hearing that was given up while it went on.
+    given_up: Sender<()>,
 }
 
 impl Model for Counts {
-    fn hear(&mut self, sound: &[f32]) -> Option<String> {
+    fn hear(&mut self, sound: &[f32], stop: &Stop) -> Option<String> {
         let _ = self.begun.send(sound.len());
         // A test that lets it run on is gone from the other end.
         let _ = self.go_on.recv();
+        if stop.is_asked() {
+            let _ = self.given_up.send(());
+            return None;
+        }
         let first = (sound[0] * 32_768.0).round();
         assert!(first != 666.0, "a model that panics");
         (first != 999.0).then(|| format!("{} from {first}.", sound.len()))
     }
+
+    /// Keeps every word, and fails at a text that says so.
+    fn mark(&mut self, text: &str) -> Option<Vec<Tag>> {
+        (text != "fail").then(|| vec![Tag::default(); text.split_whitespace().count()])
+    }
+}
+
+fn loaded() -> FromEngine {
+    FromEngine::Loaded(env!("CARGO_PKG_VERSION").into())
 }
 
 struct Program {
@@ -34,6 +49,7 @@ struct Program {
     ended: Receiver<io::Result<()>>,
     begun: Receiver<usize>,
     go_on: Option<Sender<()>>,
+    given_up: Receiver<()>,
 }
 
 impl Program {
@@ -42,10 +58,12 @@ impl Program {
         let (reads, output) = pipe().unwrap();
         let (tell, begun) = channel();
         let (go_on, told) = channel();
+        let (gives_up, given_up) = channel();
         let model = move || {
             load().map(|()| Counts {
                 begun: tell,
                 go_on: told,
+                given_up: gives_up,
             })
         };
         let (tell_end, ended) = channel();
@@ -58,6 +76,7 @@ impl Program {
             ended,
             begun,
             go_on: Some(go_on),
+            given_up,
         }
     }
 
@@ -65,7 +84,7 @@ impl Program {
     fn ready() -> Self {
         let mut program = Self::start(|| Ok(()));
         program.go_on = None;
-        assert_eq!(program.says(), Some(FromEngine::Loaded));
+        assert_eq!(program.says(), Some(loaded()));
         program
     }
 
@@ -172,7 +191,7 @@ fn a_sound_may_be_cut_inside_a_sample() {
 
 #[test]
 fn what_comes_while_the_model_loads_is_heard_once_it_is_there() {
-    let (loaded, wait) = channel::<()>();
+    let (done, wait) = channel::<()>();
     let mut program = Program::start(move || {
         let _ = wait.recv();
         Ok(())
@@ -181,24 +200,24 @@ fn what_comes_while_the_model_loads_is_heard_once_it_is_there() {
     program.send(ToEngine::Begin(Form::SPEECH));
     program.sound(4, 1_000);
     program.send(ToEngine::Finish);
-    loaded.send(()).unwrap();
-    assert_eq!(program.says(), Some(FromEngine::Loaded));
+    done.send(()).unwrap();
+    assert_eq!(program.says(), Some(loaded()));
     assert_eq!(program.text(), "4 from 1000.");
 }
 
 #[test]
 fn a_long_sound_is_heard_in_pieces_while_more_comes_in() {
     let mut program = Program::start(|| Ok(()));
-    assert_eq!(program.says(), Some(FromEngine::Loaded));
+    assert_eq!(program.says(), Some(loaded()));
     program.send(ToEngine::Begin(Form::SPEECH));
-    program.sound(sound::PIECE + 1, 1_000);
+    program.sound(sound::PIECE + FRAME, 1_000);
     let first = program.begins();
     assert!(first <= sound::PIECE);
     // The user talks on while that is written down.
     program.sound(5, 1_000);
     program.send(ToEngine::Finish);
     program.go_on = None;
-    let rest = sound::PIECE + 6 - first;
+    let rest = sound::PIECE + FRAME + 5 - first;
     assert_eq!(
         program.text(),
         format!("{first} from 1000. {rest} from 1000.")
@@ -208,7 +227,7 @@ fn a_long_sound_is_heard_in_pieces_while_more_comes_in() {
 #[test]
 fn a_cancelled_text_is_dropped_and_never_answered() {
     let mut program = Program::start(|| Ok(()));
-    assert_eq!(program.says(), Some(FromEngine::Loaded));
+    assert_eq!(program.says(), Some(loaded()));
     program.send(ToEngine::Begin(Form::SPEECH));
     program.sound(3 * sound::PIECE, 1_000);
     program.begins();
@@ -221,6 +240,131 @@ fn a_cancelled_text_is_dropped_and_never_answered() {
     assert_eq!(program.text(), "100000 from 2000.");
     // None of the two pieces that waited was heard.
     assert_eq!(program.begun.try_iter().collect::<Vec<_>>(), [100_000]);
+}
+
+/// A little room, and then talk of a second.
+fn talk(program: &mut Program) -> usize {
+    program.send(ToEngine::Begin(Form::SPEECH));
+    program.sound(50 * FRAME, 20);
+    program.sound(50 * FRAME, 5_000);
+    100 * FRAME
+}
+
+#[test]
+fn a_text_is_heard_in_the_pause_after_it_and_not_again_at_its_end() {
+    let mut program = Program::ready();
+    let said = talk(&mut program) + 25 * FRAME;
+    program.sound(25 * FRAME, 20);
+    assert_eq!(program.begins(), said);
+    // More of the pause, a click in it and a part of a frame.
+    program.sound(5 * FRAME, 20);
+    program.sound(FRAME, 5_000);
+    program.sound(3 * FRAME + 7, 20);
+    program.send(ToEngine::Finish);
+    assert_eq!(program.text(), format!("{said} from 20."));
+    assert!(program.begun.try_recv().is_err());
+}
+
+#[test]
+fn what_was_heard_in_a_pause_is_given_up_when_the_talk_goes_on() {
+    let mut program = Program::start(|| Ok(()));
+    assert_eq!(program.says(), Some(loaded()));
+    let said = talk(&mut program);
+    program.sound(25 * FRAME, 20);
+    assert_eq!(program.begins(), said + 25 * FRAME);
+    program.sound(25 * FRAME, 5_000);
+    program.send(ToEngine::Finish);
+    // More than a pipe holds: once it is written, the end has been read.
+    program.send(ToEngine::Mark(" ".repeat(200_000)));
+    program.go_on = None;
+    program.given_up.recv_timeout(PATIENCE).unwrap();
+    // The text to mark may be read only once the other is being heard.
+    let answers = [program.says(), program.says()];
+    let text = format!("{} from 20.", said + 50 * FRAME);
+    for one in [FromEngine::Tags(Some(Vec::new())), FromEngine::Text(text)] {
+        assert!(answers.contains(&Some(one)), "{answers:?}");
+    }
+}
+
+#[test]
+fn a_last_word_that_ends_no_pause_is_heard_with_the_rest() {
+    // Under the line at which a frame is quiet, and short and loud in the midst of softer ones.
+    for word in [&[(90, 10)][..], &[(90, 1), (5_000, 2), (90, 1)]] {
+        let mut program = Program::ready();
+        let said = talk(&mut program) + 25 * FRAME;
+        program.sound(40 * FRAME, 20);
+        assert_eq!(program.begins(), said);
+        let mut all = said + 15 * FRAME;
+        for &(sample, frames) in word {
+            program.sound(frames * FRAME, sample);
+            all += frames * FRAME;
+        }
+        program.send(ToEngine::Finish);
+        assert_eq!(program.text(), format!("{all} from 20."));
+    }
+}
+
+/// Talk that is cut in the pause after it, and how much of it is heard first.
+fn talk_and_a_pause(program: &mut Program) -> usize {
+    talk(program);
+    program.sound(1_300 * FRAME, 5_000);
+    program.sound(50 * FRAME, 20);
+    assert_eq!(program.begins(), 1_425 * FRAME);
+    program.sound(50 * FRAME, 20);
+    // Once more, up to the cut.
+    program.begins()
+}
+
+#[test]
+fn of_a_pause_that_a_cut_leaves_nothing_is_heard() {
+    let mut program = Program::ready();
+    let first = talk_and_a_pause(&mut program);
+    // The key that ends it.
+    program.sound(2 * FRAME, 5_000);
+    program.send(ToEngine::Finish);
+    assert_eq!(program.text(), format!("{first} from 20."));
+    assert!(program.begun.try_recv().is_err());
+}
+
+#[test]
+fn soft_talk_after_a_cut_is_heard() {
+    let mut program = Program::ready();
+    let first = talk_and_a_pause(&mut program);
+    // So soft that it ends no pause.
+    program.sound(50 * FRAME, 90);
+    program.send(ToEngine::Finish);
+    let rest = 1_550 * FRAME - first;
+    assert_eq!(program.text(), format!("{first} from 20. {rest} from 20."));
+}
+
+#[test]
+fn a_short_last_word_after_a_cut_is_heard() {
+    let mut program = Program::ready();
+    let first = talk_and_a_pause(&mut program);
+    // One in a hundred frames.
+    program.sound(200 * FRAME, 20);
+    program.sound(3 * FRAME, 5_000);
+    program.sound(20 * FRAME, 20);
+    program.send(ToEngine::Finish);
+    let rest = 1_723 * FRAME - first;
+    assert_eq!(program.text(), format!("{first} from 20. {rest} from 20."));
+}
+
+#[test]
+fn a_text_is_marked_whatever_the_talk_is_at() {
+    let mut program = Program::ready();
+    let marks = |program: &mut Program, text: &str, words: Option<usize>| {
+        program.send(ToEngine::Mark(text.into()));
+        let tags = words.map(|words| vec![Tag::default(); words]);
+        assert_eq!(program.says(), Some(FromEngine::Tags(tags)));
+    };
+    marks(&mut program, "so it is", Some(3));
+    program.send(ToEngine::Begin(Form::SPEECH));
+    program.sound(3, 1_000);
+    marks(&mut program, "", Some(0));
+    marks(&mut program, "fail", None);
+    program.send(ToEngine::Finish);
+    assert_eq!(program.text(), "3 from 1000.");
 }
 
 #[test]
@@ -252,7 +396,7 @@ fn another_form_and_a_piece_the_model_fails_at_lose_their_text_only() {
         (Form::SPEECH, 999, NOT_HEARD),
     ] {
         program.send(ToEngine::Begin(form));
-        program.sound(sound::PIECE + 10, sample);
+        program.sound(sound::PIECE + FRAME, sample);
         program.send(ToEngine::Finish);
         assert_eq!(program.says(), Some(FromEngine::Failed(why.into())));
     }

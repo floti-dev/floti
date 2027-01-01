@@ -495,7 +495,7 @@ impl Work {
         match next {
             // `go_on` makes use of it.
             Next::Room => {}
-            Next::Said(FromEngine::Loaded) => self.loaded.store(true, Ordering::Relaxed),
+            Next::Said(FromEngine::Loaded(_)) => self.loaded.store(true, Ordering::Relaxed),
             Next::Said(FromEngine::Text(text)) => {
                 self.loaded.store(true, Ordering::Relaxed);
                 if let At::Finishing(id, _) = self.at {
@@ -510,6 +510,8 @@ impl Work {
                     self.answer(id, Err(why));
                 }
             }
+            // It is asked for none.
+            Next::Said(FromEngine::Tags(_)) => {}
             Next::Exited if !self.has_loaded() => self.not_loaded(STOPPED),
             Next::Exited => self.lose(STOPPED),
         }

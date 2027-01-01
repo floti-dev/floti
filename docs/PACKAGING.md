@@ -1995,16 +1995,34 @@ release of its own, `speech-engine-v<version>`, which is never GitHub's
 The host downloads it with the speech model, by the address, size and SHA-256
 that `crates/host/src/speech/pieces.rs` names.
 
-- `crates/speech-engine/scripts/runtime.sh` fetches sherpa-onnx's static libraries,
-  checks them, and writes the Cargo configuration to build with. Nothing but
-  the crate's `model` feature needs them, and no build of floti turns it on.
-- On Linux it needs glibc 2.34 or later, as the AppImage does. It is built on
-  Ubuntu 22.04 with glibc as a shared library, and the workflow
-  refuses a program that asks for a newer one or for any library but glibc's.
+- `crates/speech-engine/scripts/runtime.sh` fetches ONNX Runtime as static
+  libraries, checks them, and writes the Cargo configuration to build with.
+  Nothing but the crate's `model` feature needs them, and no build of floti
+  turns it on. Another version of the runtime is a change of `version` and the
+  sums there, of the version `src/runtime/tests.rs` wants, and
+  `third-party-notices.mjs vendor-onnxruntime`.
+- Its models are in one folder: `frontend.onnx`, the encoder, `decoder.int8.onnx`,
+  `joiner.int8.onnx` and `tokens.txt` hear. The encoder is one graph, as
+  `encoder.int8.onnx`, or several that run one after the other, `encoder-0.int8.onnx`,
+  `encoder-1.int8.onnx` and so on, of which only one is in memory at a time.
+  `cleanup_tagger.int8_compact.onnx`, `runtime_config.json` and `tokens.npz`,
+  which may be left out together, mark the words. Weights are in a graph or
+  beside it in a file that ends in `.weights`.
+- `floti-speech-engine pack <model> <folder>` writes the weights as the
+  computer's own processor multiplies them, so that they are mapped and not laid
+  out at each start. The program takes that folder as its second argument, and
+  uses it only while its key names this processor, this runtime and these files
+  (`src/engine/layout.rs`). Otherwise it runs the model as it came.
+- On Linux it needs glibc 2.28 or later. It is built in the `manylinux_2_28`
+  image, where ONNX Runtime's libraries were built, with glibc as a shared
+  library, and the workflow refuses a program that asks for a newer one or for
+  any library but glibc's.
   GCC's C++ library and libgcc are linked in.
 - `gh workflow run speech-engine.yml --ref <branch>` builds it for the five
-  systems and tries each with the real model (`scripts/check.mjs`). With
-  `-f publish=true`, on `main`, it then publishes them.
+  systems and tries each one's runtime with a small graph. With
+  `-f model=<address of a folder>`, which has the models' files and their
+  `SHA256SUMS`, it tries each with the real models too (`scripts/check.mjs`).
+  With `-f publish=true`, on `main`, it then publishes them, and wants `model`.
 
 ## The cleanup engine
 
@@ -2030,7 +2048,7 @@ plain text, each distinct text once after the list of packages it covers.
 | Where | What it holds |
 |---|---|
 | `floti-<version>-THIRD-PARTY-NOTICES.txt`, a release file | Every Rust crate floti links for a target the release carries floti for: `floti-host`'s normal dependencies, as `cargo metadata --filter-platform` resolves them for each target; and the glibc in the programs for Linux (`third-party/glibc-<version>.txt`); and the word list `crates/speech-text` holds, with SCOWL's copyright file (`third-party/scowl.txt`), and the speech model floti downloads when Speech dictation is turned on, with NVIDIA's credit (`third-party/parakeet.txt`), and the libraries in the speech engine it downloads then too (`third-party/sherpa-onnx-<version>.txt`). Written by `floti.yml` after the SHA-256 list, so `sums` still sees the five builds alone, and signed like every release file. |
-| `floti-speech-engine-<version>-THIRD-PARTY-NOTICES.txt`, in the speech engine's own release | Every Rust crate that program links, and the libraries of sherpa-onnx, and for Linux GCC's C++ library and libgcc (`third-party/gcc-runtime.txt`). Written by `speech-engine.yml`. |
+| `floti-speech-engine-<version>-THIRD-PARTY-NOTICES.txt`, in the speech engine's own release | Every Rust crate that program links, ONNX Runtime with the code by others in it (`third-party/onnxruntime-<version>.txt`), the models it runs (`third-party/parakeet-ultra.txt`, `third-party/dettivo.txt`), and for Linux GCC's C++ library and libgcc (`third-party/gcc-runtime.txt`). Written by `speech-engine.yml`. |
 | `floti-cleanup-engine-<version>-THIRD-PARTY-NOTICES.txt`, in the cleanup engine's own release | Every Rust crate that program links, llama.cpp and the code by others in it (`third-party/llama.cpp-<version>.txt`, written from the crate by `third-party-notices.mjs vendor-llama`), and for Linux GCC's C++ library and libgcc. Written by `cleanup-engine.yml`. floti's own notices have llama.cpp and the language model (`third-party/gemma.txt`) too, as it downloads both; it is the llama.cpp that runs local models as well. |
 | `THIRD-PARTY-NOTICES.txt` in the desktop app's resources | Every npm package the app carries or bundles (the production dependencies of `packages/desktop`, through the workspace packages it bundles), then floti's notices whole, since the app carries floti. `stage-floti.mjs` writes it for every build; a release build must be handed the release's floti notices (`FLOTI_NOTICES`), and each desktop job checks the packaged copy holds them (`third-party-notices.mjs check`). |
 | `LICENSE.electron.txt`, `LICENSES.chromium.html` | Electron's license and Chromium's. On Windows and Linux electron-builder leaves them beside the app; on macOS it deletes them, so `scripts/after-extract.mjs` copies them into the bundle's `Contents/Resources` first. |
@@ -2051,10 +2069,7 @@ A package that ships none gets, in order:
    chromium.googlesource.com. libc++, libc++abi, libunwind and LLVM's libc are
    linked too and left out: their LLVM exception waives the notice conditions
    for compiled object code. A v8 update fails the notices until
-   `vendor-v8` has written the file for the new version. The `sherpa-onnx-sys`
-   crate's static libraries hold ONNX Runtime and a dozen more:
-   `third-party/sherpa-onnx-<version>.txt` has their license files at the
-   versions sherpa-onnx's tag pins, written by `vendor-sherpa`.
+   `vendor-v8` has written the file for the new version.
 2. **A package from the same repository** under the same license that ships
    its files (`@xterm/addon-serialize` takes `@xterm/xterm`'s).
 3. **The MIT License text** with the copyright its manifest's authors name,

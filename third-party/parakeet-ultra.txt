@@ -1,0 +1,21 @@
+Parakeet Ultra, a speech model
+Created by Moondream
+https://huggingface.co/moondream/parakeet-ultra
+by further training of Parakeet TDT 0.6B v3, created by NVIDIA Corporation
+https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+and exported to ONNX by the sherpa-onnx project
+https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra
+with the shape of the encoder's graph from Parakeet Redux, created by Moondream
+https://huggingface.co/moondream/parakeet-redux
+
+Licensed under the Creative Commons Attribution 4.0 International License
+(CC BY 4.0): https://creativecommons.org/licenses/by/4.0/legalcode
+
+floti-speech-engine holds no part of it, and runs a modified version where it is
+given it: its weights are integers of 8 bits, its table of positions is shortened
+to 32 seconds, and its front end and the parts of its encoder are graphs of
+their own.
+
+The model is offered as it is, without warranties of any kind, as section 5 of
+the license says. Neither Moondream nor NVIDIA endorses Floti or its use of the
+model.
