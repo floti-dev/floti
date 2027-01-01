@@ -54,11 +54,73 @@ struct Published {
     program: bool,
 }
 
+/// The speech engine at a version, for one kind of computer.
+macro_rules! engine {
+    ($version:literal, $os:literal, $arch:literal, $name:literal, $bytes:literal, $sha256:literal) => {
+        Published {
+            name: concat!("floti-speech-engine-", $version, "-", $name),
+            target: Some(($os, $arch)),
+            url: concat!(
+                "https://github.com/floti-dev/floti/releases/download/speech-engine-v",
+                $version,
+                "/floti-speech-engine-",
+                $version,
+                "-",
+                $name
+            ),
+            bytes: $bytes,
+            sha256: $sha256,
+            program: true,
+        }
+    };
+}
+
 /// The engine for each kind of computer it is built for, from a GitHub release
 /// of its own (`.github/workflows/speech-engine.yml`), whose `SHA256SUMS` has
 /// these hashes. A computer with none here has no voice typing, and nothing is
 /// downloaded to it.
-const ENGINES: &[Published] = &[];
+const ENGINES: &[Published] = &[
+    engine!(
+        "0.2.0",
+        "windows",
+        "x86_64",
+        "windows-x64.exe",
+        22_418_432,
+        "83c982266cb55c4be8ac1a11303ffc7b183d90100aa5e2149fc1314e454e7ddc"
+    ),
+    engine!(
+        "0.2.0",
+        "windows",
+        "aarch64",
+        "windows-arm64.exe",
+        20_186_112,
+        "24787afecdc6f75b0b2a5eebff072abacaf25725db00ca0828d307ed837e6572"
+    ),
+    engine!(
+        "0.2.0",
+        "macos",
+        "aarch64",
+        "macos-arm64",
+        20_110_560,
+        "026f07ed55099e96cc3fc18956113497b1acd39401a235e4e10ba0e8c68a6ca3"
+    ),
+    engine!(
+        "0.2.0",
+        "linux",
+        "x86_64",
+        "linux-x64",
+        33_061_184,
+        "9c2b8a9fbec14b9e065f7b8087192795175556ed093dffd54d73348465f24d7f"
+    ),
+    engine!(
+        "0.2.0",
+        "linux",
+        "aarch64",
+        "linux-arm64",
+        25_780_240,
+        "bc71a197daec92227b2ff8d7366b0126f2d53bdc0c98a1eb075f57efe460c6e5"
+    ),
+];
 
 macro_rules! model {
     ($name:literal, $bytes:literal, $sha256:literal) => {
@@ -156,27 +218,6 @@ const MODEL: &[Published] = &[
         "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"
     ),
 ];
-
-/// The speech engine at a version, for one kind of computer.
-macro_rules! engine {
-    ($version:literal, $os:literal, $arch:literal, $name:literal, $bytes:literal, $sha256:literal) => {
-        Published {
-            name: concat!("floti-speech-engine-", $version, "-", $name),
-            target: Some(($os, $arch)),
-            url: concat!(
-                "https://github.com/floti-dev/floti/releases/download/speech-engine-v",
-                $version,
-                "/floti-speech-engine-",
-                $version,
-                "-",
-                $name
-            ),
-            bytes: $bytes,
-            sha256: $sha256,
-            program: true,
-        }
-    };
-}
 
 /// The engine that has no marks for the words of a text and lays no model out.
 const ENGINES_0_1: &[Published] = &[
@@ -355,10 +396,10 @@ mod tests {
                 assert!(named.insert((piece.name, piece.target)), "{}", piece.name);
             }
         }
-        let speech = published(ENGINES_0_1, MODEL_0_1, "linux", "x86_64").unwrap();
+        let speech = published(ENGINES, MODEL, "linux", "x86_64").unwrap();
         assert_eq!(
             speech[0].url.as_str(),
-            "https://github.com/floti-dev/floti/releases/download/speech-engine-v0.1.0/floti-speech-engine-0.1.0-linux-x64"
+            "https://github.com/floti-dev/floti/releases/download/speech-engine-v0.2.0/floti-speech-engine-0.2.0-linux-x64"
         );
         let size = |model: &[Published]| model.iter().map(|piece| piece.bytes).sum::<u64>();
         assert_eq!(size(MODEL_0_1), 671_607_391);
