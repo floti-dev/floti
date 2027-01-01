@@ -19,23 +19,19 @@ use std::time::Duration;
 
 use super::earlier;
 use super::engine::{Engines, Program};
+use super::packed::{self, Packed};
 use super::pieces::{Piece, SpeechFrom};
 use super::samples::Recording;
 use super::talks::{TURNED_OFF, Talks};
 use crate::downloads::{Ended, Files, Means, Networks, PAUSES, STEPS, https};
-use crate::platform::{downloads, held_files, links};
+use crate::platform::downloads;
 use crate::session::ClientId;
-use crate::sha256::hex_digest;
 use crate::update::network::Stop;
 use floti_protocol::channel::Later;
 use floti_protocol::channels::speech::{SoundEncoding, SpeechPart, SpeechStanding};
 
 /// Where the pieces are, in the data folder.
 pub const SPEECH_FOLDER: &str = "speech";
-
-/// What the folders begin with that have the models laid out for this computer,
-/// beside the pieces.
-const PACKED: &str = "packed-";
 
 const UNAVAILABLE: &str = "Speech dictation is not available on this computer.";
 
@@ -103,21 +99,6 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// What the folder is called that has the models of these pieces laid out.
-fn packed_name(pieces: &[Piece]) -> String {
-    let hashes: Vec<&str> = pieces.iter().map(|piece| piece.sha256.as_str()).collect();
-    let hash = hex_digest(hashes.join(" ").as_bytes());
-    format!("{PACKED}{}", &hash[..12])
-}
-
-/// Whether a folder of this name was made for that, finished or not.
-fn is_packed(name: &str) -> bool {
-    name.strip_prefix(PACKED).is_some_and(|hash| {
-        let hash = hash.strip_suffix(".new").unwrap_or(hash);
-        hash.len() == 12 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
-    })
-}
-
 impl Speech {
     /// Off, telling every change to `tell`. Call it from inside a Tokio
     /// runtime.
@@ -130,7 +111,7 @@ impl Speech {
             Arc::new(Program {
                 program,
                 model: folder.clone(),
-                packed: folder.join(packed_name(pieces)),
+                packed: Packed::new(&folder, pieces),
             }) as Arc<dyn Engines>
         };
         Self::make(Made {
@@ -259,7 +240,7 @@ impl Speech {
             return Ok(());
         }
         let removed = speech
-            .forget_packed(None)
+            .forget_packed()
             .and_then(|()| speech.files.remove(pieces))
             .and_then(|()| earlier::remove(&speech.made.data));
         speech.let_files_go();
@@ -450,7 +431,7 @@ impl Inner {
         }
         if check {
             // They are made of files that may be damaged, or are themselves.
-            self.log_kept(self.forget_packed(None));
+            self.log_kept(self.forget_packed());
             self.files.check(pieces, stop)?;
             self.files.check(&self.made.earlier, stop)?;
         }
@@ -467,7 +448,7 @@ impl Inner {
             self.talks.resume(None);
             return Err(Ended::Stopped);
         }
-        self.log_kept(self.forget_packed(None));
+        self.log_kept(self.forget_packed());
         let put = self.files.put_in_place(pieces);
         let engines = put.is_ok().then(|| (self.made.engines)(pieces));
         self.talks.resume(engines);
@@ -504,7 +485,17 @@ impl Inner {
     /// Deletes what nothing uses beside the newest pieces.
     fn clear(&self, pieces: &[Piece]) {
         self.files.clear_old(pieces);
-        self.log_kept(self.forget_packed(Some(&packed_name(pieces))));
+        match self.packed(pieces).old() {
+            Ok(old) if old.is_empty() => {}
+            Ok(old) => {
+                // An engine that runs may have one of them open.
+                if self.talks.pause().blocking_recv().is_ok() {
+                    self.log_kept(packed::remove(old));
+                }
+                self.talks.resume(None);
+            }
+            Err(err) => self.log_kept(Err(err)),
+        }
         self.log_kept(earlier::remove(&self.made.data));
     }
 
@@ -514,29 +505,19 @@ impl Inner {
         }
     }
 
-    /// Deletes every folder that has the models laid out but `keep`. A link is
-    /// unlinked and not followed.
-    fn forget_packed(&self, keep: Option<&str>) -> io::Result<()> {
-        let folder = self.files.folder();
-        let entries = match std::fs::read_dir(folder) {
-            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
-            entries => entries?,
-        };
-        for entry in entries {
-            let name = entry?.file_name();
-            let is_old = |name: &str| is_packed(name) && Some(name) != keep;
-            if let Some(name) = name.to_str().filter(|name| is_old(name)) {
-                held_files::remove_tree(&links::Native, &folder.join(name))
-                    .map_err(io::Error::other)?;
-            }
-        }
-        Ok(())
+    fn packed(&self, pieces: &[Piece]) -> Packed {
+        Packed::new(self.files.folder(), pieces)
+    }
+
+    /// Deletes every folder that has models laid out. No engine may run.
+    fn forget_packed(&self) -> io::Result<()> {
+        packed::remove(packed::all(self.files.folder())?)
     }
 
     /// Has the models laid out for this computer where they are not, which it
     /// does without if that fails.
     fn pack(&self, pieces: &[Piece], stop: &Stop) {
-        if self.files.folder().join(packed_name(pieces)).is_dir() {
+        if self.packed(pieces).newest().is_some() {
             return;
         }
         let packed = {

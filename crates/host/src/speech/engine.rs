@@ -16,6 +16,7 @@ use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::mpsc::{Receiver, Sender, channel};
 use tokio::sync::oneshot;
 
+use super::packed::Packed;
 use crate::platform::process_tree::{self, Ending, ProcessTree};
 
 /// The most frames that wait for the engine to read them, and the most it said
@@ -155,8 +156,8 @@ pub struct Program {
     /// The folder that has its models.
     pub model: PathBuf,
     /// Where it writes them laid out for this computer. Only an engine that can
-    /// has ever made that folder, and it says itself whether what is in it fits.
-    pub packed: PathBuf,
+    /// has ever made one of those, and it says itself whether what is in it fits.
+    pub packed: Packed,
 }
 
 impl Engines for Program {
@@ -166,7 +167,7 @@ impl Engines for Program {
         let process = Arc::new(Process::default());
         let ending = Arc::clone(&process);
         let program = self.program.clone();
-        let packed = self.packed.is_dir().then(|| self.packed.clone());
+        let packed = self.packed.newest();
         let given: Vec<PathBuf> = [self.model.clone()].into_iter().chain(packed).collect();
         // Starting it, reading it and waiting for it all block.
         std::thread::spawn(move || {
@@ -189,9 +190,16 @@ impl Engines for Program {
         let process = Arc::new(Process::default());
         let ending = Arc::clone(&process);
         let program = self.program.clone();
-        let given = ["pack".into(), self.model.clone(), self.packed.clone()];
+        let (model, packed) = (self.model.clone(), self.packed.clone());
         std::thread::spawn(move || {
-            let _ = tell.send(pack(&program, &given, &process));
+            // One that was ended before it was done leaves what it wrote.
+            if let Err(err) = packed.remove_unfinished() {
+                log_line!("floti host: half a laid out speech model could not be deleted: {err}");
+            }
+            let packed = packed.another().map_err(|err| err.to_string());
+            let _ = tell.send(
+                packed.and_then(|packed| pack(&program, &["pack".into(), model, packed], &process)),
+            );
         });
         Packing::new(done, move || {
             std::thread::spawn(move || {

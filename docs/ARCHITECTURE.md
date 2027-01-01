@@ -633,12 +633,14 @@ own computer, over `speech:*` (`server/features/speech.rs`).
   cleanup that had a model of its own (`earlier.rs`), by their names alone. While
   dictation is off they go as the host starts.
 - After that the engine lays its models out for this computer, once, in
-  `speech/packed-<hash of the files>` (`floti-speech-engine pack`), at the lowest
-  priority and only while nobody talks: it is ended when somebody begins, and
-  started again once nobody has talked for 30 seconds. An engine is given that
-  folder if it is there, and says itself whether it fits. Where it cannot be
-  made, dictation starts more slowly, and it is tried again after the next start
-  of the host.
+  `speech/packed-<hash of the files>-<number>` (`floti-speech-engine pack`), at the
+  lowest priority and only while nobody talks: it is ended when somebody begins,
+  and started again once nobody has talked for 30 seconds. Each time has a new
+  name, as the engine writes only where nothing is. An engine is given the newest
+  that is whole, and says itself whether it fits. The host removes the others by
+  their names, while no engine runs (`packed.rs`). Without one, dictation starts
+  more slowly and takes more memory; where it cannot be made that is logged, and
+  tried again after the next start of the host.
 - The engine is a program of its own, so its memory (up to 1.6 GB) goes with it
   and a crash of it takes only the text it was at. It is started when somebody
   begins to talk, in a tree tied to the host, and ended after 5 minutes without

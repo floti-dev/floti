@@ -373,7 +373,8 @@ async fn a_text_in_english_is_cleaned_up_by_what_the_engine_says_of_its_words() 
     assert_eq!((text.heard.as_str(), text.text.as_str()), (german, german));
     let text = world.say("basically this unmarked text stays").await;
     let text = text.unwrap();
-    assert_eq!(text.text, text.heard, "the engine had no tags for it");
+    let untagged = "basically this unmarked text stays.";
+    assert_eq!(text.text, untagged, "the engine had no tags for it");
     world.stop().await;
 }
 
@@ -414,7 +415,8 @@ async fn with_the_folder_for_it_there_a_dictation_is_kept_as_a_sample() {
     let request = SpeechTextRequest { id };
     let cancelled = world.client.request::<SpeechCancel>(&request).await;
     cancelled.unwrap();
-    let said = "um basically, we keep the epic open";
+    // An even count of bytes, as a sample has two.
+    let said = "um basically, we keep an epic open";
     let from_a_phone = "um basically, we open a third page";
     world.say(said).await.unwrap();
     world.say_from_a_phone(from_a_phone).await.unwrap();
@@ -433,8 +435,8 @@ async fn with_the_folder_for_it_there_a_dictation_is_kept_as_a_sample() {
     for (said, heard, text, encoding) in [
         (
             said,
-            "basically, we keep the epic open",
-            "We keep the epic open.",
+            "basically, we keep an epic open",
+            "We keep an epic open.",
             "pcm16",
         ),
         (

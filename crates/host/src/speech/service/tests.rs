@@ -532,15 +532,16 @@ async fn while_it_is_off_what_an_earlier_floti_left_goes() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_models_are_laid_out_once_for_each_set_of_pieces() {
     let (world, turn) = World::ready();
-    let ours = packed_name(&[engine_piece()]);
     let folder = world.dirs.data.join(SPEECH_FOLDER);
+    let ours = Packed::new(&folder, &[engine_piece()]).another().unwrap();
     let packer = world.packer();
     // As the engine does, before it says so. Beside it is what fits nothing.
-    let old = folder.join("packed-0123456789ab");
+    let old = folder.join("packed-0123456789ab-1");
     let theirs = world.dirs.folder("theirs");
     std::fs::write(theirs.join("a letter"), "dear").unwrap();
     link_folder(&theirs, &old);
-    std::fs::create_dir(folder.join(&ours)).unwrap();
+    std::fs::create_dir(&ours).unwrap();
+    let ours = ours.file_name().unwrap().to_str().unwrap().to_owned();
     packer.send(Ok(())).unwrap();
     turn(false);
     turn(true);

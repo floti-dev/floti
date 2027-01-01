@@ -579,7 +579,8 @@ impl Work {
 
     /// When the models are to be laid out, if they are: at a time, or now.
     fn packs_at(&self) -> Option<Option<Instant>> {
-        let waits = |pack: &&Pack| pack.running.is_none() && self.wanted().is_none();
+        let waits =
+            |pack: &&Pack| pack.running.is_none() && self.wanted().is_none() && !self.paused;
         self.packing.as_ref().filter(waits)?;
         Some(self.talked.map(|since| since + QUIET))
     }
