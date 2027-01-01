@@ -152,3 +152,16 @@ fn one_that_was_not_done_is_not_there_and_is_cleared_away_by_the_next() {
         .unwrap();
     assert!(made.fits(&HERE) && !made.packed().join("a.onnx").exists());
 }
+
+#[test]
+fn a_folder_with_something_else_in_it_is_left_alone() {
+    let made = Made::new();
+    // The model's own, by mistake.
+    let model = made.model();
+    assert!(write(&HERE, &model, &sources(), &model, lay_out).is_err());
+    assert_eq!(fs::read_to_string(model.join("a.onnx")).unwrap(), "graph");
+    // An empty one is taken.
+    fs::create_dir(made.packed()).unwrap();
+    made.write(lay_out).unwrap();
+    assert!(made.fits(&HERE));
+}

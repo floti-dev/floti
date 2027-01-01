@@ -7,6 +7,7 @@ use std::path::Path;
 use floti_speech_cleanup::Tag;
 use floti_speech_engine::cores;
 
+use crate::cpus;
 use crate::engine::{Model, Stop, layout};
 use crate::pages::Pages;
 use crate::processor;
@@ -105,6 +106,7 @@ fn weights_of(graph: &str) -> String {
 /// A sentence for the user when a file is missing or damaged.
 pub fn load(folder: &Path, packed: Option<&Path>) -> Result<Models, String> {
     let files = Files::of(folder)?;
+    cpus::ask_for(cores::threads());
     let runtime = Runtime::new().map_err(|_| NOT_LOADED)?;
     let fitting = packed.filter(|packed| {
         let (runtime, processor) = (runtime::version(), processor::name());

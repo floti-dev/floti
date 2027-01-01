@@ -24,8 +24,10 @@ const PAUSE: usize = 25;
 const REST: usize = 40;
 const CLOSES: usize = 15 * RATE;
 
-/// So many loud frames after a pause are talk again. One alone is a key's click.
-const LOUD: usize = 2;
+/// So many loud frames in a pause are talk again, whether in a row or not. Fewer
+/// are a click, such as that of the key that ends the dictation, and the pause
+/// goes on over them.
+const TALK: usize = 3;
 
 /// So many since the last piece are worth hearing ahead.
 const WORTH: usize = 5;
@@ -49,14 +51,14 @@ pub struct Watcher {
     ear: Ear,
     /// Samples of this piece.
     length: usize,
-    /// Quiet frames since the last loud one.
+    /// Frames of the pause it is in.
     quiet: usize,
+    /// Loud ones among them.
+    clicks: usize,
     /// Loud frames of this piece.
     loud: usize,
     /// Up to where it was heard ahead, while no more was said since.
     ahead: Option<usize>,
-    /// Loud frames since then.
-    since: usize,
 }
 
 impl Watcher {
@@ -64,18 +66,17 @@ impl Watcher {
     pub fn hear(&mut self, frame: &[i16]) -> Option<Event> {
         self.length += frame.len();
         let mut event = None;
-        if self.ear.is_quiet(frame) {
+        let is_quiet = self.ear.is_quiet(frame);
+        if !is_quiet {
+            self.loud += 1;
+            self.clicks += 1;
+        }
+        if is_quiet || self.quiet > 0 && self.clicks < TALK {
             self.quiet += 1;
         } else {
             self.quiet = 0;
-            self.loud += 1;
-            if self.ahead.is_some() {
-                self.since += 1;
-                if self.since >= LOUD {
-                    self.ahead = None;
-                    event = Some(Event::GoOn);
-                }
-            }
+            self.clicks = 0;
+            event = self.ahead.take().map(|_| Event::GoOn);
         }
         if self.length > PIECE {
             return Some(Event::Cut);
@@ -83,7 +84,6 @@ impl Watcher {
         match self.ahead {
             None if self.quiet >= PAUSE && self.loud >= WORTH => {
                 self.ahead = Some(self.length);
-                self.since = 0;
                 Some(Event::Hear)
             }
             Some(at) if self.quiet >= REST && self.length >= CLOSES => {

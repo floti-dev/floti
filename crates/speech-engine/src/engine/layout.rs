@@ -36,7 +36,8 @@ pub struct For<'a> {
 ///
 /// # Errors
 ///
-/// When one of them cannot be read or the folder not written. There is none then.
+/// When one of them cannot be read or the folder not written, or when there is
+/// one of that name which this did not write.
 pub fn write(
     made_for: &For,
     model: &Path,
@@ -44,6 +45,15 @@ pub fn write(
     folder: &Path,
     make: impl FnOnce(&Path) -> io::Result<()>,
 ) -> io::Result<()> {
+    // It is replaced whole, so it must not be somebody's, or the model's own.
+    let is_empty =
+        |folder: &Path| fs::read_dir(folder).is_ok_and(|mut files| files.next().is_none());
+    if folder.exists() && !folder.join(KEY).is_file() && !is_empty(folder) {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "the folder has other files in it",
+        ));
+    }
     let mut named = folder
         .file_name()
         .ok_or(io::ErrorKind::InvalidInput)?
