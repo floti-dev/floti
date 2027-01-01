@@ -62,6 +62,7 @@ use crate::agent::commands::AgentCommands;
 use crate::agent::launch_folder::read_context;
 use crate::agent::live::{LaunchedWith, LineAt, LiveConversations, RecordReader};
 use crate::agent_config::settings_files;
+use crate::history::reading::{Listed, ReadOn, Reading};
 use crate::platform::command_shell::ShellFamily;
 use crate::platform::folders::UserEnv;
 use crate::platform::launcher::{self, FileIdentity, Program, ProgramLauncher};
@@ -1128,6 +1129,14 @@ impl LiveConversations for ClaudeCodeBackend {
 impl HistorySource for ClaudeCodeBackend {
     fn conversations(&self) -> Result<Vec<Conversation>> {
         history::conversations(&self.settings.config_dir)
+    }
+
+    fn listed(&self) -> Result<Vec<Listed>> {
+        history::listed(&self.settings.config_dir)
+    }
+
+    fn read_on(&self, listed: &Listed, held: Option<Reading>) -> Result<Option<ReadOn>> {
+        Ok(history::read_on(&listed.file, held))
     }
 
     fn transcript(&self, conversation_id: &str) -> Result<Option<Transcript>> {

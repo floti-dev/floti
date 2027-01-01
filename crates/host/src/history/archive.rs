@@ -58,12 +58,15 @@ pub struct ArchiveInput<'a> {
     pub session_id: &'a str,
     /// The transcript's size when it was read.
     pub bytes: u64,
-    /// Every message the transcript holds now, in order.
+    /// Its messages in order: every one it holds now, or only those it
+    /// gained since the last pass, in which case `branches` is false.
     pub messages: &'a [ArchiveMessage],
     /// Its conversation can go back and on another way
     /// ([`HistorySource::branches`](crate::agent::HistorySource::branches)):
     /// a stored message that is not among these is no longer part of it.
     pub branches: bool,
+    /// Messages stored of it that it takes back, by `uuid`.
+    pub taken_back: &'a [String],
 }
 
 /// What archiving one transcript did.
@@ -178,15 +181,20 @@ pub fn archive_transcript(conn: &Connection, input: &ArchiveInput<'_>) -> Result
         } else {
             let encoded: Vec<StoredMessage<'_>> =
                 input.messages.iter().map(StoredMessage::encode).collect();
-            let dropped = if input.branches {
+            let mut dropped = take_back(&tx, &session, input.taken_back)?;
+            dropped += if input.branches {
                 drop_others(&tx, &session, input.messages)?
             } else {
                 0
             };
-            let (messages, stored_bytes) = insert_messages(&tx, &session, &encoded)?;
-            result.messages = messages;
-            result.stored_bytes = stored_bytes;
-            if result.messages > 0 || dropped > 0 {
+            let written = insert_messages(&tx, &session, &encoded)?;
+            result.messages = written.messages;
+            result.stored_bytes = written.stored_bytes;
+            // Adding to the row's totals costs what was written; summing them
+            // again reads every message the conversation holds.
+            let added_to =
+                result.messages > 0 && dropped == 0 && add_to(&tx, &session, input, &written)?;
+            if !added_to && (result.messages > 0 || dropped > 0) {
                 tx.execute(
                     "INSERT INTO transcript_sessions
                        (session_id, source_file, state, first_at, last_at,
@@ -226,6 +234,48 @@ pub fn archive_transcript(conn: &Connection, input: &ArchiveInput<'_>) -> Result
     run(&mut result).map_err(sql("archive a transcript"))?;
     tx.commit().map_err(sql("finish an archive pass"))?;
     Ok(result)
+}
+
+/// Adds `written` to what `session`'s row says it holds. `false` where it has
+/// no row yet.
+fn add_to(
+    tx: &Connection,
+    session: &str,
+    input: &ArchiveInput<'_>,
+    written: &Written,
+) -> rusqlite::Result<bool> {
+    let changed = tx.execute(
+        "UPDATE transcript_sessions SET
+           source_file   = ?2,
+           first_at      = min(coalesce(first_at, ?3), ?3),
+           last_at       = max(coalesce(last_at, ?4), ?4),
+           message_count = message_count + ?5,
+           raw_bytes     = raw_bytes + ?6,
+           stored_bytes  = stored_bytes + ?7
+         WHERE session_id = ?1 AND state = 'archived'",
+        params![
+            session,
+            input.file,
+            to_i64(written.first_at),
+            to_i64(written.last_at),
+            to_i64(written.messages),
+            to_i64(written.raw_bytes),
+            to_i64(written.stored_bytes),
+        ],
+    )?;
+    Ok(changed > 0)
+}
+
+/// Drops the messages of `session` named by `uuids`, and answers how many
+/// were stored.
+fn take_back(tx: &Connection, session: &str, uuids: &[String]) -> rusqlite::Result<usize> {
+    let mut drop =
+        tx.prepare("DELETE FROM transcript_messages WHERE uuid = ? AND session_id = ?")?;
+    let mut dropped = 0;
+    for uuid in uuids {
+        dropped += drop.execute(params![uuid, session])?;
+    }
+    Ok(dropped)
 }
 
 /// Drops the messages stored of `session` that are not among `messages`, and
@@ -275,15 +325,27 @@ impl<'a> StoredMessage<'a> {
     }
 }
 
+/// What [`insert_messages`] wrote.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Written {
+    pub messages: u64,
+    /// The bytes they take in the database.
+    pub stored_bytes: u64,
+    /// The bytes of their texts.
+    pub raw_bytes: u64,
+    /// When the first and the last of them were said.
+    pub first_at: u64,
+    pub last_at: u64,
+}
+
 /// Writes `messages` under `session` (lower-cased) inside the caller's
 /// transaction, each with its search entry. A message already stored, under
-/// any conversation, is left as it is. Answers how many were written and the
-/// bytes they take.
+/// any conversation, is left as it is. Answers what was written.
 pub(crate) fn insert_messages(
     tx: &Connection,
     session: &str,
     messages: &[StoredMessage<'_>],
-) -> rusqlite::Result<(u64, u64)> {
+) -> rusqlite::Result<Written> {
     let mut insert = tx.prepare(
         "INSERT INTO transcript_messages
            (uuid, session_id, role, at, body, compressed, raw_bytes, stored_bytes)
@@ -291,7 +353,7 @@ pub(crate) fn insert_messages(
          ON CONFLICT(uuid) DO NOTHING",
     )?;
     let mut index = tx.prepare("INSERT INTO transcript_fts(rowid, text) VALUES (?, ?)")?;
-    let (mut written, mut stored_bytes) = (0, 0);
+    let mut written = Written::default();
     for stored in messages {
         let message = stored.message;
         let raw_bytes = message.text.len() as u64;
@@ -311,10 +373,16 @@ pub(crate) fn insert_messages(
         // Written beside the row and in its transaction, so a message and its
         // search entry cannot disagree.
         index.execute(params![tx.last_insert_rowid(), message.text])?;
-        written += 1;
-        stored_bytes += stored.body.len() as u64;
+        written.first_at = match written.messages {
+            0 => message.at,
+            _ => written.first_at.min(message.at),
+        };
+        written.last_at = written.last_at.max(message.at);
+        written.messages += 1;
+        written.raw_bytes += raw_bytes;
+        written.stored_bytes += stored.body.len() as u64;
     }
-    Ok((written, stored_bytes))
+    Ok(written)
 }
 
 /// Stored bytes of every conversation still archived: what the ceiling is

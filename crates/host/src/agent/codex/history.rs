@@ -21,36 +21,28 @@
 //! tool, its output dropped. A `compacted` line, Codex's summary of the
 //! conversation so far when it compacts its context, is Codex's and not
 //! anybody's turn, and the items before it stay in the file, so the whole
-//! conversation reads as it went. An unusable line is skipped, not fatal; a
+//! conversation reads as it went. A plain rollout that grew is read on from
+//! where it was left; a compressed one is read whole. An unusable line is
+//! skipped, not fatal; a
 //! rollout that cannot be read (a compressed one cut short or corrupt) is
 //! skipped with the reason in the host's log, and read again once it changes.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashSet};
 use std::fs::{DirEntry, ReadDir};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::SystemTime;
 
 use floti_protocol::channels::sessions::{ArchiveMessage, ArchiveRole};
 use serde_json::Value;
 
 use super::lines::{self, Encoding};
-use crate::agent::live::parse_line;
+use crate::agent::live::{LineAt, parse_line};
 use crate::agent::transcript::{parse_instant, session_title_from};
 use crate::agent::{Conversation, Transcript};
 use crate::conversation::without_path;
+use crate::history::reading::{self, Flow, Gather, Listed, ReadOn, Reading};
 use crate::{Error, Result};
-
-/// A rollout's conversation as last read, with the size and modification
-/// time it was read at; `None` for one that could not be read, so it is not
-/// read again, nor its reason logged again, until it changes.
-type Seen = HashMap<PathBuf, (u64, Option<SystemTime>, Option<Conversation>)>;
-
-/// The conversations last read under each sessions folder. A rollout is
-/// parsed again only when its size or modification time moved, so listing
-/// the conversations costs a scan of the folders once they have been read.
-static SEEN: LazyLock<Mutex<HashMap<PathBuf, Seen>>> = LazyLock::new(Mutex::default);
 
 /// How deep rollouts sit under the sessions folder: year, month, day.
 const DEPTH: usize = 3;
@@ -75,33 +67,44 @@ fn rollout_id(file_name: &str) -> Option<(String, Encoding)> {
 
 /// Every conversation with a rollout on disk, most recent first.
 pub(super) fn conversations(sessions_dir: &Path) -> Result<Vec<Conversation>> {
-    let files = rollouts(sessions_dir)?;
-    let mut before = SEEN
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .remove(sessions_dir)
-        .unwrap_or_default();
-    let mut now = Seen::with_capacity(files.len());
-    for (id, file) in files {
-        let Ok(meta) = std::fs::metadata(&file) else {
-            continue;
-        };
-        let stamp = (meta.len(), meta.modified().ok());
-        let conversation = match before.remove(&file) {
-            Some((len, modified, conversation)) if (len, modified) == stamp => conversation,
-            _ => read(&id, &file).map(|(conversation, _)| conversation),
-        };
-        now.insert(file, (stamp.0, stamp.1, conversation));
-    }
-    let mut found: Vec<Conversation> = now
-        .values()
-        .filter_map(|(_, _, conversation)| conversation.clone())
+    let mut found: Vec<Conversation> = listed(sessions_dir)?
+        .into_iter()
+        .filter_map(|listed| Some(read(&listed.id, &listed.file)?.0))
         .collect();
-    SEEN.lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .insert(sessions_dir.to_path_buf(), now);
     found.sort_by(|a, b| b.last_at_ms.cmp(&a.last_at_ms).then(a.id.cmp(&b.id)));
     Ok(found)
+}
+
+/// Every conversation's rollout, the last written first.
+pub(super) fn listed(sessions_dir: &Path) -> Result<Vec<Listed>> {
+    let mut found: Vec<(Option<SystemTime>, Listed)> = rollouts(sessions_dir)?
+        .into_iter()
+        .map(|(id, file)| {
+            let written = std::fs::metadata(&file).and_then(|meta| meta.modified());
+            let listed = Listed {
+                id,
+                file,
+                folder: None,
+            };
+            (written.ok(), listed)
+        })
+        .collect();
+    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.id.cmp(&b.1.id)));
+    Ok(found.into_iter().map(|(_, listed)| listed).collect())
+}
+
+/// What the rollout of `listed` has for a pass, from where `held` stopped, or
+/// `None` when it cannot be read, with the reason in the host's log.
+pub(super) fn read_on(listed: &Listed, held: Option<Reading>) -> Option<ReadOn> {
+    let (id, file) = (&listed.id, &listed.file);
+    let encoding = encoding_of(file);
+    let read = reading::read_on(file, encoding, held, || Ok(Gathered::new(id)));
+    read.map_err(|source| {
+        skipped(file, encoding, source, &mut |line| {
+            crate::log_line!("{line}")
+        })
+    })
+    .ok()
 }
 
 /// One conversation's messages, or `None` when no rollout holds it.
@@ -150,29 +153,9 @@ pub(super) fn holds(sessions_dir: &Path, id: &str) -> Result<bool> {
     Ok(find(sessions_dir, &id.to_lowercase())?.is_some())
 }
 
-/// The rollout holding conversation `id` (lower-cased) now. Where the last
-/// listing found it, which spares a scan of every day's folder for each
-/// conversation a pass reads; a scan when it has moved or been compressed
-/// since.
+/// The rollout holding conversation `id` (lower-cased) now.
 fn find(sessions_dir: &Path, id: &str) -> Result<Option<PathBuf>> {
-    let listed = SEEN
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get(sessions_dir)
-        .and_then(|seen| {
-            seen.iter()
-                .find(|(_, (_, _, conversation))| {
-                    conversation
-                        .as_ref()
-                        .is_some_and(|conversation| conversation.id == id)
-                })
-                .map(|(file, _)| file.clone())
-        })
-        .filter(|file| file.is_file());
-    match listed {
-        Some(file) => Ok(Some(file)),
-        None => Ok(rollouts(sessions_dir)?.remove(id)),
-    }
+    Ok(rollouts(sessions_dir)?.remove(id))
 }
 
 /// Every rollout of conversation `id`, plain and compressed.
@@ -286,77 +269,112 @@ fn walk(
     Ok(skipped)
 }
 
+fn encoding_of(file: &Path) -> Encoding {
+    file.file_name()
+        .and_then(|name| name.to_str())
+        .and_then(Encoding::split)
+        .map_or(Encoding::Plain, |(_, encoding)| encoding)
+}
+
+/// Says in the host's log why a rollout was not read. Agents can read the
+/// log, so the line names neither the conversation nor its file.
+fn skipped(file: &Path, encoding: Encoding, source: io::Error, tell: &mut dyn FnMut(String)) {
+    let action = match encoding {
+        Encoding::Plain => "read",
+        Encoding::Zstd => "read the compressed form of",
+    };
+    let why = without_path(&Error::path(action, file, source));
+    tell(format!(
+        "floti host: a Codex conversation was skipped: {why}"
+    ));
+}
+
+/// What a rollout's lines are gathered into. A message is named by its line's
+/// place in the file, which compression does not change, so a rollout read
+/// again once compressed names the same messages.
+struct Gathered {
+    id: String,
+    folder: Option<String>,
+    /// A prompt was seen as the TUI showed it.
+    shown_prompts: bool,
+    /// The prompts taken from what the model was given while none was shown.
+    /// They stand only in a rollout that shows none, since then they are the
+    /// only record of what was typed.
+    given: HashSet<String>,
+}
+
+impl Gathered {
+    fn new(id: &str) -> Self {
+        Self {
+            id: id.to_owned(),
+            folder: None,
+            shown_prompts: false,
+            given: HashSet::new(),
+        }
+    }
+}
+
+impl Gather for Gathered {
+    fn line(&mut self, at: LineAt, bytes: &[u8], said: &mut Vec<ArchiveMessage>) -> Flow {
+        let Some(line) = parse_line(bytes) else {
+            return Flow::On;
+        };
+        if self.folder.is_none() && kind(&line) == Some("session_meta") {
+            self.folder = line
+                .get("payload")
+                .and_then(|payload| payload.get("cwd")?.as_str())
+                .filter(|cwd| !cwd.is_empty())
+                .map(str::to_owned);
+        }
+        if let Some(message) = message(&self.id, at.number, &line, true) {
+            if message.role == ArchiveRole::User && !self.shown_prompts {
+                let before = said.len();
+                said.retain(|message| !self.given.contains(&message.uuid));
+                // Some of them were given by an earlier read.
+                if before - said.len() < self.given.len() {
+                    return Flow::Again(self.given.iter().cloned().collect());
+                }
+                self.shown_prompts = true;
+                self.given = HashSet::new();
+            }
+            said.push(message);
+        } else if !self.shown_prompts
+            && let Some(given) = message(&self.id, at.number, &line, false)
+                .filter(|message| message.role == ArchiveRole::User)
+        {
+            self.given.insert(given.uuid.clone());
+            said.push(given);
+        }
+        Flow::On
+    }
+
+    fn folder(&self) -> Option<String> {
+        self.folder.clone()
+    }
+}
+
 /// A rollout's conversation and messages, or `None` when it cannot be read,
 /// with the reason in the host's log.
 ///
 /// Its lines are streamed ([`lines::for_each_line`]), never held whole, and
 /// only complete ones are read: Codex appends as the conversation goes, so
 /// the last line may be half written, even mid-character, and is read on a
-/// later pass once it ends. A message is named by its line's place in the
-/// file, which compression does not change, so a rollout read again once
-/// compressed names the same messages.
+/// later pass once it ends.
 fn read(id: &str, file: &Path) -> Option<(Conversation, Vec<ArchiveMessage>)> {
     read_telling(id, file, &mut |line| crate::log_line!("{line}"))
 }
 
-/// [`read`], giving `tell` each line for the host's log. Agents can read the
-/// log, so a line names neither the conversation nor its file.
+/// [`read`], giving `tell` each line for the host's log.
 fn read_telling(
     id: &str,
     file: &Path,
     tell: &mut dyn FnMut(String),
 ) -> Option<(Conversation, Vec<ArchiveMessage>)> {
-    let encoding = file
-        .file_name()
-        .and_then(|name| name.to_str())
-        .and_then(Encoding::split)
-        .map_or(Encoding::Plain, |(_, encoding)| encoding);
-    let mut folder = None;
-    // Each message, and whether it is a prompt taken from what the model was
-    // given. Those are kept only when the rollout shows no prompt as the TUI
-    // did, since then they are the only record of what was typed.
-    let mut taken: Vec<(ArchiveMessage, bool)> = Vec::new();
-    let mut shown_prompts = false;
-    let streamed = lines::for_each_line(file, encoding, |at, bytes| {
-        let text = String::from_utf8_lossy(bytes);
-        if text.trim().is_empty() {
-            return;
-        }
-        let Ok(line) = serde_json::from_str::<Value>(&text) else {
-            return;
-        };
-        if folder.is_none() && kind(&line) == Some("session_meta") {
-            folder = line
-                .get("payload")
-                .and_then(|payload| payload.get("cwd")?.as_str())
-                .filter(|cwd| !cwd.is_empty())
-                .map(str::to_owned);
-        }
-        if let Some(message) = message(id, at, &line, true) {
-            shown_prompts |= message.role == ArchiveRole::User;
-            taken.push((message, false));
-        } else if let Some(given) =
-            message(id, at, &line, false).filter(|message| message.role == ArchiveRole::User)
-        {
-            taken.push((given, true));
-        }
-    });
-    if let Err(source) = streamed {
-        let action = match encoding {
-            Encoding::Plain => "read",
-            Encoding::Zstd => "read the compressed form of",
-        };
-        let why = without_path(&Error::path(action, file, source));
-        tell(format!(
-            "floti host: a Codex conversation was skipped: {why}"
-        ));
-        return None;
-    }
-    let messages: Vec<ArchiveMessage> = taken
-        .into_iter()
-        .filter(|(_, given)| !(shown_prompts && *given))
-        .map(|(message, _)| message)
-        .collect();
+    let encoding = encoding_of(file);
+    let mut gathered = Gathered::new(id);
+    let messages = reading::whole(file, encoding, &mut gathered)
+        .map_err(|source| skipped(file, encoding, source, tell))
+        .ok()?;
     let prompts: Vec<String> = messages
         .iter()
         .filter(|message| message.role == ArchiveRole::User)
@@ -366,7 +384,7 @@ fn read_telling(
     Some((
         Conversation {
             id: id.to_owned(),
-            folder,
+            folder: gathered.folder,
             title: title.text,
             title_fallback: title.fallback,
             first_at_ms: messages.iter().map(|message| message.at).min(),

@@ -2408,6 +2408,15 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   archive drops the messages it went on without. A
   conversation's id is the one its first report names (Codex's and
   Antigravity's from its hook's record), kept as the one it started in.
+- A pass reads only what a changed record gained (`history/reading.rs`):
+  the host keeps, in memory and until the record has been quiet for half an
+  hour, the place after its last whole line, the 256 bytes before it and what
+  the next lines need. A record that shrank or whose bytes there differ, a
+  compressed one and one nothing is kept of are read from their start, and so
+  is one a later line takes something back from (Pi's other way, a Codex
+  prompt the TUI shows after the model was given it). Records are streamed,
+  never held whole. OpenCode's copies are rewritten, not added to, and are
+  read whole.
 
 ## Agent config
 

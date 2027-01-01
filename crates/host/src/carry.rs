@@ -195,7 +195,7 @@ pub fn merge_conversations(
                     [&session],
                 )?;
             }
-            let (written, _) = archive::insert_messages(tx, &session, &encoded.messages)?;
+            let written = archive::insert_messages(tx, &session, &encoded.messages)?.messages;
             merged.messages += written;
             if !part.last {
                 continue;

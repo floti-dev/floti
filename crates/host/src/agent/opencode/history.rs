@@ -698,37 +698,41 @@ fn copy_to(file: &Path, server: &Server, mut session: Header) -> Result<Option<H
 fn messages_in(file: &Path) -> std::io::Result<Vec<ArchiveMessage>> {
     let mut reader = Reader::default();
     let mut changes = Vec::new();
+    let mut messages = Vec::new();
     lines::for_each_line_from(file, Encoding::Plain, Default::default(), |at, line| {
         reader.line(at, line, &mut changes);
+        messages.extend(changes.drain(..).filter_map(message_of));
         std::ops::ControlFlow::Continue(())
     })?;
-    let messages = changes.into_iter().filter_map(|change| {
-        let BlockChange::New(block) = change else {
-            return None;
-        };
-        let tags = (1..=block.pictures.len()).map(|n| format!("[Image #{n}]"));
-        let (role, text) = match block.body {
-            BlockBody::User { text } => {
-                let words = Some(text).filter(|text| !text.is_empty());
-                let parts: Vec<String> = tags.chain(words).collect();
-                (ArchiveRole::User, parts.join(" "))
-            }
-            BlockBody::Assistant { text } => (ArchiveRole::Assistant, text),
-            // A row that is no part of an answer is a notice.
-            BlockBody::Tool { name, .. } if block.id.contains('.') && name != "Error" => {
-                (ArchiveRole::Assistant, format!("[tool: {name}]"))
-            }
-            BlockBody::Tool { .. } | BlockBody::Thinking { .. } => return None,
-        };
-        Some(ArchiveMessage {
-            uuid: block.id,
-            role,
-            at: block.at,
-            text,
-            thinking: false,
-        })
-    });
-    Ok(messages.collect())
+    Ok(messages)
+}
+
+/// The message a new block is, if it is one somebody said.
+fn message_of(change: BlockChange) -> Option<ArchiveMessage> {
+    let BlockChange::New(block) = change else {
+        return None;
+    };
+    let tags = (1..=block.pictures.len()).map(|n| format!("[Image #{n}]"));
+    let (role, text) = match block.body {
+        BlockBody::User { text } => {
+            let words = Some(text).filter(|text| !text.is_empty());
+            let parts: Vec<String> = tags.chain(words).collect();
+            (ArchiveRole::User, parts.join(" "))
+        }
+        BlockBody::Assistant { text } => (ArchiveRole::Assistant, text),
+        // A row that is no part of an answer is a notice.
+        BlockBody::Tool { name, .. } if block.id.contains('.') && name != "Error" => {
+            (ArchiveRole::Assistant, format!("[tool: {name}]"))
+        }
+        BlockBody::Tool { .. } | BlockBody::Thinking { .. } => return None,
+    };
+    Some(ArchiveMessage {
+        uuid: block.id,
+        role,
+        at: block.at,
+        text,
+        thinking: false,
+    })
 }
 
 #[cfg(test)]

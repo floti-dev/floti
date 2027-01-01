@@ -102,6 +102,7 @@ impl Archive {
                 bytes: messages.len() as u64 * 100,
                 messages,
                 branches,
+                taken_back: &[],
             },
         )
         .expect("archive a transcript")
