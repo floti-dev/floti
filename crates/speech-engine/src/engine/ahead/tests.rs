@@ -65,6 +65,30 @@ fn without_a_pause_it_is_cut_before_it_is_too_long() {
 }
 
 #[test]
+fn what_was_said_between_a_cut_and_the_pause_it_is_made_in_counts() {
+    let mut watcher = talking(PIECE / FRAME - 60);
+    events(&mut watcher, &SOFT, 10);
+    watcher.begin(PIECE - 30 * FRAME);
+    assert!(watcher.may_have_words(&[]));
+    watcher.begin(20 * FRAME);
+    assert!(!watcher.may_have_words(&[]), "a pause alone");
+}
+
+#[test]
+fn a_word_stands_out_from_the_room_before_it() {
+    let watcher = talking(50);
+    let of = |sample: i16, frames: usize| vec![sample; frames * FRAME];
+    let room = of(20, 25);
+    assert!(watcher.stands_out(&room, &of(90, 3)));
+    for (sample, frames) in [(90, 2), (40, 50), (20, 50), (0, 50), (5_000, 0)] {
+        assert!(!watcher.stands_out(&room, &of(sample, frames)), "{sample}");
+    }
+    // A microphone that gives nothing in a pause.
+    assert!(!watcher.stands_out(&of(0, 25), &of(3, 10)));
+    assert!(watcher.stands_out(&of(0, 25), &of(90, 3)));
+}
+
+#[test]
 fn nothing_is_heard_ahead_where_nobody_talks() {
     let mut watcher = Watcher::default();
     assert_eq!(events(&mut watcher, &[0; FRAME], 400), []);

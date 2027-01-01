@@ -38,7 +38,7 @@ fn a_cut_leaves_a_piece_that_is_heard_at_once_however_loud_it_is() {
 }
 
 fn heard(model: &mut Says, sound: &[i16]) -> Option<String> {
-    hear(model, sound, &Stop::default())
+    hear(model, sound, false, &Stop::default())
 }
 
 /// The noise of a room, which is as loud all the time.
@@ -98,4 +98,21 @@ fn an_answer_and_a_failure_are_taken_as_they_are() {
     assert_eq!(heard(&mut model, &[9_000]).as_deref(), Some("Yes."));
     assert_eq!(heard(&mut model, &[9_000]), None);
     assert_eq!(model.1.len(), 2);
+}
+
+#[test]
+fn a_piece_as_long_as_can_be_has_room_for_the_second_try() {
+    let mut model = Says(vec![Some(""), Some("Yes.")], vec![]);
+    let mut talk = vec![20; PIECE + RATE / 50 - 1];
+    talk[..5 * RATE].fill(5_000);
+    assert_eq!(heard(&mut model, &talk).as_deref(), Some("Yes."));
+    let lengths: Vec<usize> = model.1.iter().map(Vec::len).collect();
+    assert_eq!(lengths, [talk.len(), MOST]);
+}
+
+#[test]
+fn a_room_in_which_something_was_said_is_heard_and_tried_again() {
+    let mut model = Says(vec![Some(""), Some("Yes.")], vec![]);
+    let text = hear(&mut model, &room(8), true, &Stop::default());
+    assert_eq!(text.as_deref(), Some("Yes."));
 }

@@ -6,13 +6,14 @@ name: Speech engine
 # floti has, and each is tried on a machine of its own, with the models when it
 # is said where they are, as the address of a folder with their files:
 #
-#   gh workflow run speech-engine.yml --ref <branch> [-f model=https://...]
+#   gh workflow run speech-engine.yml --ref <branch> [-f model=https://... -f sums=<SHA-256>]
 #
 # and, on main, published, which wants the models:
 #
-#   gh workflow run speech-engine.yml -f publish=true -f model=https://...
+#   gh workflow run speech-engine.yml -f publish=true -f model=https://... -f sums=<SHA-256>
 #
-# Without `model` a run says in its summary that the models were not tried.
+# `sums` is that of the folder's list, SHA256SUMS, so what is tried is what was
+# meant. Without `model` a run says in its summary that the models were not tried.
 #
 # The release is `speech-engine-v<version>`, with the version in the crate's
 # Cargo.toml, and is never `latest`: floti's updater, its releases page and
@@ -37,6 +38,10 @@ on:
         default: false
       model:
         description: The address of the folder that has the models' files and their SHA256SUMS; empty builds without trying them
+        type: string
+        default: ""
+      sums:
+        description: The SHA-256 of that SHA256SUMS, which goes with the address
         type: string
         default: ""
 
@@ -89,12 +94,16 @@ jobs:
     env:
       SYSTEM: ${{ matrix.system }}
       MODEL: ${{ inputs.model }}
+      SUMS: ${{ inputs.sums }}
       # NVIDIA's test sounds, in the order of their words in check.mjs.
       SOUNDS: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/1b9656b62082e659d631466eedad15e7fa75b2e0/test_wavs
     steps:
       - name: The models are named where it publishes
         if: inputs.publish && inputs.model == ''
         run: echo "::error::A release is tried with the models first. Say where they are with -f model=<address>."; exit 1
+      - name: The models' list is named with them
+        if: inputs.model != ''
+        run: '[[ $SUMS =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Say which list of files it is, with -f sums=<the SHA-256 of its SHA256SUMS>."; exit 1; }'
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v6
         with:
@@ -162,13 +171,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p model sounds
+          sum_of() { if command -v sha256sum >/dev/null; then sha256sum <"$1"; else shasum -a 256 <"$1"; fi | cut -d' ' -f1; }
           curl -sSfL --retry 5 -o SHA256SUMS "$MODEL/SHA256SUMS"
+          [[ $(sum_of SHA256SUMS) == "$SUMS" ]] || { echo "::error::SHA256SUMS is not the list it should be"; exit 1; }
           while read -r sum file; do
             file=${file#\*}
             [[ $file =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::$file is no name of a file"; exit 1; }
             curl -sSfL --retry 5 -o "model/$file" "$MODEL/$file"
-            if command -v sha256sum >/dev/null; then is=$(sha256sum <"model/$file"); else is=$(shasum -a 256 <"model/$file"); fi
-            [[ ${is%% *} == "$sum" ]] || { echo "::error::$file is not the file it should be"; exit 1; }
+            [[ $(sum_of "model/$file") == "$sum" ]] || { echo "::error::$file is not the file it should be"; exit 1; }
           done <SHA256SUMS
           curl -sSfL --retry 5 --parallel --remote-name-all --output-dir sounds "$SOUNDS/"{de,en,es,fr}.wav
 

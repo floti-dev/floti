@@ -14,6 +14,7 @@ pub mod features;
 pub mod greedy;
 pub mod layout;
 pub mod marks;
+pub mod parts;
 pub mod sound;
 mod stop;
 pub mod text;
@@ -28,7 +29,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use floti_speech_cleanup::Tag;
 use floti_speech_engine::{Form, FromEngine, ToEngine};
 
-use ahead::{Event, FRAME, Watcher};
+use ahead::{Event, FRAME, PAUSE, Watcher};
 pub use stop::Stop;
 
 const WRONG_FORM: &str = "Voice typing cannot use this kind of sound.";
@@ -86,6 +87,8 @@ struct Piece {
     /// Tells it from every other, of other texts too.
     number: u64,
     stop: Stop,
+    /// Whether there is more in it than a room, however faint it is.
+    is_talk: bool,
     state: State,
 }
 
@@ -112,6 +115,8 @@ struct Talk {
     pieces: VecDeque<Piece>,
     /// Whether the last one is ahead, and not yet known to be a piece.
     has_ahead: bool,
+    /// How much of the sound that has.
+    ahead: usize,
     finished: bool,
     text: String,
     /// Why there will be no text.
@@ -141,14 +146,15 @@ impl Talk {
             match event {
                 None => {}
                 Some(Event::Hear) => {
-                    self.hear(self.looked, next);
+                    self.hear(self.looked, false, next);
                     self.has_ahead = true;
+                    self.ahead = self.looked;
                 }
                 Some(Event::GoOn) => self.give_up(),
                 Some(Event::Cut) => {
                     self.give_up();
                     let at = sound::cut(&self.sound[..self.looked]);
-                    self.hear(at, next);
+                    self.hear(at, false, next);
                     self.begin(at);
                     self.is_cut = true;
                     self.watcher.begin(at);
@@ -158,11 +164,12 @@ impl Talk {
     }
 
     /// Has the sound of this piece heard, up to `end`.
-    fn hear(&mut self, end: usize, next: &mut u64) {
+    fn hear(&mut self, end: usize, is_talk: bool, next: &mut u64) {
         *next += 1;
         self.pieces.push_back(Piece {
             number: *next,
             stop: Stop::default(),
+            is_talk,
             state: State::Waits(self.sound[..end].to_vec()),
         });
     }
@@ -184,18 +191,22 @@ impl Talk {
 
     fn finish(&mut self, next: &mut u64) {
         self.finished = true;
-        if self.has_ahead && self.watcher.is_ahead() {
+        if self.has_ahead && !self.may_have_more() {
             self.has_ahead = false;
         } else if self.lost.is_none() {
             self.give_up();
-            // Of a pause alone that is left after a cut the model likes to make a word.
-            let may_have_words =
-                !self.is_cut || self.watcher.is_worth_it() || ahead::is_lively(&self.sound);
-            if may_have_words {
-                self.hear(self.sound.len(), next);
+            if !self.is_cut || self.watcher.may_have_words(&self.sound) {
+                self.hear(self.sound.len(), self.is_cut, next);
             }
         }
         self.sound = Vec::new();
+    }
+
+    /// Whether a word may have been said since what was heard ahead.
+    fn may_have_more(&self) -> bool {
+        let (heard, since) = self.sound.split_at(self.ahead);
+        let pause = &heard[heard.len().saturating_sub(PAUSE * FRAME)..];
+        self.watcher.stands_out(pause, since)
     }
 
     fn lose(&mut self, why: &'static str) {
@@ -239,7 +250,12 @@ impl Talk {
 enum Work {
     Answer(FromEngine),
     Mark(String),
-    Hear(u64, Vec<i16>, Stop),
+    Hear {
+        number: u64,
+        sound: Vec<i16>,
+        is_talk: bool,
+        stop: Stop,
+    },
 }
 
 /// Where the thread that reads leaves what the other one works on.
@@ -281,7 +297,12 @@ impl Desk {
                 if let State::Waits(sound) = &mut piece.state {
                     let sound = std::mem::take(sound);
                     piece.state = State::IsHeard;
-                    return Work::Hear(piece.number, sound, piece.stop.clone());
+                    return Work::Hear {
+                        number: piece.number,
+                        sound,
+                        is_talk: piece.is_talk,
+                        stop: piece.stop.clone(),
+                    };
                 }
             }
             now = self
@@ -344,8 +365,13 @@ fn work<M: Model>(
     FromEngine::Loaded(env!("CARGO_PKG_VERSION").to_owned()).write(&mut output)?;
     loop {
         let answer = match desk.next() {
-            Work::Hear(number, sound, stop) => {
-                desk.heard(number, sound::hear(&mut model, &sound, &stop));
+            Work::Hear {
+                number,
+                sound,
+                is_talk,
+                stop,
+            } => {
+                desk.heard(number, sound::hear(&mut model, &sound, is_talk, &stop));
                 continue;
             }
             Work::Mark(text) => FromEngine::Tags(model.mark(&text)),

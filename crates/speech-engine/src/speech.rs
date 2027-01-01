@@ -11,6 +11,7 @@ use ort::value::{DynValue, Tensor, TensorRef};
 use crate::engine::Stop;
 use crate::engine::features::{BANDS, Bands, Features};
 use crate::engine::greedy::{Joint, greedy, highest};
+use crate::engine::parts::fit_together;
 use crate::engine::sound::{MOST, RATE};
 use crate::engine::tokens::{self, Tokens};
 use crate::pages::{Pages, Seen};
@@ -20,6 +21,13 @@ pub const FRONTEND: &str = "frontend.onnx";
 pub const DECODER: &str = "decoder.int8.onnx";
 pub const JOINER: &str = "joiner.int8.onnx";
 pub const TOKENS: &str = "tokens.txt";
+
+/// What the encoder's parts are given, and what comes out of them.
+const HIDDEN: &str = "hidden";
+const LENGTH: &str = "length";
+const ENCODED: &str = "outputs";
+const ENCODED_LENGTH: &str = "encoded_lengths";
+
 /// The fewest samples it is given, a tenth of a second.
 const FEWEST: usize = RATE / 10;
 
@@ -60,7 +68,20 @@ impl Speech {
     ) -> ort::Result<Self> {
         let load = |name: &str, threads| runtime.load(&graphs.join(name), threads, For::Speech);
         let part = |name: &String| Ok((load(name, threads)?, seen.new_ones()));
-        let encoder = encoder.iter().map(part).collect::<ort::Result<_>>()?;
+        let encoder = encoder
+            .iter()
+            .map(part)
+            .collect::<ort::Result<Vec<(Session, Pages)>>>()?;
+        let names = encoder.iter().map(|(part, _)| {
+            let named = |name: &str| name.to_owned();
+            (
+                part.inputs().iter().map(|one| named(one.name())).collect(),
+                part.outputs().iter().map(|one| named(one.name())).collect(),
+            )
+        });
+        if !fit_together(&[HIDDEN, LENGTH], names, &[ENCODED, ENCODED_LENGTH]) {
+            return Err(ort::Error::new("a part of the encoder is missing"));
+        }
         Ok(Self {
             features: Features::new(),
             frontend: load(FRONTEND, threads)?,
@@ -149,8 +170,8 @@ impl Speech {
         let valid = Tensor::from_array(([1_usize], vec![valid as i64])).ok()?;
         // By its name, as each part takes what it needs of all those before it.
         let mut made: HashMap<String, DynValue> = HashMap::from([
-            ("hidden".to_owned(), hidden.into_dyn()),
-            ("length".to_owned(), valid.into_dyn()),
+            (HIDDEN.to_owned(), hidden.into_dyn()),
+            (LENGTH.to_owned(), valid.into_dyn()),
         ]);
         for (part, pages) in &mut self.encoder {
             let inputs: Option<Vec<_>> = part
@@ -171,11 +192,8 @@ impl Speech {
             let gives = gives?.into_iter();
             made.extend(gives.map(|(name, value)| (name.to_owned(), value)));
         }
-        let (_, numbers) = made.get("outputs")?.try_extract_tensor::<f32>().ok()?;
-        let (_, length) = made
-            .get("encoded_lengths")?
-            .try_extract_tensor::<i64>()
-            .ok()?;
+        let (_, numbers) = made.get(ENCODED)?.try_extract_tensor::<f32>().ok()?;
+        let (_, length) = made.get(ENCODED_LENGTH)?.try_extract_tensor::<i64>().ok()?;
         let frames = usize::try_from(*length.first()?).ok()?;
         (frames <= numbers.len() / WIDE).then(|| (numbers.to_vec(), frames))
     }

@@ -10,7 +10,7 @@
 use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::{self, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use sha2::{Digest, Sha256};
@@ -19,10 +19,11 @@ use sha2::{Digest, Sha256};
 const KEY: &str = "made-for";
 
 /// Changes when what `pack` writes does.
-const FORM: u32 = 1;
+const FORM: u32 = 2;
 
-/// Files larger than this are not read again at each start, as long as their
-/// size and time are what they were.
+/// Of the model's files those larger than this are not read again at each start,
+/// as long as their size and time are what they were. Of those made from them
+/// none is.
 const LARGE: u64 = 16 * 1024 * 1024;
 
 /// What weights are laid out for.
@@ -32,12 +33,13 @@ pub struct For<'a> {
 }
 
 /// Has `make` write into a new folder, and puts the key and `folder`'s name on
-/// it once all is on the disk. `sources` are the files of `model` it is made of.
+/// it once all is on the disk. `sources` are the files of `model` it is made
+/// of. One that is there already and fits is left as it is.
 ///
 /// # Errors
 ///
-/// When one of them cannot be read or the folder not written, or when there is
-/// one of that name which this did not write.
+/// When one of them cannot be read or the folder not written, or when anything
+/// else has that name: an engine may be using it, or it is somebody's.
 pub fn write(
     made_for: &For,
     model: &Path,
@@ -45,24 +47,19 @@ pub fn write(
     folder: &Path,
     make: impl FnOnce(&Path) -> io::Result<()>,
 ) -> io::Result<()> {
-    // It is replaced whole, so it must not be somebody's, or the model's own.
-    let is_empty =
-        |folder: &Path| fs::read_dir(folder).is_ok_and(|mut files| files.next().is_none());
-    if folder.exists() && !folder.join(KEY).is_file() && !is_empty(folder) {
-        return Err(io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            "the folder has other files in it",
-        ));
+    let is_there = || fits(made_for, model, sources, folder);
+    match fs::symlink_metadata(folder) {
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err),
+        Ok(_) if is_there() => return Ok(()),
+        Ok(_) => {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "something else has the folder's name",
+            ));
+        }
     }
-    let mut named = folder
-        .file_name()
-        .ok_or(io::ErrorKind::InvalidInput)?
-        .to_owned();
-    named.push(".new");
-    let unfinished = folder.with_file_name(named);
-    // One that was ended before it was done.
-    remove(&unfinished)?;
-    fs::create_dir_all(&unfinished)?;
+    let unfinished = new_beside(folder)?;
     let written = (|| {
         let mut key = head(made_for);
         for name in sources {
@@ -75,18 +72,36 @@ pub fn write(
             File::options().write(true).open(entry.path())?.sync_all()?;
             let name = entry.file_name();
             let name = name.to_str().ok_or(io::ErrorKind::InvalidData)?;
-            let _ = writeln!(key, "made {} {name}", entry.metadata()?.len());
+            let (size, time) = size_and_time(&entry.path())?;
+            let _ = writeln!(key, "made {size} {time} {name}");
         }
         let file = unfinished.join(KEY);
         fs::write(&file, key)?;
         File::options().write(true).open(&file)?.sync_all()?;
-        remove(folder)?;
-        fs::rename(&unfinished, folder)
+        // Another may have been quicker with the same.
+        fs::rename(&unfinished, folder).or_else(|err| if is_there() { Ok(()) } else { Err(err) })
     })();
-    if written.is_err() {
-        let _ = remove(&unfinished);
-    }
+    // Gone already where it has its name.
+    let _ = fs::remove_dir_all(&unfinished);
     written
+}
+
+/// Makes a folder beside `folder` whose name nobody else has.
+fn new_beside(folder: &Path) -> io::Result<PathBuf> {
+    let name = folder.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+    if let Some(above) = folder.parent() {
+        fs::create_dir_all(above)?;
+    }
+    let mut number = 0;
+    loop {
+        let mut named = name.to_owned();
+        named.push(format!(".{}-{number}.new", std::process::id()));
+        let made = folder.with_file_name(named);
+        match fs::create_dir(&made) {
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => number += 1,
+            made_it => return made_it.map(|()| made),
+        }
+    }
 }
 
 /// Whether the files in `folder` are whole, for this computer, and made of what
@@ -108,12 +123,15 @@ pub fn fits(made_for: &For, model: &Path, sources: &[String], folder: &Path) -> 
             found.push(name);
             is_the_same(&model.join(name), size, time, sum)
         } else {
-            let made = line
-                .strip_prefix("made ")
-                .and_then(|line| line.split_once(' '));
-            made.is_some_and(|(size, name)| {
-                size_and_time(&folder.join(name)).is_ok_and(|(now, _)| now.to_string() == size)
-            })
+            let Some(line) = line.strip_prefix("made ") else {
+                return false;
+            };
+            let parts: Vec<&str> = line.splitn(3, ' ').collect();
+            let &[size, time, name] = parts.as_slice() else {
+                return false;
+            };
+            size_and_time(&folder.join(name))
+                .is_ok_and(|(now, changed)| now.to_string() == size && changed.to_string() == time)
         };
         if !fits {
             return false;
@@ -158,14 +176,6 @@ fn sum(file: &Path) -> io::Result<String> {
         let _ = write!(text, "{byte:02x}");
         text
     }))
-}
-
-/// Removes a folder, where there is one.
-fn remove(folder: &Path) -> io::Result<()> {
-    match fs::remove_dir_all(folder) {
-        Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
-        _ => Ok(()),
-    }
 }
 
 #[cfg(test)]

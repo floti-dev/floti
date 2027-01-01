@@ -282,6 +282,24 @@ fn what_was_heard_in_a_pause_is_given_up_when_the_talk_goes_on() {
     assert_eq!(program.text(), format!("{} from 20.", said + 50 * FRAME));
 }
 
+#[test]
+fn a_last_word_that_ends_no_pause_is_heard_with_the_rest() {
+    // Under the line at which a frame is quiet, and short and loud in the midst of softer ones.
+    for word in [&[(90, 10)][..], &[(90, 1), (5_000, 2), (90, 1)]] {
+        let mut program = Program::ready();
+        let said = talk(&mut program) + 25 * FRAME;
+        program.sound(40 * FRAME, 20);
+        assert_eq!(program.begins(), said);
+        let mut all = said + 15 * FRAME;
+        for &(sample, frames) in word {
+            program.sound(frames * FRAME, sample);
+            all += frames * FRAME;
+        }
+        program.send(ToEngine::Finish);
+        assert_eq!(program.text(), format!("{all} from 20."));
+    }
+}
+
 /// Talk that is cut in the pause after it, and how much of it is heard first.
 fn talk_and_a_pause(program: &mut Program) -> usize {
     talk(program);
@@ -312,6 +330,19 @@ fn soft_talk_after_a_cut_is_heard() {
     program.sound(50 * FRAME, 90);
     program.send(ToEngine::Finish);
     let rest = 1_550 * FRAME - first;
+    assert_eq!(program.text(), format!("{first} from 20. {rest} from 20."));
+}
+
+#[test]
+fn a_short_last_word_after_a_cut_is_heard() {
+    let mut program = Program::ready();
+    let first = talk_and_a_pause(&mut program);
+    // One in a hundred frames.
+    program.sound(200 * FRAME, 20);
+    program.sound(3 * FRAME, 5_000);
+    program.sound(20 * FRAME, 20);
+    program.send(ToEngine::Finish);
+    let rest = 1_723 * FRAME - first;
     assert_eq!(program.text(), format!("{first} from 20. {rest} from 20."));
 }
 
