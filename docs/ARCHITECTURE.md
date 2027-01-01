@@ -390,6 +390,18 @@ host up:
   for the same towards a host on another computer; on one computer nothing is.
 - `src/native` is what is passed in: the core, the OS's secure storage, files,
   and the phone's network and app state.
+- `timings.ts` and `openings.ts` time each connection, and each chat the user
+  opens from the tap until its rows are drawn or they leave it, for a user who
+  made the folder `phone-timings` in the host's data folder by hand, which Floti
+  never does. The core says when a chat's message came, its first bytes and its
+  last, and the host how long it took with it (`tookMs`). The phone asks the host
+  once on each connection whether the folder is there, and sends nothing until it
+  said yes. At most 100 timings wait, in memory, and they go together once the
+  list has come and no chat is on its way or being opened. What fails goes once
+  more with the next, and the user sees none of it. The host writes each as a
+  line of `phone-timings/<date>.jsonl` (`server/features/timings.rs`), with the
+  time, its version and the client's protocol version, and at 50 MB keeps no more.
+  It answers before it has written them, and Floti sends them nowhere.
 - `modules/push` is Android's notifications, in Kotlin, and `src/notify` their
   switch.
 - `src/pages` and `modules/local-page` open a session's server in the phone's
