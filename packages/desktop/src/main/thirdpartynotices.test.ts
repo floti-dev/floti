@@ -7,7 +7,6 @@ import {
   DESKTOP_TITLE,
   FLOTI_TITLE,
   GLIBC_VERSION,
-  SHERPA_LIBRARIES,
   CLEANUP_ENGINE_TITLE,
   SPEECH_ENGINE_TITLE,
   V8_LIBRARIES,
@@ -22,9 +21,9 @@ import {
   mitText,
   normalizeRepository,
   noticesHold,
+  onnxRuntimeVersion,
   npmClosure,
   parseGitmodules,
-  pinnedArchive,
   renderNotices,
   repositoryHost,
   resolveNotices,
@@ -32,7 +31,7 @@ import {
   speechEngineNotices,
   v8VendoredName,
   vendorLlama,
-  vendorSherpa,
+  vendorOnnxRuntime,
   vendorV8,
   type CargoMetadata,
   type NoticePackage
@@ -351,52 +350,38 @@ describe('the cleanup engine’s notices', () => {
 })
 
 describe('the speech engine’s notices', () => {
-  it('holds its crates and the libraries vendored for the version it links, and fails when they are missing', () => {
+  it('holds its crates, the runtime it links and the models it runs, and fails for a crate without a notice', () => {
     const root = tempDir('speech engine')
     write(join(root, 'num_cpus', 'LICENSE'), 'num_cpus license')
-    write(join(root, 'sherpa-onnx-sys', 'README.md'), 'no license file')
     const options = {
       metadata: metadata(root, [
-        { name: 'floti-speech-engine', source: null, deps: [['num_cpus', [null]], ['sherpa-onnx-sys', [null]]] },
+        { name: 'floti-speech-engine', source: null, deps: [['num_cpus', [null]], ['tar', ['build']]] },
         { name: 'num_cpus' },
-        { name: 'sherpa-onnx-sys', deps: [['tar', ['build']]] },
         { name: 'tar' }
       ]),
       vendoredDir: join(root, 'third-party'),
       apacheText: APACHE
     }
-    expect(() => speechEngineNotices(options)).toThrow(/sherpa-onnx-1\.0\.0\.txt is missing: run node .* vendor-sherpa$/)
-    write(join(root, 'third-party', 'sherpa-onnx-1.0.0.txt'), 'what its libraries ask for')
     const text = speechEngineNotices(options)
     expect(text.startsWith(`${SPEECH_ENGINE_TITLE}\n`)).toBe(true)
     expect(text).toContain('num_cpus license')
-    expect(text).toContain('what its libraries ask for')
-    expect(text).toContain('GCC RUNTIME LIBRARY EXCEPTION')
+    expect(text).toMatch(/ {2}ONNX Runtime \d+\.\d+\.\d+ \(MIT/)
+    for (const held of ['ONNX Runtime: LICENSE', 'ONNX Runtime: ThirdPartyNotices.txt', 'Moondream', 'NVIDIA', 'jhu-clsp/mmBERT-small', 'GCC RUNTIME LIBRARY EXCEPTION']) {
+      expect(text).toContain(held)
+    }
     expect(text).not.toContain('Kevin Atkinson')
     expect(text).not.toContain('GNU C Library')
     expect(text).not.toContain('  tar 1.0.0')
   })
 
-  it('reads the license files of sherpa-onnx, ONNX Runtime and each library at the version sherpa-onnx pins', async () => {
-    const raw = 'https://raw.githubusercontent.com'
-    const pins = new Map(SHERPA_LIBRARIES.map(({ cmake }) => [`${raw}/k2-fsa/sherpa-onnx/v9.9.9/cmake/${cmake}.cmake`, cmake]))
-    const get = async (url: string): Promise<string> => {
-      const cmake = pins.get(url)
-      if (cmake === 'eigen') return '  set(eigen_URL  "https://gitlab.com/libeigen/eigen/-/archive/5.0.1/eigen-5.0.1.tar.gz")'
-      if (cmake === 'kissfft') return 'set(kissfft_URL "https://github.com/org/kissfft/archive/c0ffee.zip")'
-      if (cmake !== undefined) return `# See https://github.com/org/other\nset(${cmake}_URL   "https://github.com/org/${cmake}/archive/refs/tags/v1.2.tar.gz")\nset(${cmake}_URL2 "x")`
-      if (url === `${raw}/k2-fsa/sherpa-onnx/v9.9.9/cmake/onnxruntime-linux-x86_64-static.cmake`) return 'set(onnxruntime_URL "https://github.com/x/onnxruntime-libs/releases/download/v1.28.2/a.zip")'
-      if (url.startsWith('https://api.github.com/')) return JSON.stringify([{ type: 'file', name: 'LICENSE' }, { type: 'file', name: 'README.md' }])
-      return `text of ${url}`
+  it('reads the license files of ONNX Runtime at the version the engine links', async () => {
+    const version = onnxRuntimeVersion('set -e\nversion=9.8.7\ncase $1 in')
+    expect(version).toBe('9.8.7')
+    const text = await vendorOnnxRuntime(version, { get: async (url) => `text of ${url}` })
+    for (const name of ['LICENSE', 'ThirdPartyNotices.txt']) {
+      expect(text).toContain(`text of https://raw.githubusercontent.com/microsoft/onnxruntime/v9.8.7/${name}`)
     }
-    const text = await vendorSherpa('9.9.9', { get })
-    expect(text).toContain(`sherpa-onnx: LICENSE\nhttps://github.com/k2-fsa/sherpa-onnx at v9.9.9\n`)
-    expect(text).toContain(`text of ${raw}/microsoft/onnxruntime/v1.28.2/ThirdPartyNotices.txt`)
-    expect(text).toContain(`text of ${raw}/org/openfst/v1.2/LICENSE`)
-    expect(text).toContain(`text of ${raw}/org/kissfft/c0ffee/LICENSES/BSD-3-Clause`)
-    expect(text).toContain('text of https://gitlab.com/libeigen/eigen/-/raw/5.0.1/COPYING.MPL2')
-    for (const { name } of SHERPA_LIBRARIES) expect(text).toContain(`\n${name}: `)
-    expect(() => pinnedArchive('set(a_URL "https://example.com/a.tar.gz")')).toThrow('no archive of a repository')
+    expect(() => onnxRuntimeVersion('version=$1')).toThrow('names no version')
   })
 })
 
