@@ -203,7 +203,7 @@ fn wav(sound: &[u8]) -> Vec<u8> {
 }
 
 /// How much the files in `folder` take.
-fn size_of(folder: &Path) -> io::Result<u64> {
+pub(crate) fn size_of(folder: &Path) -> io::Result<u64> {
     let mut bytes = 0;
     for file in std::fs::read_dir(folder)? {
         // One that went meanwhile takes nothing.

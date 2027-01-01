@@ -105,6 +105,7 @@ pub mod route;
 pub mod sessions;
 pub mod shares;
 pub mod speech;
+pub mod timings;
 pub mod update;
 pub mod workspace;
 pub mod wsl;
@@ -135,4 +136,5 @@ pub fn declare(catalogue: &mut Catalogue) {
     push::declare(catalogue);
     phones::declare(catalogue);
     pi_setup::declare(catalogue);
+    timings::declare(catalogue);
 }

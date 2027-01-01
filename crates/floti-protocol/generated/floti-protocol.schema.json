@@ -3396,6 +3396,73 @@
       ],
       "type": "object"
     },
+    "ConnectionSteps": {
+      "additionalProperties": false,
+      "description": "How long each step of a connection took, in the order they come. One it did\nnot come to is left out. Added in 4.51.",
+      "properties": {
+        "floti": {
+          "description": "The handshake with the host, over SSH with running `floti connect`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "keyExchange": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "list": {
+          "description": "From the welcome to the first session list.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "lookup": {
+          "description": "Looking the host's name up.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "signIn": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "tcp": {
+          "description": "Reaching the computer, over TCP or from anywhere.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "welcome": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "ContentChip": {
       "description": "One frontmatter `key: value`, as a chip.",
       "properties": {
@@ -4327,6 +4394,15 @@
         },
         "state": {
           "$ref": "#/$defs/ConversationState"
+        },
+        "tookMs": {
+          "description": "How long the host took, in milliseconds, from getting the subscription\nto having this ready, with what it waited for. Only what a subscription\nstarts with has it. Added in 4.51.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "using": {
           "anyOf": [
@@ -16736,6 +16812,192 @@
       ],
       "type": "object"
     },
+    "Timing": {
+      "description": "One timing. Added in 4.51.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A connection that was made, or failed.",
+          "properties": {
+            "bytes": {
+              "description": "What came from the host meanwhile.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "connection",
+              "type": "string"
+            },
+            "made": {
+              "description": "Whether the session list came. One that failed was in the last of its\nsteps.",
+              "type": "boolean"
+            },
+            "network": {
+              "$ref": "#/$defs/TimingNetwork",
+              "description": "What the phone was on when it was made, or failed."
+            },
+            "steps": {
+              "$ref": "#/$defs/ConnectionSteps"
+            },
+            "way": {
+              "$ref": "#/$defs/TimingWay",
+              "description": "Unknown for one that failed before a way there was found."
+            }
+          },
+          "required": [
+            "kind",
+            "made",
+            "steps",
+            "bytes",
+            "way",
+            "network"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A chat the user opened.",
+          "properties": {
+            "askedMs": {
+              "description": "Until the host was asked for it: it waits for a connection, and for its\nturn on it. 0 for one that was asked for before the tap. Where a\nconnection ended meanwhile, this and what follows are of the last.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "bytes": {
+              "description": "All that came from the host from the tap until the chat had, whatever it\nwas. Left out where the chat did not come.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "connected": {
+              "description": "Whether the phone held a connection at the tap. It may have been a dead\none that nothing had told of yet.",
+              "type": "boolean"
+            },
+            "drawnMs": {
+              "description": "Until its rows were on the screen, or what stands there for a chat with\nnone.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "firstMs": {
+              "description": "Until the first bytes of the message that carries it came.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "had": {
+              "description": "Whether the phone had the chat already, from before.",
+              "type": "boolean"
+            },
+            "hostMs": {
+              "description": "How long the host took, by its own clock: what came as\n[`ConversationSnapshot::took_ms`](super::sessions::ConversationSnapshot::took_ms).",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "opening",
+              "type": "string"
+            },
+            "leftMs": {
+              "description": "Until the user left it, where it was not drawn by then.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "network": {
+              "$ref": "#/$defs/TimingNetwork",
+              "description": "What the phone was on at the tap."
+            },
+            "way": {
+              "$ref": "#/$defs/TimingWay",
+              "description": "As it was when this ended."
+            },
+            "wholeMs": {
+              "description": "Until all of that message had come.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "connected",
+            "had",
+            "way",
+            "network"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TimingNetwork": {
+      "description": "The kind of network a phone is on. Added in 4.51.",
+      "oneOf": [
+        {
+          "enum": [
+            "wifi",
+            "other",
+            "unknown"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "mobile",
+          "description": "Mobile data.",
+          "type": "string"
+        }
+      ]
+    },
+    "TimingWay": {
+      "description": "How the host was reached. Added in 4.51.",
+      "oneOf": [
+        {
+          "enum": [
+            "unknown"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "direct",
+          "description": "By its address from anywhere or its own door, with no relay between.",
+          "type": "string"
+        },
+        {
+          "const": "relayed",
+          "description": "The same, through a relay.",
+          "type": "string"
+        },
+        {
+          "const": "ssh",
+          "description": "By SSH to the address the user gave.",
+          "type": "string"
+        }
+      ]
+    },
     "TodoItem": {
       "description": "One entry of an agent's to-do list. Added in 4.18.",
       "properties": {
@@ -20395,6 +20657,31 @@
     {
       "capability": null,
       "kind": "request",
+      "name": "timings:add",
+      "request": {
+        "items": {
+          "$ref": "#/$defs/Timing"
+        },
+        "type": "array"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "timings:wanted",
+      "request": {
+        "type": "null"
+      },
+      "response": {
+        "type": "boolean"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
       "name": "update:appStays",
       "request": {
         "type": "null"
@@ -20514,5 +20801,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.50"
+  "x-protocolVersion": "4.51"
 }

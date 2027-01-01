@@ -545,6 +545,7 @@ impl Followee {
             has_earlier: latest.has_earlier,
             before: latest.before,
             using: Some(self.using.clone()).filter(|using| *using != ModelUse::default()),
+            took_ms: None,
         }
     }
 }
@@ -584,6 +585,10 @@ impl Followed for Records {
         let mut snapshot = topic.snapshot();
         self.name(&mut snapshot.using);
         snapshot
+    }
+
+    fn took(snapshot: &mut ConversationSnapshot, ms: u32) {
+        snapshot.took_ms = Some(ms);
     }
 }
 

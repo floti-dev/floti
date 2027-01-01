@@ -207,6 +207,12 @@ pub struct ConversationSnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub using: Option<ModelUse>,
+    /// How long the host took, in milliseconds, from getting the subscription
+    /// to having this ready, with what it waited for. Only what a subscription
+    /// starts with has it. Added in 4.51.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub took_ms: Option<u32>,
 }
 
 /// The model a conversation is on and what it holds of its context, as the

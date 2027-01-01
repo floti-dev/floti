@@ -128,6 +128,21 @@ pub trait PrivateFiles {
         }
     }
 
+    /// Adds `bytes` at the end of the file at `path`, which is made, and is the
+    /// current user's alone, where there is none. One that is there is opened to
+    /// whom it was. The folder must exist.
+    fn append(&self, path: &Path, bytes: &[u8]) -> Result<()> {
+        let opened = match self.create_new(path) {
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
+                fs::OpenOptions::new().append(true).open(path)
+            }
+            made => made,
+        };
+        opened
+            .and_then(|mut file| file.write_all(bytes))
+            .map_err(|source| Error::path("write", path, source))
+    }
+
     /// The bytes of the file at `path`, or `None` when there is no file
     /// there. Any other failure is an error.
     fn read(&self, path: &Path) -> Result<Option<Vec<u8>>> {
