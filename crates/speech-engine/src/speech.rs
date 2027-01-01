@@ -114,6 +114,10 @@ impl Speech {
         } else {
             sound
         };
+        // The weights of the encoder's first two parts are asked for while the
+        // front end runs.
+        self.ask(0, stop);
+        self.ask(1, stop);
         let bands = self.features.of(sound);
         let hidden = self.frames(&bands, stop)?;
         let (encoded, frames) = self.encode(hidden, halved(bands.valid), stop)?;
@@ -131,6 +135,16 @@ impl Speech {
             blank,
         };
         Some(self.tokens.text(&greedy(&mut words, frames, blank, stop)?))
+    }
+
+    /// Asks early for the weights of part `number` of the encoder, if there is
+    /// one and the text is still wanted.
+    fn ask(&self, number: usize, stop: &Stop) {
+        if let Some((_, pages)) = self.encoder.get(number)
+            && !stop.is_asked()
+        {
+            pages.ask();
+        }
     }
 
     /// The front end's frames. It is given parts with a frame more on both
@@ -173,7 +187,8 @@ impl Speech {
             (HIDDEN.to_owned(), hidden.into_dyn()),
             (LENGTH.to_owned(), valid.into_dyn()),
         ]);
-        for (part, pages) in &mut self.encoder {
+        for at in 0..self.encoder.len() {
+            let (part, pages) = &mut self.encoder[at];
             let inputs: Option<Vec<_>> = part
                 .inputs()
                 .iter()
@@ -191,6 +206,8 @@ impl Speech {
             pages.let_go();
             let gives = gives?.into_iter();
             made.extend(gives.map(|(name, value)| (name.to_owned(), value)));
+            // The one after the next, whose own were asked for before it.
+            self.ask(at + 2, stop);
         }
         let (_, numbers) = made.get(ENCODED)?.try_extract_tensor::<f32>().ok()?;
         let (_, length) = made.get(ENCODED_LENGTH)?.try_extract_tensor::<i64>().ok()?;
