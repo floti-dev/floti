@@ -41,18 +41,20 @@ pub fn cut(sound: &[i16]) -> usize {
 
 /// What `model` hears in `sound`. It likes to make a word of a room in which
 /// nobody talks, so that is not heard. But a sound is not silence for being
-/// faint, as some microphones are.
-pub fn hear(model: &mut impl Model, sound: &[i16], stop: &Stop) -> Option<String> {
+/// faint, as some microphones are, nor where `is_talk` says that there is more.
+pub fn hear(model: &mut impl Model, sound: &[i16], is_talk: bool, stop: &Stop) -> Option<String> {
     let is_faint = sound.iter().all(|sample| sample.unsigned_abs() <= FAINT);
-    if is_faint && !is_lively(sound) {
+    if is_faint && !is_talk && !is_lively(sound) {
         return Some(String::new());
     }
-    let mut samples = vec![0.0; LEAD];
+    // The end may have come with a part of a frame, for which there is no room left.
+    let lead = LEAD.min(MOST.saturating_sub(sound.len()));
+    let mut samples = vec![0.0; lead];
     samples.extend(sound.iter().map(|&sample| f32::from(sample) / 32_768.0));
-    let heard = model.hear(&samples[LEAD..], stop)?;
+    let heard = model.hear(&samples[lead..], stop)?;
     // Now and then the model misses a short sound altogether, and hears it
     // with some quiet in front.
-    let may_have_words = || sound.len() < SHORT || is_lively(sound);
+    let may_have_words = || is_talk || sound.len() < SHORT || is_lively(sound);
     if !heard.trim().is_empty() || !may_have_words() {
         return Some(heard);
     }

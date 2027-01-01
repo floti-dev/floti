@@ -34,7 +34,7 @@ fn main() {
     }));
     let ended = match args.as_slice() {
         [pack, model, packed] if pack == "pack" => models::pack(model.as_ref(), packed.as_ref()),
-        [model, packed @ ..] if packed.len() <= 1 => {
+        [model, packed @ ..] if model != "pack" && packed.len() <= 1 => {
             let (model, packed) = (PathBuf::from(model), packed.first().map(PathBuf::from));
             engine::run(std::io::stdin(), std::io::stdout(), move || {
                 models::load(&model, packed.as_deref())

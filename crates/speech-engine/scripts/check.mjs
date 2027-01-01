@@ -1,14 +1,14 @@
 // Talks to a built speech engine as the Floti host does, with the real model.
 //
-//   node check.mjs <program> <the model's folder> [--packed <folder>] [--pace <times>] [--show] <sound>...
+//   node check.mjs <program> <the model's folder> [--packed <folder>] [--pace <times>] [--show] [--without-marks] <sound>...
 //     sends each sound as a text of its own, in frames of 100 ms, and prints
 //     how long the text took after the finish. A sound is a WAV file of one
 //     channel and 16 bits, or several joined by `+`, said one after the other.
 //     One the model was published with must give the words written here. Sent
 //     as fast as the program reads, or --pace times as fast as it was said.
 //     --packed gives the program a folder its `pack` wrote, too. Then sounds
-//     with nobody talking, and the words of the last text marked, where the
-//     model has a tagger.
+//     with nobody talking, and the words of the last text marked; a model that
+//     has nothing to mark them with fails, but for --without-marks.
 //
 //   node check.mjs <program> <the model's folder> --damaged <a new folder>
 //     gives it a model with a file missing, and with a damaged one, linked
@@ -16,9 +16,10 @@
 //     input while it loads, and wants it to end at once.
 //
 //   node check.mjs <program> none
-//     gives it no model, and wants it to say so and end.
-import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+//     gives it no model, and wants it to say so and end; and `pack` too little,
+//     and wants the exit code for that.
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { linkSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 
 const RATE = 16_000
@@ -146,7 +147,7 @@ function empty() {
   }
 }
 
-async function sounds(program, model, files, { pace, show, packed }) {
+async function sounds(program, model, files, { pace, show, packed, marks }) {
   const begun = performance.now()
   const engine = start(program, model, packed)
   const first = await engine.says()
@@ -192,8 +193,9 @@ async function sounds(program, model, files, { pace, show, packed }) {
     want(`${name}: ${answer?.words ?? engine.errors()}`, answer?.kind === TEXT)
     console.log(`${name}: ${answer.words.length} letters, after ${Math.round(performance.now() - from)} ms`)
   }
-  if (existsSync(join(model, 'runtime_config.json')) && last !== '') {
+  if (marks) {
     const from = performance.now()
+    last ||= 'So we meet on Monday, no wait, on Tuesday.'
     engine.send(MARK, Buffer.from(last))
     const answer = await engine.says()
     const count = last.split(/\s+/).length
@@ -208,6 +210,10 @@ async function damaged(program, model, folder) {
   const cases = { missing: ['joiner.int8.onnx', null], cut: ['decoder.int8.onnx', 1000], junk: ['tokens.txt', 'x\n'], 'no words': ['tokens.txt', ''] }
   const part = readdirSync(model).find((each) => /^encoder-1\..*onnx$/.test(each))
   if (part) cases['a part missing'] = [part, null]
+  // Those before it fit together, so only loading them tells.
+  const parts = readdirSync(model).filter((each) => /^encoder-\d+\..*onnx$/.test(each))
+  const last = parts.sort((a, b) => parseInt(a.slice(8)) - parseInt(b.slice(8))).at(-1)
+  if (last) cases['the last part missing'] = [last, null]
   for (const [name, [file, change]] of Object.entries(cases)) {
     // A folder as a user's may be called.
     const made = join(folder, `é 日本 ${name}`)
@@ -231,6 +237,8 @@ async function damaged(program, model, folder) {
 
 /** Without a model it says so, which shows that it starts. */
 async function none(program) {
+  const { status, stderr } = spawnSync(resolve(program), ['pack', 'a model'], { encoding: 'utf8', windowsHide: true })
+  want(`pack without a folder ended with ${status}: ${stderr}`, status === 2 && stderr.startsWith('usage'))
   const engine = start(program, 'no such folder')
   const said = await engine.says()
   console.log(`without a model: ${said?.words} (exit ${await engine.exited})`)
@@ -241,11 +249,12 @@ async function none(program) {
 const [program, model, ...rest] = process.argv.slice(2)
 const option = (name) => (rest.includes(name) ? rest.splice(rest.indexOf(name), 2)[1] : undefined)
 const [folder, packed, pace] = [option('--damaged'), option('--packed'), Number(option('--pace') ?? 0)]
-const show = rest.includes('--show')
+const flag = (name) => rest.includes(name) && rest.splice(rest.indexOf(name), 1).length > 0
+const [show, marks] = [flag('--show'), !flag('--without-marks')]
 if (model === undefined) {
-  console.error('usage: node check.mjs <program> none | <program> <model folder> [--packed <folder>] [--pace <times>] [--show] <sound>... | --damaged <new folder>')
+  console.error('usage: node check.mjs <program> none | <program> <model folder> [--packed <folder>] [--pace <times>] [--show] [--without-marks] <sound>... | --damaged <new folder>')
   process.exit(2)
 }
 if (model === 'none') await none(program)
 else if (folder !== undefined) await damaged(program, model, folder)
-else await sounds(program, model, rest.filter((each) => each !== '--show'), { pace, show, packed })
+else await sounds(program, model, rest, { pace, show, packed, marks })

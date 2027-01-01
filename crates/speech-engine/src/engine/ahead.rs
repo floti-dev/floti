@@ -17,12 +17,15 @@ use super::sound::{PIECE, RATE};
 pub const FRAME: usize = RATE / 50;
 
 /// So many quiet frames are a pause, in which what was said is heard ahead: half a second.
-const PAUSE: usize = 25;
+pub const PAUSE: usize = 25;
 
 /// So many loud frames in a pause are talk again, whether in a row or not. Fewer
 /// are a click, such as that of the key that ends the dictation, and the pause
 /// goes on over them.
 const TALK: usize = 3;
+
+/// So much louder than the room, in dB, may a soft word be.
+const STANDS_OUT: f64 = 10.0;
 
 /// So many since the last piece are worth hearing ahead.
 const WORTH: usize = 5;
@@ -48,8 +51,8 @@ pub struct Watcher {
     quiet: usize,
     /// Loud ones among them.
     clicks: usize,
-    /// Loud frames of this piece.
-    loud: usize,
+    /// Which frames of this piece are loud.
+    loud: Vec<bool>,
     /// Whether it was heard ahead, and no more was said since.
     ahead: bool,
 }
@@ -61,9 +64,9 @@ impl Watcher {
         let mut event = None;
         let is_quiet = self.ear.is_quiet(frame);
         if !is_quiet {
-            self.loud += 1;
             self.clicks += 1;
         }
+        self.loud.push(!is_quiet);
         if is_quiet || self.quiet > 0 && self.clicks < TALK {
             self.quiet += 1;
         } else {
@@ -85,18 +88,47 @@ impl Watcher {
     pub fn begin(&mut self, at: usize) {
         self.length -= at;
         self.ahead = false;
-        // What is loud after a cut is counted from here on.
-        self.loud = if self.quiet == 0 { WORTH } else { 0 };
+        self.loud.drain(..at / FRAME);
     }
 
     /// Whether what was heard ahead is all that was said of this piece.
-    pub fn is_ahead(&self) -> bool {
+    #[cfg(test)]
+    fn is_ahead(&self) -> bool {
         self.ahead
     }
 
-    /// Whether enough is loud since the last cut to be talk.
-    pub fn is_worth_it(&self) -> bool {
-        self.loud >= WORTH
+    fn is_worth_it(&self) -> bool {
+        self.count() >= WORTH
+    }
+
+    fn count(&self) -> usize {
+        self.loud.iter().filter(|loud| **loud).count()
+    }
+
+    /// Whether there may be a word in what follows a cut, `sound`, be it soft or
+    /// short. The model likes to make one of a pause in which there is none.
+    pub fn may_have_words(&self, sound: &[i16]) -> bool {
+        // Talk that the end cut off may be shorter than anything else.
+        self.quiet == 0 || self.count() >= TALK || self.stands_out(&[], sound)
+    }
+
+    /// Whether there may be a word in `since`, which followed the end of a `pause`:
+    /// too soft to end that, or too short.
+    pub fn stands_out(&self, pause: &[i16], since: &[i16]) -> bool {
+        let of = |sound: &[i16]| -> Vec<f64> {
+            let frames = sound.as_chunks::<FRAME>().0.iter();
+            frames.map(|frame| loudness(frame)).collect()
+        };
+        let since = of(since);
+        let mut levels = [of(pause), since.clone()].concat();
+        levels.sort_by(f64::total_cmp);
+        let Some(room) = levels.get(levels.len() / 10) else {
+            return false;
+        };
+        // Of a microphone that gives nothing where it is quiet, anything would stand out.
+        let room = room.min(self.ear.level(0.1)).max(LOWEST.into());
+        let out = since.iter().filter(|level| **level >= room + STANDS_OUT);
+        out.count() >= TALK
     }
 }
 

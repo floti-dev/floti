@@ -134,34 +134,97 @@ fn a_damaged_one_does_not_fit() {
 }
 
 #[test]
-fn one_that_was_not_done_is_not_there_and_is_cleared_away_by_the_next() {
+fn a_file_made_that_was_written_since_does_not_fit() {
     let made = Made::new();
-    let unfinished = made.0.join("packed.new");
-    assert!(
-        made.write(|_| Err(io::ErrorKind::StorageFull.into()))
-            .is_err()
-    );
-    assert!(!made.packed().exists() && !unfinished.exists());
-    fs::create_dir(&unfinished).unwrap();
-    fs::write(unfinished.join("half"), "of it").unwrap();
     made.write(lay_out).unwrap();
-    assert!(made.fits(&HERE) && !unfinished.exists());
-    assert!(!made.packed().join("half").exists());
-    // And one that is there is replaced.
-    made.write(|folder| fs::write(folder.join("b.onnx"), ""))
-        .unwrap();
-    assert!(made.fits(&HERE) && !made.packed().join("a.onnx").exists());
+    let file = made.packed().join("a.onnx");
+    let then = fs::metadata(&file).unwrap().modified().unwrap();
+    fs::write(&file, "LAID OUT").unwrap();
+    let file = File::options().write(true).open(&file).unwrap();
+    file.set_modified(then + Duration::from_secs(1)).unwrap();
+    assert!(!made.fits(&HERE));
+    file.set_modified(then).unwrap();
+    assert!(made.fits(&HERE));
+}
+
+/// What is beside the model.
+fn beside(made: &Made) -> Vec<String> {
+    let entries = fs::read_dir(&made.0).unwrap();
+    let names = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+    let mut names: Vec<String> = names.filter(|name| name != "model").collect();
+    names.sort();
+    names
 }
 
 #[test]
-fn a_folder_with_something_else_in_it_is_left_alone() {
+fn one_that_fails_leaves_nothing_and_takes_nothing_of_another() {
     let made = Made::new();
-    // The model's own, by mistake.
-    let model = made.model();
-    assert!(write(&HERE, &model, &sources(), &model, lay_out).is_err());
-    assert_eq!(fs::read_to_string(model.join("a.onnx")).unwrap(), "graph");
-    // An empty one is taken.
-    fs::create_dir(made.packed()).unwrap();
+    // As others would name theirs, one of which had this process's number.
+    let others = [
+        "packed.new".to_owned(),
+        format!("packed.{}-0.new", std::process::id()),
+    ];
+    for other in &others {
+        fs::create_dir(made.0.join(other)).unwrap();
+        fs::write(made.0.join(other).join("half"), "of it").unwrap();
+    }
+    let before = beside(&made);
+    let full = made.write(|folder| {
+        lay_out(folder)?;
+        Err(io::ErrorKind::StorageFull.into())
+    });
+    assert_eq!(full.unwrap_err().kind(), io::ErrorKind::StorageFull);
+    assert_eq!(beside(&made), before);
     made.write(lay_out).unwrap();
+    assert!(made.fits(&HERE) && !made.packed().join("half").exists());
+    assert!(
+        others
+            .iter()
+            .all(|other| made.0.join(other).join("half").exists())
+    );
+}
+
+#[test]
+fn one_that_fits_is_left_as_it_is_and_anything_else_too() {
+    let made = Made::new();
+    made.write(lay_out).unwrap();
+    made.write(|_| panic!("it is there")).unwrap();
+    // The model is another now, and an engine may still use what was made of the last.
+    fs::write(made.model().join("a.weights"), "another").unwrap();
+    let refused = |folder: &Path| {
+        let why = write(&HERE, &made.model(), &sources(), folder, |_| {
+            panic!("it is there")
+        });
+        assert_eq!(why.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+    };
+    refused(&made.packed());
+    assert!(made.packed().join("a.onnx").exists());
+    refused(&made.model());
+    assert!(made.model().join("a.onnx").exists());
+    let empty = made.0.join("empty");
+    fs::create_dir(&empty).unwrap();
+    refused(&empty);
+}
+
+#[test]
+fn of_two_at_once_one_is_taken_and_both_are_well() {
+    let made = Made::new();
+    let first = |folder: &Path| {
+        lay_out(folder)?;
+        // The other begins and is done while this one is at it.
+        made.write(lay_out)
+    };
+    made.write(first).unwrap();
     assert!(made.fits(&HERE));
+    assert_eq!(beside(&made), ["packed"]);
+    // The other made it of another model, and this one is no better than none.
+    let made = Made::new();
+    let first = |folder: &Path| {
+        lay_out(folder)?;
+        fs::create_dir(made.packed())?;
+        fs::write(made.packed().join("other"), "")
+    };
+    assert!(made.write(first).is_err());
+    assert_eq!(beside(&made), ["packed"]);
+    assert!(made.packed().join("other").exists());
 }
