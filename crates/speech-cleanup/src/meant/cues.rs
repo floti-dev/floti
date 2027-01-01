@@ -1,7 +1,7 @@
 //! What the speaker took back with a cue such as "no wait": where a cue is, and
 //! what goes with it.
 
-use super::{Chunk, PRONOUNS, is, is_negation, is_number, joined};
+use super::{AUXILIARIES, Chunk, PRONOUNS, is, is_negation, is_number, joined};
 use crate::tags::Kind;
 
 const PREPOSITIONS: &[&str] = &[
@@ -261,12 +261,13 @@ fn settle_cue(chunks: &[Chunk], cue: Cue) -> Option<Vec<Chunk>> {
     let size = end - come;
     // The same end: "Thursday at 2, sorry, Friday at 2", "don't touch it, or
     // actually you can touch it".
-    if let Some(left) = cue.start.checked_sub(size)
+    if let Some(mut left) = cue.start.checked_sub(size)
         && (2..=6).contains(&size)
         && left >= first
         && same_words(&chunks[left + 1..cue.start], &chunks[come + 1..end])
         && chunks[left].is_name() == chunks[come].is_name()
     {
+        left = with_negations(chunks, left, come, first);
         return Some(joined(&chunks[..left], &chunks[come..]));
     }
     let clause = (first..cue.start - 1)
@@ -350,6 +351,28 @@ fn number_for_number(
     is_clear.then(|| in_place(chunks, cue, come, (at, until + same), end + same))
 }
 
+/// Where what is taken back begins, with the negations right before `at`, which
+/// go with it: "don't merge it, wait no, merge it". One that a pause follows
+/// belongs to another clause, and one before "on Monday" says which day not.
+fn with_negations(chunks: &[Chunk], mut at: usize, come: usize, first: usize) -> usize {
+    let word = chunks[come].word.as_str();
+    if is(PREPOSITIONS, word) || is(DETERMINERS, word) {
+        return at;
+    }
+    while at > first && is_negation(&chunks[at - 1].word) && !chunks[at - 1].pauses() {
+        at -= 1;
+    }
+    at
+}
+
+/// Whether a verb such as "is" follows so closely on the word at `at` that a
+/// sentence of its own begins there: "the plumber is coming", "this is it".
+fn is_clause(chunks: &[Chunk], at: usize) -> bool {
+    let near = chunks[at..].windows(2).take(2);
+    near.take_while(|pair| !pair[0].pauses())
+        .any(|pair| is(AUXILIARIES, &pair[1].word))
+}
+
 /// The same word again: "on Tuesday, no, on Thursday".
 fn said_again(
     chunks: &[Chunk],
@@ -377,6 +400,16 @@ fn said_again(
         let Some(&closest) = places.first() else {
             continue;
         };
+        // A new sentence after "scratch that" that only begins as the one before
+        // did is not a part of it.
+        if size == 1
+            && cue.takes_all
+            && chunks[cue.end - 1].pauses()
+            && is(DETERMINERS, word(come))
+            && is_clause(chunks, come)
+        {
+            return None;
+        }
         // Of several, the one with the same thing: "the old key for the server,
         // strike that, the new key".
         let thing = word(end - 1);
@@ -398,14 +431,7 @@ fn said_again(
         {
             return Some(in_place(chunks, cue, come, (at, until), end));
         }
-        // "Don't merge it, wait no, merge it": the "don't" goes too.
-        while at > first
-            && is_negation(word(at - 1))
-            && !is(PREPOSITIONS, word(come))
-            && !is(DETERMINERS, word(come))
-        {
-            at -= 1;
-        }
+        at = with_negations(chunks, at, come, first);
         return Some(joined(&chunks[..at], &chunks[cue.end..]));
     }
     None

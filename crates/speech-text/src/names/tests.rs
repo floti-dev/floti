@@ -345,3 +345,51 @@ fn a_button_word_is_not_a_longer_own_word() {
         &[("Use Tailscule for it", "Use Tailscale for it")],
     );
 }
+
+#[test]
+fn a_brought_name_is_not_written_over_another_name() {
+    stays(
+        &[],
+        &[],
+        &[
+            "We saw Claudia there",
+            "We saw Claudio there",
+            "Claudia was there too",
+            "We saw Clyde there",
+            "Ask Heiko about it",
+            "Kwan was there too",
+            // Two letters off with a capital, whoever it is.
+            "We saw Floaty there",
+        ],
+    );
+    becomes(
+        &[],
+        &[],
+        &[
+            // One letter off, or all in small letters, is the brought name.
+            ("Ask Kodex about it", "Ask Codex about it"),
+            ("Ask Cloude about it", "Ask Claude about it"),
+            ("we saw floaty there", "we saw Floti there"),
+        ],
+    );
+    // A word of the user's own is met as closely as before.
+    becomes(
+        &[own("Claude", &[])],
+        &[],
+        &[("We saw Claudia there", "We saw Claude there")],
+    );
+}
+
+#[test]
+fn a_real_word_is_not_taken_for_a_brought_name() {
+    stays(
+        &[],
+        &[],
+        &[
+            // With its capital, "Codecs" is two letters off.
+            "Two Codecs are enough",
+            "It is an entropic mess",
+            "Ask Gemma and Ollie and Sonny and Jiminy",
+        ],
+    );
+}

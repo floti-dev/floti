@@ -5,6 +5,9 @@
 //! user says is heard for it, or by a spelling that is close and sounds the
 //! same ("kodex" is "Codex"). The names Floti brings along ([`BROUGHT`]) are
 //! met as the user's are, after them and only in a text that reads as English.
+//! One of them is also not written for another's name: not two letters off
+//! where the word has the capital of a name, and never for [`OTHER_WORDS`] or
+//! [`OTHER_NAMES`].
 //!
 //! A name Floti only knows, from the host's projects and sessions, has to be met
 //! more closely:
@@ -22,7 +25,7 @@
 use std::collections::HashMap;
 
 use crate::Names;
-use crate::brought::BROUGHT;
+use crate::brought::{BROUGHT, OTHER_NAMES, OTHER_WORDS};
 use crate::chunk::{Chunk, is_punctuation, is_small, lead_of, starts_sentence, tail_of, word_of};
 use crate::ordinary::is_ordinary;
 
@@ -203,7 +206,7 @@ impl<'a> Index<'a> {
             .or_else(|| self.by_heard.get(&words.join(" ")).copied())
             .or_else(|| {
                 let is_name = said.len() == 1 && !starts_sentence && first.is_capital();
-                self.closest(&words, &joined(&words), is_name)
+                self.closest(&words, &joined(&words), first.is_capital(), is_name)
             })?;
         Some(self.found(place, has_ending))
     }
@@ -249,7 +252,13 @@ impl<'a> Index<'a> {
 
     /// The name closest to what was said, among those that sound like it.
     /// `is_name` says that the model took the word for a name.
-    fn closest(&self, words: &[&str], letters: &str, is_name: bool) -> Option<usize> {
+    fn closest(
+        &self,
+        words: &[&str],
+        letters: &str,
+        is_capital: bool,
+        is_name: bool,
+    ) -> Option<usize> {
         let length = letters.chars().count();
         if words.len() > LONGEST_PHRASE
             || length < SHORTEST_GUESS
@@ -261,6 +270,7 @@ impl<'a> Index<'a> {
         if is_plain && !is_name {
             return None;
         }
+        let is_another = is_another(words, is_capital);
         let sounds_same = self
             .by_sound
             .get(&sound_of(letters))
@@ -268,6 +278,10 @@ impl<'a> Index<'a> {
             .flatten()
             .filter_map(|&place| {
                 let name = &self.names[place];
+                let is_brought = name.source == Source::Brought;
+                if is_brought && is_another {
+                    return None;
+                }
                 let own_length = name.letters.chars().count();
                 let allowed = if name.source != Source::Known {
                     match own_length {
@@ -292,24 +306,35 @@ impl<'a> Index<'a> {
                     return None;
                 }
                 let off = distance(letters, &name.letters);
+                // Further off, a word with the capital of a name is another's.
+                if is_brought && is_name && off > 1 {
+                    return None;
+                }
                 // A brought name comes after every other one.
                 ((1..=allowed).contains(&off) && !is_closer_without_an_end(words, name, off))
-                    .then_some((name.source == Source::Brought, off, place))
+                    .then_some((is_brought, off, place))
             })
             .min()
             .map(|(_, _, place)| place);
-        sounds_same.or_else(|| self.one_letter_off(words, letters, is_plain))
+        sounds_same.or_else(|| self.one_letter_off(words, letters, is_plain, is_another))
     }
 
     /// The listed or brought word one letter off a single word that is no word
     /// at all, whatever it sounds like: "Tailscape" for "Tailscale".
-    fn one_letter_off(&self, words: &[&str], letters: &str, is_plain: bool) -> Option<usize> {
+    fn one_letter_off(
+        &self,
+        words: &[&str],
+        letters: &str,
+        is_plain: bool,
+        is_another: bool,
+    ) -> Option<usize> {
         let long_enough = |letters: &str| letters.chars().count() >= SHORTEST_KNOWN_GUESS;
         if is_plain || words.len() > 1 || !long_enough(letters) {
             return None;
         }
         [Source::Own, Source::Brought]
             .into_iter()
+            .filter(|&source| !(source == Source::Brought && is_another))
             .find_map(|source| {
                 let mut near = self.names.iter().enumerate().filter(|(_, name)| {
                     name.source == source
@@ -342,6 +367,14 @@ impl Found<'_> {
         }
         text.push_str(tail.strip_prefix(tail_of(self.name)).unwrap_or(tail));
     }
+}
+
+/// Whether the one word said is another than any brought name.
+fn is_another(words: &[&str], is_capital: bool) -> bool {
+    let [word] = words else {
+        return false;
+    };
+    OTHER_WORDS.contains(word) || (is_capital && OTHER_NAMES.contains(word))
 }
 
 /// The names worth looking for in one that Floti knows.

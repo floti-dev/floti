@@ -240,3 +240,57 @@ fn tags_that_are_not_one_for_each_word_are_not_listened_to() {
     assert_eq!(meant(said, Some(&tags("o"))), said);
     assert_eq!(meant("", None), "");
 }
+
+#[test]
+fn the_dont_before_what_is_said_again_goes_with_it() {
+    becomes(&[
+        (
+            "Don't water the fern, wait no, water the fern.",
+            "Water the fern.",
+        ),
+        (
+            "Please do not lock the gate, no wait, lock the gate.",
+            "Please do lock the gate.",
+        ),
+    ]);
+    // The "not" of another clause stays.
+    becomes(&[(
+        "If not, water the fern, no wait, water the moss.",
+        "If not, water the moss.",
+    )]);
+}
+
+#[test]
+fn a_doubled_pronoun_leaves_the_sentence_its_capital() {
+    becomes(&[
+        ("It's, it's still raining.", "It's still raining."),
+        (
+            "We left. They, they came later.",
+            "We left. They came later.",
+        ),
+        ("and it's, it's still raining", "and it's still raining."),
+    ]);
+}
+
+#[test]
+fn scratch_that_before_a_new_sentence_takes_the_whole_one_before() {
+    becomes(&[
+        (
+            "Water the roses. Scratch that, call the plumber.",
+            "Call the plumber.",
+        ),
+        (
+            "Water the roses. Scratch that, the plumber is coming.",
+            "The plumber is coming.",
+        ),
+        (
+            "Water the roses. Scratch that, this is no day for it.",
+            "This is no day for it.",
+        ),
+        // A thing for a thing.
+        (
+            "Water the roses. Scratch that, the lawn.",
+            "Water the lawn.",
+        ),
+    ]);
+}

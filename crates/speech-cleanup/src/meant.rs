@@ -196,11 +196,16 @@ impl Chunk {
             .ends_with(SENTENCE_ENDS)
     }
 
+    /// Whether the word starts with a capital.
+    fn is_capital(&self) -> bool {
+        self.text[lead_of(&self.text).len()..].starts_with(char::is_uppercase)
+    }
+
     /// Whether it has the capital of a name.
     fn is_name(&self) -> bool {
         let bare = &self.text[lead_of(&self.text).len()..];
         let bare = &bare[..bare.len() - tail_of(bare).len()];
-        bare.starts_with(char::is_uppercase)
+        self.is_capital()
             && bare != "I"
             && !bare.starts_with("I'")
             && !bare.starts_with("I\u{2019}")
@@ -363,6 +368,9 @@ fn drop_small(mut chunks: Vec<Chunk>) -> Vec<Chunk> {
         }
         // "It's, it's still slow".
         if word == after && chunk.tail() == "," && is(PRONOUNS, word) {
+            if chunk.is_capital() && before.is_none_or(Chunk::ends) {
+                chunks[at + 1].capitalize();
+            }
             continue;
         }
         kept.push(chunk.clone());

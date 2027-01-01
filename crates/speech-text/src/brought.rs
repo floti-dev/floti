@@ -26,3 +26,11 @@ pub const BROUGHT: &[&str] = &[
     "Tailscale",
     "VS Code",
 ];
+
+/// Real words a sound or a letter away from one of [`BROUGHT`], which are never
+/// taken for it.
+pub const OTHER_WORDS: &[&str] = &["entropic"];
+
+/// People's names that are such, which are left alone where they have their
+/// capital, also at a sentence's start.
+pub const OTHER_NAMES: &[&str] = &["claudia", "claudio", "clyde", "heiko", "kwan"];
