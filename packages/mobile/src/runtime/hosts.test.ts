@@ -749,7 +749,7 @@ test('notifications are held against the sessions again when the app comes to th
   }
   const { hosts } = await open(world)
   const move = async (inFront: boolean) => {
-    hosts.phoneChanged({ inFront, network: { connected: true, via: 'wifi' } })
+    hosts.phoneChanged({ inFront, network: { connected: true, via: 'wifi', kind: 'wifi' } })
     await settle()
   }
   const used = () => world.link.asked.filter(({ channel }) => channel === 'client:used').at(-1)
@@ -774,7 +774,7 @@ test('a host is told once each time the app comes to the front, on the connectio
   const { hosts } = await open(world)
   const used = (link: FakeLink) => link.asked.filter(({ channel }) => channel === 'client:used')
   const move = async (inFront: boolean, via = 'wifi') => {
-    hosts.phoneChanged({ inFront, network: { connected: true, via } })
+    hosts.phoneChanged({ inFront, network: { connected: true, via, kind: 'other' } })
     await settle()
   }
   await world.link.succeed()
@@ -815,7 +815,7 @@ test('a host is told that the app is in front though the connection it came back
   await old.succeed()
   used(old)[0]?.answer(null)
   for (const inFront of [false, true]) {
-    hosts.phoneChanged({ inFront, network: { connected: true, via: 'wifi' } })
+    hosts.phoneChanged({ inFront, network: { connected: true, via: 'wifi', kind: 'wifi' } })
     await settle()
   }
   expect(used(old)).toHaveLength(2)
@@ -1142,4 +1142,62 @@ test('a working session on a local model says what it does before it answers', a
   ])
   await settle()
   expect(host.sessions.get().list[0]).toMatchObject({ state: 'working', doing: { kind: 'readingMessage' }, progress: 64 })
+})
+
+test('timings are asked after and sent once the list and the chat have come, and nothing of them shows', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  const taken = { major: 4, minor: 51 }
+  await world.link.succeed(undefined, undefined, taken)
+  const { link } = world
+  link.goes = { byRoute: true }
+  host.show(1)
+  host.subscribe('session:conversation', { hostSessionId: 1 }, { event: () => {} })
+  await say(link, [record(1)])
+  expect(link.asked).toEqual([])
+  link.subscriber('session:conversation').snapshot({ tookMs: 7 })
+  await settle()
+  expect(link.asked).toEqual([])
+  host.opened.drawn(1)
+  await settle()
+  const wanted = link.asked.shift()
+  expect(wanted?.channel).toBe('timings:wanted')
+  wanted?.answer(true)
+  await settle()
+  const add = link.asked.shift()
+  expect(add?.channel).toBe('timings:add')
+  expect(add?.payload).toMatchObject([
+    { kind: 'connection', made: true, steps: { tcp: 800 }, way: 'direct', network: 'wifi' },
+    { kind: 'opening', hostMs: 7, drawnMs: 0 }
+  ])
+  add?.fail(new RequestFailed('refused', 'internal', 'no'))
+  await settle()
+  expect(world.logged).toEqual([])
+  expect(host.state.get()).toMatchObject({ state: 'online' })
+
+  // One that fails is kept until there is a connection, with what failed before.
+  await link.lose()
+  await world.clock.step(1_000)
+  await world.link.fail(UNREACHABLE)
+  await world.clock.step(5_000)
+  expect(world.links).toHaveLength(3)
+  await world.link.succeed(undefined, undefined, taken)
+  await say(world.link, [record(1)])
+  world.link.subscriber('session:conversation').snapshot({})
+  await settle()
+  world.link.asked.shift()?.answer(true)
+  await settle()
+  expect(world.link.asked.at(-1)?.payload).toMatchObject([{ made: true }, { kind: 'opening' }, { made: false }, { made: true }])
+})
+
+test('a host from before timings is asked nothing of them', async () => {
+  const world = new World()
+  saved(world)
+  await open(world)
+  await world.link.succeed()
+  await say(world.link, [record(1)])
+  await settle()
+  expect(world.link.asked).toEqual([])
+  expect(world.logged).toEqual([])
 })

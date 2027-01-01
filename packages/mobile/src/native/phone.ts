@@ -1,4 +1,4 @@
-import { addNetworkStateListener, getIpAddressAsync, getNetworkStateAsync, type NetworkState } from 'expo-network'
+import { addNetworkStateListener, getIpAddressAsync, getNetworkStateAsync, type NetworkState, NetworkStateType } from 'expo-network'
 import { AppState } from 'react-native'
 import { localPage } from '../../modules/local-page/src'
 import type { Phone } from '../runtime/connection'
@@ -45,5 +45,20 @@ function inFront(): boolean {
 async function networkOf({ isConnected, type }: NetworkState): Promise<Network> {
   // Its address tells one Wi-Fi from another.
   const address = await getIpAddressAsync().catch(() => '')
-  return { connected: isConnected ?? true, via: `${type ?? ''} ${address}` }
+  return { connected: isConnected ?? true, via: `${type ?? ''} ${address}`, kind: kindOf(type) }
+}
+
+function kindOf(type: NetworkStateType | undefined): Network['kind'] {
+  switch (type) {
+    case NetworkStateType.WIFI:
+      return 'wifi'
+    case NetworkStateType.CELLULAR:
+      return 'mobile'
+    case undefined:
+    case NetworkStateType.NONE:
+    case NetworkStateType.UNKNOWN:
+      return 'unknown'
+    default:
+      return 'other'
+  }
 }

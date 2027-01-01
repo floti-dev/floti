@@ -4,9 +4,9 @@ import type { FakeLink } from './testkit'
 import { HOST, KEY_REFUSED, settle, UNREACHABLE, WELCOME, World } from './testkit'
 import type { HostProblem } from './types'
 
-const WIFI = { connected: true, via: 'wifi' }
-const MOBILE = { connected: true, via: 'mobile' }
-const NONE = { connected: false, via: 'none' }
+const WIFI = { connected: true, via: 'wifi', kind: 'wifi' } as const
+const MOBILE = { connected: true, via: 'mobile', kind: 'mobile' } as const
+const NONE = { connected: false, via: 'none', kind: 'unknown' } as const
 
 function begin({ trial = false, phone }: { trial?: boolean; phone?: Phone } = {}) {
   const world = new World()

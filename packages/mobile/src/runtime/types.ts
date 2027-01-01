@@ -20,6 +20,7 @@ import type {
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { type ChannelListener, RequestFailed, type Store } from '../../../core/src/chat/host'
 import type { ChatLoad } from './channels'
+import type { ChatsOpened } from './openings'
 import type { Tried } from './steps'
 
 export { type ChannelListener, RequestFailed, type Store }
@@ -306,6 +307,8 @@ export interface HostRuntime {
   ahead(): number
   /** Whether a relay passes the connection on now. It changes without being told. */
   relayed(): boolean
+  /** Told by the pages how far the chats the user opens have got, to be timed. */
+  readonly opened: ChatsOpened
   /** A page of `sessionId`, live or past, is on show: what it follows comes before what other sessions' pages do. Answers how to say that it no longer is. */
   show(sessionId: number): () => void
   /** Tries now, whatever it is waiting for. */

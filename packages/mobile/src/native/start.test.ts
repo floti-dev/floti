@@ -20,7 +20,7 @@ vi.mock('./storage', () => ({
 vi.mock('./phone', () => ({
   followPhone: async (changed: (phone: Phone) => void): Promise<Phone> => {
     given.changed = changed as (phone: unknown) => void
-    return { inFront: true, network: { connected: false, via: '' } }
+    return { inFront: true, network: { connected: false, via: '', kind: 'unknown' } }
   }
 }))
 
@@ -56,13 +56,13 @@ test('the way through a relay is told when the phone is on another network, and 
   const { startHosts } = await import('./start')
   await startHosts()
   given.networkChanged.mockClear()
-  const wifi = { connected: true, via: 'wifi' }
+  const wifi = { connected: true, via: 'wifi', kind: 'wifi' } as const
   given.changed({ inFront: true, network: wifi })
   given.changed({ inFront: false, network: wifi })
   expect(given.networkChanged).toHaveBeenCalledTimes(1)
-  given.changed({ inFront: false, network: { connected: false, via: '' } })
+  given.changed({ inFront: false, network: { connected: false, via: '', kind: 'unknown' } })
   expect(given.networkChanged).toHaveBeenCalledTimes(1)
-  given.changed({ inFront: false, network: { connected: true, via: 'cellular' } })
+  given.changed({ inFront: false, network: { connected: true, via: 'cellular', kind: 'mobile' } })
   expect(given.networkChanged).toHaveBeenCalledTimes(2)
 })
 

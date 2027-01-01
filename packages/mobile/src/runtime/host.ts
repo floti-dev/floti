@@ -6,10 +6,12 @@ import type {
   RouteState,
   SessionActivityState,
   SessionRecord,
-  SessionsOverview
+  SessionsOverview,
+  TimingNetwork
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { Channels, type ChatLoad } from './channels'
 import { Connector, type Phone } from './connection'
+import { type ChatsOpened, Openings } from './openings'
 import type { KnownHost, Link, Ports, SavedHost } from './ports'
 import { sameDoor, samePlace } from './place'
 import { waitAfter } from './retries'
@@ -18,6 +20,7 @@ import { chatLine, inFull, type StepTimes, type Tried } from './steps'
 import { Cell } from './store'
 import { PanelList } from './panels'
 import { TerminalList } from './terminals'
+import { connectionTiming, takesTimings, Timings } from './timings'
 import {
   type ChannelListener,
   type EventChannel,
@@ -82,6 +85,11 @@ export class OneHost implements HostRuntime {
   readonly #panels = new PanelList()
   readonly #ports: Ports
   readonly #channels: Channels
+  readonly #openings: Openings
+  readonly #timings: Timings
+  /** Whether the host takes timings, as it last said its version. */
+  #takesTimings = false
+  #network: TimingNetwork
   readonly #connector: Connector
   #known: KnownHost | null
   /** Lets the phone in the first time, and goes with each attempt until it is in. */
@@ -140,10 +148,18 @@ export class OneHost implements HostRuntime {
     code: HostCode | null = null
   ) {
     this.#ports = ports
-    this.#channels = new Channels(() => ports.clock.now(), (load) => {
+    this.#network = phone.network.kind
+    const now = () => ports.clock.now()
+    this.#openings = new Openings(now, () => this.#network, (timing) => {
+      if (timing) this.#timings.add({ kind: 'opening', ...timing })
+      this.#timings.advance()
+    })
+    const loaded = (load: ChatLoad) => {
       this.chat.set(load)
       ports.note(chatLine(load))
-    })
+    }
+    this.#channels = new Channels(now, loaded, this.#openings, () => this.#timings.advance())
+    this.#timings = new Timings(() => this.#channels.isQuiet() && !this.#openings.waits)
     this.id = saved.host.id
     this.#inFront = phone.inFront
     this.#used = phone.inFront
@@ -165,13 +181,14 @@ export class OneHost implements HostRuntime {
         // The user did not name it. From here on its name is theirs to change.
         if (this.#code && !this.#known) this.host.set({ ...this.host.get(), name: owner.nameFor(welcome.computer) })
         this.#code = null
+        this.#takesTimings = takesTimings(welcome)
         // The host says its address anew on each connection, which may end first.
         const facts = { ...known.facts, backends: welcome.backends.map(({ id, name }) => ({ id, name })) }
         this.#known = { ...known, facts, route: this.#known?.route ?? null }
         this.facts.set(facts)
         this.owner.learned(this.saved)
       },
-      failed: (link) => this.#say({ connected: false, times: link.steps() }),
+      failed: (link) => this.#say({ connected: false, times: link.steps() }, link),
       carry: (link) => {
         this.#cutShort()
         this.#forget()
@@ -180,6 +197,7 @@ export class OneHost implements HostRuntime {
         for (const each of this.#followed) each.unsubscribe()
         this.#followed = []
         this.#channels.carryOver(link)
+        this.#timings.carryOver(link, this.#takesTimings)
         if (!link) return this.#save()
         this.#opening = { link, steps: link.steps(), since: ports.clock.now(), listed: null }
         this.#limit()
@@ -197,6 +215,10 @@ export class OneHost implements HostRuntime {
 
   get state(): Store<HostState> {
     return this.#connector.state
+  }
+
+  get opened(): ChatsOpened {
+    return this.#openings
   }
 
   get terminals(): Store<HostTerminals> {
@@ -226,6 +248,8 @@ export class OneHost implements HostRuntime {
   phoneChanged(phone: Phone): void {
     if (phone.inFront !== this.#inFront) this.#used = phone.inFront
     this.#inFront = phone.inFront
+    this.#network = phone.network.kind
+    if (!phone.inFront) this.#openings.away()
     this.#keepWay()
     this.#connector.phoneChanged(phone)
     this.#limit()
@@ -707,7 +731,7 @@ export class OneHost implements HostRuntime {
     this.#opening = null
     this.#cut = 0
     this.#callOffLimit()
-    this.#say({ connected: true, times: { ...opening.steps, list: opening.listed - opening.since }, bytes: opening.link.received() })
+    this.#say({ connected: true, times: { ...opening.steps, list: opening.listed - opening.since }, bytes: opening.link.received() }, opening.link)
     this.#channels.listed()
     // One that began between the two was in no list, and nothing more tells of it.
     const records = this.#records
@@ -721,10 +745,11 @@ export class OneHost implements HostRuntime {
     if (!opening) return
     this.#opening = null
     this.#callOffLimit()
-    this.#say({ connected: false, times: { ...opening.steps, list: this.#ports.clock.now() - opening.since } })
+    this.#say({ connected: false, times: { ...opening.steps, list: this.#ports.clock.now() - opening.since } }, opening.link)
   }
 
-  #say(tried: Tried): void {
+  #say(tried: Tried, link: Link): void {
+    this.#timings.add({ kind: 'connection', ...connectionTiming(tried, link, this.#network) })
     const line = inFull(tried)
     if (line === null) return
     this.tried.set(tried)
