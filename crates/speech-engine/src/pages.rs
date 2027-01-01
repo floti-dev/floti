@@ -37,6 +37,9 @@ impl Pages {
     /// That puts none into this program's memory. Without a thread they are
     /// read as the model gets to them.
     pub fn ask(&self) {
+        if self.0.is_empty() {
+            return;
+        }
         let regions = Arc::clone(&self.0);
         let thread = std::thread::Builder::new().name("ask for weights".into());
         drop(thread.spawn(move || system::ask(&regions)));
@@ -100,36 +103,8 @@ mod system {
     }
 }
 
-#[cfg(unix)]
-mod system {
-    #[cfg(target_os = "linux")]
-    pub use super::linux::mapped;
-    #[cfg(target_os = "macos")]
-    pub use super::macos::mapped;
-
-    /// What is found is a file's pages as the file has them, so they are only
-    /// forgotten here and read from it again. A refusal leaves them, and macOS
-    /// only puts them aside.
-    pub fn let_go(start: usize, size: usize) {
-        advise(start, size, libc::MADV_DONTNEED);
-    }
-
-    pub fn ask(regions: &[(usize, usize)]) {
-        for &(start, size) in regions {
-            advise(start, size, libc::MADV_WILLNEED);
-        }
-    }
-
-    fn advise(start: usize, size: usize, advice: libc::c_int) {
-        // SAFETY: neither advice given here changes what a mapping of a file
-        // reads as, as long as none of its pages was changed, which `mapped`
-        // sees to. An address that has nothing is refused.
-        unsafe { libc::madvise(start as *mut _, size, advice) };
-    }
-}
-
 #[cfg(target_os = "linux")]
-mod linux {
+mod system {
     pub fn mapped() -> Vec<(usize, usize)> {
         std::fs::read_to_string("/proc/self/smaps")
             .map_or_else(|_| Vec::new(), |told| unchanged(&told))
@@ -138,7 +113,7 @@ mod linux {
     /// The regions of weights in `smaps` that are as their file is. The runtime
     /// maps them so that it could write to them, and a page it had changed would
     /// be lost by letting go: such a region is left alone.
-    pub fn unchanged(smaps: &str) -> Vec<(usize, usize)> {
+    fn unchanged(smaps: &str) -> Vec<(usize, usize)> {
         let mut found = Vec::new();
         // The region whose lines are being read.
         let mut region = None;
@@ -165,64 +140,41 @@ mod linux {
         let end = usize::from_str_radix(end, 16).ok()?;
         Some((start, end.checked_sub(start)?))
     }
-}
 
-#[cfg(target_os = "macos")]
-mod macos {
-    /// `PROC_PIDREGIONINFO` and what it answers, `struct proc_regioninfo`, of
-    /// `<sys/proc_info.h>`, which libc does not have.
-    const REGION: libc::c_int = 7;
-
-    #[repr(C)]
-    #[derive(Default)]
-    struct Region {
-        protections: [u32; 4],
-        offset: u64,
-        counts: [u32; 14],
-        address: u64,
-        size: u64,
+    /// What is found is a file's pages as the file has them, so they are only
+    /// forgotten here and read from it again. A refusal leaves them.
+    pub fn let_go(start: usize, size: usize) {
+        advise(start, size, libc::MADV_DONTNEED);
     }
 
-    pub fn mapped() -> Vec<(usize, usize)> {
-        let mut found = Vec::new();
-        let (mut at, mut path) = (0_u64, [0_u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize]);
-        // SAFETY: it only gives the number of this process.
-        let this = unsafe { libc::getpid() };
-        loop {
-            let mut region = Region::default();
-            let room = size_of::<Region>() as libc::c_int;
-            // SAFETY: it writes at most as many bytes as there is room for, of
-            // the region at `at` or the next after it.
-            let told =
-                unsafe { libc::proc_pidinfo(this, REGION, at, (&raw mut region).cast(), room) };
-            let Some(next) = region.address.checked_add(region.size) else {
-                break;
-            };
-            if told != room || next <= at {
-                break;
-            }
-            // SAFETY: it writes at most as many bytes as there is room for.
-            let length = unsafe {
-                libc::proc_regionfilename(
-                    this,
-                    region.address,
-                    path.as_mut_ptr().cast(),
-                    path.len() as u32,
-                )
-            };
-            let length = usize::try_from(length).unwrap_or(0);
-            // A private mapping loses nothing here: these systems only put its
-            // pages aside, and keep a changed one.
-            if path[..length].ends_with(b".weights") {
-                found.push((region.address as usize, region.size as usize));
-            }
-            at = next;
+    pub fn ask(regions: &[(usize, usize)]) {
+        for &(start, size) in regions {
+            advise(start, size, libc::MADV_WILLNEED);
         }
-        found
+    }
+
+    fn advise(start: usize, size: usize, advice: libc::c_int) {
+        // SAFETY: neither advice given here changes what a mapping of a file
+        // reads as, as long as none of its pages was changed, which `mapped`
+        // sees to. An address that has nothing is refused.
+        unsafe { libc::madvise(start as *mut _, size, advice) };
     }
 }
 
-#[cfg(all(test, unix))]
+/// macOS takes back mapped pages itself when memory is short: none are looked
+/// for, so none are let go or asked for.
+#[cfg(not(any(windows, target_os = "linux")))]
+mod system {
+    pub fn mapped() -> Vec<(usize, usize)> {
+        Vec::new()
+    }
+
+    pub fn let_go(_: usize, _: usize) {}
+
+    pub fn ask(_: &[(usize, usize)]) {}
+}
+
+#[cfg(all(test, target_os = "linux"))]
 mod tests;
 
 /// Held by a test that looks for mapped weights, as that finds and lets go of

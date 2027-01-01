@@ -68,7 +68,6 @@ impl Drop for Mapped {
 }
 
 /// The bytes of the mapping at `start` that are in this program’s memory.
-#[cfg(target_os = "linux")]
 fn resident(start: *const u8) -> usize {
     let told = std::fs::read_to_string("/proc/self/smaps").unwrap();
     let head = format!("{:x}-", start as usize);
@@ -79,27 +78,6 @@ fn resident(start: *const u8) -> usize {
         .parse::<usize>()
         .unwrap()
         * 1024
-}
-
-/// The bytes of all of this program that are in memory, as macOS counts them for
-/// no one mapping.
-#[cfg(target_os = "macos")]
-fn resident(_: *const u8) -> usize {
-    let mut told = std::mem::MaybeUninit::<libc::proc_taskinfo>::zeroed();
-    let room = size_of::<libc::proc_taskinfo>() as libc::c_int;
-    // SAFETY: it writes at most as many bytes as there is room for.
-    let length = unsafe {
-        libc::proc_pidinfo(
-            libc::getpid(),
-            libc::PROC_PIDTASKINFO,
-            0,
-            told.as_mut_ptr().cast(),
-            room,
-        )
-    };
-    assert_eq!(length, room);
-    // SAFETY: it was filled.
-    unsafe { told.assume_init() }.pti_resident_size as usize
 }
 
 #[test]
@@ -119,11 +97,7 @@ fn a_mapped_files_pages_leave_the_memory_and_read_the_same_after() {
     let held = resident(file.start);
     pages.let_go();
     let left = resident(file.start);
-    // macOS only puts them aside, and counts them as this program's until it
-    // wants the room.
-    if cfg!(target_os = "linux") {
-        assert!(held.saturating_sub(left) > SIZE * 3 / 4, "{held} to {left}");
-    }
+    assert!(held.saturating_sub(left) > SIZE * 3 / 4, "{held} to {left}");
 
     // Asked for, they stay out of it, and read as the file has them.
     system::ask(&pages.0);
@@ -134,7 +108,6 @@ fn a_mapped_files_pages_leave_the_memory_and_read_the_same_after() {
     assert!(file.whole());
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn a_changed_page_is_never_let_go() {
     let _alone = ONE_LOOKS.lock().unwrap_or_else(PoisonError::into_inner);
@@ -142,41 +115,4 @@ fn a_changed_page_is_never_let_go() {
     file.bytes()[SIZE / 2] = 9;
     Seen::default().new_ones().let_go();
     assert_eq!(file.bytes()[SIZE / 2], 9);
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn probe() {
-    let _alone = ONE_LOOKS.lock().unwrap_or_else(PoisonError::into_inner);
-    fn footprint() -> u64 {
-        let mut told = std::mem::MaybeUninit::<libc::rusage_info_v2>::zeroed();
-        // SAFETY: it writes one of the asked kind.
-        unsafe {
-            libc::proc_pid_rusage(libc::getpid(), libc::RUSAGE_INFO_V2, told.as_mut_ptr().cast());
-            told.assume_init().ri_phys_footprint
-        }
-    }
-    let now = |step: &str| {
-        eprintln!("PROBE {step}: resident {} footprint {}", resident(std::ptr::null()) >> 20, footprint() >> 20);
-    };
-    for (kind, protection) in [("rw", libc::PROT_READ | libc::PROT_WRITE), ("r", libc::PROT_READ)] {
-        let mut file = Mapped::new(kind);
-        // SAFETY: the whole mapping, which nothing else uses.
-        let start = file.start;
-        let set = |to| unsafe { libc::mprotect(start.cast(), SIZE, to) };
-        set(protection);
-        now(&format!("{kind} mapped"));
-        system::ask(&[(file.start as usize, SIZE)]);
-        now(&format!("{kind} asked first"));
-        file.read();
-        now(&format!("{kind} read"));
-        system::let_go(file.start as usize, SIZE);
-        now(&format!("{kind} madvise dontneed"));
-        set(libc::PROT_NONE);
-        set(protection);
-        now(&format!("{kind} mprotect"));
-        system::ask(&[(file.start as usize, SIZE)]);
-        std::thread::sleep(std::time::Duration::from_millis(500));
-        now(&format!("{kind} asked after"));
-    }
 }
