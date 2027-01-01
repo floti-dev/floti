@@ -3,8 +3,11 @@
 //!
 //! A name is found by its letters ("tail scale" is "Tailscale"), by what the
 //! user says is heard for it, or by a spelling that is close and sounds the
-//! same ("kodex" is "Codex"). A name Floti only knows, which the user did not
-//! list, has to be met more closely:
+//! same ("kodex" is "Codex"). The names Floti brings along ([`BROUGHT`]) are
+//! met as the user's are, after them and only in a text that reads as English.
+//!
+//! A name Floti only knows, from the host's projects and sessions, has to be met
+//! more closely:
 //!
 //! - One made of ordinary words ("Release", "Voice trial") is never written:
 //!   the words mean themselves far more often. Of a title, only the names in
@@ -13,10 +16,13 @@
 //!   word of five letters or more that is not ordinary, capital or not.
 //! - Ordinary words that make it up by accident stay ("over view"), unless the
 //!   model wrote each with a capital inside a sentence ("Tail Scale").
+//! - A folder's name in small letters with "-" or "_" is not made of words
+//!   said apart.
 
 use std::collections::HashMap;
 
 use crate::Names;
+use crate::brought::BROUGHT;
 use crate::chunk::{Chunk, is_punctuation, is_small, lead_of, starts_sentence, tail_of, word_of};
 use crate::ordinary::is_ordinary;
 
@@ -28,10 +34,12 @@ const LONGEST_PHRASE: usize = 4;
 /// A shorter word is too easily close to another one.
 const SHORTEST_GUESS: usize = 4;
 const SHORTEST_KNOWN_GUESS: usize = 5;
+/// A shorter text says too little of its language.
+const FEWEST_TO_TELL: usize = 4;
 
 /// The chunks as a text, with the names in it written right.
 pub fn write(chunks: &[Chunk], names: &Names) -> String {
-    let index = Index::new(names);
+    let index = Index::new(names, reads_as_english(chunks));
     let mut text = String::new();
     let mut at = 0;
     while at < chunks.len() {
@@ -61,10 +69,34 @@ pub fn write(chunks: &[Chunk], names: &Names) -> String {
     text
 }
 
+/// Whether at least half of the words are ordinary English ones, or there are
+/// too few to tell. Half, as names are no ordinary words.
+fn reads_as_english(chunks: &[Chunk]) -> bool {
+    let (mut all, mut english) = (0, 0);
+    for chunk in chunks {
+        if chunk.word.contains(char::is_alphabetic) {
+            all += 1;
+            english += usize::from(is_ordinary(&chunk.word));
+        }
+    }
+    all < FEWEST_TO_TELL || english * 2 >= all
+}
+
+/// Where a name comes from, which says how closely it has to be met.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source {
+    /// A word the user listed.
+    Own,
+    /// One of [`BROUGHT`].
+    Brought,
+    /// A name on the host.
+    Known,
+}
+
 struct Name<'a> {
     written: &'a str,
     letters: String,
-    is_own: bool,
+    source: Source,
 }
 
 struct Index<'a> {
@@ -86,16 +118,17 @@ struct Found<'a> {
 }
 
 impl<'a> Index<'a> {
-    fn new(names: &Names<'a>) -> Self {
+    fn new(names: &Names<'a>, with_brought: bool) -> Self {
+        let brought: &[&str] = if with_brought { BROUGHT } else { &[] };
         let mut index = Self {
-            names: Vec::with_capacity(names.own.len() + names.known.len()),
+            names: Vec::with_capacity(names.own.len() + brought.len() + names.known.len()),
             by_letters: HashMap::new(),
             by_heard: HashMap::new(),
             by_sound: HashMap::new(),
             longest: 0,
         };
         for own in names.own {
-            let Some(place) = index.add(own.word.trim(), true) else {
+            let Some(place) = index.add(own.word.trim(), Source::Own) else {
                 continue;
             };
             for heard in &own.heard {
@@ -106,16 +139,19 @@ impl<'a> Index<'a> {
                 }
             }
         }
+        for &name in brought {
+            index.add(name, Source::Brought);
+        }
         for known in names.known {
             for name in names_in(known) {
-                index.add(name, false);
+                index.add(name, Source::Known);
             }
         }
         index
     }
 
     /// Adds a name, or answers the one with the same letters that came first.
-    fn add(&mut self, written: &'a str, is_own: bool) -> Option<usize> {
+    fn add(&mut self, written: &'a str, source: Source) -> Option<usize> {
         let letters = letters_of(written);
         if !letters.contains(char::is_alphanumeric) {
             return None;
@@ -136,7 +172,7 @@ impl<'a> Index<'a> {
         self.names.push(Name {
             written,
             letters,
-            is_own,
+            source,
         });
         Some(place)
     }
@@ -153,9 +189,7 @@ impl<'a> Index<'a> {
         }
         let mut words: Vec<&str> = said.iter().map(|chunk| chunk.word.as_str()).collect();
         // "McDonald's" may be the name, and "Floti's" is one with an ending.
-        if let Some(&place) = self.by_letters.get(&joined(&words))
-            && self.is_met(place, said, &words, starts_sentence)
-        {
+        if let Some(place) = self.spelled(said, &words, starts_sentence) {
             return Some(self.found(place, false));
         }
         let bare = last.word.strip_suffix("'s");
@@ -163,18 +197,24 @@ impl<'a> Index<'a> {
         if let Some(bare) = bare {
             words[said.len() - 1] = bare;
         }
-        let letters = joined(&words);
-        let place = self
-            .by_letters
-            .get(&letters)
-            .copied()
-            .filter(|&place| has_ending && self.is_met(place, said, &words, starts_sentence))
+        let place = has_ending
+            .then(|| self.spelled(said, &words, starts_sentence))
+            .flatten()
             .or_else(|| self.by_heard.get(&words.join(" ")).copied())
             .or_else(|| {
                 let is_name = said.len() == 1 && !starts_sentence && first.is_capital();
-                self.closest(&words, &letters, is_name)
+                self.closest(&words, &joined(&words), is_name)
             })?;
         Some(self.found(place, has_ending))
+    }
+
+    /// The name with exactly the letters of these words, where it is meant.
+    fn spelled(&self, said: &[Chunk], words: &[&str], starts_sentence: bool) -> Option<usize> {
+        let place = *self.by_letters.get(&joined(words))?;
+        // What the user says is heard for one of theirs is not a brought name.
+        let is_theirs = self.names[place].source == Source::Brought
+            && self.by_heard.contains_key(&words.join(" "));
+        (!is_theirs && self.is_met(place, said, words, starts_sentence)).then_some(place)
     }
 
     fn found(&self, place: usize, has_ending: bool) -> Found<'a> {
@@ -187,7 +227,7 @@ impl<'a> Index<'a> {
     /// Whether the name with exactly the letters said is meant.
     fn is_met(&self, place: usize, said: &[Chunk], words: &[&str], starts_sentence: bool) -> bool {
         let name = &self.names[place];
-        if name.is_own {
+        if name.source != Source::Known {
             return true;
         }
         let written = || name.written.split_whitespace();
@@ -197,6 +237,10 @@ impl<'a> Index<'a> {
                 || !written().map(word_of).eq(words.iter().copied());
         }
         // Said in more pieces than it has.
+        if name.written.contains(['-', '_']) && !name.written.contains(char::is_uppercase) {
+            // The name of a folder. "The paint shop app" is what it is about.
+            return false;
+        }
         let all = |is: fn(&Chunk) -> bool| said.iter().all(is);
         all(|chunk| !is_small(&chunk.word))
             && (!all(|chunk| is_ordinary(&chunk.word))
@@ -217,17 +261,20 @@ impl<'a> Index<'a> {
         if is_plain && !is_name {
             return None;
         }
-        self.by_sound
-            .get(&sound_of(letters))?
-            .iter()
+        let sounds_same = self
+            .by_sound
+            .get(&sound_of(letters))
+            .into_iter()
+            .flatten()
             .filter_map(|&place| {
                 let name = &self.names[place];
                 let own_length = name.letters.chars().count();
-                let allowed = if name.is_own {
+                let allowed = if name.source != Source::Known {
                     match own_length {
                         ..SHORTEST_GUESS => return None,
-                        SHORTEST_GUESS => 1,
-                        5..=8 => 2,
+                        // The "Open" of a button is not "OpenAI".
+                        _ if is_plain => 1,
+                        SHORTEST_GUESS..=8 => 2,
                         _ => 3,
                     }
                 } else if is_plain
@@ -245,11 +292,35 @@ impl<'a> Index<'a> {
                     return None;
                 }
                 let off = distance(letters, &name.letters);
+                // A brought name comes after every other one.
                 ((1..=allowed).contains(&off) && !is_closer_without_an_end(words, name, off))
-                    .then_some((off, place))
+                    .then_some((name.source == Source::Brought, off, place))
             })
             .min()
-            .map(|(_, place)| place)
+            .map(|(_, _, place)| place);
+        sounds_same.or_else(|| self.one_letter_off(words, letters, is_plain))
+    }
+
+    /// The listed or brought word one letter off a single word that is no word
+    /// at all, whatever it sounds like: "Tailscape" for "Tailscale".
+    fn one_letter_off(&self, words: &[&str], letters: &str, is_plain: bool) -> Option<usize> {
+        let long_enough = |letters: &str| letters.chars().count() >= SHORTEST_KNOWN_GUESS;
+        if is_plain || words.len() > 1 || !long_enough(letters) {
+            return None;
+        }
+        [Source::Own, Source::Brought]
+            .into_iter()
+            .find_map(|source| {
+                let mut near = self.names.iter().enumerate().filter(|(_, name)| {
+                    name.source == source
+                        && long_enough(&name.letters)
+                        && distance(letters, &name.letters) == 1
+                });
+                let (place, _) = near.next()?;
+                // Two that are as near say nothing.
+                Some(near.next().is_none().then_some(place))
+            })
+            .flatten()
     }
 }
 
@@ -353,13 +424,14 @@ pub fn distance(a: &str, b: &str) -> usize {
 /// The consonants as they sound, after an "a" for any vowel the word starts
 /// with.
 fn sound_of(letters: &str) -> String {
-    const SOUNDS: [(&str, &str); 11] = [
+    const SOUNDS: [(&str, &str); 12] = [
         ("ph", "f"),
         ("ck", "k"),
         ("qu", "k"),
         ("x", "ks"),
         ("ce", "s"),
         ("ci", "s"),
+        ("cy", "s"),
         ("c", "k"),
         ("q", "k"),
         ("z", "s"),
