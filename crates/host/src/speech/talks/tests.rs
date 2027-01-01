@@ -545,12 +545,16 @@ async fn the_words_of_a_text_are_marked_by_the_engine_that_wrote_it_down() {
     engine.says("yours");
     assert_eq!(your_text.await.unwrap().text, "yours");
 
-    let without = engine.say.try_send(FromEngine::Tags(None));
-    let marked = talks.mark("a".into());
-    without.unwrap();
-    assert!(marked.await.is_err());
+    let none = "the engine marked no words";
+    let without = async {
+        assert_eq!(engine.hears().await, ToEngine::Mark("a".into()));
+        engine.say.try_send(FromEngine::Tags(None)).unwrap();
+    };
+    let (marked, ()) = tokio::join!(talks.mark("a".into()), without);
+    assert_eq!(marked.unwrap_err(), none);
     let too_long = "a ".repeat(MOST_TEXT);
-    assert!(talks.mark(too_long).await.is_err());
+    assert_eq!(talks.mark(too_long).await.unwrap_err(), none);
+    assert!(engine.heard.try_recv().is_err(), "it is not sent that");
 }
 
 #[tokio::test(start_paused = true)]

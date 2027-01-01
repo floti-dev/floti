@@ -11,7 +11,7 @@ use super::*;
 use crate::downloads::RECORD;
 use crate::sha256::hex_digest;
 use crate::speech::engine::{Packing, Running};
-use crate::testkit::{PATIENCE, TestDirs, link_folder};
+use crate::testkit::{PATIENCE, TestDirs};
 use crate::update::network::{FetchError, Resume};
 
 const ENGINE: &[u8] = b"an engine";
@@ -106,6 +106,9 @@ impl Engines for Stage {
 /// Where the Floti before had its cleanup's files.
 const CLEANUP: &str = "speech-cleanup";
 
+/// One of them.
+const CLEANUP_MODEL: &str = "gemma-4-E2B-it-Q4_0.gguf";
+
 /// The one file the tests download.
 fn engine_piece() -> Piece {
     Piece {
@@ -125,6 +128,18 @@ fn earlier_piece() -> Piece {
         bytes: EARLIER.len() as u64,
         ..engine_piece()
     }
+}
+
+/// Where the newest pieces are.
+fn newest(dirs: &TestDirs) -> PathBuf {
+    sets::folder(&dirs.data.join(SPEECH_FOLDER), &[engine_piece()])
+}
+
+/// Puts `file` in `folder`, with a record that names it alone.
+fn put(folder: &Path, file: &str, body: &[u8], hash: &str) {
+    std::fs::write(folder.join(file), body).unwrap();
+    let record = serde_json::json!({ file: hash }).to_string();
+    std::fs::write(folder.join(RECORD), record).unwrap();
 }
 
 struct World {
@@ -155,7 +170,7 @@ impl World {
             pieces: Some(vec![engine_piece()]),
             earlier: vec![earlier_piece()],
             data: dirs.data.clone(),
-            engines: Box::new(move |pieces| {
+            engines: Box::new(move |_, pieces| {
                 Arc::new(Stage {
                     of: pieces.iter().map(|piece| piece.name.clone()).collect(),
                     started: Mutex::new(lock(&started).clone()),
@@ -184,30 +199,40 @@ impl World {
         }
     }
 
-    /// One over what the Floti before left: its speech files and its cleanup's.
-    fn updated() -> Self {
+    /// What the Floti before left: its speech files and its cleanup's.
+    fn left_by_the_one_before() -> TestDirs {
         let dirs = TestDirs::new();
         for (folder, file, hash) in [
             (SPEECH_FOLDER, "earlier engine", hex_digest(EARLIER)),
-            (CLEANUP, "a model", String::new()),
+            (CLEANUP, CLEANUP_MODEL, String::new()),
         ] {
             let folder = dirs.data.join(folder);
             std::fs::create_dir(&folder).unwrap();
-            std::fs::write(folder.join(file), EARLIER).unwrap();
-            let record = serde_json::json!({ file: hash }).to_string();
-            std::fs::write(folder.join(RECORD), record).unwrap();
+            put(&folder, file, EARLIER, &hash);
         }
-        Self::over(dirs)
+        dirs
     }
 
-    /// The names in the folder of the pieces.
+    fn updated() -> Self {
+        Self::over(Self::left_by_the_one_before())
+    }
+
+    /// The names in the folder of the newest pieces.
     fn names(&self) -> Vec<String> {
-        let folder = std::fs::read_dir(self.dirs.data.join(SPEECH_FOLDER)).unwrap();
-        let mut names: Vec<String> = folder
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .collect();
+        let mut names = sets::names(&newest(&self.dirs)).unwrap();
         names.sort();
         names
+    }
+
+    /// The speech files of the Floti before are all there.
+    fn has_earlier(&self) -> bool {
+        Files::new(self.dirs.data.join(SPEECH_FOLDER), "").are_whole(&[earlier_piece()])
+    }
+
+    /// Whoever works on the files is done.
+    async fn at_rest(&self) {
+        let at_rest = || (!lock(&self.speech.0.now).working).then_some(());
+        crate::testkit::eventually("nobody works on the files", at_rest).await;
     }
 
     async fn begin(&self, client: ClientId) -> u64 {
@@ -237,7 +262,7 @@ impl World {
     }
 
     fn file(&self) -> std::path::PathBuf {
-        self.dirs.data.join(SPEECH_FOLDER).join("engine")
+        newest(&self.dirs).join("engine")
     }
 
     /// The next state told that `wanted` accepts.
@@ -332,8 +357,8 @@ async fn turned_off_a_download_stops_and_what_came_can_be_deleted() {
     assert_eq!(off.here, 4);
     tokio::task::block_in_place(|| world.speech.remove()).unwrap();
     world.told(|part| part.standing == SpeechStanding::Off && part.here == 0);
-    let left = std::fs::read_dir(world.dirs.data.join(SPEECH_FOLDER)).unwrap();
-    assert_eq!(left.count(), 0);
+    let left = sets::names(&world.dirs.data.join(SPEECH_FOLDER)).unwrap();
+    assert_eq!(left, Vec::<String>::new());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -344,7 +369,7 @@ async fn where_there_is_no_engine_it_is_not_available_on_or_off() {
         pieces: None,
         earlier: Vec::new(),
         data: dirs.data.clone(),
-        engines: Box::new(|_| {
+        engines: Box::new(|_, _| {
             Arc::new(Stage {
                 of: Vec::new(),
                 started: Mutex::new(mpsc::channel().0),
@@ -483,7 +508,7 @@ async fn who_had_it_on_dictates_with_the_old_files_until_the_new_are_whole() {
     // All of it came, and the old stay while somebody talks.
     let whole = ENGINE.len() as u64;
     world.told(|part| part.here == whole && part.standing == SpeechStanding::Ready);
-    assert!(world.names().contains(&"earlier engine".to_owned()));
+    assert!(world.has_earlier());
     let talks = world.speech.talks();
     let text = talks.finish(ClientId(1), id);
     old.say.send(FromEngine::Text("old".into())).await.unwrap();
@@ -494,6 +519,9 @@ async fn who_had_it_on_dictates_with_the_old_files_until_the_new_are_whole() {
     let gone = || (!world.dirs.data.join(CLEANUP).exists()).then_some(());
     crate::testkit::eventually("the old are gone", gone).await;
     assert_eq!(world.names(), ["engine", RECORD]);
+    let set = newest(&world.dirs);
+    let left = sets::names(&world.dirs.data.join(SPEECH_FOLDER)).unwrap();
+    assert_eq!(left, [set.file_name().unwrap().to_str().unwrap()]);
     world.begin(ClientId(1)).await;
     assert_eq!(world.engine().of, ["engine"]);
 }
@@ -516,37 +544,118 @@ async fn new_files_that_do_not_come_are_told_and_it_goes_on_with_the_old() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn while_it_is_off_what_an_earlier_floti_left_goes() {
+async fn while_it_is_off_the_old_speech_files_stay_until_the_new_are_whole() {
     let world = World::updated();
     world.speech.clear_earlier();
-    // Turned on, it waits for that and has nothing to dictate with.
-    let gone = || !world.dirs.data.join(CLEANUP).exists();
-    crate::testkit::eventually("it is gone", || gone().then_some(())).await;
+    let gone = || (!world.dirs.data.join(CLEANUP).exists()).then_some(());
+    crate::testkit::eventually("the cleanup's are gone", gone).await;
+    world.at_rest().await;
+    assert!(world.has_earlier(), "they were kept");
+    world.speech.follow()(true);
+    world.begin(ClientId(1)).await;
+    assert_eq!(world.engine().of, ["earlier engine"]);
+
+    let dirs = World::left_by_the_one_before();
+    std::fs::create_dir(newest(&dirs)).unwrap();
+    put(&newest(&dirs), "engine", ENGINE, &hex_digest(ENGINE));
+    let world = World::over(dirs);
+    world.speech.clear_earlier();
+    let gone = || (!world.dirs.data.join(CLEANUP).exists()).then_some(());
+    crate::testkit::eventually("all of the old are gone", gone).await;
+    assert!(!world.has_earlier());
+    world.speech.follow()(true);
+    world.begin(ClientId(1)).await;
+    assert_eq!(world.engine().of, ["engine"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn removing_takes_the_old_files_too() {
+    let world = World::updated();
+    tokio::task::block_in_place(|| world.speech.remove()).unwrap();
+    assert!(!world.has_earlier() && !world.dirs.data.join(CLEANUP).exists());
     world.speech.follow()(true);
     world.told(|part| part.standing == SpeechStanding::Downloading);
-    assert!(!world.names().contains(&"earlier engine".to_owned()));
-    world.answer.send(true).unwrap();
-    world.told(|part| part.standing == SpeechStanding::Ready);
+}
+
+/// Wherever the change to new files was broken off, by the end of the host, a
+/// full disk or a refused rename, the next start dictates with no network.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_of_files_that_was_broken_off_leaves_one_set_to_dictate_with() {
+    let part = format!("engine.{}.part", &hex_digest(ENGINE)[..12]);
+    let whole = hex_digest(ENGINE);
+    let (old, new) = ("earlier engine", "engine");
+    type Left<'a> = (&'a str, &'a dyn Fn(&Path), &'a [&'a str]);
+    let steps: [Left; 7] = [
+        ("there is no folder for them yet", &|_| {}, &[old]),
+        (
+            "some came",
+            &|set| put(set, &part, &ENGINE[..4], &whole),
+            &[old],
+        ),
+        (
+            "all came, and are not in place",
+            &|set| put(set, &part, ENGINE, &whole),
+            // Put in place from the disk, they may be used at once.
+            &[old, new],
+        ),
+        (
+            "they are in place, and not written down",
+            &|set| {
+                put(set, &part, ENGINE, &whole);
+                std::fs::rename(set.join(&part), set.join("engine")).unwrap();
+            },
+            &[old],
+        ),
+        (
+            "they are whole, and the old still there",
+            &|set| put(set, "engine", ENGINE, &whole),
+            &[new],
+        ),
+        (
+            "some of the old are gone",
+            &|set| {
+                put(set, "engine", ENGINE, &whole);
+                std::fs::remove_file(set.parent().unwrap().join("earlier engine")).unwrap();
+            },
+            &[new],
+        ),
+        (
+            "nothing can be written where they are to be",
+            &|set| {
+                std::fs::remove_dir(set).unwrap();
+                std::fs::write(set, "").unwrap();
+            },
+            &[old],
+        ),
+    ];
+    for (step, leave, usable) in steps {
+        let dirs = World::left_by_the_one_before();
+        std::fs::create_dir(newest(&dirs)).unwrap();
+        leave(&newest(&dirs));
+        let world = World::over(dirs);
+        world.speech.follow()(true);
+        world.begin(ClientId(1)).await;
+        let of = world.engine().of;
+        assert!(usable.contains(&of[0].as_str()), "{step}: {of:?}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_models_are_laid_out_once_for_each_set_of_pieces() {
     let (world, turn) = World::ready();
-    let folder = world.dirs.data.join(SPEECH_FOLDER);
+    let folder = newest(&world.dirs);
     let ours = Packed::new(&folder, &[engine_piece()]).another().unwrap();
     let packer = world.packer();
     // As the engine does, before it says so. Beside it is what fits nothing.
     let old = folder.join("packed-0123456789ab-1");
-    let theirs = world.dirs.folder("theirs");
-    std::fs::write(theirs.join("a letter"), "dear").unwrap();
-    link_folder(&theirs, &old);
+    std::fs::create_dir(&old).unwrap();
     std::fs::create_dir(&ours).unwrap();
     let ours = ours.file_name().unwrap().to_str().unwrap().to_owned();
     packer.send(Ok(())).unwrap();
     turn(false);
     turn(true);
     crate::testkit::eventually("the old one is gone", || (!old.exists()).then_some(())).await;
-    assert!(theirs.join("a letter").exists(), "a link is not followed");
+    world.at_rest().await;
     assert_eq!(
         world.names(),
         ["engine".to_owned(), ours, RECORD.to_owned()]
@@ -570,7 +679,7 @@ async fn models_that_cannot_be_laid_out_are_left_as_they_are_until_the_next_star
     world.answer.send(true).unwrap();
     turn(true);
     world.told(|part| part.standing == SpeechStanding::Ready);
-    turn(false);
-    tokio::task::block_in_place(|| world.speech.remove()).unwrap();
+    // While it is laid out somebody works on the files, so this would not end.
+    world.at_rest().await;
     assert!(world.packers.try_recv().is_err(), "it is not tried again");
 }

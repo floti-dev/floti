@@ -69,6 +69,14 @@ it('asks whether to remove what is here as it is turned off', async () => {
   expect(onTurnOff).toHaveBeenLastCalledWith(true)
 })
 
+it.each([0, 168_000_000])('asks that without a size while it has older files, with %i of the new', async (here) => {
+  const { onTurnOff } = show(READY, here)
+  await userEvent.click(toggle())
+  within(screen.getByRole('dialog', { name: 'Turn off Speech dictation' })).getByText('Remove the model too?')
+  await press('Remove')
+  expect(onTurnOff).toHaveBeenCalledExactlyOnceWith(true)
+})
+
 it('shows how far the download is, which turning it off stops', async () => {
   const { onTurnOff } = show({ kind: 'downloading' })
   screen.getByText('0 of 672 MB')

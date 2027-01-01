@@ -4,14 +4,15 @@
 //! Each has a name of its own, `packed-<what it is made of>-<number>`, as the
 //! engine writes only where nothing is, and removes none: one that runs may
 //! have it mapped. It gives a folder that name once it is whole. Before that it
-//! is `<name>.<its own>.new`, which stays where the engine was ended.
+//! is `<name>.<its process id>-<number>.new`, which stays where the engine was
+//! ended.
 
 use std::io;
 use std::path::{Path, PathBuf};
 
 use super::pieces::Piece;
+use super::sets::{self, is_folder, names};
 use crate::platform::{held_files, links};
-use crate::sha256::hex_digest;
 
 /// Those of one set of pieces, in the folder the pieces are in.
 #[derive(Clone)]
@@ -32,18 +33,17 @@ struct Named<'a> {
 /// `name` read, or `None` for one this never gives.
 fn named(name: &str) -> Option<Named<'_>> {
     let (of, rest) = name.strip_prefix("packed-")?.split_once('-')?;
-    let is_hash = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+    let is_number = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
     let (number, rest) = rest
         .split_once('.')
         .map_or((rest, None), |(number, rest)| (number, Some(rest)));
     let is_unfinished = |rest: &str| {
-        let own = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'.';
-        rest == "new" || rest.ends_with(".new") && rest.bytes().all(own)
+        let own = rest
+            .strip_suffix(".new")
+            .and_then(|own| own.split_once('-'));
+        own.is_some_and(|(process, nth)| is_number(process) && is_number(nth))
     };
-    let is_ours = of.len() == 12
-        && of.bytes().all(is_hash)
-        && number.bytes().all(|b| b.is_ascii_digit())
-        && rest.is_none_or(is_unfinished);
+    let is_ours = sets::is_id(of) && is_number(number) && rest.is_none_or(is_unfinished);
     let number = number.parse().ok().filter(|_| is_ours)?;
     Some(Named {
         of,
@@ -54,11 +54,9 @@ fn named(name: &str) -> Option<Named<'_>> {
 
 impl Packed {
     pub fn new(folder: &Path, pieces: &[Piece]) -> Self {
-        let hashes: Vec<&str> = pieces.iter().map(|piece| piece.sha256.as_str()).collect();
-        let hash = hex_digest(hashes.join(" ").as_bytes());
         Self {
             folder: folder.to_path_buf(),
-            of: hash[..12].to_owned(),
+            of: sets::id(pieces),
         }
     }
 
@@ -68,15 +66,11 @@ impl Packed {
 
     /// The newest that is whole. Whether it fits is the engine's to say.
     pub fn newest(&self) -> Option<PathBuf> {
-        // A link is none of ours, whatever it is called.
-        let is_folder =
-            |path: &Path| std::fs::symlink_metadata(path).is_ok_and(|found| found.is_dir());
-        names(&self.folder)
+        all_names(&self.folder)
             .ok()?
             .iter()
             .filter_map(|name| named(name))
             .filter(|named| named.is_whole && named.of == self.of)
-            .filter(|named| is_folder(&self.numbered(named.number)))
             .map(|named| named.number)
             .max()
             .map(|number| self.numbered(number))
@@ -120,7 +114,7 @@ impl Packed {
     }
 
     fn try_remove_unfinished(&self) -> io::Result<()> {
-        let names = names(&self.folder)?;
+        let names = all_names(&self.folder)?;
         let unfinished = names
             .iter()
             .filter(|name| named(name).is_some_and(|named| !named.is_whole));
@@ -130,12 +124,18 @@ impl Packed {
 
 /// Every one in `folder`, of whatever pieces.
 pub fn all(folder: &Path) -> io::Result<Vec<PathBuf>> {
-    let names = names(folder)?;
-    let ours = names.iter().filter(|name| named(name).is_some());
-    Ok(ours.map(|name| folder.join(name)).collect())
+    let names = all_names(folder)?;
+    Ok(names.iter().map(|name| folder.join(name)).collect())
 }
 
-/// Removes these, each as far as it can be. A link is unlinked and not
+/// What those are called. A file or a link is none, whatever its name.
+fn all_names(folder: &Path) -> io::Result<Vec<String>> {
+    let mut names = names(folder)?;
+    names.retain(|name| named(name).is_some() && is_folder(&folder.join(name)));
+    Ok(names)
+}
+
+/// Removes these, each as far as it can be. A link in one is unlinked and not
 /// followed.
 pub fn remove(folders: impl IntoIterator<Item = PathBuf>) -> io::Result<()> {
     let mut removed = Ok(());
@@ -144,15 +144,6 @@ pub fn remove(folders: impl IntoIterator<Item = PathBuf>) -> io::Result<()> {
         removed = removed.and(gone);
     }
     removed
-}
-
-fn names(folder: &Path) -> io::Result<Vec<String>> {
-    let entries = match std::fs::read_dir(folder) {
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        entries => entries?,
-    };
-    let names = entries.map(|entry| Ok(entry?.file_name().into_string().ok()));
-    names.filter_map(Result::transpose).collect()
 }
 
 #[cfg(test)]
@@ -181,20 +172,19 @@ mod tests {
             (whole.of, whole.number, whole.is_whole),
             ("0123456789ab", 12, true)
         );
-        for unfinished in [
-            "packed-0123456789ab-3.new",
-            "packed-0123456789ab-3.77.a-1.new",
-        ] {
-            let named = named(unfinished).unwrap();
-            assert_eq!((named.number, named.is_whole), (3, false), "{unfinished}");
-        }
+        let unfinished = named("packed-0123456789ab-3.77-0.new").unwrap();
+        assert_eq!((unfinished.number, unfinished.is_whole), (3, false));
         for other in [
             "packed-0123456789ab",
             "packed-0123456789ab-",
             "packed-0123456789ab-+1",
             "packed-0123456789ab-1 copy",
             "packed-0123456789ab-1.old",
-            "packed-0123456789ab-1.brandnew",
+            "packed-0123456789ab-1.new",
+            "packed-0123456789ab-1.77.new",
+            "packed-0123456789ab-1.77-.new",
+            "packed-0123456789ab-1.77-a.new",
+            "packed-0123456789ab-1.77-0.brandnew",
             "packed-0123456789ab-1.my notes.new",
             "packed-0123456789AB-1",
             "packed-holiday-1",
@@ -222,17 +212,19 @@ mod tests {
         fs::create_dir(&second).unwrap();
         // One that was ended keeps its number from the next.
         let mut ended = ours.another().unwrap().into_os_string();
-        ended.push(".77.new");
+        ended.push(".77-0.new");
         let ended = PathBuf::from(ended);
         fs::create_dir(&ended).unwrap();
         let fourth = ours.another().unwrap();
         assert!(fourth.to_str().unwrap().ends_with("-4"), "{fourth:?}");
         assert_eq!(ours.newest(), Some(second.clone()));
 
-        // A link is not used, and goes without what it leads to.
+        // A link or a file of such a name is neither used nor removed.
         let theirs = dirs.folder("theirs");
         fs::write(theirs.join("a letter"), "dear").unwrap();
         link_folder(&theirs, &fourth);
+        let file = ours.another().unwrap();
+        fs::write(&file, "dear").unwrap();
         assert_eq!(ours.newest(), Some(second.clone()));
 
         // One that is ended too takes with it what it and the last one left.
@@ -253,7 +245,7 @@ mod tests {
         fs::write(folder.join("pieces.json"), "{}").unwrap();
         remove(ours.old().unwrap()).unwrap();
         assert_eq!(all(&folder).unwrap(), [second]);
-        assert!(folder.join("pieces.json").exists());
-        assert!(theirs.join("a letter").exists());
+        assert!(folder.join("pieces.json").exists() && file.exists());
+        assert!(fourth.join("a letter").exists());
     }
 }

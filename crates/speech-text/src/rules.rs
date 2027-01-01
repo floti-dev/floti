@@ -6,10 +6,13 @@ use std::mem::take;
 use crate::chunk::{
     Chunk, SENTENCE_END, is_dash, is_punctuation, is_quote, is_small, starts_sentence,
 };
+use crate::words::{FEWEST_WORDS, english_of};
 
 #[cfg(test)]
 mod tests;
 
+/// "er" and "um" are words in German and others, so these go only from a text
+/// that [`is_foreign`] does not say so of.
 const FILLERS: &[&str] = &[
     "um", "umm", "ummm", "uh", "uhh", "uhm", "erm", "er", "hmm", "hm",
 ];
@@ -125,8 +128,26 @@ const AFTER_A_VERB: &[&str] = &[
 
 /// The text's chunks after all rules.
 pub fn clean(text: &str) -> Vec<Chunk> {
-    let chunks = text.split_whitespace().map(Chunk::new).collect();
-    write_quotes(write_marks(drop_repeats(drop_fillers(chunks))))
+    let chunks: Vec<Chunk> = text.split_whitespace().map(Chunk::new).collect();
+    let chunks = if is_foreign(&chunks) {
+        chunks
+    } else {
+        drop_fillers(chunks)
+    };
+    write_quotes(write_marks(drop_repeats(chunks)))
+}
+
+/// Whether a text is clearly in another language than English, fillers aside:
+/// one with no more English words than others. They may be names, so a short
+/// text with as many of each is still taken for English.
+fn is_foreign(chunks: &[Chunk]) -> bool {
+    let words = chunks.iter().map(|chunk| chunk.word.as_str());
+    let (english, all) = english_of(words.filter(|word| !FILLERS.contains(word)));
+    if all < FEWEST_WORDS {
+        english * 2 < all
+    } else {
+        english * 2 <= all
+    }
 }
 
 fn drop_fillers(chunks: Vec<Chunk>) -> Vec<Chunk> {

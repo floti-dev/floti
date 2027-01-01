@@ -416,7 +416,12 @@ mod tests {
         assert!(!text.contains("scratch that"), "{text}");
         assert!(improved.asked && improved.left_alone.is_some());
 
-        let german = "Ich war in dem Haus, und der Hund ist mit mir gekommen.";
+        let german = "Er kommt um acht Uhr, und er bringt das Buch mit.";
+        let written = Written {
+            own: Vec::new(),
+            known: Vec::new(),
+        };
+        assert_eq!(written.plain(german), german);
         let (text, improved) = cleaned(german, &talks).await;
         assert_eq!(text, german);
         assert!(!improved.asked);

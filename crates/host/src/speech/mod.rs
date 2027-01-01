@@ -8,6 +8,7 @@
 //! - [`samples`]: the dictations a user has kept, by a folder they made.
 //! - [`service`]: whether it is on, and how it stands.
 //! - `earlier`: what an earlier Floti left on the disk.
+//! - `sets`: a folder of its own for each set of files.
 //! - `packed`: the folders with the models laid out for this computer.
 //!
 //! No sound and no text is written to a disk or a log, but by [`samples`], which
@@ -21,6 +22,7 @@ mod packed;
 pub mod pieces;
 pub mod samples;
 pub mod service;
+mod sets;
 pub mod talks;
 
 pub use pieces::{Piece, SpeechFrom};

@@ -22,6 +22,7 @@ use super::engine::{Engines, Program};
 use super::packed::{self, Packed};
 use super::pieces::{Piece, SpeechFrom};
 use super::samples::Recording;
+use super::sets;
 use super::talks::{TURNED_OFF, Talks};
 use crate::downloads::{Ended, Files, Means, Networks, PAUSES, STEPS, https};
 use crate::platform::downloads;
@@ -30,7 +31,7 @@ use crate::update::network::Stop;
 use floti_protocol::channel::Later;
 use floti_protocol::channels::speech::{SoundEncoding, SpeechPart, SpeechStanding};
 
-/// Where the pieces are, in the data folder.
+/// Where the sets of pieces are, in the data folder.
 pub const SPEECH_FOLDER: &str = "speech";
 
 const UNAVAILABLE: &str = "Speech dictation is not available on this computer.";
@@ -40,8 +41,8 @@ const LOOKING: &str = "Speech dictation is checking its files. Try again in a mo
 
 pub type Tell = Box<dyn Fn(&SpeechPart) + Send + Sync>;
 
-/// Makes what starts an engine of these pieces.
-type EnginesOf = Box<dyn Fn(&[Piece]) -> Arc<dyn Engines> + Send + Sync>;
+/// Makes what starts an engine of these pieces, which are in that folder.
+type EnginesOf = Box<dyn Fn(&Path, &[Piece]) -> Arc<dyn Engines> + Send + Sync>;
 
 /// Voice typing on this computer. Dropped, a download stops.
 pub struct Speech(Arc<Inner>);
@@ -62,7 +63,10 @@ struct Made {
 
 struct Inner {
     made: Made,
+    /// Where the pieces are, or are to be.
     files: Files,
+    /// Where those of the Floti before this one are.
+    old: Files,
     talks: Talks,
     now: Mutex<Now>,
     /// Told when `on` or `working` of [`Now`] changes.
@@ -84,6 +88,8 @@ struct Now {
     working: bool,
     /// What there was to dictate with when somebody last looked.
     whole: Option<Whole>,
+    /// What an engine that is started is made of.
+    runs: Whole,
     /// The files were looked at since it was turned on, because an engine could
     /// not load the model. Another look would find nothing else.
     looked: bool,
@@ -103,15 +109,15 @@ impl Speech {
     /// Off, telling every change to `tell`. Call it from inside a Tokio
     /// runtime.
     pub fn new(from: &SpeechFrom, data: &Path, tell: Tell) -> Self {
-        let folder = data.join(SPEECH_FOLDER);
-        let engines = move |pieces: &[Piece]| {
+        let engines = |folder: &Path, pieces: &[Piece]| {
             let program = pieces.iter().find(|piece| piece.program);
             // Nothing starts it where there are none.
-            let program = program.map_or_else(|| folder.clone(), |piece| folder.join(&piece.name));
+            let program =
+                program.map_or_else(|| folder.to_path_buf(), |piece| folder.join(&piece.name));
             Arc::new(Program {
                 program,
-                model: folder.clone(),
-                packed: Packed::new(&folder, pieces),
+                model: folder.to_path_buf(),
+                packed: Packed::new(folder, pieces),
             }) as Arc<dyn Engines>
         };
         Self::make(Made {
@@ -126,18 +132,18 @@ impl Speech {
     }
 
     fn make(made: Made) -> Self {
-        let files = Files::new(made.data.join(SPEECH_FOLDER), "voice typing");
+        let speech = made.data.join(SPEECH_FOLDER);
         let pieces = made.pieces.as_deref();
+        let files = Files::new(sets::folder(&speech, pieces.unwrap_or_default()), sets::OF);
+        let old = Files::new(speech, sets::OF);
         let here = pieces.map_or(0, |pieces| files.here(pieces));
-        let whole = whole(&files, &made);
+        let whole = whole(&files, &old, &made);
         let standing = match pieces {
             Some(_) => SpeechStanding::Off,
             None => SpeechStanding::Unavailable,
         };
-        let engines = (made.engines)(match whole {
-            Some(Whole::Earlier) => &made.earlier,
-            _ => pieces.unwrap_or_default(),
-        });
+        let runs = whole.unwrap_or(Whole::Newest);
+        let engines = engines_of(runs, &files, &old, &made);
         Self(Arc::new_cyclic(|speech: &Weak<Inner>| {
             let speech = Weak::clone(speech);
             let unloaded = move || {
@@ -148,6 +154,7 @@ impl Speech {
             Inner {
                 made,
                 files,
+                old,
                 talks: Talks::new(engines, Box::new(unloaded)),
                 now: Mutex::new(Now {
                     on: false,
@@ -155,6 +162,7 @@ impl Speech {
                     here,
                     working: false,
                     whole,
+                    runs,
                     looked: false,
                     unpacked: false,
                     note: None,
@@ -236,27 +244,34 @@ impl Speech {
             return Ok(());
         }
         let _ = speech.talks.gone().blocking_recv();
-        if !speech.claim_while_off(None) {
+        if !speech.claim_while_off(true) {
             return Ok(());
         }
         let removed = speech
             .forget_packed()
             .and_then(|()| speech.files.remove(pieces))
+            .and_then(|()| speech.old.remove(&speech.made.earlier))
+            .and_then(|()| sets::remove_others(speech.old.folder(), None))
             .and_then(|()| earlier::remove(&speech.made.data));
         speech.let_files_go();
         removed.map_err(|err| format!("What was downloaded could not be deleted: {err}."))
     }
 
     /// Deletes what an earlier Floti downloaded and this one does not use,
-    /// while it is off: turned on, it does so once its own files are here.
+    /// while it is off: turned on, it does so once its own files are here. Until
+    /// they are, the old speech files stay, as whoever turned it off kept them.
     pub fn clear_earlier(&self) {
         let speech = Arc::clone(&self.0);
         std::thread::spawn(move || {
             let Some(pieces) = speech.made.pieces.as_deref() else {
                 return;
             };
-            if speech.claim_while_off(Some(Whole::Newest)) {
-                speech.clear(pieces);
+            if speech.claim_while_off(false) {
+                if speech.files.are_whole(pieces) {
+                    speech.clear(pieces);
+                } else {
+                    speech.log_kept(earlier::remove(&speech.made.data));
+                }
                 speech.let_files_go();
             }
         });
@@ -271,14 +286,22 @@ impl Drop for Speech {
 }
 
 /// What of `made` is all in place.
-fn whole(files: &Files, made: &Made) -> Option<Whole> {
+fn whole(files: &Files, old: &Files, made: &Made) -> Option<Whole> {
     let pieces = made.pieces.as_deref()?;
     if files.are_whole(pieces) {
         Some(Whole::Newest)
-    } else if !made.earlier.is_empty() && files.are_whole(&made.earlier) {
+    } else if !made.earlier.is_empty() && old.are_whole(&made.earlier) {
         Some(Whole::Earlier)
     } else {
         None
+    }
+}
+
+/// What starts an engine of these.
+fn engines_of(which: Whole, files: &Files, old: &Files, made: &Made) -> Arc<dyn Engines> {
+    match which {
+        Whole::Newest => (made.engines)(files.folder(), made.pieces.as_deref().unwrap_or_default()),
+        Whole::Earlier => (made.engines)(old.folder(), &made.earlier),
     }
 }
 
@@ -300,17 +323,23 @@ impl Inner {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Claims the files for somebody who takes some away, all but those of
-    /// `left`, unless it is on or is turned on meanwhile. Whoever turns it on
-    /// from now on waits for that.
-    fn claim_while_off(&self, left: Option<Whole>) -> bool {
+    /// Claims the files for somebody who takes some away, with `all` those that
+    /// are used too, unless it is on or is turned on meanwhile. Whoever turns it
+    /// on from now on waits for that.
+    fn claim_while_off(&self, all: bool) -> bool {
         let mut now = self.wait_while(|now| now.working && !now.on);
         if now.on {
             return false;
         }
         now.working = true;
-        now.whole = now.whole.filter(|whole| Some(*whole) == left);
+        if all {
+            now.whole = None;
+        }
         true
+    }
+
+    fn whole(&self) -> Option<Whole> {
+        whole(&self.files, &self.old, &self.made)
     }
 
     fn told(&self, now: &Now) {
@@ -379,7 +408,7 @@ impl Inner {
     /// Sees how the files are after work on them, and lets the next one at them.
     fn let_files_go(&self) {
         let pieces = self.made.pieces.as_deref().unwrap_or_default();
-        let (here, whole) = (self.files.here(pieces), whole(&self.files, &self.made));
+        let (here, whole) = (self.files.here(pieces), self.whole());
         let mut now = lock(&self.now);
         now.whole = whole;
         now.working = false;
@@ -394,7 +423,7 @@ impl Inner {
     /// wrong where there is a `why`.
     fn stands(&self, stop: &Stop, why: Option<String>) {
         let pieces = self.made.pieces.as_deref().unwrap_or_default();
-        let (here, whole) = (self.files.here(pieces), whole(&self.files, &self.made));
+        let (here, whole) = (self.files.here(pieces), self.whole());
         let mut now = lock(&self.now);
         now.here = here;
         now.whole = whole;
@@ -433,34 +462,45 @@ impl Inner {
             // They are made of files that may be damaged, or are themselves.
             self.log_kept(self.forget_packed());
             self.files.check(pieces, stop)?;
-            self.files.check(&self.made.earlier, stop)?;
+            self.old.check(&self.made.earlier, stop)?;
         }
-        let whole = whole(&self.files, &self.made);
+        let whole = self.whole();
+        if let Some(whole) = whole {
+            self.run_on(whole, stop)?;
+        }
         if check || lock(&self.now).whole != whole {
             self.stands(stop, None);
         }
         if whole == Some(Whole::Newest) {
             return Ok(());
         }
+        self.log_kept(self.forget_packed());
         self.fetch(pieces, stop)?;
+        self.run_on(Whole::Newest, stop)?;
+        self.stands(stop, None);
+        Ok(())
+    }
+
+    /// Has the next engine made of `which`, once nobody talks.
+    fn run_on(&self, which: Whole, stop: &Stop) -> Result<(), Ended> {
+        if lock(&self.now).runs == which {
+            return Ok(());
+        }
         let paused = self.talks.pause().blocking_recv();
         if paused.is_err() || stop.is_asked() {
             self.talks.resume(None);
             return Err(Ended::Stopped);
         }
-        self.log_kept(self.forget_packed());
-        let put = self.files.put_in_place(pieces);
-        let engines = put.is_ok().then(|| (self.made.engines)(pieces));
-        self.talks.resume(engines);
-        put?;
-        self.stands(stop, None);
+        let engines = engines_of(which, &self.files, &self.old, &self.made);
+        self.talks.resume(Some(engines));
+        lock(&self.now).runs = which;
         Ok(())
     }
 
     fn fetch(&self, pieces: &[Piece], stop: &Stop) -> Result<(), Ended> {
         let step = pieces.iter().map(|piece| piece.bytes).sum::<u64>() / STEPS;
         let network = (self.made.networks)().map_err(Ended::Failed)?;
-        self.files.fetch_all(
+        self.files.complete(
             pieces,
             &mut Means {
                 network: network.as_ref(),
@@ -482,9 +522,12 @@ impl Inner {
         )
     }
 
-    /// Deletes what nothing uses beside the newest pieces.
+    /// Deletes what nothing uses beside the newest pieces, which are whole and
+    /// what the engines are made of.
     fn clear(&self, pieces: &[Piece]) {
-        self.files.clear_old(pieces);
+        self.log_kept(self.old.remove(&self.made.earlier));
+        let kept = Some(self.files.folder());
+        self.log_kept(sets::remove_others(self.old.folder(), kept));
         match self.packed(pieces).old() {
             Ok(old) if old.is_empty() => {}
             Ok(old) => {

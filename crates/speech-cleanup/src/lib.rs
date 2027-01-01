@@ -17,24 +17,13 @@ pub use meant::meant;
 pub use tags::{Case, Kind, Mark, Tag};
 pub use windows::{Window, windows};
 
-/// A shorter text is as good as it gets.
-const FEWEST_WORDS: usize = 4;
-
-/// Whether a text is one to clean up: long enough, and in English as far as
-/// can be told, which is all the rules know. Most words of a text in another
-/// language are in no list of English ones.
+/// Whether a text is one to clean up: long enough, as a shorter one is as good
+/// as it gets, and in English as far as can be told, which is all the rules know.
 pub fn is_for_cleanup(text: &str) -> bool {
     let said = text.split_whitespace().map(words::word_of);
     let said: Vec<String> = said.filter(|word| !word.is_empty()).collect();
-    let spelled = said
-        .iter()
-        .filter(|word| word.contains(char::is_alphabetic));
-    let (mut all, mut english) = (0, 0);
-    for word in spelled {
-        all += 1;
-        english += usize::from(words::is_ordinary(word));
-    }
-    said.len() >= FEWEST_WORDS && english * 3 > all * 2
+    let (english, all) = words::english_of(said.iter().map(String::as_str));
+    said.len() >= words::FEWEST_WORDS && english * 3 > all * 2
 }
 
 #[cfg(test)]

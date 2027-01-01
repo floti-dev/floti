@@ -618,30 +618,34 @@ own computer, over `speech:*` (`server/features/speech.rs`).
 - `pieces.rs` names what is downloaded: the engine, for each kind of computer it
   is built for, and the model's files. A computer with no engine there is told
   as `unavailable`, and nothing is downloaded to it.
-- With the host's `speech` setting on, `service.rs` brings (through `downloads.rs`) what is missing into
-  `speech/` in the data folder, on a thread of its own. Each file comes in as
-  `<name>.<hash>.part`, goes on where it broke off, and is renamed into place
-  once its SHA-256 is right; `pieces.json` lists what is in place. It asks for
-  the room on the disk first. When an engine ends before it has loaded the
-  model, the files are hashed, once until Speech dictation is turned off and on
-  again, and a damaged one is downloaded again. Turned off, it stops, and what
+- With the host's `speech` setting on, `service.rs` brings (through
+  `downloads.rs`) what is missing, on a thread of its own, into
+  `speech/files-<hash of the files>/` in the data folder (`sets.rs`). Each file
+  comes in as `<name>.<hash>.part`, goes on where it broke off, and is renamed
+  into place once its SHA-256 is right; `pieces.json` lists what is in place. It
+  asks for the room on the disk first. When an engine ends before it has loaded
+  the model, the files are hashed, once until Speech dictation is turned off and
+  on again, and a damaged one is downloaded again. Turned off, it stops, and what
   came stays unless `speech:turnOff` says to remove it.
 - A Floti that names other files brings them by itself, and dictation goes on
-  with the files the Floti before it named (`SpeechFrom::earlier`) until the new
-  are whole. The change waits until nobody talks, and who begins to talk in that
-  moment waits for it (`Talks::pause`). Then the old files go, and those of a
-  cleanup that had a model of its own (`earlier.rs`), by their names alone. While
-  dictation is off they go as the host starts.
+  with the files the Floti before it named (`SpeechFrom::earlier`, straight in
+  `speech/`) until the new are whole. As each set has a folder of its own, one of
+  them is whole at every moment, and a start without a network has it to dictate
+  with. The change of engines waits until nobody talks, and who begins to talk in
+  that moment waits for it (`Talks::pause`). Only then the old files go. While
+  dictation is off they go as the host starts, if the new are whole. Those of a
+  cleanup that had a model of its own go either way (`earlier.rs`), by a list of
+  their names.
 - After that the engine lays its models out for this computer, once, in
-  `speech/packed-<hash of the files>-<number>` (`floti-speech-engine pack`), at the
-  lowest priority and only while nobody talks: it is ended when somebody begins,
-  and started again once nobody has talked for 30 seconds. Each time has a new
-  name, as the engine writes only where nothing is. An engine is given the newest
-  that is whole, and says itself whether it fits. The host removes the others by
-  their names, while no engine runs, and what an ended `pack` left
-  (`<name>.<its own>.new`) once that has exited (`packed.rs`). Without one, dictation starts
-  more slowly and takes more memory; where it cannot be made that is logged, and
-  tried again after the next start of the host.
+  `packed-<hash of the files>-<number>` beside them (`floti-speech-engine pack`),
+  at the lowest priority and only while nobody talks: it is ended when somebody
+  begins, and started again once nobody has talked for 30 seconds. Each time has
+  a new name, as the engine writes only where nothing is. An engine is given the
+  newest that is whole, and says itself whether it fits. The host removes the
+  others by their names, while no engine runs, and what an ended `pack` left
+  (`<name>.<process id>-<number>.new`) once that has exited (`packed.rs`). Without
+  one, dictation starts more slowly and takes more memory; where it cannot be made
+  that is logged, and tried again after the next start of the host.
 - The engine is a program of its own, so its memory (up to 1.6 GB) goes with it
   and a crash of it takes only the text it was at. It is started when somebody
   begins to talk, in a tree tied to the host, and ended after 5 minutes without
@@ -664,7 +668,9 @@ own computer, over `speech:*` (`server/features/speech.rs`).
 - What was said is turned into what was meant by `crates/speech-cleanup`: rules,
   round the tags the engine gives each word of the text (`Talks::mark`). Only a
   text of four words or more that reads as English is cleaned up; any other
-  stands as the speech model heard it. An engine that gives no tags, says
+  stands as the speech model heard it. The fillers that
+  `crates/speech-text` takes out stay in a text clearly in another language, where
+  "er" and "um" are words. An engine that gives no tags, says
   nothing of its version or takes over a second leaves the rules to do it alone.
   `speech:finish` answers both texts, as `heard` and `text`.
 - A client may still turn on `cleanup` and its setting, `speechCleanup`, which

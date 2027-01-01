@@ -141,10 +141,12 @@ function DictationRow({ speech, problem, onTurnOn, onTurnOff }: { speech: Speech
   const label = settingEntry('speech').label
   const on = isOn(speech)
   const trouble = problem ?? (standing.kind === 'failed' ? standing.why : null)
+  // Ready without all of them it has older ones, whose size is not known.
+  const isOnOlder = standing.kind === 'ready' && here < bytes
   // Newer files may come while it is ready with those it has, and may fail to.
-  const comes = standing.kind === 'downloading' || (standing.kind === 'ready' && here < bytes && note == null)
+  const comes = standing.kind === 'downloading' || (isOnOlder && note == null)
   const change = (next: boolean): void => {
-    if (next ? here < bytes : here > 0) setAsks(next ? 'on' : 'off')
+    if (next ? here < bytes : here > 0 || isOnOlder) setAsks(next ? 'on' : 'off')
     else if (next) onTurnOn()
     else onTurnOff(false)
   }
@@ -194,7 +196,7 @@ function DictationRow({ speech, problem, onTurnOn, onTurnOff }: { speech: Speech
       {asks === 'off' && on && (
         <TurnOffDialog
           name={label}
-          bytes={here}
+          bytes={isOnOlder ? null : here}
           onClose={close}
           onTurnOff={(remove) => {
             close()
