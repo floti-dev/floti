@@ -72,16 +72,17 @@ fn nothing_is_heard_ahead_where_nobody_talks() {
 }
 
 #[test]
-fn talk_is_what_stands_out_however_soft_it_is() {
+fn talk_goes_up_and_down_however_soft_it_is() {
     let of = |parts: &[(i16, usize)]| {
         let samples = parts
             .iter()
             .flat_map(|&(sample, frames)| vec![sample; frames * FRAME]);
-        has_talk(&samples.collect::<Vec<_>>())
+        is_lively(&samples.collect::<Vec<_>>())
     };
-    assert!(of(&[(3, 50), (60, 10)]));
+    assert!(of(&[(3, 50), (15, 10)]));
     assert!(of(&[(20, 50), (5_000, 50)]));
     assert!(!of(&[(3, 50), (60, 2)]), "a click");
+    assert!(!of(&[(20, 50), (60, 50)]), "a room");
     for even in [0, 3, 300, 5_000] {
         assert!(!of(&[(even, 50)]), "{even}");
     }

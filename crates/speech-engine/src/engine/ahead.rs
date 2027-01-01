@@ -149,25 +149,18 @@ fn loudness(sound: &[i16]) -> f64 {
     10.0 * (squares / sound.len() as f64 + 1e-12).log10()
 }
 
-/// Whether anybody may have talked in `sound`: as many frames as are [`WORTH`]
-/// hearing are well above its quietest. Even noise and a silence have none.
-pub fn has_talk(sound: &[i16]) -> bool {
-    const ABOVE: f64 = 10.0;
-    let mut levels: Vec<f64> = sound
-        .as_chunks::<FRAME>()
-        .0
-        .iter()
-        .map(|frame| loudness(frame).max(LOWEST.into()))
-        .collect();
+/// Whether a sound goes up and down as talk does, however soft it is: what is
+/// loud in it, and what is quiet, are so many dB apart. Soft talk has 14 and
+/// more, and a room in which nobody talks seldom over 12.
+pub fn is_lively(sound: &[i16]) -> bool {
+    const APART: f64 = 12.0;
+    let frames = sound.as_chunks::<FRAME>().0.iter();
+    let mut levels: Vec<f64> = frames.map(|frame| loudness(frame)).collect();
     levels.sort_by(f64::total_cmp);
-    let Some(floor) = levels.get(levels.len() / 10) else {
+    let Some(last) = levels.len().checked_sub(1) else {
         return false;
     };
-    levels
-        .iter()
-        .filter(|level| **level >= floor + ABOVE)
-        .count()
-        >= WORTH
+    levels[last * 95 / 100] - levels[last / 10] >= APART
 }
 
 #[cfg(test)]

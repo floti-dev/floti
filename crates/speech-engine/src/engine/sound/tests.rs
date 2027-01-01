@@ -41,13 +41,28 @@ fn heard(model: &mut Says, sound: &[i16]) -> Option<String> {
     hear(model, sound, &Stop::default())
 }
 
+/// The noise of a room, which is as loud all the time.
+fn room(loud: i16) -> Vec<i16> {
+    (0..3 * RATE).map(|at| (at % 41) as i16 * loud).collect()
+}
+
 #[test]
-fn the_sound_of_a_microphone_that_is_off_is_not_given_to_the_model() {
+fn a_room_in_which_nobody_talks_is_not_given_to_the_model() {
     let mut model = Says(vec![], vec![]);
-    for silent in [vec![], vec![0; RATE], vec![1, -1, 0]] {
+    for silent in [vec![], vec![0; RATE], vec![1, -1, 0], room(8)] {
         assert_eq!(heard(&mut model, &silent).as_deref(), Some(""));
     }
     assert!(model.1.is_empty());
+}
+
+#[test]
+fn faint_talk_is_heard() {
+    let mut model = Says(vec![Some("Yes.")], vec![]);
+    let mut talk = room(1);
+    for sample in &mut talk[RATE..2 * RATE] {
+        *sample *= 5;
+    }
+    assert_eq!(heard(&mut model, &talk).as_deref(), Some("Yes."));
 }
 
 #[test]
@@ -71,18 +86,10 @@ fn the_longest_piece_is_whole_and_no_longer_than_the_model_takes_on_a_second_try
 }
 
 #[test]
-fn a_quiet_sound_is_heard_and_one_without_talk_only_once() {
-    let mut model = Says(vec![Some("Yes."), Some(""), Some(""), Some("Yes.")], vec![]);
-    let noise: Vec<i16> = (0..3 * RATE).map(|at| (at % 41) as i16 - 20).collect();
-    assert_eq!(heard(&mut model, &noise).as_deref(), Some("Yes."));
-    assert_eq!(heard(&mut model, &noise).as_deref(), Some(""));
-    assert_eq!(model.1.len(), 2);
-    let mut talk = noise;
-    for sample in &mut talk[RATE..2 * RATE] {
-        *sample *= 10;
-    }
-    assert_eq!(heard(&mut model, &talk).as_deref(), Some("Yes."));
-    assert_eq!(model.1.len(), 4);
+fn loud_noise_of_which_the_model_makes_nothing_is_not_tried_again() {
+    let mut model = Says(vec![Some("")], vec![]);
+    assert_eq!(heard(&mut model, &room(100)).as_deref(), Some(""));
+    assert_eq!(model.1.len(), 1);
 }
 
 #[test]

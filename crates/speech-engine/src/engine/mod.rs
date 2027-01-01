@@ -190,7 +190,7 @@ impl Talk {
             self.give_up();
             // Of a pause alone that is left after a cut the model likes to make a word.
             let may_have_words =
-                !self.is_cut || self.watcher.is_worth_it() || ahead::has_talk(&self.sound);
+                !self.is_cut || self.watcher.is_worth_it() || ahead::is_lively(&self.sound);
             if may_have_words {
                 self.hear(self.sound.len(), next);
             }

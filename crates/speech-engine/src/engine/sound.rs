@@ -1,6 +1,6 @@
 //! The sound: where a long one is cut, and how a piece of it is heard.
 
-use super::ahead::has_talk;
+use super::ahead::is_lively;
 use super::{Model, Stop};
 
 /// Samples a second.
@@ -22,8 +22,8 @@ const PAUSE: usize = RATE / 5;
 /// A shorter sound may be a word and nothing else, which stands out from nothing.
 const SHORT: usize = RATE;
 
-/// Samples no louder are what a microphone gives that is turned off.
-const NOTHING: u16 = 1;
+/// A sound with nothing louder is faint, a hundredth of the loudest there can be.
+const FAINT: u16 = 327;
 
 /// Where to cut a sound longer than a [`PIECE`]: in the quietest place of the
 /// piece's last third.
@@ -39,10 +39,12 @@ pub fn cut(sound: &[i16]) -> usize {
     quietest.1 + PAUSE / 2
 }
 
-/// What `model` hears in `sound`, however quiet it is: somebody may have talked
-/// softly.
+/// What `model` hears in `sound`. It likes to make a word of a room in which
+/// nobody talks, so that is not heard. But a sound is not silence for being
+/// faint, as some microphones are.
 pub fn hear(model: &mut impl Model, sound: &[i16], stop: &Stop) -> Option<String> {
-    if sound.iter().all(|sample| sample.unsigned_abs() <= NOTHING) {
+    let is_faint = sound.iter().all(|sample| sample.unsigned_abs() <= FAINT);
+    if is_faint && !is_lively(sound) {
         return Some(String::new());
     }
     let mut samples = vec![0.0; LEAD];
@@ -50,7 +52,7 @@ pub fn hear(model: &mut impl Model, sound: &[i16], stop: &Stop) -> Option<String
     let heard = model.hear(&samples[LEAD..], stop)?;
     // Now and then the model misses a short sound altogether, and hears it
     // with some quiet in front.
-    let may_have_words = || sound.len() < SHORT || has_talk(sound);
+    let may_have_words = || sound.len() < SHORT || is_lively(sound);
     if !heard.trim().is_empty() || !may_have_words() {
         return Some(heard);
     }
