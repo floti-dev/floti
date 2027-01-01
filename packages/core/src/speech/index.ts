@@ -4,7 +4,7 @@
  * Electron. The phone takes these files by their path.
  */
 export * from './adpcm'
-export * from './improved'
+export * from './marks'
 export * from './loudness'
 export * from './saying'
 export * from './size'

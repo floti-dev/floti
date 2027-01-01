@@ -268,8 +268,8 @@ describe('what is said', () => {
     expect(open).toHaveBeenCalledTimes(2)
   })
 
-  it('goes with the text before it was improved, from a host that improves', async () => {
-    const { talking, chat, state, does } = world()
+  it('goes with the text before it was cleaned up, where that was another', async () => {
+    const { talking, chat, does } = world()
     const say = vi.spyOn(chat, 'say')
     const talk = async (text: SpeechText): Promise<unknown> => {
       does.finish = () => Promise.resolve(text)
@@ -278,9 +278,6 @@ describe('what is said', () => {
       await settle()
       return say.mock.lastCall?.[2]
     }
-    // There it is what the speech model wrote, before the rules.
-    expect(await talk(written('Load them.', 'um load them'))).toBeNull()
-    state.set({ ...stands({ kind: 'ready' }), cleanup: { standing: { kind: 'ready' }, bytes: 1, here: 1 } })
     expect(await talk(written('Load them.', 'So load them. '))).toBe('So load them.')
     expect(await talk(written('Load them. ', 'Load them.'))).toBeNull()
   })

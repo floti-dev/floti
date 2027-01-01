@@ -176,3 +176,28 @@ fn a_line_break_is_never_what_is_quoted() {
         "they say quote unquote\nBest",
     )]);
 }
+
+#[test]
+fn er_and_um_stay_in_a_text_in_another_language() {
+    for text in [
+        "Er kommt um acht Uhr, und er bringt das Buch mit.",
+        "Er will das Problem in der App finden.",
+        "Er ist da.",
+        "Um zehn.",
+        "Er is een probleem met de server.",
+        "Eu quero abrir um arquivo novo.",
+    ] {
+        assert_eq!(crate::tidy(text, &crate::Names::default()), text);
+    }
+    for (said, written) in [
+        ("Um, restart pnpm.", "Restart pnpm."),
+        ("um hello", "hello"),
+        (
+            "Um the xylophone in longship and runestone goes to tracker.",
+            "The xylophone in longship and runestone goes to tracker.",
+        ),
+        ("Uh yes.", "Yes."),
+    ] {
+        assert_eq!(crate::tidy(said, &crate::Names::default()), written);
+    }
+}

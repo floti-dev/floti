@@ -657,19 +657,9 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'speech',
-      label: 'Basic dictation',
+      label: 'Speech dictation',
       description:
-        'Writes down what you say, on this computer. Turning it on downloads the speech model once, about 690 MB. What you say stays on this computer and is never saved. Speech model: Parakeet by NVIDIA, CC BY 4.0.',
-      section: 'speech',
-      values: { kind: 'boolean' },
-      scope: 'host'
-    }),
-    plain({
-      key: 'speechCleanup',
-      label: 'Improved dictation',
-      description:
-        'A language model on this computer turns what was said into what was meant: “Send it at three, no, four” becomes “Send it at four”. Better quality. Takes slightly longer and uses slightly more resources. Turning it on downloads the model once. Used only while Basic dictation is on. English only. Language model: Gemma 4 by Google, Apache 2.0.',
-      hint: 'Better quality. Takes slightly longer and uses slightly more resources.',
+        'Writes down what you mean to say, on this computer. In English, fillers and words you take back are left out; other languages are written as they are heard. Turning it on downloads the speech model once. What you say stays on this computer and is never saved. Speech model: Parakeet by NVIDIA, CC BY 4.0.',
       section: 'speech',
       values: { kind: 'boolean' },
       scope: 'host'
@@ -693,7 +683,7 @@ function build(): readonly SettingEntry[] {
     plain({
       key: 'speechWords',
       label: 'Custom words',
-      description: 'Names and words Speech dictation should spell your way. What a word sounds like is replaced by it. Its meaning is read by Improved dictation alone, to tell the word from an ordinary one that sounds the same.',
+      description: 'Names and words Speech dictation should spell your way. What a word sounds like is replaced by it.',
       section: 'speech',
       values: { kind: 'words' },
       scope: 'host'

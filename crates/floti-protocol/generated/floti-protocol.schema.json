@@ -6931,7 +6931,7 @@
         },
         "speechCleanup": {
           "default": false,
-          "description": "Whether it cleans that up with a language model, which turning it on\ndownloads. A host before protocol 4.46 sends none, which reads as off.",
+          "description": "For a host whose `speech:status` has a cleanup; another keeps it and\ndoes nothing with it. A host before protocol 4.46 sends none, which\nreads as off.",
           "type": "boolean"
         },
         "speechWords": {
@@ -15528,7 +15528,7 @@
           "type": "integer"
         },
         "note": {
-          "description": "What there is to know beside its standing, as a sentence: why it is not\navailable, or why it did nothing for the last text. A host before\nprotocol 4.46 sends none.",
+          "description": "What there is to know beside its standing, as a sentence: why it is not\navailable, why it did nothing for the last text, or, while it is ready\nwith fewer bytes here than it needs, why its newer files did not come. A\nhost before protocol 4.46 sends none.",
           "type": [
             "string",
             "null"
@@ -15546,7 +15546,7 @@
       "type": "object"
     },
     "SpeechPartName": {
-      "description": "A part of voice typing that is turned on by itself.",
+      "description": "What is turned on by itself.",
       "oneOf": [
         {
           "const": "speech",
@@ -15555,7 +15555,7 @@
         },
         {
           "const": "cleanup",
-          "description": "Cleaning it up with a language model: slips of the tongue go, and what\nwas taken back is undone.",
+          "description": "Cleaning it up, on a host whose state has it. One that has none takes\nthis and does nothing.",
           "type": "string"
         }
       ]
@@ -15606,7 +15606,7 @@
           "type": "object"
         },
         {
-          "description": "On, and its files are still coming.",
+          "description": "On, and its files are still coming. One that works with older files\nmeanwhile is `ready`, with fewer bytes here than it needs.",
           "properties": {
             "kind": {
               "const": "downloading",
@@ -15685,7 +15685,7 @@
               "type": "null"
             }
           ],
-          "description": "Null on a host that has none."
+          "description": "Null on a host where it is not turned on by itself, which cleans up\nwhatever it writes down, and on one that cannot."
         },
         "speech": {
           "$ref": "#/$defs/SpeechPart"
@@ -15704,7 +15704,7 @@
           "type": "string"
         },
         "text": {
-          "description": "As the user would have typed it: the one to use. The same as `heard`\nwhere the cleanup is off or did nothing.",
+          "description": "As the user would have typed it: the one to use. The same as `heard`\nwhere there was nothing to clean up.",
           "type": "string"
         }
       },

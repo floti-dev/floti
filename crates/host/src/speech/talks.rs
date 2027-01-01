@@ -16,21 +16,30 @@
 //! in the text, which holds ten minutes at most. A text that was begun with a
 //! [`Recording`] has a copy of all its sound in that, and gives it back with
 //! what was said.
+//!
+//! The same engine says of each word of a finished text what it is
+//! ([`Talks::mark`]), where it is one that can and was there for the text.
+//! Nobody waits long for that.
+//!
+//! Two things are done only while nobody talks: the files are changed
+//! ([`Talks::pause`]), for which whoever begins to talk meanwhile waits without
+//! noticing, and the models are laid out ([`Talks::pack`]), which is given up
+//! and begun again later when somebody talks.
 
 use std::collections::VecDeque;
 use std::fmt;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use floti_protocol::channel::Later;
 use floti_protocol::channels::speech::{SPEECH_PIECE_MAX, SPEECH_SECONDS_MAX, SoundEncoding};
-use floti_speech_engine::{Form, FromEngine, MOST_BYTES, ToEngine};
+use floti_speech_cleanup::Tag;
+use floti_speech_engine::{Form, FromEngine, MOST_BYTES, MOST_TEXT, ToEngine};
 use tokio::sync::{mpsc, oneshot};
-use tokio::time::{Instant, sleep_until};
+use tokio::time::{Instant, sleep_until, timeout};
 
 use super::adpcm;
-use super::engine::{Engines, Next, Running};
+use super::engine::{Engines, Next, Packing, Running};
 use super::samples::Recording;
 use crate::session::ClientId;
 
@@ -55,6 +64,13 @@ const UNFINISHED: Duration = Duration::from_secs(SPEECH_SECONDS_MAX as u64 + 60)
 /// it counts as hung; and how long it may take over the end of a text, loading
 /// included, beside as long as the sound itself is.
 const HUNG_AFTER: Duration = Duration::from_secs(60);
+
+/// How long the marks of a text are waited for.
+const MARKED_WITHIN: Duration = Duration::from_secs(1);
+
+/// How long nobody has talked before the models are laid out. Who just did
+/// often goes on.
+const QUIET: Duration = Duration::from_secs(30);
 
 /// The finished texts of one client that may wait at a time.
 const WAITING_MAX: usize = 4;
@@ -90,12 +106,22 @@ enum Ask {
     Sound(ClientId, u64, Vec<u8>, Reply<()>),
     Finish(ClientId, u64, Reply<Said>),
     Cancel(ClientId, u64),
+    Mark(String, Marked),
     Left(ClientId),
     End(&'static str),
     Gone(oneshot::Sender<()>),
-    /// An engine that was let go of has exited.
+    Pause(oneshot::Sender<()>),
+    Resume(Option<Arc<dyn Engines>>),
+    Pack(Packed),
+    /// A program that was let go of has exited.
     Exited,
 }
+
+/// Whoever waits for the marks of a text. Dropped, there are none.
+type Marked = oneshot::Sender<Option<Vec<Tag>>>;
+
+/// Whoever waits for the models to be laid out. Dropped, it was ended.
+type Packed = oneshot::Sender<Result<(), String>>;
 
 /// Whoever talks to this computer. What is asked is done in the order it is
 /// asked in, which is as soon as the method is called, whether or not its
@@ -103,8 +129,6 @@ enum Ask {
 #[derive(Clone)]
 pub struct Talks {
     asks: mpsc::UnboundedSender<Ask>,
-    /// The engine there is has loaded its model.
-    loaded: Arc<AtomicBool>,
 }
 
 impl Talks {
@@ -113,9 +137,8 @@ impl Talks {
     pub fn new(engines: Arc<dyn Engines>, unloaded: Box<dyn Fn() + Send>) -> Self {
         let (ask, asked) = mpsc::unbounded_channel();
         let work = Work::new(engines, unloaded, ask.downgrade());
-        let loaded = Arc::clone(&work.loaded);
         tokio::spawn(serve(work, asked));
-        Self { asks: ask, loaded }
+        Self { asks: ask }
     }
 
     fn ask<T: Send + 'static>(&self, ask: impl FnOnce(Reply<T>) -> Ask) -> Later<T> {
@@ -126,11 +149,6 @@ impl Talks {
                 .await
                 .unwrap_or_else(|_| Err("The host is stopping.".to_owned()))
         })
-    }
-
-    /// Whether an engine has loaded its model, now and whenever it is read.
-    pub fn loaded(&self) -> Arc<AtomicBool> {
-        Arc::clone(&self.loaded)
     }
 
     /// Begins a text of `client`'s, whose sound comes in `encoding`, and
@@ -157,6 +175,18 @@ impl Talks {
         let _ = self.asks.send(Ask::Cancel(client, id));
     }
 
+    /// A tag for each word of `text`, or why there are none. It starts no
+    /// engine: the one that wrote the text down is there.
+    pub async fn mark(&self, text: String) -> Result<Vec<Tag>, &'static str> {
+        let (reply, marked) = oneshot::channel();
+        let _ = self.asks.send(Ask::Mark(text, reply));
+        match timeout(MARKED_WITHIN, marked).await {
+            Ok(Ok(Some(tags))) => Ok(tags),
+            Ok(_) => Err("the engine marked no words"),
+            Err(_) => Err("the engine took too long to mark its words"),
+        }
+    }
+
     /// Throws away whatever `client` said.
     pub fn left(&self, client: ClientId) {
         let _ = self.asks.send(Ask::Left(client));
@@ -166,6 +196,28 @@ impl Talks {
     /// still talks, at the next thing they ask of it.
     pub fn end(&self, why: &'static str) {
         let _ = self.asks.send(Ask::End(why));
+    }
+
+    /// Answers once nobody talks and no engine runs. From then on none is
+    /// started, and whoever begins to talk waits, until [`Self::resume`].
+    pub fn pause(&self) -> oneshot::Receiver<()> {
+        let (reply, paused) = oneshot::channel();
+        let _ = self.asks.send(Ask::Pause(reply));
+        paused
+    }
+
+    /// Goes on after [`Self::pause`], with other engines where there are some.
+    pub fn resume(&self, engines: Option<Arc<dyn Engines>>) {
+        let _ = self.asks.send(Ask::Resume(engines));
+    }
+
+    /// Has the models laid out for this computer while nobody talks, and
+    /// answers how that went. [`Self::end`] ends it, and then there is no
+    /// answer.
+    pub fn pack(&self) -> oneshot::Receiver<Result<(), String>> {
+        let (reply, packed) = oneshot::channel();
+        let _ = self.asks.send(Ask::Pack(reply));
+        packed
     }
 
     /// Answers once every engine that was ended has exited.
@@ -186,6 +238,7 @@ async fn serve(mut work: Work, mut asked: mpsc::UnboundedReceiver<Ask>) {
                 None => return,
             },
             next = heard(&mut work.engine, work.stuck.is_some()) => work.heard(next),
+            how = packed(&mut work.packing) => work.packed(how),
             () = sleep_until(next.unwrap_or_else(Instant::now)), if next.is_some() => work.late(),
         }
     }
@@ -196,6 +249,20 @@ async fn heard(engine: &mut Option<Running>, waiting: bool) -> Next {
         Some(engine) => engine.next(waiting).await,
         None => std::future::pending().await,
     }
+}
+
+async fn packed(packing: &mut Option<Pack>) -> Result<(), String> {
+    match packing.as_mut().and_then(|pack| pack.running.as_mut()) {
+        Some(running) => running.done().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// Laying the models out.
+struct Pack {
+    reply: Packed,
+    /// `None` while somebody talks, or has just now.
+    running: Option<Packing>,
 }
 
 /// One text.
@@ -232,7 +299,12 @@ struct Work {
     engine: Option<Running>,
     at: At,
     /// The engine has loaded its model.
-    loaded: Arc<AtomicBool>,
+    loaded: bool,
+    /// It is one that marks words.
+    marks: bool,
+    /// Who waits for the marks of a text, in the order they asked, also those
+    /// who gave up: each has an answer coming.
+    marked: VecDeque<Marked>,
     /// Since when something waits for the engine to read what it has.
     stuck: Option<Instant>,
     /// Since when the engine has had nothing to do.
@@ -242,10 +314,19 @@ struct Work {
     last: u64,
     /// Told of an engine that ended before it had loaded.
     unloaded: Box<dyn Fn() + Send>,
-    /// How many engines were let go of and have not exited, and who waits for
+    /// How many programs were let go of and have not exited, and who waits for
     /// there to be none.
     going: usize,
     gone: Vec<oneshot::Sender<()>>,
+    /// Who waits for nobody to talk, to change the files.
+    pausing: Option<oneshot::Sender<()>>,
+    /// The files are being changed.
+    paused: bool,
+    packing: Option<Pack>,
+    /// Somebody talked when this was last looked at.
+    was_talking: bool,
+    /// When somebody last stopped.
+    talked: Option<Instant>,
     /// Weak, so that this ends with the last [`Talks`].
     own: mpsc::WeakUnboundedSender<Ask>,
 }
@@ -260,7 +341,9 @@ impl Work {
             engines,
             engine: None,
             at: At::Nothing,
-            loaded: Arc::default(),
+            loaded: false,
+            marks: false,
+            marked: VecDeque::new(),
             stuck: None,
             idle: None,
             talks: Vec::new(),
@@ -268,12 +351,13 @@ impl Work {
             unloaded,
             going: 0,
             gone: Vec::new(),
+            pausing: None,
+            paused: false,
+            packing: None,
+            was_talking: false,
+            talked: None,
             own,
         }
-    }
-
-    fn has_loaded(&self) -> bool {
-        self.loaded.load(Ordering::Relaxed)
     }
 
     fn talk(&mut self, client: ClientId, id: u64) -> Option<&mut Talk> {
@@ -327,7 +411,27 @@ impl Work {
                 self.throw_away(|talk| talk.client == client && talk.id == id, THROWN_AWAY);
             }
             Ask::Left(client) => self.throw_away(|talk| talk.client == client, THROWN_AWAY),
-            Ask::End(why) => self.fail_all(why),
+            Ask::Mark(text, reply) => self.mark(text, reply),
+            Ask::End(why) => {
+                self.fail_all(why);
+                self.stop_packing();
+                self.packing = None;
+            }
+            Ask::Pause(reply) => self.pausing = Some(reply),
+            Ask::Resume(engines) => {
+                self.pausing = None;
+                self.paused = false;
+                if let Some(engines) = engines {
+                    self.engines = engines;
+                }
+            }
+            Ask::Pack(reply) => {
+                self.stop_packing();
+                self.packing = Some(Pack {
+                    reply,
+                    running: None,
+                });
+            }
             Ask::Gone(reply) => {
                 self.gone.push(reply);
                 self.tell_gone();
@@ -343,14 +447,20 @@ impl Work {
     fn let_go(&mut self) {
         self.at = At::Nothing;
         self.stuck = None;
-        self.loaded.store(false, Ordering::Relaxed);
-        let Some(engine) = self.engine.take() else {
-            return;
-        };
+        self.loaded = false;
+        self.marks = false;
+        self.marked.clear();
+        if let Some(engine) = self.engine.take() {
+            self.goes(engine.ended());
+        }
+    }
+
+    /// Waits for a program to exit.
+    fn goes(&mut self, ended: impl Future<Output = ()> + Send + 'static) {
         self.going += 1;
         let own = self.own.clone();
         tokio::spawn(async move {
-            engine.ended().await;
+            ended.await;
             if let Some(own) = own.upgrade() {
                 let _ = own.send(Ask::Exited);
             }
@@ -428,10 +538,74 @@ impl Work {
         Ok(())
     }
 
+    /// Asks for the marks of `text` where the engine there is gives some and
+    /// reads what it is sent.
+    fn mark(&mut self, text: String, reply: Marked) {
+        if let Some(engine) = &self.engine
+            && self.marks
+            && text.len() <= MOST_TEXT
+            && engine.send(ToEngine::Mark(text)).is_ok()
+        {
+            self.marked.push_back(reply);
+            self.idle = None;
+            self.talked = Some(Instant::now());
+        }
+    }
+
+    /// Does what waits for nobody to talk, and gives it up when somebody does.
+    fn while_nobody_talks(&mut self) {
+        let is_talking = self.wanted().is_some();
+        if is_talking {
+            self.stop_packing();
+        } else {
+            if self.was_talking {
+                self.talked = Some(Instant::now());
+            }
+            if let Some(reply) = self.pausing.take() {
+                self.paused = true;
+                self.stop_packing();
+                self.let_go();
+                self.gone.push(reply);
+                self.tell_gone();
+            }
+            let is_due = self
+                .packs_at()
+                .is_some_and(|due| due.is_none_or(|due| due <= Instant::now()));
+            if is_due && let Some(pack) = &mut self.packing {
+                pack.running = Some(self.engines.pack());
+            }
+        }
+        self.was_talking = is_talking;
+    }
+
+    /// When the models are to be laid out, if they are: at a time, or now.
+    fn packs_at(&self) -> Option<Option<Instant>> {
+        // One that is still ending has its files open.
+        let may = self.wanted().is_none() && !self.paused && self.going == 0;
+        let waits = |pack: &&Pack| may && pack.running.is_none();
+        self.packing.as_ref().filter(waits)?;
+        Some(self.talked.map(|since| since + QUIET))
+    }
+
+    /// Ends the program that lays the models out. It is started again once it
+    /// can be.
+    fn stop_packing(&mut self) {
+        if let Some(running) = self.packing.as_mut().and_then(|pack| pack.running.take()) {
+            self.goes(running.ended());
+        }
+    }
+
+    fn packed(&mut self, how: Result<(), String>) {
+        if let Some(pack) = self.packing.take() {
+            let _ = pack.reply.send(how);
+        }
+    }
+
     /// Gives the engine what it can be given, and starts one when somebody
     /// talks and there is none.
     fn go_on(&mut self) {
-        if self.engine.is_none() && self.wanted().is_some() {
+        self.while_nobody_talks();
+        if self.engine.is_none() && !self.paused && self.wanted().is_some() {
             self.engine = Some(self.engines.start());
         }
         while let Some(engine) = &self.engine
@@ -495,24 +669,31 @@ impl Work {
         match next {
             // `go_on` makes use of it.
             Next::Room => {}
-            Next::Said(FromEngine::Loaded(_)) => self.loaded.store(true, Ordering::Relaxed),
+            Next::Said(FromEngine::Loaded(version)) => {
+                self.loaded = true;
+                // To one that says none a text to mark is a broken frame.
+                self.marks = !version.is_empty();
+            }
             Next::Said(FromEngine::Text(text)) => {
-                self.loaded.store(true, Ordering::Relaxed);
+                self.loaded = true;
                 if let At::Finishing(id, _) = self.at {
                     self.at = At::Nothing;
                     self.answer(id, Ok(text));
                 }
             }
-            Next::Said(FromEngine::Failed(why)) if !self.has_loaded() => self.not_loaded(&why),
+            Next::Said(FromEngine::Failed(why)) if !self.loaded => self.not_loaded(&why),
             Next::Said(FromEngine::Failed(why)) => {
                 if let At::Finishing(id, _) = self.at {
                     self.at = At::Nothing;
                     self.answer(id, Err(why));
                 }
             }
-            // It is asked for none.
-            Next::Said(FromEngine::Tags(_)) => {}
-            Next::Exited if !self.has_loaded() => self.not_loaded(STOPPED),
+            Next::Said(FromEngine::Tags(tags)) => {
+                if let Some(reply) = self.marked.pop_front() {
+                    let _ = reply.send(tags);
+                }
+            }
+            Next::Exited if !self.loaded => self.not_loaded(STOPPED),
             Next::Exited => self.lose(STOPPED),
         }
     }
@@ -570,7 +751,13 @@ impl Work {
             .iter()
             .filter(|talk| talk.finish.is_none())
             .map(|talk| talk.begun + UNFINISHED);
-        unfinished.chain(answer).chain(stuck).chain(idle).min()
+        let pack = self.packs_at().flatten();
+        unfinished
+            .chain(answer)
+            .chain(stuck)
+            .chain(idle)
+            .chain(pack)
+            .min()
     }
 
     fn late(&mut self) {

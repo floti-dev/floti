@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import type { SpeechWord } from '@floti/core/types'
@@ -12,15 +12,12 @@ const WORDS: SpeechWord[] = [
 
 type Standing = SpeechStands['standing']
 const READY: Standing = { kind: 'ready' }
-const IMPROVED = 2_793_000_000
-const improved = (standing: Standing, here = 0, note: string | null = null): SpeechStands => ({ standing, bytes: standing.kind === 'unavailable' ? 0 : IMPROVED, here, note })
 
-function show(standing: Standing, here = 0, more: Partial<SpeechPageProps> = {}) {
+function show(standing: Standing, here = 0, more: Partial<SpeechPageProps> = {}, note: string | null = null) {
   const did = { onTurnOn: vi.fn(), onTurnOff: vi.fn(), onMicrophone: vi.fn(), onWords: vi.fn() }
   render(
     <SpeechPage
-      speech={{ standing, bytes: BYTES, here }}
-      improved={improved({ kind: 'off' })}
+      speech={{ standing, bytes: BYTES, here, note }}
       problem={null}
       speechKey={{ value: 'ControlRight', taken: [], onChange: vi.fn(), record: () => Promise.resolve(null), onGiveUp: vi.fn() }}
       microphone={null}
@@ -32,60 +29,66 @@ function show(standing: Standing, here = 0, more: Partial<SpeechPageProps> = {})
   )
   return did
 }
-const toggle = (name = 'Basic dictation'): HTMLElement => screen.getByRole('switch', { name })
+const toggle = (): HTMLElement => screen.getByRole('switch', { name: 'Speech dictation' })
 const press = (name: string): Promise<void> => userEvent.click(screen.getByRole('button', { name }))
 
 it('is off with its size, and asks before it downloads', async () => {
   const { onTurnOn } = show({ kind: 'off' })
   screen.getByText('672 MB')
   expect(screen.queryByRole('region', { name: 'Custom words' })).toBeNull()
-  expect(screen.queryByRole('switch', { name: 'Improved dictation' })).toBeNull()
   await userEvent.click(toggle())
-  within(screen.getByRole('dialog', { name: 'Turn on Basic dictation' })).getByText('This downloads the model (672 MB).')
+  within(screen.getByRole('dialog', { name: 'Turn on Speech dictation' })).getByText('This downloads the model (672 MB).')
   await press('Cancel')
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(onTurnOn).not.toHaveBeenCalled()
   await userEvent.click(toggle())
   await press('Download')
-  expect(onTurnOn).toHaveBeenCalledExactlyOnceWith('speech')
+  expect(onTurnOn).toHaveBeenCalledOnce()
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
 it('turns on without a question where its model is here', async () => {
   const { onTurnOn } = show({ kind: 'off' }, BYTES)
   await userEvent.click(toggle())
-  expect(onTurnOn).toHaveBeenCalledExactlyOnceWith('speech')
+  expect(onTurnOn).toHaveBeenCalledOnce()
 })
 
-it('asks whether to remove what is here as it is turned off, with Improved dictation’s', async () => {
-  const { onTurnOff } = show(READY, BYTES, { improved: improved(READY, IMPROVED) })
+it('asks whether to remove what is here as it is turned off', async () => {
+  const { onTurnOff } = show(READY, BYTES)
   await userEvent.click(toggle())
-  within(screen.getByRole('dialog', { name: 'Turn off Basic dictation' })).getByText('Remove the models too? That frees 3.5 GB.')
+  within(screen.getByRole('dialog', { name: 'Turn off Speech dictation' })).getByText('Remove the model too? That frees 672 MB.')
   await press('Close')
   await userEvent.click(toggle())
   await userEvent.keyboard('{Escape}')
   expect(onTurnOff).not.toHaveBeenCalled()
   await userEvent.click(toggle())
   await press('Keep')
-  expect(onTurnOff).toHaveBeenLastCalledWith('speech', false)
-  await userEvent.click(toggle('Improved dictation'))
-  within(screen.getByRole('dialog', { name: 'Turn off Improved dictation' })).getByText('Remove the model too? That frees 2.8 GB.')
+  expect(onTurnOff).toHaveBeenLastCalledWith(false)
+  await userEvent.click(toggle())
   await press('Remove')
-  expect(onTurnOff).toHaveBeenLastCalledWith('cleanup', true)
+  expect(onTurnOff).toHaveBeenLastCalledWith(true)
+})
+
+it.each([0, 168_000_000])('asks that without a size while it has older files, with %i of the new', async (here) => {
+  const { onTurnOff } = show(READY, here)
+  await userEvent.click(toggle())
+  within(screen.getByRole('dialog', { name: 'Turn off Speech dictation' })).getByText('Remove the model too?')
+  await press('Remove')
+  expect(onTurnOff).toHaveBeenCalledExactlyOnceWith(true)
 })
 
 it('shows how far the download is, which turning it off stops', async () => {
   const { onTurnOff } = show({ kind: 'downloading' })
   screen.getByText('0 of 672 MB')
   await userEvent.click(toggle())
-  expect(onTurnOff).toHaveBeenCalledExactlyOnceWith('speech', false)
+  expect(onTurnOff).toHaveBeenCalledExactlyOnceWith(false)
 })
 
 it('says why it is not there, and tries again', async () => {
   const { onTurnOn } = show({ kind: 'failed', why: 'The disk is full.' })
   expect(screen.getByRole('alert').textContent).toBe('The disk is full.')
   await press('Try again')
-  expect(onTurnOn).toHaveBeenCalledExactlyOnceWith('speech')
+  expect(onTurnOn).toHaveBeenCalledOnce()
 })
 
 it('has the key and the microphone once it is on', async () => {
@@ -95,26 +98,21 @@ it('has the key and the microphone once it is on', async () => {
   expect(onMicrophone).toHaveBeenCalledExactlyOnceWith('Headset')
 })
 
-it('has Improved dictation under it, with its size, its download and what went wrong', async () => {
-  const { onTurnOn } = show(READY, BYTES, { problem: { part: 'cleanup', why: 'The host is away.' } })
-  screen.getByText('Better quality. Takes slightly longer and uses slightly more resources.')
-  screen.getByText('2.8 GB')
+it('shows the files that come while it can be used, and why they did not', async () => {
+  show(READY, 168_000_000)
+  screen.getByText('168 of 672 MB')
+  screen.getByRole('button', { name: 'Right Ctrl' })
+  cleanup()
+  const { onTurnOn } = show(READY, 168_000_000, {}, 'There is no connection.')
+  screen.getByText('There is no connection.')
+  expect(screen.queryByText('168 of 672 MB')).toBeNull()
+  await press('Try again')
+  expect(onTurnOn).toHaveBeenCalledOnce()
+})
+
+it('says why a change was refused', () => {
+  show(READY, BYTES, { problem: 'The host is away.' })
   expect(screen.getByRole('alert').textContent).toBe('The host is away.')
-  await userEvent.click(toggle('Improved dictation'))
-  within(screen.getByRole('dialog', { name: 'Turn on Improved dictation' })).getByText('This downloads the model (2.8 GB).')
-  await press('Download')
-  expect(onTurnOn).toHaveBeenCalledExactlyOnceWith('cleanup')
-})
-
-it('says why Improved dictation is not to be had here', () => {
-  show(READY, BYTES, { improved: improved({ kind: 'unavailable' }, 0, 'This computer has too little memory for it.') })
-  screen.getByText('This computer has too little memory for it.')
-  expect((toggle('Improved dictation') as HTMLButtonElement).disabled).toBe(true)
-})
-
-it('has no Improved dictation on a host without it', () => {
-  show(READY, BYTES, { improved: null })
-  expect(screen.queryByText('Improved dictation')).toBeNull()
 })
 
 it('keeps a chosen microphone that is gone in sight', async () => {
@@ -125,13 +123,14 @@ it('keeps a chosen microphone that is gone in sight', async () => {
   expect(onMicrophone).toHaveBeenCalledExactlyOnceWith(null)
 })
 
-it('keeps custom words, what each sounds like and its meaning', async () => {
-  const { onWords } = show(READY, BYTES, { improved: improved(READY, IMPROVED) })
+it('keeps custom words and what each sounds like, and a meaning unseen', async () => {
+  const { onWords } = show(READY, BYTES)
   const list = screen.getByRole('list', { name: 'Custom words' })
   expect(within(list).getAllByRole('listitem').map((row) => [...row.querySelectorAll('span')].map((each) => each.textContent))).toEqual([
-    ['Floti', 'floaty, flow tea', 'This app'],
-    ['shop-api', '', '']
+    ['Floti', 'floaty, flow tea'],
+    ['shop-api', '']
   ])
+  expect(screen.queryByLabelText('Meaning')).toBeNull()
   await userEvent.type(screen.getByLabelText('Word'), ' Trackr ')
   await userEvent.type(screen.getByLabelText('Sounds like'), 'tracker, , track her,tracker')
   await userEvent.click(screen.getByRole('button', { name: 'Add' }))
@@ -139,19 +138,9 @@ it('keeps custom words, what each sounds like and its meaning', async () => {
   expect(screen.getByLabelText<HTMLInputElement>('Word').value).toBe('')
   // Added again it takes the place of the last, by Enter as well.
   await userEvent.type(screen.getByLabelText('Word'), 'Floti{Enter}')
-  expect(onWords).toHaveBeenLastCalledWith([WORDS[1], { word: 'Floti', heard: [], what: null }])
+  expect(onWords).toHaveBeenLastCalledWith([WORDS[1], { word: 'Floti', heard: [], what: 'This app' }])
   await userEvent.click(screen.getByRole('button', { name: 'Remove shop-api' }))
   expect(onWords).toHaveBeenLastCalledWith([WORDS[0]])
-})
-
-it('shows no meaning without Improved dictation, and keeps those there are', async () => {
-  const { onWords } = show(READY, BYTES)
-  expect(screen.queryByText('Meaning')).toBeNull()
-  expect(screen.queryByText('This app')).toBeNull()
-  expect(screen.queryByLabelText('Meaning')).toBeNull()
-  await userEvent.type(screen.getByLabelText('Word'), 'Floti')
-  await userEvent.type(screen.getByLabelText('Sounds like'), 'floating{Enter}')
-  expect(onWords).toHaveBeenLastCalledWith([WORDS[1], { word: 'Floti', heard: ['floating'], what: 'This app' }])
 })
 
 it('says so where this computer cannot run it', () => {

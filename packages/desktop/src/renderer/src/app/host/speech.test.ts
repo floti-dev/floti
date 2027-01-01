@@ -34,14 +34,9 @@ it('has none on a host that knows no Speech dictation', async () => {
 it('turns it on and off', async () => {
   const { connection, speech } = await open()
   await speech.turnOn()
-  await speech.turnOn('cleanup')
-  await speech.turnOff('cleanup', false)
-  await speech.turnOff('speech', true)
-  expect(connection.payloads('speech:turnOn')).toEqual([{ part: 'speech' }, { part: 'cleanup' }])
-  expect(connection.payloads('speech:turnOff')).toEqual([
-    { part: 'cleanup', remove: false },
-    { part: 'speech', remove: true }
-  ])
+  await speech.turnOff(true)
+  expect(connection.payloads('speech:turnOn')).toEqual([{ part: 'speech' }])
+  expect(connection.payloads('speech:turnOff')).toEqual([{ part: 'speech', remove: true }])
 })
 
 it('sends a text’s sound and has it written down, on the connection it began on', async () => {

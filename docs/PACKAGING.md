@@ -1848,10 +1848,8 @@ the host sends each one to Floti's push relay, or to the one you set, which
 hands it to that phone's push service, Google's or Apple's. Both the relay
 and the push service see that a message was sent and when, and only the
 phone can read it. Speech dictation, which is off until you turn it on,
-downloads its speech model from Hugging Face and its engine from GitHub
-once, and then writes down what you say on that computer. Improved
-dictation, off until you turn it on too, downloads a language model and
-its engine from the same two places once, and runs on that computer.
+downloads its speech model and its engine from GitHub once, and then writes
+down what you say on that computer.
 llama.cpp, which runs local models, is downloaded from GitHub once, when you
 ask for it, and runs the models on that computer. When it looks for local
 models, Floti asks at ports 11434, 1234 and 8080 of that computer alone
@@ -2023,21 +2021,10 @@ that `crates/host/src/speech/pieces.rs` names.
   `-f model=<address of a folder>`, which has the models' files and their
   `SHA256SUMS`, it tries each with the real models too (`scripts/check.mjs`).
   With `-f publish=true`, on `main`, it then publishes them, and wants `model`.
-
-## The cleanup engine
-
-`floti-cleanup-engine`, the program Improved dictation runs, is released as the
-speech engine is, by `cleanup-engine.yml` as `cleanup-engine-v<version>`, with
-its version in `crates/cleanup-engine/Cargo.toml`.
-
-- `crates/cleanup-engine/scripts/settings.sh` writes the Cargo configuration to
-  build it with. It compiles llama.cpp, which the `llama-cpp-sys-2` crate brings,
-  and needs CMake and libclang. Only the crate's `model` feature needs them.
-- It is built for processors with AVX2 on x64 and with the dot product on Arm,
-  and does not run on another. The host looks first.
-- The host offers it only on a computer with 10 GB of memory or more.
-- The workflow tries each program with the real model on the texts of
-  `crates/speech-cleanup/texts`.
+- The models' files are in a release of their own too, `speech-model-v<number>`,
+  which is never GitHub's `latest`, with `NOTICE`, which has the credit and the
+  licences they ask for, and `SHA256SUMS`. `pieces.rs` names each of them but that
+  list. Other files are another number: those behind an address never change.
 
 ## Third-party notices
 
@@ -2047,9 +2034,8 @@ plain text, each distinct text once after the list of packages it covers.
 
 | Where | What it holds |
 |---|---|
-| `floti-<version>-THIRD-PARTY-NOTICES.txt`, a release file | Every Rust crate floti links for a target the release carries floti for: `floti-host`'s normal dependencies, as `cargo metadata --filter-platform` resolves them for each target; and the glibc in the programs for Linux (`third-party/glibc-<version>.txt`); and the word list `crates/speech-text` holds, with SCOWL's copyright file (`third-party/scowl.txt`), and the speech model floti downloads when Speech dictation is turned on, with NVIDIA's credit (`third-party/parakeet.txt`), and the libraries in the speech engine it downloads then too (`third-party/sherpa-onnx-<version>.txt`). Written by `floti.yml` after the SHA-256 list, so `sums` still sees the five builds alone, and signed like every release file. |
+| `floti-<version>-THIRD-PARTY-NOTICES.txt`, a release file | Every Rust crate floti links for a target the release carries floti for: `floti-host`'s normal dependencies, as `cargo metadata --filter-platform` resolves them for each target; and the glibc in the programs for Linux (`third-party/glibc-<version>.txt`); and the word list `crates/speech-text` holds, with SCOWL's copyright file (`third-party/scowl.txt`), and the models floti downloads when Speech dictation is turned on, with the credit they ask for (`third-party/parakeet-ultra.txt`, `third-party/dettivo.txt`), and the library in the speech engine it downloads then too (`third-party/onnxruntime-<version>.txt`), and llama.cpp, which it downloads for local models, with the code by others in it (`third-party/llama.cpp.txt`). Written by `floti.yml` after the SHA-256 list, so `sums` still sees the five builds alone, and signed like every release file. |
 | `floti-speech-engine-<version>-THIRD-PARTY-NOTICES.txt`, in the speech engine's own release | Every Rust crate that program links, ONNX Runtime with the code by others in it (`third-party/onnxruntime-<version>.txt`), the models it runs (`third-party/parakeet-ultra.txt`, `third-party/dettivo.txt`), and for Linux GCC's C++ library and libgcc (`third-party/gcc-runtime.txt`). Written by `speech-engine.yml`. |
-| `floti-cleanup-engine-<version>-THIRD-PARTY-NOTICES.txt`, in the cleanup engine's own release | Every Rust crate that program links, llama.cpp and the code by others in it (`third-party/llama.cpp-<version>.txt`, written from the crate by `third-party-notices.mjs vendor-llama`), and for Linux GCC's C++ library and libgcc. Written by `cleanup-engine.yml`. floti's own notices have llama.cpp and the language model (`third-party/gemma.txt`) too, as it downloads both; it is the llama.cpp that runs local models as well. |
 | `THIRD-PARTY-NOTICES.txt` in the desktop app's resources | Every npm package the app carries or bundles (the production dependencies of `packages/desktop`, through the workspace packages it bundles), then floti's notices whole, since the app carries floti. `stage-floti.mjs` writes it for every build; a release build must be handed the release's floti notices (`FLOTI_NOTICES`), and each desktop job checks the packaged copy holds them (`third-party-notices.mjs check`). |
 | `LICENSE.electron.txt`, `LICENSES.chromium.html` | Electron's license and Chromium's. On Windows and Linux electron-builder leaves them beside the app; on macOS it deletes them, so `scripts/after-extract.mjs` copies them into the bundle's `Contents/Resources` first. |
 | `node/LICENSE` beside floti | Node's, staged with the pinned Node runtime (`node-runtime.mjs`). |

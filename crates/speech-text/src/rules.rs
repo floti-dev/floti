@@ -6,12 +6,20 @@ use std::mem::take;
 use crate::chunk::{
     Chunk, SENTENCE_END, is_dash, is_punctuation, is_quote, is_small, starts_sentence,
 };
+use crate::words::{FEWEST_WORDS, english_of};
 
 #[cfg(test)]
 mod tests;
 
+/// "er" and "um" are words in German and others, so these go only from a text
+/// that [`is_foreign`] does not say so of.
 const FILLERS: &[&str] = &[
     "um", "umm", "ummm", "uh", "uhh", "uhm", "erm", "er", "hmm", "hm",
+];
+
+/// Everyday words that the languages with an "er" or "um" of their own lack.
+const ONLY_ENGLISH: &[&str] = &[
+    "the", "and", "it", "you", "this", "that", "with", "to", "my",
 ];
 
 /// Words that are often meant when they are said twice.
@@ -125,8 +133,32 @@ const AFTER_A_VERB: &[&str] = &[
 
 /// The text's chunks after all rules.
 pub fn clean(text: &str) -> Vec<Chunk> {
-    let chunks = text.split_whitespace().map(Chunk::new).collect();
-    write_quotes(write_marks(drop_repeats(drop_fillers(chunks))))
+    let chunks: Vec<Chunk> = text.split_whitespace().map(Chunk::new).collect();
+    let chunks = if is_foreign(&chunks) {
+        chunks
+    } else {
+        drop_fillers(chunks)
+    };
+    write_quotes(write_marks(drop_repeats(chunks)))
+}
+
+/// Whether a text is clearly in another language than English, fillers aside. The
+/// words that are not English may be names, and some of another language look
+/// English, so where it is close one of [`ONLY_ENGLISH`] tells. A short text
+/// with as many of each is taken for English.
+fn is_foreign(chunks: &[Chunk]) -> bool {
+    let words = || {
+        let words = chunks.iter().map(|chunk| chunk.word.as_str());
+        words.filter(|word| !FILLERS.contains(word))
+    };
+    let (english, all) = english_of(words());
+    if all < FEWEST_WORDS {
+        english * 2 < all
+    } else if words().any(|word| ONLY_ENGLISH.contains(&word)) {
+        english * 2 <= all
+    } else {
+        english * 3 <= all * 2
+    }
 }
 
 fn drop_fillers(chunks: Vec<Chunk>) -> Vec<Chunk> {

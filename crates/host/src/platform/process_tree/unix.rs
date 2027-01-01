@@ -44,6 +44,9 @@ const MOST_TIED: usize = 4096;
 /// left outright: what closing a session gives its program.
 const GRACE: Duration = Duration::from_millis(1500);
 
+/// How far a program of no hurry gives way to the others: as far as it can.
+const MOST_NICE: libc::c_int = 19;
+
 /// The implementation macOS and Linux share.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Native;
@@ -163,6 +166,19 @@ impl ProcessTree for Native {
                         libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC);
                     }
                 }
+                Ok(())
+            });
+        }
+    }
+
+    fn prepare_background_root(&self, command: &mut std::process::Command) {
+        use std::os::unix::process::CommandExt;
+        self.prepare_root(command);
+        // SAFETY: `nice` is a plain call on a plain value.
+        unsafe {
+            command.pre_exec(|| {
+                // One the OS does not let give way runs as any other.
+                libc::nice(MOST_NICE);
                 Ok(())
             });
         }

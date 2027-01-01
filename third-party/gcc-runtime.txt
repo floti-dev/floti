@@ -1,9 +1,8 @@
 libstdc++ and libgcc, of the GNU Compiler Collection
 https://gcc.gnu.org/
 
-The programs for Linux are linked with these two libraries, unchanged:
-floti-speech-engine as AlmaLinux 8 ships them with GCC 14, floti-cleanup-engine
-as Ubuntu 22.04 ships them with GCC 11. They are under
+The programs of floti-speech-engine for Linux are linked with these two
+libraries, unchanged, as AlmaLinux 8 ships them with GCC 14. They are under
 the GNU General Public License, version 3 or later, with the GCC Runtime
 Library Exception, which lets a program that holds them be passed on under
 terms of its own. Both texts follow. glibc is not in the programs.

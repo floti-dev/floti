@@ -62,16 +62,16 @@ impl fmt::Debug for Recording {
     }
 }
 
-/// What Improved dictation did with a text.
+/// What the cleanup did with a text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Improved {
-    /// Whether the model was asked.
+    /// Whether the engine was asked to mark its words.
     pub asked: bool,
-    /// Why what the model wrote was turned down, where it was.
+    /// Why what came of that was turned down. Nothing is, so this is `None`; it
+    /// is here for whoever reads samples of every Floti.
     pub turned_down: Option<&'static str>,
-    /// Why the text stands as it was heard, where nothing came of asking or
-    /// nobody was asked.
+    /// Why there are no marks, where nothing came of asking or nobody was asked.
     pub left_alone: Option<&'static str>,
 }
 
@@ -148,6 +148,7 @@ struct Versions {
     floti: &'static str,
     /// Where the engine and its model came from, which names their versions.
     speech: Vec<String>,
+    /// The same for a cleanup with files of its own, which this has none of.
     cleanup: Vec<String>,
 }
 
@@ -257,18 +258,15 @@ impl Drop for Finishing {
 }
 
 impl Samples {
-    /// `speech` and `cleanup` are what each part is made of here.
-    pub fn new(data: &Path, speech: Option<Vec<Piece>>, cleanup: Option<Vec<Piece>>) -> Self {
-        let from = |pieces: Option<Vec<Piece>>| {
-            let pieces = pieces.into_iter().flatten();
-            pieces.map(|piece| piece.url.into()).collect()
-        };
+    /// `speech` is what it is made of here.
+    pub fn new(data: &Path, speech: Option<Vec<Piece>>) -> Self {
+        let speech = speech.into_iter().flatten();
         Self {
             folder: data.join(SAMPLES_FOLDER),
             versions: Versions {
                 floti: FLOTI_VERSION,
-                speech: from(speech),
-                cleanup: from(cleanup),
+                speech: speech.map(|piece| piece.url.into()).collect(),
+                cleanup: Vec::new(),
             },
             files: Box::new(private_files::Native),
             size_of: Box::new(size_of),

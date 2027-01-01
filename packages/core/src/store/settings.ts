@@ -637,7 +637,6 @@ export const SETTING_VALIDATORS: SettingValidators = {
   reachAnywhere: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
   sharePages: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
   speech: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
-  speechCleanup: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
   speechWords: (value) => (isSpeechWords(value) ? null : 'expected a list of words, each with what it sounds like and its meaning'),
   localModelFolders: (value) => {
     if (!Array.isArray(value) || value.length > LOCAL_MODEL_FOLDERS_MAX) {

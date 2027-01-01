@@ -10,10 +10,8 @@ import { forAction, type HostReach } from './history'
  * sound. No sound and no word of it goes in the log.
  */
 export interface HostSpeech extends TalkingTo {
-  /** Turns a part of it on: Basic dictation, unless another is named. */
-  turnOn(part?: P.SpeechPartName): Promise<void>
-  /** Turns a part off, and with `remove` deletes what was downloaded for it. Without Basic dictation there is no other part. */
-  turnOff(part: P.SpeechPartName, remove: boolean): Promise<void>
+  /** Turns it off, and with `remove` deletes what was downloaded for it. */
+  turnOff(remove: boolean): Promise<void>
 }
 
 export interface HostSpeechLink extends HostReach {
@@ -41,11 +39,11 @@ export function createHostSpeech(link: HostSpeechLink, log: (line: string) => vo
 
   return {
     state,
-    async turnOn(part = 'speech') {
-      await (await connection()).request('speech:turnOn', { part })
+    async turnOn() {
+      await (await connection()).request('speech:turnOn', { part: 'speech' })
     },
-    async turnOff(part, remove) {
-      await (await connection()).request('speech:turnOff', { part, remove })
+    async turnOff(remove) {
+      await (await connection()).request('speech:turnOff', { part: 'speech', remove })
     },
     begin: () => sayTo(connection().then((host) => (channel, payload) => host.request(channel, payload)), PCM16)
   }

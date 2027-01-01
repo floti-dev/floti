@@ -2,7 +2,7 @@ import type { ClientMessage, ConversationBlock } from '../../../../crates/floti-
 import { type Attachment, type ChannelListener, type ChatHost, MOST_PICTURES, RequestFailed, type Store } from './host'
 import type { Row } from './rows'
 import { withWords, type DraftPlace } from './spoken'
-import { marksOf, type Stretch } from '../speech/improved'
+import { marksOf, type Stretch } from '../speech/marks'
 import { Cell } from './store'
 import { isOnline, upload } from './upload'
 
@@ -56,7 +56,7 @@ export interface OutboxView {
   readonly sends: number
   /** A cancelled message came back to the box, or words were said into it, another object each time, until the box is changed. */
   readonly back: CameBack | null
-  /** What Improved dictation changed of the words just said, as stretches of the draft, until the box is changed or sent. */
+  /** What was cleaned up in the words just said, as stretches of the draft, until the box is changed or sent. */
   readonly marks: readonly Stretch[] | null
 }
 
@@ -132,7 +132,7 @@ export class Outbox implements ChannelListener<'session:messages'> {
   #over: { readonly text: string; readonly under: string } | null = null
   /** The words that were just said into the draft, until the box is next changed. */
   #said: { readonly before: string; readonly place: DraftPlace; readonly words: string; readonly at: number } | null = null
-  /** The draft with improved words in it and what to mark there, for as long as it is that draft. */
+  /** The draft with cleaned up words in it and what to mark there, for as long as it is that draft. */
   #marked: { readonly draft: string; readonly marks: readonly Stretch[] } | null = null
   /** The last message that waits for pictures, until it is asked for. */
   #uploading: Promise<void> | null = null
@@ -246,7 +246,7 @@ export class Outbox implements ChannelListener<'session:messages'> {
 
   /**
    * Puts spoken words in the draft where the cursor is, or at its end. They wait there as typed ones do, and are
-   * shown as a message that was not sent once the session has ended. Where they were improved, `original` is the text
+   * shown as a message that was not sent once the session has ended. Where they were cleaned up, `original` is the text
    * before that, and what differs from it is marked.
    */
   say(words: string, at: DraftPlace = { start: this.#draft.length, end: this.#draft.length }, original: string | null = null): void {

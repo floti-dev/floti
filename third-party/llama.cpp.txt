@@ -1,7 +1,7 @@
-The llama.cpp in llama-cpp-sys-2 0.1.161
+llama.cpp
 
-floti-cleanup-engine, which Floti downloads when Improved dictation is turned on,
-is built with llama.cpp, unchanged, and the code by others below that is in it.
+Floti downloads the program of this project, unchanged, to run local models. Below
+are its license and those of the code by others in it.
 https://github.com/ggml-org/llama.cpp
 
 --------------------------------------------------------------------------------

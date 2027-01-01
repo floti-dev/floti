@@ -618,15 +618,36 @@ own computer, over `speech:*` (`server/features/speech.rs`).
 - `pieces.rs` names what is downloaded: the engine, for each kind of computer it
   is built for, and the model's files. A computer with no engine there is told
   as `unavailable`, and nothing is downloaded to it.
-- With the host's `speech` setting on, `download.rs` brings what is missing into
-  `speech/` in the data folder, on a thread of its own. Each file comes in as
-  `<name>.<hash>.part`, goes on where it broke off, and is renamed into place
-  once its SHA-256 is right; `pieces.json` lists what is in place. It asks for
-  the room on the disk first. When an engine ends before it has loaded the
-  model, the files are hashed, once until Speech dictation is turned off and on
-  again, and a damaged one is downloaded again. Turned off, it stops, and what
+- With the host's `speech` setting on, `service.rs` brings (through
+  `downloads.rs`) what is missing, on a thread of its own, into
+  `speech/files-<hash of the files>/` in the data folder (`sets.rs`). Each file
+  comes in as `<name>.<hash>.part`, goes on where it broke off, and is renamed
+  into place once its SHA-256 is right; `pieces.json` lists what is in place. It
+  asks for the room on the disk first. When an engine ends before it has loaded
+  the model, the files are hashed, once until Speech dictation is turned off and
+  on again, and a damaged one is downloaded again. Turned off, it stops, and what
   came stays unless `speech:turnOff` says to remove it.
-- The engine is a program of its own, so its memory (up to 1.6 GB) goes with it
+- A Floti that names other files brings them by itself, and dictation goes on
+  with the files the Floti before it named (`SpeechFrom::earlier`, straight in
+  `speech/`) until the new are whole. As each set has a folder of its own, one of
+  them is whole at every moment, and a start without a network has it to dictate
+  with. The change of engines waits until nobody talks, and who begins to talk in
+  that moment waits for it (`Talks::pause`). Only then the old files go. While
+  dictation is off they go as the host starts, if the new are whole. Those of a
+  cleanup that had a model of its own go either way (`earlier.rs`), by a list of
+  their names.
+- After that the engine lays its models out for this computer, once, in
+  `packed-<hash of the files>-<number>` beside them (`floti-speech-engine pack`),
+  at the lowest priority and only while nobody talks: it is ended when somebody
+  begins, and started again once nobody has talked for 30 seconds. Each time has
+  a new name, as the engine writes only where nothing is. An engine is given the
+  newest that is whole, and says itself whether it fits. The host removes the
+  others by their names, while no engine runs, and what an ended `pack` left
+  (`<name>.<process id>-<number>.new`) once that has exited (`packed.rs`). Without
+  one, dictation starts more slowly and takes more memory; where it cannot be made
+  that is logged, and tried again after the next start of the host.
+- The engine is a program of its own, so its memory (up to 0.8 GB, and
+  under half of that with the models laid out) goes with it
   and a crash of it takes only the text it was at. It is started when somebody
   begins to talk, in a tree tied to the host, and ended after 5 minutes without
   use. The host and it speak in frames over its standard input and output,
@@ -645,28 +666,17 @@ own computer, over `speech:*` (`server/features/speech.rs`).
   gets a recording's sound as it comes, four pieces ahead of what it has read at
   most, and one that reads nothing for a minute is ended. It is at one at a
   time; another client's waits in the host's memory.
-- `cleanup.rs` has a language model (Gemma 4 E2B) turn what was said into what was
-  meant, while the host's `speechCleanup` setting is on. It is a part of its own
-  as speech is (`service.rs` has what both do), with its files in
-  `speech-cleanup/`, and a program of its own (`crates/cleanup-engine`), which
-  knows nothing of dictation: it goes on with a prompt. It is started as somebody
-  begins to talk and ended after 5 minutes without a text. A slow computer reads
-  its prompts for a minute, so that is done after the download, before the part
-  is ready, and again when the user's own words change. It is not started
-  where less memory is free than the model takes, with the speech model's share
-  while that is not loaded, or where that cannot be told, and `SpeechPart.note`
-  says so, also as it is turned on. On a processor it is not built for
-  (`cleanup/processor.rs`), and on a computer with less than 10 GB of memory,
-  it is `unavailable`: nothing is downloaded, and files that are there go when
-  Speech dictation's are removed.
-- What to ask the model and which answers to believe is `crates/speech-cleanup`'s.
-  Where a phrase such as "scratch that" is heard, the model says how the sentence
-  ends up, and the edit that comes closest is made on the words that were said,
-  if what goes and what comes are of a kind. Then it writes the text anew, and a
-  text with a number, a negation or a name too many or too few is turned down.
-  A text that is too short, not English, turned down or not back within 4
-  seconds, and one more for each 25 words, stands as it was. `speech:finish`
-  answers both, as `heard` and `text`.
+- What was said is turned into what was meant by `crates/speech-cleanup`: rules,
+  round the tags the engine gives each word of the text (`Talks::mark`). Only a
+  text of four words or more that reads as English is cleaned up; any other
+  stands as the speech model heard it. The fillers that
+  `crates/speech-text` takes out stay in a text clearly in another language, where
+  "er" and "um" are words. An engine that gives no tags, says
+  nothing of its version or takes over a second leaves the rules to do it alone.
+  `speech:finish` answers both texts, as `heard` and `text`.
+- A client may still turn on `cleanup` and its setting, `speechCleanup`, which
+  the clients of protocol 4.46 to 4.50 do. The host takes both, does nothing
+  for them, and has no `cleanup` in its state.
 - What the engine heard goes through `floti_speech_text::tidy` with the user's
   custom words (`speechWords`) and the names of the running sessions, the projects,
   the plugins, the files open in panels and the pages plugins linked. `tidy` also
@@ -681,7 +691,7 @@ own computer, over `speech:*` (`server/features/speech.rs`).
   Writing its two files is started as the answer is handed back, and nobody waits
   for them: `<time>-<id>.wav`, the sound as the engine got it, and then
   `<time>-<id>.json`, with what the engine wrote, that after the rules, what was
-  answered, what Improved dictation did, how long each part took, and the words,
+  answered, what the cleanup did, how long each part took, and the words,
   names and versions it was written with. One that was cancelled,
   lost or empty leaves nothing, but one finished just as its client goes may
   still be kept. No file is ever replaced, and at 5 GB no more are kept. Floti
@@ -711,15 +721,10 @@ the whole app.
   nothing when another run is in it, or its session waits on a question that was
   not there then. Words that go nowhere are kept in the window's memory, in the
   notice at the microphone and then in a toast, until the user copies or closes it.
-- Where Improved dictation changed the text, `speech:finish` answers both, as
-  `heard` and `text`, and `packages/core/src/speech/improved.ts` tells what
-  differs. A session's outbox holds a draft with each of the two until the draft
-  is changed or sent (`Outbox.swap`). A terminal has the last text taken out
-  again with a Backspace for each letter and the other pasted. It offers that
-  until something else is typed there, a question comes up or the agent gets to
-  work, and only for texts of one line and 500 letters at most: programs show a
-  longer paste as one mark, so a Backspace for each letter would take what stood
-  before it.
+- Where the cleanup changed the text, `speech:finish` answers both, as
+  `heard` and `text`, and `packages/core/src/speech/marks.ts` tells what
+  differs. A session's outbox keeps what to underline until the draft is changed
+  or sent. A terminal shows nothing of it.
 - The sound goes to the host of the computer the desktop runs on
   (`host/speech.ts`), wherever the session is. While that host says
   `unavailable`, or is away, there is no microphone anywhere.

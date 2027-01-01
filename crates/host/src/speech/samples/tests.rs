@@ -28,7 +28,6 @@ fn samples(dirs: &TestDirs, has_folder: bool) -> Samples {
     Samples::new(
         &dirs.data,
         Some(vec![piece("https://example.com/speech-1.0")]),
-        Some(vec![piece("https://example.com/cleanup-2.0")]),
     )
 }
 
@@ -46,8 +45,8 @@ fn sample() -> Sample {
         text: "A xylophone in Trackr.".into(),
         improved: Improved {
             asked: true,
-            turned_down: Some("changed a number"),
-            left_alone: None,
+            turned_down: None,
+            left_alone: Some("the engine marked no words"),
         },
         took: Took {
             speech: Duration::from_millis(300),
@@ -105,14 +104,14 @@ fn a_dictation_leaves_its_sound_and_what_became_of_it() {
         "said": "um a xylophone in tracker",
         "heard": "a xylophone in Trackr",
         "text": "A xylophone in Trackr.",
-        "improved": { "asked": true, "turnedDown": "changed a number", "leftAlone": null },
+        "improved": { "asked": true, "turnedDown": null, "leftAlone": "the engine marked no words" },
         "took": { "speech": 300, "rules": 4, "cleanup": 900 },
         "words": [{ "word": "Trackr", "heard": ["tracker"], "what": null }],
         "names": ["Longship"],
         "versions": {
             "floti": FLOTI_VERSION,
             "speech": ["https://example.com/speech-1.0"],
-            "cleanup": ["https://example.com/cleanup-2.0"],
+            "cleanup": [],
         },
     });
     assert_eq!(told, expected);

@@ -1,6 +1,6 @@
 //! Getting files from the network onto the disk, each pinned by its size and
-//! SHA-256: what voice typing, the cleanup and local models need. Nothing
-//! begins a download but what a user asked for.
+//! SHA-256: what voice typing and local models need. Nothing begins a download
+//! but what a user asked for.
 //!
 //! Each file comes in under a name of its own, `<name>.<hash>.part`, so a
 //! download that broke off goes on where it stopped, after a restart of the
@@ -72,7 +72,7 @@ pub fn https() -> Networks {
 pub const RECORD: &str = "pieces.json";
 
 /// The record as it is written, before it takes the old one's place.
-const RECORD_NEW: &str = "pieces.json.new";
+pub(crate) const RECORD_NEW: &str = "pieces.json.new";
 
 /// What is left free on the disk beside what is downloaded.
 const ROOM_TO_SPARE: u64 = 200 * 1000 * 1000;

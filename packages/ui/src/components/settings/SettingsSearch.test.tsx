@@ -17,7 +17,6 @@ import { agent, BUILDBOX, BUILDBOX_AWAY, settingsData } from './settings.testkit
 const READY = { standing: { kind: 'ready' }, bytes: 100, here: 100 } as const
 const speech = (): SpeechPageProps => ({
   speech: READY,
-  improved: READY,
   problem: null,
   onTurnOn: vi.fn(),
   onTurnOff: vi.fn(),
@@ -245,12 +244,12 @@ it('says of dictation that it is this PC’s while another computer is picked, a
   const words = speech()
   show({ host: BUILDBOX, speech: words })
   await search('dictation')
-  const basic = result('Basic dictation')
-  expect(basic.querySelector('[data-settings-result-computer]')?.textContent).toBe('This PC')
+  const dictation = result('Speech dictation')
+  expect(dictation.querySelector('[data-settings-result-computer]')?.textContent).toBe('This PC')
   expect(result('Custom words').querySelector('[data-settings-result-computer]')?.textContent).toBe('This PC')
-  await userEvent.click(within(basic).getByRole('switch'))
+  await userEvent.click(within(dictation).getByRole('switch'))
   await userEvent.click(within(screen.getByRole('dialog')).getAllByRole('button').at(-1)!)
-  expect(words.onTurnOff).toHaveBeenCalledWith('speech', expect.any(Boolean))
+  expect(words.onTurnOff).toHaveBeenCalledWith(expect.any(Boolean))
   await search('font size')
   expect(document.querySelector('[data-settings-result-computer]')).toBeNull()
 })
@@ -259,13 +258,6 @@ it('names no computer beside dictation while this PC is picked', async () => {
   show({ speech: speech() })
   await search('dictation')
   expect(document.querySelector('[data-settings-result-computer]')).toBeNull()
-})
-
-it('says why Improved dictation does not run here, in its result too', async () => {
-  const why = 'This computer has too little memory for it.'
-  show({ speech: { ...speech(), improved: { standing: { kind: 'unavailable' }, bytes: 0, here: 0, note: why } } })
-  await search('improved dictation')
-  expect(result('Improved dictation').textContent).toContain(why)
 })
 
 it('tells a phone list that is not known from none, and a plugin that failed from one that is on', async () => {

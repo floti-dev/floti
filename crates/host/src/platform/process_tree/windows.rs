@@ -45,9 +45,9 @@ use windows_sys::Win32::System::JobObjects::{
 use windows_sys::Win32::System::Threading::{
     CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW,
     CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DETACHED_PROCESS, GetCurrentProcess,
-    GetExitCodeProcess, OpenProcess, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_SUSPEND_RESUME, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, STARTUPINFOW, TerminateProcess,
-    WaitForSingleObject,
+    GetExitCodeProcess, IDLE_PRIORITY_CLASS, OpenProcess, PROCESS_INFORMATION,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SUSPEND_RESUME, PROCESS_SYNCHRONIZE,
+    PROCESS_TERMINATE, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
 };
 
 use super::{Detached, Ending, Outliving, ProcessTree, Started, start_outliving};
@@ -143,6 +143,10 @@ impl ProcessTree for Native {
 
     fn prepare_root(&self, command: &mut Command) {
         command.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    fn prepare_background_root(&self, command: &mut Command) {
+        command.creation_flags(CREATE_NO_WINDOW | IDLE_PRIORITY_CLASS);
     }
 
     fn prepare_lasting_root(&self, command: &mut Command) {

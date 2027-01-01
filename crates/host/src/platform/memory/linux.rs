@@ -1,5 +1,4 @@
-//! Memory on Linux, from `/proc/meminfo`: the total, and as free what it calls
-//! available.
+//! Memory on Linux, from `/proc/meminfo`.
 
 use super::Memory;
 
@@ -9,16 +8,9 @@ pub struct Native;
 
 impl Memory for Native {
     fn total(&self) -> Option<u64> {
-        bytes(&meminfo()?, "MemTotal:")
+        let told = std::fs::read_to_string("/proc/meminfo").ok()?;
+        bytes(&told, "MemTotal:")
     }
-
-    fn free(&self) -> Option<u64> {
-        bytes(&meminfo()?, "MemAvailable:")
-    }
-}
-
-fn meminfo() -> Option<String> {
-    std::fs::read_to_string("/proc/meminfo").ok()
 }
 
 /// The figure `told` gives under `name`, in bytes.
@@ -34,10 +26,9 @@ mod tests {
     use super::bytes;
 
     #[test]
-    fn what_is_available_is_read_and_not_what_is_unused() {
-        let told = "MemTotal:       16384 kB\nMemFree:  12 kB\nMemAvailable:    2048 kB\n";
-        assert_eq!(bytes(told, "MemAvailable:"), Some(2048 * 1024));
+    fn a_figure_is_read_by_its_name_in_bytes() {
+        let told = "MemFree:  12 kB\nMemTotal:       16384 kB\n";
         assert_eq!(bytes(told, "MemTotal:"), Some(16384 * 1024));
-        assert_eq!(bytes("MemTotal: 5 kB\n", "MemAvailable:"), None);
+        assert_eq!(bytes("MemFree: 5 kB\n", "MemTotal:"), None);
     }
 }

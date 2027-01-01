@@ -517,11 +517,11 @@ the same look.
   microphone. Trouble leaves the keyboard where it was and goes with the next
   key. Words that went nowhere stay with Copy and a cross, and are a toast with
   Copy once the popup closes. Where the computer cannot listen there is no microphone.
-- **What Improved dictation changed** (`Underlined`): in the message box what
+- **What was cleaned up in a dictation** (`Underlined`): in the message box what
   differs from what was said has a dotted line under it in `fg-muted`, until the
   text is edited or sent. A terminal shows nothing.
 - **Turning on what has a download** (`TurnOnDialog`, `TurnOffDialog`): the size is in
-  the line under the switch, and how far the download is while it runs. Turning it on
+  the line under the switch, and how far the download is while it runs, also where newer files come and dictation works meanwhile. Turning it on
   asks first, with the size, Download and Cancel, unless it is here already. Turning it
   off asks whether to remove what is here, with the space that frees: Remove or Keep.
   Closing the dialog changes nothing.
@@ -1986,7 +1986,7 @@ control is written; a component gets them through `makeStyles`.
   turns until the words come in at the cursor, with the keyboard as it was. Where
   Speech dictation is off, a press opens a sheet with its size and the computer it
   runs on, and while it downloads a ring round the microphone shows how far it
-  is. What went wrong is a line in danger over the box. An improved text has dots
+  is. What went wrong is a line in danger over the box. A text that was cleaned up has dots
   under the words that differ, until the box is edited or sent. They are part of
   the field's own text: they scroll with it and are cut off where it is.
 - **Pictures that go with a message** come from a glyph beside `/`, there

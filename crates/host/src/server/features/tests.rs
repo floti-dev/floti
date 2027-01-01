@@ -120,7 +120,6 @@ async fn only_answers_from_memory_are_served_on_a_connections_task() {
             updates: None,
             tailscale: Default::default(),
             speech: Default::default(),
-            speech_cleanup: Default::default(),
             local_models: Default::default(),
         },
     )

@@ -190,8 +190,9 @@ pub struct HostSettings {
     /// none, which reads as off.
     #[serde(default)]
     pub speech: bool,
-    /// Whether it cleans that up with a language model, which turning it on
-    /// downloads. A host before protocol 4.46 sends none, which reads as off.
+    /// For a host whose `speech:status` has a cleanup; another keeps it and
+    /// does nothing with it. A host before protocol 4.46 sends none, which
+    /// reads as off.
     #[serde(default)]
     pub speech_cleanup: bool,
     /// Words voice typing writes the user's way. A host before protocol 4.45
