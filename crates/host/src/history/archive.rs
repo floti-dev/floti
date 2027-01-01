@@ -58,12 +58,15 @@ pub struct ArchiveInput<'a> {
     pub session_id: &'a str,
     /// The transcript's size when it was read.
     pub bytes: u64,
-    /// Every message the transcript holds now, in order.
+    /// Its messages in order: every one it holds now, or only those it
+    /// gained since the last pass, in which case `branches` is false.
     pub messages: &'a [ArchiveMessage],
     /// Its conversation can go back and on another way
     /// ([`HistorySource::branches`](crate::agent::HistorySource::branches)):
     /// a stored message that is not among these is no longer part of it.
     pub branches: bool,
+    /// Messages stored of it that it takes back, by `uuid`.
+    pub taken_back: &'a [String],
 }
 
 /// What archiving one transcript did.
@@ -178,7 +181,8 @@ pub fn archive_transcript(conn: &Connection, input: &ArchiveInput<'_>) -> Result
         } else {
             let encoded: Vec<StoredMessage<'_>> =
                 input.messages.iter().map(StoredMessage::encode).collect();
-            let dropped = if input.branches {
+            let mut dropped = take_back(&tx, &session, input.taken_back)?;
+            dropped += if input.branches {
                 drop_others(&tx, &session, input.messages)?
             } else {
                 0
@@ -260,6 +264,18 @@ fn add_to(
         ],
     )?;
     Ok(changed > 0)
+}
+
+/// Drops the messages of `session` named by `uuids`, and answers how many
+/// were stored.
+fn take_back(tx: &Connection, session: &str, uuids: &[String]) -> rusqlite::Result<usize> {
+    let mut drop =
+        tx.prepare("DELETE FROM transcript_messages WHERE uuid = ? AND session_id = ?")?;
+    let mut dropped = 0;
+    for uuid in uuids {
+        dropped += drop.execute(params![uuid, session])?;
+    }
+    Ok(dropped)
 }
 
 /// Drops the messages stored of `session` that are not among `messages`, and

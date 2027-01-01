@@ -1072,6 +1072,7 @@ fn an_agents_child_is_a_past_session_only_to_a_search_of_what_was_said() {
                 bytes: 1,
                 messages: &messages,
                 branches: false,
+                taken_back: &[],
             },
         )
         .unwrap();

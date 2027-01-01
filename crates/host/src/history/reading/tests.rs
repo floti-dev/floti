@@ -1,20 +1,29 @@
 use std::time::{Duration, Instant};
 
+use floti_protocol::channels::sessions::ArchiveRole;
+
 use super::*;
 use crate::testkit::TestDirs;
 
-#[derive(Default)]
-struct Nothing;
+/// Makes a message of every line.
+struct Every;
 
-impl Gather for Nothing {
-    fn line(&mut self, _: LineAt, _: &[u8], _: &mut Vec<ArchiveMessage>) -> Flow {
+impl Gather for Every {
+    fn line(&mut self, at: LineAt, _: &[u8], said: &mut Vec<ArchiveMessage>) -> Flow {
+        said.push(ArchiveMessage {
+            uuid: at.number.to_string(),
+            role: ArchiveRole::User,
+            at: 0,
+            text: String::new(),
+            thinking: false,
+        });
         Flow::On
     }
 }
 
 fn reading_of(file: &Path) -> Reading {
     std::fs::write(file, "a line\n").unwrap();
-    read_on(file, Encoding::Plain, None, || Ok(Nothing))
+    read_on(file, Encoding::Plain, None, || Ok(Every))
         .unwrap()
         .reading
         .unwrap()

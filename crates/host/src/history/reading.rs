@@ -32,12 +32,14 @@ const MARK_BYTES: u64 = 256;
 const QUIET: Duration = Duration::from_secs(30 * 60);
 
 /// What to do after a line.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Flow {
     On,
     /// What was given before this line no longer stands: only the record read
-    /// from its start says what does.
-    Again,
+    /// from its start says what does. It names the messages an earlier read
+    /// gave that are taken back; none where the read from the start says
+    /// everything that stands.
+    Again(Vec<String>),
 }
 
 /// What a backend makes of a record, a line at a time, holding what the lines
@@ -86,10 +88,10 @@ pub struct ReadOn {
     pub messages: Vec<ArchiveMessage>,
     /// `messages` follow those the reading it went on from had given.
     pub added: bool,
-    /// Something the reading it went on from had given no longer stands, as a
-    /// later line says, so the record was read from its start again.
-    pub retracted: bool,
-    /// Where to go on from; `None` for a record only read from its start.
+    /// Messages the reading it went on from had given, which a later line
+    /// takes back.
+    pub taken_back: Vec<String>,
+    /// Where to go on from; `None` where the next read is from the start.
     pub reading: Option<Reading>,
     /// The bytes taken from the record: its lines and the marks.
     pub read: u64,
@@ -102,7 +104,7 @@ impl ReadOn {
             folder,
             messages,
             added: false,
-            retracted: false,
+            taken_back: Vec::new(),
             reading: None,
             read: 0,
         }
@@ -113,7 +115,8 @@ impl ReadOn {
 struct End {
     /// The line after the last one taken.
     next: LineAt,
-    again: bool,
+    /// What a line that stopped the read took back.
+    again: Option<Vec<String>>,
     bytes: u64,
 }
 
@@ -125,11 +128,13 @@ fn take<G: Gather>(
     said: &mut Vec<ArchiveMessage>,
 ) -> io::Result<End> {
     let mut stopped = None;
+    let mut again = None;
     let read = lines::for_each_line_from(file, encoding, from, |at, line| {
         match gathered.line(at, line, said) {
             Flow::On => ControlFlow::Continue(()),
-            Flow::Again => {
+            Flow::Again(taken_back) => {
                 stopped = Some(at);
+                again = Some(taken_back);
                 ControlFlow::Break(())
             }
         }
@@ -139,7 +144,7 @@ fn take<G: Gather>(
             number: from.number + read.lines,
             start: from.start + read.bytes,
         }),
-        again: stopped.is_some(),
+        again,
         bytes: read.bytes,
     })
 }
@@ -165,7 +170,7 @@ pub(crate) fn read_on<G: Gather>(
     start: impl FnOnce() -> io::Result<G>,
 ) -> io::Result<ReadOn> {
     let mut read = 0;
-    let mut retracted = false;
+    let mut taken_back = Vec::new();
     let held = held.filter(|held| encoding == Encoding::Plain && held.file == file);
     if let Some(held) = held
         && let Ok(mut gathered) = held.gathered.downcast::<G>()
@@ -176,31 +181,18 @@ pub(crate) fn read_on<G: Gather>(
         let mut said = Vec::new();
         let end = take(file, encoding, held.next, &mut *gathered, &mut said)?;
         read += end.bytes;
-        if !end.again {
-            let from = From::Held;
-            return finish(file, encoding, *gathered, said, from, end.next, read);
+        match end.again {
+            None => return finish(file, encoding, *gathered, said, true, end.next, read),
+            Some(ids) => taken_back = ids,
         }
-        retracted = true;
     }
     let mut gathered = start()?;
     let mut said = Vec::new();
     let end = take(file, encoding, LineAt::default(), &mut gathered, &mut said)?;
     read += end.bytes;
-    let from = if retracted {
-        From::StartAgain
-    } else {
-        From::Start
-    };
-    finish(file, encoding, gathered, said, from, end.next, read)
-}
-
-/// Where a read began.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum From {
-    Held,
-    Start,
-    /// The start, though a reading was held: what it had given was retracted.
-    StartAgain,
+    let mut read_on = finish(file, encoding, gathered, said, false, end.next, read)?;
+    read_on.taken_back = taken_back;
+    Ok(read_on)
 }
 
 fn finish<G: Gather>(
@@ -208,14 +200,18 @@ fn finish<G: Gather>(
     encoding: Encoding,
     mut gathered: G,
     messages: Vec<ArchiveMessage>,
-    from: From,
+    added: bool,
     next: LineAt,
     mut read: u64,
 ) -> io::Result<ReadOn> {
     gathered.ended();
     let folder = gathered.folder();
     // A compressed file's offsets are not its own, and it is not added to.
-    let reading = if encoding == Encoding::Plain {
+    // A read from the start that gave nothing (a conversation gone back to
+    // before its first message) says nothing of what an earlier one gave, so
+    // the next is from the start too, and its messages are all that stand.
+    let says_something = added || !messages.is_empty();
+    let reading = if encoding == Encoding::Plain && says_something {
         let mark = mark_before(file, next.start)?;
         read += mark.len() as u64;
         Some(Reading {
@@ -230,8 +226,8 @@ fn finish<G: Gather>(
     Ok(ReadOn {
         folder,
         messages,
-        added: from == From::Held,
-        retracted: from == From::StartAgain,
+        added,
+        taken_back: Vec::new(),
         reading,
         read,
     })

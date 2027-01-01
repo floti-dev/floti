@@ -48,8 +48,9 @@ fn held(store: &Mutex<Store>) -> Vec<Vec<String>> {
                 title_prompt, transcript_file, transcript_bytes
          FROM history_sessions ORDER BY session_id",
         "SELECT session_id, project, at, text FROM history_prompts ORDER BY session_id, seq",
+        // The order a conversation is shown in.
         "SELECT uuid, session_id, role, at, body, compressed, raw_bytes, stored_bytes
-         FROM transcript_messages ORDER BY uuid",
+         FROM transcript_messages ORDER BY session_id, at, id",
         "SELECT session_id, source_file, state, first_at, last_at, message_count, raw_bytes,
                 stored_bytes
          FROM transcript_sessions ORDER BY session_id",
@@ -59,6 +60,18 @@ fn held(store: &Mutex<Store>) -> Vec<Vec<String>> {
     .collect();
     let found = archive::search_archive(store.connection(), "needle", 10).unwrap();
     held.push(found.into_iter().map(|hit| format!("{hit:?}")).collect());
+    let sessions: Vec<String> = store
+        .connection()
+        .prepare("SELECT session_id FROM transcript_sessions ORDER BY session_id")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    let replies = sessions
+        .iter()
+        .map(|id| format!("{:?}", archive::last_reply(store.connection(), id).unwrap()));
+    held.push(replies.collect());
     held
 }
 
@@ -411,4 +424,107 @@ fn a_pass_stopped_before_its_messages_are_archived_leaves_the_next_to_read_the_w
     assert_eq!(prompts_of(&store, ONE), ["one", "two"]);
     let session = session_of(&store, ONE).unwrap();
     assert_eq!(session.archived_messages, Some(2));
+}
+
+/// The texts the archive holds of conversation `id`, in display order.
+fn archived(store: &Mutex<Store>, id: &str) -> Vec<String> {
+    let store = store.lock().unwrap();
+    archive::read_conversation(store.connection(), id)
+        .unwrap()
+        .expect("archived")
+        .messages
+        .into_iter()
+        .map(|message| message.text)
+        .collect()
+}
+
+#[test]
+fn a_prompt_codex_takes_back_leaves_what_only_the_archive_holds() {
+    let world = Claude::new();
+    let backend = codex(&world);
+    let source = backend.history().unwrap();
+    let id = BackendId::new("codex");
+    let file = codex_file(&world);
+    let line = |n: u64, kind: &str, payload: Value| json!({ "timestamp": iso(T0 + n * 1000), "type": kind, "payload": payload });
+    let meta = line(0, "session_meta", json!({ "id": CODEX_ONE, "cwd": "/w" }));
+    let message = |n: u64, role: &str, text: &str| {
+        line(
+            n,
+            "response_item",
+            json!({ "type": "message", "role": role,
+                    "content": [{ "type": "input_text", "text": text }] }),
+        )
+    };
+    let shown = |n: u64, text: &str| {
+        let payload = json!({ "type": "user_message", "message": text });
+        line(n, "event_msg", payload)
+    };
+    let long = "Found it. ".repeat(200);
+    let store = Mutex::new(world.open_store());
+    let readings = Readings::default();
+    let whole = [
+        meta.clone(),
+        shown(1, "find it"),
+        message(2, "assistant", &long),
+    ];
+    std::fs::write(&file, lines(&whole)).unwrap();
+    pass_keeping(&store, &readings, source, &id);
+
+    // A shorter copy, without the reply, and its prompt not yet shown.
+    let mut copy = vec![meta];
+    copy.extend((0..4).map(|n| line(n, "turn_context", json!({}))));
+    copy.push(message(5, "user", "once more"));
+    std::fs::write(&file, lines(&copy)).unwrap();
+    pass_keeping(&store, &readings, source, &id);
+    copy.push(shown(5, "once more"));
+    std::fs::write(&file, lines(&copy)).unwrap();
+    pass_keeping(&store, &readings, source, &id);
+
+    assert_eq!(
+        archived(&store, CODEX_ONE),
+        ["find it", long.trim(), "once more"]
+    );
+    assert_eq!(prompts_of(&store, CODEX_ONE), ["once more"]);
+}
+
+#[test]
+fn a_pi_conversation_gone_back_to_before_any_message_drops_the_turns_it_left() {
+    let world = Claude::new();
+    let pi = FakePi::install(&world.dirs);
+    let backend = pi.backend();
+    let source = backend.history().unwrap();
+    let id = BackendId::new("pi");
+    let file = pi_file(&pi);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let entry = |n: u64, entry_id: &str, parent: Option<&str>, role: &str, text: &str| {
+        json!({ "type": "message", "id": entry_id, "parentId": parent,
+                "timestamp": iso(T0 + n * 1000),
+                "message": { "role": role, "content": [{ "type": "text", "text": text }] } })
+    };
+    let other = |entry_id: &str, parent: Option<&str>| {
+        json!({ "type": "model_change", "id": entry_id, "parentId": parent,
+                "timestamp": iso(T0), "provider": "p", "modelId": "m" })
+    };
+    let mut entries = vec![
+        json!({ "type": "session", "version": 3, "id": PI_ONE, "timestamp": iso(T0), "cwd": "/w" }),
+        entry(1, "u1", None, "user", "the old way"),
+        entry(2, "a1", Some("u1"), "assistant", "Old."),
+    ];
+    let store = Mutex::new(world.open_store());
+    let readings = Readings::default();
+    let grow = |entries: &[Value]| {
+        std::fs::write(&file, lines(entries)).unwrap();
+        pass_keeping(&store, &readings, source, &id);
+    };
+    grow(&entries);
+
+    entries.push(other("m1", None));
+    grow(&entries);
+    entries.push(other("m2", Some("m1")));
+    grow(&entries);
+    entries.push(entry(3, "u2", Some("m2"), "user", "the new way"));
+    grow(&entries);
+
+    assert_eq!(archived(&store, PI_ONE), ["the new way"]);
+    assert_eq!(prompts_of(&store, PI_ONE), ["the new way"]);
 }

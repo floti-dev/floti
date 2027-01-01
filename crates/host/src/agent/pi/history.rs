@@ -386,7 +386,7 @@ impl Gather for Gathered {
         }
         let place = self.branch.place(at.number, &entry);
         if place == Place::Elsewhere {
-            return Flow::Again;
+            return Flow::Again(Vec::new());
         }
         match text(&entry, "type") {
             // The name is the file's own, whichever way it was given on.

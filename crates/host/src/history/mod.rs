@@ -182,8 +182,8 @@ struct Tail {
     messages: Vec<ArchiveMessage>,
     /// `messages` are only what the transcript gained.
     added: bool,
-    /// Messages an earlier pass archived are no longer what it says.
-    retracted: bool,
+    /// Messages an earlier pass archived that the transcript takes back.
+    taken_back: Vec<String>,
     /// Where to go on from, and the folder its prompts are under.
     reading: Option<(Reading, Option<String>)>,
 }
@@ -361,7 +361,7 @@ pub fn index_history<S: Deref<Target = Store>>(
             bytes,
             messages: read.messages,
             added: read.added,
-            retracted: read.retracted,
+            taken_back: read.taken_back,
             reading: read.reading.map(|reading| (reading, project)),
         });
     }
@@ -422,7 +422,8 @@ pub fn index_history<S: Deref<Target = Store>>(
                 bytes: tail.bytes,
                 messages: &tail.messages,
                 // What was added says nothing of the messages before it.
-                branches: !tail.added && (source.branches() || tail.retracted),
+                branches: !tail.added && source.branches(),
+                taken_back: &tail.taken_back,
             },
         )?;
         if let Some((reading, project)) = tail.reading {

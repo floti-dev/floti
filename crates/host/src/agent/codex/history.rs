@@ -332,7 +332,7 @@ impl Gather for Gathered {
                 said.retain(|message| !self.given.contains(&message.uuid));
                 // Some of them were given by an earlier read.
                 if before - said.len() < self.given.len() {
-                    return Flow::Again;
+                    return Flow::Again(self.given.iter().cloned().collect());
                 }
                 self.shown_prompts = true;
                 self.given = HashSet::new();
