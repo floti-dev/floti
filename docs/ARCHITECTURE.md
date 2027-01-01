@@ -637,9 +637,10 @@ own computer, over `speech:*` (`server/features/speech.rs`).
   loads the models, hears and marks. Half a second into a pause it hears all
   that was said since the last piece, so the text is there when the user stops,
   and gives that up when the talk goes on. A piece is cut where it is quietest
-  before it has 30 seconds, so the model's memory does not grow with the sound (`src/engine/ahead.rs`). On a
-  computer slower than the user talks, the sound that waits does grow, up to the
-  ten minutes a text may have. Quiet sound is heard like any other.
+  before it has 30 seconds, so the model's memory does not grow with the sound
+  (`src/engine/ahead.rs`). On a computer slower than the user talks, the sound
+  that waits does grow, up to the ten minutes a text may have. Faint sound is
+  heard too, where its loudness goes up and down as talk does.
 - `talks.rs` is one task that holds the recordings and the engine. The engine
   gets a recording's sound as it comes, four pieces ahead of what it has read at
   most, and one that reads nothing for a minute is ended. It is at one at a
