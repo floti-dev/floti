@@ -127,6 +127,7 @@ pub(super) fn moment(value: Option<&Value>) -> Option<u64> {
 }
 
 /// A call with no result yet.
+#[derive(Clone)]
 struct Call {
     /// Its message's id and its own.
     of: (String, String),
@@ -151,7 +152,7 @@ struct Outcome<'v> {
     metadata: Option<&'v Value>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Reader {
     /// The blocks told of, by their ids.
     told: HashSet<String>,
@@ -595,6 +596,10 @@ impl RecordReader for Reader {
                 changes,
             );
         }
+    }
+
+    fn fork(&self) -> Box<dyn RecordReader> {
+        Box::new(self.clone())
     }
 
     fn background(&self) -> Option<Vec<Background>> {

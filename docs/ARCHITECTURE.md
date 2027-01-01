@@ -1279,7 +1279,17 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   most 10 MB, never by a path from a client, and never from another computer. A
   backend gives the files a conversation is kept in and a
   reader of their lines (`agent/live.rs`); the host reads what is added to the
-  one last written (`conversation/`), once however many clients follow. A
+  one last written (`conversation/`), once for everything in it that wants to
+  know: the clients, the background work, the files changed and the messages to
+  phones share one reading (`conversation/reading.rs`). Of a record over 4 MB
+  the end is read first, so its latest blocks are sent at once whatever its
+  length, without `before`, and the whole is read beside that and sent as a
+  reset that has it. A backend whose records are only read from their start
+  (`reader_at` answers none) and a compressed one have no such first part. A
+  place every 4 MB is kept (`conversation/places.rs`), from which earlier blocks
+  and an edit's lines are read; before there are any they are looked for from
+  the end back. A reading a client followed is kept for 10 minutes after the
+  last one left, at most 8 of them and 64 MB. A
   conversation that goes back and on another way (Pi's `/tree`) is read again
   and sent as a reset. A session that moves to
   another conversation sends a reset. Nothing recorded yet, and records that
@@ -1289,8 +1299,8 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   monitor, a subagent) is told on `session:tasks` (protocol 4.26), keyed by
   session: each one's name, kind and start, all of them on every change. It
   comes from the agent's record too (`RecordReader::background`), and is told
-  only while a client follows it, by the followed conversation's own reading
-  where there is one (`server/features/background.rs`). A start from before the
+  only while a client follows it, by the conversation's one reading once the
+  whole record was read (`server/features/background.rs`). A start from before the
   session's program started was left by one that is gone and is not listed, so a
   resume lists only what still runs. Claude Code records every start and end,
   and Antigravity does for its commands and its subagents. Codex does for a

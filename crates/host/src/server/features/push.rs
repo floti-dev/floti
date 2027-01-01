@@ -18,7 +18,7 @@ use floti_protocol::noise::PublicKey;
 use super::blocking::{BlockingRoutes, Ordered};
 use super::sessions::Focus;
 use super::{Caller, Feature, FeatureContext};
-use crate::agent::AgentBackend;
+use crate::conversation::Tail;
 use crate::keys::load_or_create_key_pair;
 use crate::push::rules::{Doing, Phones, Who};
 use crate::push::{Now, PUSH_PHONES_FILE, Push, Sessions, last_name};
@@ -162,14 +162,15 @@ impl Sessions for HostSessions {
         })
     }
 
-    fn conversation(&self, session: u64) -> Option<(Arc<dyn AgentBackend>, String)> {
+    fn conversation(&self, session: u64) -> Option<Tail> {
         let source = self.hosted.upgrade()?.conversation_of(session).ok()?;
         let ConversationSource {
             backend,
             conversation,
+            readings,
             ..
         } = source;
-        Some((backend?, conversation?))
+        Some(readings.look_in(&backend?, conversation?))
     }
 
     fn resumed(&self, session: u64) -> bool {

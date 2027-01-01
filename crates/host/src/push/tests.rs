@@ -29,7 +29,7 @@ impl Sessions for Unread {
         })
     }
 
-    fn conversation(&self, _session: u64) -> Option<(Arc<dyn AgentBackend>, String)> {
+    fn conversation(&self, _session: u64) -> Option<Tail> {
         None
     }
 

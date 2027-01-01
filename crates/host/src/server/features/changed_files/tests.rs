@@ -215,6 +215,7 @@ fn changed_in(
         ))],
         home: Some(home.to_path_buf()),
         followed: Box::new(|_, _, _| None),
+        readings: Arc::default(),
         reading: Mutex::default(),
         now: Box::new(move || *lock(&clock)),
     }

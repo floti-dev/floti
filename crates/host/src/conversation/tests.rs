@@ -4,11 +4,13 @@
 
 use std::fs::OpenOptions;
 use std::io::Write as _;
+use std::time::{Duration, Instant};
 
 use base64::prelude::{BASE64_STANDARD, Engine as _};
 use floti_protocol::channels::sessions::{BlockPicture, EditChange, TodoState};
 use serde_json::json;
 
+use super::reading::SEARCH_EVERY;
 use super::*;
 use crate::agent::edits;
 use crate::agent::live::{todo, tool_call, tool_failed, tool_result, with_edits, with_todos};
@@ -47,7 +49,7 @@ impl Fixture {
     }
 
     fn tail(&self) -> Tail {
-        Tail::new(Arc::clone(&self.backend), ID.to_owned())
+        Readings::default().follow(&self.backend, ID.to_owned())
     }
 
     fn write(&self, text: &str) {
@@ -61,7 +63,7 @@ impl Fixture {
     }
 
     fn page(&self, before: &str, limit: usize) -> Option<ConversationPage> {
-        page(&self.backend, ID, before, limit).unwrap()
+        page(&Readings::default(), &self.backend, ID, before, limit).unwrap()
     }
 }
 
@@ -110,7 +112,11 @@ fn a_tail_reads_the_record_once_then_only_what_was_added() {
     let mut tail = fx.tail();
     fx.write(&(prompt("u1") + &call("a1")));
     assert_eq!(tail.read().unwrap(), Found::Afresh);
-    let (blocks, has_earlier) = tail.latest();
+    let Latest {
+        blocks,
+        has_earlier,
+        ..
+    } = tail.latest();
     assert_eq!(ids(&blocks), ["u1:0", "a1:0"]);
     assert!(!has_earlier);
     assert_eq!(tail.read().unwrap(), Found::Same);
@@ -125,7 +131,7 @@ fn a_tail_reads_the_record_once_then_only_what_was_added() {
         (state(&new[0]), state(&changed[0])),
         (ToolState::Done, ToolState::Done)
     );
-    let (blocks, _) = tail.latest();
+    let blocks = tail.latest().blocks;
     assert_eq!(blocks[1], changed[0]);
 }
 
@@ -168,7 +174,7 @@ fn a_picture_is_read_from_the_line_it_was_found_in_however_the_record_grew() {
         .collect();
     fx.write(&later);
     tail.read().unwrap();
-    assert!(!ids(&tail.latest().0).contains(&"a1:0"));
+    assert!(!ids(&tail.latest().blocks).contains(&"a1:0"));
     assert_eq!(read(&tail, "a1:0"), Some(Ok(one)));
     assert_eq!(tail.picture("a1:0", 1), None);
 
@@ -188,7 +194,7 @@ fn a_line_still_being_written_is_read_once_it_ends() {
     let mut file = OpenOptions::new().append(true).open(&fx.file).unwrap();
     file.write_all(&half.as_bytes()[..cut]).unwrap();
     assert_eq!(tail.read().unwrap(), Found::Afresh);
-    assert_eq!(ids(&tail.latest().0), ["u1:0"]);
+    assert_eq!(ids(&tail.latest().blocks), ["u1:0"]);
     file.write_all(&half.as_bytes()[cut..half.len() - 1])
         .unwrap();
     assert_eq!(tail.read().unwrap(), Found::Same);
@@ -212,11 +218,11 @@ fn a_record_that_shrank_or_was_replaced_is_read_from_its_start() {
     tail.read().unwrap();
     std::fs::write(&fx.file, prompt("u3")).unwrap();
     assert_eq!(tail.read().unwrap(), Found::Afresh);
-    assert_eq!(ids(&tail.latest().0), ["u3:0"]);
+    assert_eq!(ids(&tail.latest().blocks), ["u3:0"]);
     // Longer than it was, and not what it was.
     std::fs::write(&fx.file, prompt("u4") + &prompt("u5") + &prompt("u6")).unwrap();
     assert_eq!(tail.read().unwrap(), Found::Afresh);
-    assert_eq!(ids(&tail.latest().0), ["u4:0", "u5:0", "u6:0"]);
+    assert_eq!(ids(&tail.latest().blocks), ["u4:0", "u5:0", "u6:0"]);
 }
 
 #[test]
@@ -262,7 +268,7 @@ fn a_tail_moves_to_the_copy_its_agent_writes_to() {
         .write_all(prompt("u2").as_bytes())
         .unwrap();
     assert_eq!(tail.read().unwrap(), Found::Afresh);
-    assert_eq!(ids(&tail.latest().0), ["u1:0", "u2:0"]);
+    assert_eq!(ids(&tail.latest().blocks), ["u1:0", "u2:0"]);
     assert_eq!(tail.watched(), Some(Watched::Record(written.clone())));
     assert_eq!(tail.read().unwrap(), Found::Same);
 }
@@ -274,15 +280,18 @@ fn a_missing_record_is_searched_for_when_asked_and_now_and_then() {
     let mut asked = fx.tail();
     let mut waited = fx.tail();
     for tail in [&mut asked, &mut waited] {
-        assert_eq!(tail.read_at(start).unwrap(), Found::NoRecord);
+        assert_eq!(tail.read_at(start, true).unwrap(), Found::NoRecord);
         assert!(matches!(tail.watched(), Some(Watched::Under { .. })));
     }
     fx.write(&prompt("u1"));
     let early = start + SEARCH_EVERY / 2;
-    assert_eq!(waited.read_at(early).unwrap(), Found::NoRecord);
+    assert_eq!(waited.read_at(early, true).unwrap(), Found::NoRecord);
     asked.look_again();
-    assert_eq!(asked.read_at(early).unwrap(), Found::Afresh);
-    assert_eq!(waited.read_at(start + SEARCH_EVERY).unwrap(), Found::Afresh);
+    assert_eq!(asked.read_at(early, true).unwrap(), Found::Afresh);
+    assert_eq!(
+        waited.read_at(start + SEARCH_EVERY, true).unwrap(),
+        Found::Afresh
+    );
 }
 
 #[test]
@@ -292,7 +301,11 @@ fn a_long_conversation_keeps_its_latest_blocks_and_pages_hold_the_rest() {
     fx.write(&text);
     let mut tail = fx.tail();
     tail.read().unwrap();
-    let (blocks, has_earlier) = tail.latest();
+    let Latest {
+        blocks,
+        has_earlier,
+        ..
+    } = tail.latest();
     assert_eq!(blocks.len(), CONVERSATION_BLOCKS);
     assert_eq!(blocks[0].id, "u250:0");
     assert!(has_earlier);
@@ -329,7 +342,7 @@ fn prompts(name: &str, count: usize) -> String {
 /// Each file `tail` says was changed before its latest blocks, with how many
 /// lines were added.
 fn changed_before(tail: &Tail) -> Vec<(String, u32)> {
-    let edits = tail.before().unwrap().edits;
+    let edits = tail.latest().before.unwrap().edits;
     assert!(edits.iter().all(|edit| edit.hunks.is_empty()));
     edits
         .into_iter()
@@ -348,7 +361,7 @@ fn an_edit_is_counted_once_as_its_block_leaves_the_latest_or_its_result_comes_af
             + &edit("r2", "a2", "one.rs", 3)),
     );
     tail.read().unwrap();
-    assert_eq!(tail.before(), None, "all of it is here");
+    assert_eq!(tail.latest().before, None, "all of it is here");
 
     // Followed live: the first leaves, then the second, each counted then.
     fx.write(&(call("a3") + &prompts("p", CONVERSATION_BLOCKS - 2)));
@@ -487,43 +500,7 @@ fn blocks_with_edits_to_dos_and_pictures_are_split_so_each_message_is_under_its_
     assert_eq!(runs.concat(), blocks);
 }
 
-/// Run only on request, through `pnpm test:speed` (docs/TESTING.md).
-mod speed {
-    use super::*;
-
-    /// What a picture costs a tail is the look at its first bytes. The same
-    /// record with parts no reader takes for pictures is the measure, so the
-    /// budget holds on any machine.
-    #[test]
-    #[ignore = "a speed budget: runs only on request, through `pnpm test:speed`"]
-    fn a_record_full_of_pictures_is_read_as_fast_as_one_without() {
-        let mut whole = pictures::jpeg(1600, 900, 2_000);
-        whole.resize(300 * 1024, 0x5a);
-        let best = |bytes: &[u8]| {
-            let fx = Fixture::new();
-            for n in 0..200 {
-                let of = format!("a{n}");
-                fx.write(&(call(&of) + &seen(&format!("r{n}"), &of, "image", bytes)));
-            }
-            let read = || {
-                let mut tail = fx.tail();
-                let from = Instant::now();
-                tail.read().unwrap();
-                let took = from.elapsed();
-                (took, tail.latest().0[0].pictures.len())
-            };
-            (0..8).map(|_| read()).min().unwrap()
-        };
-        let (with, found) = best(&whole);
-        assert_eq!(found, 1);
-        // The first byte is what makes it a picture.
-        whole[0] = 0;
-        let (without, found) = best(&whole);
-        assert_eq!(found, 0);
-        println!("200 pictures of 300 KB: {with:?}, and {without:?} as anything else");
-        assert!(with < without.mul_f64(1.25), "{with:?} against {without:?}");
-    }
-}
+mod speed;
 
 #[test]
 fn the_whole_conversation_is_read_with_each_call_as_its_result_left_it() {

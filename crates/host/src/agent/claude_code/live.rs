@@ -47,6 +47,7 @@
 //! what Claude Code counts it against ([`super::window`]).
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 
 use floti_protocol::channels::sessions::{
     ArchiveRole, BackgroundTaskKind, BlockBody, ContextUse, ConversationBlock, DiffHunk,
@@ -86,13 +87,18 @@ const SUBJECT_KEYS: [&str; 12] = [
 #[derive(Default)]
 pub(super) struct Reader {
     /// The rows taken, by `uuid`: a forked conversation copies its parent's.
+    /// Each as a number, as a long conversation has very many.
     /// A queued message's own id too, so one recorded as a turn under that
     /// id as well is taken once.
-    seen: HashSet<String>,
+    seen: HashSet<u64>,
     /// The calls with no result yet, by the id a result names.
     running: HashMap<String, Call>,
     /// The to-dos `TaskCreate` made, each by its id, as they stand now.
     tasks: Vec<(String, TodoItem)>,
+    /// The reading began within the record, so there may be more to-dos.
+    is_within: bool,
+    /// A to-do list was left out for that.
+    left_out: bool,
     background: BackgroundLog,
     using: ModelUse,
     /// The Claude Code that gave the last answer.
@@ -100,6 +106,7 @@ pub(super) struct Reader {
 }
 
 /// A call with no result yet.
+#[derive(Clone)]
 struct Call {
     block: ConversationBlock,
     /// The tool's name.
@@ -112,11 +119,13 @@ struct Call {
     sends: Vec<Picture>,
 }
 
+#[derive(Clone)]
 struct TodoCall {
     tool: TodoTool,
     input: Value,
 }
 
+#[derive(Clone, Copy)]
 enum TodoTool {
     /// `TodoWrite`: the whole list.
     Write,
@@ -127,12 +136,24 @@ enum TodoTool {
 }
 
 impl Reader {
+    /// A reader that begins within a record.
+    pub fn within() -> Self {
+        Self {
+            is_within: true,
+            ..Self::default()
+        }
+    }
+
     /// The to-do list once `call` was carried out with `result`, or `None`
     /// where either is not as Claude Code records it.
     fn todos_after(&mut self, call: &TodoCall, result: &Value) -> Option<Vec<TodoItem>> {
         let given = |key: &str| call.input.get(key).and_then(Value::as_str);
         match call.tool {
             TodoTool::Write => return todo_list(call.input.get("todos")?, "content"),
+            TodoTool::Create | TodoTool::Update if self.is_within => {
+                self.left_out = true;
+                return None;
+            }
             TodoTool::Create => {
                 let id = result.get("task")?.get("id")?.as_str()?;
                 let made = todo(given("subject")?, TodoState::Pending);
@@ -245,6 +266,13 @@ impl Reader {
         });
     }
 
+    /// Whether the row or message `id` was not taken before. It is now.
+    fn is_new(&mut self, id: &str) -> bool {
+        let mut hasher = DefaultHasher::new();
+        id.hash(&mut hasher);
+        self.seen.insert(hasher.finish())
+    }
+
     /// Takes the ends the notice `text` tells of: one notice may name several
     /// tasks.
     fn background_told(&mut self, text: &str) {
@@ -277,7 +305,7 @@ impl RecordReader for Reader {
         }
         if value.get("subtype").and_then(Value::as_str) == Some("compact_boundary") {
             let uuid = value.get("uuid").and_then(Value::as_str);
-            if uuid.is_none_or(|uuid| self.seen.insert(uuid.to_owned())) {
+            if uuid.is_none_or(|uuid| self.is_new(uuid)) {
                 self.compacted(&value);
             }
             return;
@@ -290,11 +318,11 @@ impl RecordReader for Reader {
         else {
             return;
         };
-        if !self.seen.insert(row.uuid.to_owned()) {
+        if !self.is_new(row.uuid) {
             return;
         }
         if let Some(queued) = queued
-            && !self.seen.insert(queued.to_owned())
+            && !self.is_new(queued)
         {
             return;
         }
@@ -424,6 +452,19 @@ impl RecordReader for Reader {
         let after = changes.split_off(first);
         tell(BlockChange::New, block, attached, changes);
         changes.extend(after);
+    }
+
+    fn fork(&self) -> Box<dyn RecordReader> {
+        Box::new(Self {
+            running: self.running.clone(),
+            tasks: self.tasks.clone(),
+            is_within: self.is_within,
+            ..Self::default()
+        })
+    }
+
+    fn left_out(&self) -> bool {
+        self.left_out
     }
 
     fn background(&self) -> Option<Vec<Background>> {

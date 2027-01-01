@@ -60,7 +60,7 @@ use super::{
 use crate::agent::Chord;
 use crate::agent::commands::AgentCommands;
 use crate::agent::launch_folder::read_context;
-use crate::agent::live::{LaunchedWith, LiveConversations, RecordReader};
+use crate::agent::live::{LaunchedWith, LineAt, LiveConversations, RecordReader};
 use crate::agent_config::settings_files;
 use crate::platform::command_shell::ShellFamily;
 use crate::platform::folders::UserEnv;
@@ -1090,6 +1090,10 @@ impl LiveConversations for ClaudeCodeBackend {
 
     fn reader(&self, _conversation_id: &str, _file: &Path) -> Box<dyn RecordReader> {
         Box::<live::Reader>::default()
+    }
+
+    fn reader_at(&self, _: &str, _: &Path, _: LineAt) -> Option<Box<dyn RecordReader>> {
+        Some(Box::new(live::Reader::within()))
     }
 
     fn counted(&self, using: ModelUse, version: Option<&str>, launched: &LaunchedWith) -> ModelUse {

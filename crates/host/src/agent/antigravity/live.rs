@@ -61,6 +61,7 @@ const SUBJECT_KEYS: [&str; 9] = [
 
 const INVOKES_SUBAGENT: &str = "invoke_subagent";
 
+#[derive(Clone)]
 pub(super) struct Reader {
     id: String,
     /// The last answer's calls that have no result yet, in order.
@@ -74,6 +75,7 @@ pub(super) struct Reader {
 }
 
 /// A call with no result yet.
+#[derive(Clone)]
 struct Call {
     block: ConversationBlock,
     /// The to-do list it writes.
@@ -281,6 +283,13 @@ impl RecordReader for Reader {
             }
             _ => {}
         }
+    }
+
+    fn fork(&self) -> Box<dyn RecordReader> {
+        Box::new(Self {
+            background: BackgroundLog::default(),
+            ..self.clone()
+        })
     }
 
     fn background(&self) -> Option<Vec<Background>> {

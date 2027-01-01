@@ -42,6 +42,7 @@ use crate::agent::pictures::{self, Picture, PictureAt};
 /// What says what a tool was called on, the most telling first.
 const SUBJECT_KEYS: [&str; 6] = ["command", "path", "pattern", "url", "query", "task"];
 
+#[derive(Clone)]
 pub(super) struct Reader {
     conversation: String,
     branch: Branch,
@@ -54,6 +55,7 @@ pub(super) struct Reader {
 }
 
 /// A message with pictures that are files it names.
+#[derive(Clone)]
 struct Named {
     block: ConversationBlock,
     pictures: Vec<Picture>,
@@ -68,6 +70,7 @@ impl Named {
 }
 
 /// A call with no result yet.
+#[derive(Clone)]
 struct Call {
     id: String,
     name: String,
@@ -79,9 +82,20 @@ impl Reader {
     /// A reader of `file`, which conversation `conversation` is in. A file
     /// that cannot be read here fails the read this is for as well.
     pub fn new(conversation: &str, file: &Path) -> Self {
+        Self::on(conversation, Branch::read(file).unwrap_or_default())
+    }
+
+    /// A reader of `file` from the line `at` on, or `None` for a file whose
+    /// entries have no ids of their own.
+    pub fn within(conversation: &str, file: &Path, at: LineAt) -> Option<Self> {
+        let branch = Branch::read_from(file, at).ok()??;
+        Some(Self::on(conversation, branch))
+    }
+
+    fn on(conversation: &str, branch: Branch) -> Self {
         Self {
             conversation: conversation.to_owned(),
-            branch: Branch::read(file).unwrap_or_default(),
+            branch,
             branched: false,
             running: Vec::new(),
             named: Vec::new(),
@@ -326,6 +340,10 @@ impl RecordReader for Reader {
             }
             _ => {}
         }
+    }
+
+    fn fork(&self) -> Box<dyn RecordReader> {
+        Box::new(self.clone())
     }
 
     fn branched(&self) -> bool {

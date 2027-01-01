@@ -54,7 +54,7 @@ use super::{Caller, Feature, FeatureContext};
 use crate::agent::AgentBackend;
 use crate::agent::live::Background;
 use crate::agent::pictures::PictureAt;
-use crate::conversation::{self, Change, Found, RecordStamp, RecordWatch, Tail};
+use crate::conversation::{self, Change, Found, Readings, RecordStamp, RecordWatch, Tail};
 use crate::server::hosted::{ConversationSource, Hosted};
 use crate::server::topics::{Followed, Topics};
 use crate::session::ClientId;
@@ -95,10 +95,12 @@ impl Conversations {
                     conversations.peek(session, |topic| topic.changes(conversation, held))
                 })
             },
+            readings: Arc::clone(hosted.readings()),
             reading: Mutex::default(),
             now: Box::new(Instant::now),
         });
         let changed_files = Topics::serve(&context.events, ChangedFilesOf(Arc::clone(&changed)));
+        hosted.readings().watch_over();
         let mut settled = hosted.messages_settled();
         let mut moments = hosted.queue_moments();
         let waking = Arc::downgrade(&messages);
@@ -136,6 +138,7 @@ impl Feature for Conversations {
                     let ConversationSource {
                         backend,
                         conversation,
+                        readings,
                         ..
                     } = source(&hosted, request.host_session_id)?;
                     let gone = || {
@@ -146,6 +149,7 @@ impl Feature for Conversations {
                         "Floti cannot read this session's conversation.".to_owned()
                     })?;
                     conversation::page(
+                        &readings,
                         &backend,
                         &conversation.ok_or_else(gone)?,
                         &request.before,
@@ -309,10 +313,9 @@ fn picture(
     let (record, at) = match followed(&conversation) {
         Some(found) => found,
         None => {
-            let mut tail = Tail::new(backend, conversation);
-            tail.read()
-                .map_err(|err| conversation::without_path(&err))?;
-            tail.picture(&request.block_id, index_of(request))
+            let (block, index) = (&request.block_id, index_of(request));
+            conversation::picture_in(&source.readings, &backend, &conversation, block, index)
+                .map_err(|err| conversation::without_path(&err))?
                 .ok_or_else(gone)?
         }
     };
@@ -367,8 +370,9 @@ impl Followee {
             Ok(ConversationSource {
                 backend: Some(backend),
                 conversation: Some(conversation),
+                readings,
                 ..
-            }) => self.read(&backend, conversation),
+            }) => self.read(&readings, &backend, conversation),
             Ok(ConversationSource { backend, .. }) => {
                 self.tail = None;
                 let state = match backend {
@@ -442,19 +446,24 @@ impl Followee {
 
     fn read(
         &mut self,
+        readings: &Readings,
         backend: &Arc<dyn AgentBackend>,
         conversation: String,
     ) -> (ConversationState, Found) {
         let tail = match &mut self.tail {
             Some(tail) if tail.conversation_id() == conversation => tail,
-            tail => tail.insert(Tail::new(Arc::clone(backend), conversation)),
+            tail => tail.insert(readings.follow(backend, conversation)),
         };
         if self.watch.as_ref().is_some_and(RecordWatch::appeared) {
             tail.look_again();
         }
-        match tail.read() {
+        match tail.read_latest() {
             Ok(Found::NoRecord) => (ConversationState::None, Found::NoRecord),
-            Ok(found) => (ConversationState::Ready, found),
+            Ok(found) => {
+                // Its latest blocks are told now, and the rest as a reset.
+                tail.read_the_rest(&self.wake);
+                (ConversationState::Ready, found)
+            }
             Err(err) => (self.unknown(&conversation::without_path(&err)), Found::Same),
         }
     }
@@ -484,10 +493,11 @@ impl Followee {
     }
 
     /// What conversation `conversation` says runs in the background, as
-    /// [`Tail::background`] answers it, where this is that one.
+    /// [`Tail::background`] answers it, where this is that one and the whole
+    /// of it was read.
     pub(super) fn background(&self, conversation: &str) -> Option<Option<Vec<Background>>> {
         let tail = self.tail.as_ref()?;
-        (tail.conversation_id() == conversation).then(|| match self.state {
+        (tail.conversation_id() == conversation && tail.is_whole()).then(|| match self.state {
             ConversationState::Ready => tail.background(),
             ConversationState::None => Some(Vec::new()),
             ConversationState::Unknown => None,
@@ -495,17 +505,17 @@ impl Followee {
     }
 
     /// What conversation `conversation` changed in files and the record that
-    /// says so, where this is that one and it could be read. The inner one is
+    /// says so, where this is that one and the whole of it was read. The inner one is
     /// `None` where that is the record as it was at `held`.
     pub(super) fn changes(
         &self,
         conversation: &str,
         held: Option<&RecordStamp>,
     ) -> Option<Option<(RecordStamp, Vec<Change>)>> {
-        let tail = self.read_tail()?;
+        let tail = self.read_tail().filter(|tail| tail.is_whole())?;
         let stamp = tail.stamp()?;
         (tail.conversation_id() == conversation)
-            .then(|| (Some(&stamp) != held).then(|| (stamp, tail.changes().to_vec())))
+            .then(|| (Some(&stamp) != held).then(|| (stamp, tail.changes())))
     }
 
     /// The conversation it is told to be in: none where nothing is recorded.
@@ -531,13 +541,13 @@ impl Followee {
 
     fn snapshot(&self) -> ConversationSnapshot {
         let tail = self.read_tail();
-        let (blocks, has_earlier) = tail.map(Tail::latest).unwrap_or_default();
+        let latest = tail.map(Tail::latest).unwrap_or_default();
         ConversationSnapshot {
             state: self.state,
             conversation_id: self.conversation(),
-            blocks,
-            has_earlier,
-            before: tail.and_then(Tail::before),
+            blocks: latest.blocks,
+            has_earlier: latest.has_earlier,
+            before: latest.before,
             using: Some(self.using.clone()).filter(|using| *using != ModelUse::default()),
         }
     }
@@ -623,6 +633,7 @@ mod tests {
 
     struct Fixture {
         backend: Arc<dyn AgentBackend>,
+        readings: Arc<Readings>,
         projects: PathBuf,
         launched: LaunchedWith,
         _dirs: TestDirs,
@@ -654,6 +665,7 @@ mod tests {
             };
             Self {
                 backend: Arc::new(ClaudeCodeBackend::new(settings, Arc::new(NativeTree))),
+                readings: Arc::default(),
                 projects,
                 launched,
                 _dirs: dirs,
@@ -694,6 +706,7 @@ mod tests {
                 conversation: conversation.map(str::to_owned),
                 runs_since: Some(0),
                 launched: self.launched.clone(),
+                readings: Arc::clone(&self.readings),
             }))
         }
     }
@@ -740,6 +753,40 @@ mod tests {
         };
         assert_eq!(ids(blocks), ["b:0"]);
         assert_eq!(ids(&topic.snapshot().blocks), ["a:0", "b:0"]);
+    }
+
+    #[tokio::test]
+    async fn a_long_conversation_is_told_from_its_end_and_then_with_what_came_before() {
+        let fx = Fixture::new();
+        // Of a record over 4 MB the end is read first.
+        let long = "word ".repeat(2_000);
+        for n in 0..500 {
+            fx.record(ONE, &format!("u{n}"), json!(long));
+        }
+        let wake = Arc::new(Notify::new());
+        let mut topic = Followee::new(1, &wake);
+        let told = fx.look(&mut topic, Some(ONE));
+        let (_, _, latest) = reset(&told);
+        assert_eq!(latest.last(), Some(&"u499:0"));
+        let snapshot = topic.snapshot();
+        assert!(snapshot.has_earlier);
+        assert_eq!(snapshot.before, None, "it is not known yet");
+        assert_eq!(topic.background(ONE), None, "nor what runs");
+        assert!(topic.changes(ONE, None).is_none());
+        // A phone is given fewer, and no count of those alone.
+        let on_phone = conversation::last_of(snapshot, 30);
+        assert_eq!((on_phone.blocks.len(), on_phone.before), (30, None));
+
+        // What watches the record wakes it too.
+        while !topic.tail.as_ref().is_some_and(Tail::is_whole) {
+            let woken = tokio::time::timeout(crate::testkit::PATIENCE, wake.notified());
+            woken.await.expect("the whole record is read");
+        }
+        let again = fx.look(&mut topic, Some(ONE));
+        assert_eq!(reset(&again).2, latest);
+        assert!(topic.snapshot().before.is_some());
+        assert!(topic.background(ONE).is_some());
+        assert_eq!(fx.look(&mut topic, Some(ONE)), []);
     }
 
     #[test]
@@ -846,6 +893,7 @@ mod tests {
             conversation: Some(conversation.to_owned()),
             runs_since: Some(0),
             launched: LaunchedWith::default(),
+            readings: Arc::clone(&fx.readings),
         };
         let answer = |request: &ConversationPictureRequest, follows: bool| {
             let followed = |conversation: &str| {
@@ -895,6 +943,7 @@ mod tests {
             std::fs::write(launch.join("pi.json"), note.to_string()).unwrap();
         };
         let backend: Arc<dyn AgentBackend> = Arc::new(pi.backend());
+        let readings = Arc::default();
         let mut topic = Followee::new(1, &Arc::new(Notify::new()));
         let mut look = || {
             topic.look(Ok(ConversationSource {
@@ -905,6 +954,7 @@ mod tests {
                     folder: Some(launch.clone()),
                     ..LaunchedWith::default()
                 },
+                readings: Arc::clone(&readings),
             }))
         };
         note(5);
@@ -977,6 +1027,7 @@ mod tests {
                 conversation: Some(ONE.to_owned()),
                 runs_since: Some(0),
                 launched: LaunchedWith::default(),
+                readings: Arc::default(),
             }))),
             (ConversationState::Unknown, None, vec![])
         );
