@@ -106,7 +106,7 @@ core-foundation = "0.10"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString"] }
 objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLDevice"] }
 # Recursive folder watching for the Files view, on each OS's own events.
-notify = "8"
+notify = "9.0.1"
 # Reads the PE resources of the built floti.exe, for the test that it
 # carries the app's icon. A dev-dependency only.
 object = { version = "0.41", default-features = false, features = ["read_core", "pe"] }
