@@ -119,25 +119,7 @@ fn a_mapped_files_pages_leave_the_memory_and_read_the_same_after() {
     let held = resident(file.start);
     pages.let_go();
     let left = resident(file.start);
-    // macOS puts them aside and counts them as this program's until it wants
-    // the room.
-    if cfg!(target_os = "linux") {
-        assert!(held.saturating_sub(left) > SIZE * 3 / 4, "{held} to {left}");
-    }
-    #[cfg(target_os = "macos")]
-    {
-        // SAFETY: the whole mapping, which nothing reads meanwhile.
-        unsafe {
-            libc::mprotect(file.start.cast(), SIZE, libc::PROT_NONE);
-            libc::mprotect(file.start.cast(), SIZE, libc::PROT_READ | libc::PROT_WRITE);
-        }
-        eprintln!(
-            "PROBE {held} after madvise {left} after mprotect {}",
-            resident(file.start)
-        );
-        assert!(file.whole());
-    }
-    let left = resident(file.start);
+    assert!(held.saturating_sub(left) > SIZE * 3 / 4, "{held} to {left}");
 
     // Asked for, they stay out of it, and read as the file has them.
     system::ask(&pages.0);
