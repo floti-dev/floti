@@ -80,3 +80,6 @@ pub fn run_and_give_back() -> ort::Result<RunOptions> {
     options.set("memory.enable_memory_arena_shrinkage", "cpu:0")?;
     Ok(options)
 }
+
+#[cfg(test)]
+mod tests;

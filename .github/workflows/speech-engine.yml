@@ -2,14 +2,17 @@ name: Speech engine
 
 # The program voice typing runs (crates/speech-engine, feature `model`), which
 # has a version and a release of its own. A pull request and a push to main
-# only lint it, without its libraries. By hand it is built for the five systems
-# floti has, and each is tried on a machine of its own with the real model:
+# only lint it, without its runtime. By hand it is built for the five systems
+# floti has, and each is tried on a machine of its own, with the models when it
+# is said where they are, as the address of a folder with their files:
 #
-#   gh workflow run speech-engine.yml --ref <branch>
+#   gh workflow run speech-engine.yml --ref <branch> [-f model=https://...]
 #
-# and, on main, published:
+# and, on main, published, which wants the models:
 #
-#   gh workflow run speech-engine.yml -f publish=true
+#   gh workflow run speech-engine.yml -f publish=true -f model=https://...
+#
+# Without `model` a run says in its summary that the models were not tried.
 #
 # The release is `speech-engine-v<version>`, with the version in the crate's
 # Cargo.toml, and is never `latest`: floti's updater, its releases page and
@@ -32,6 +35,10 @@ on:
         description: Publish what was built and tried as a release
         type: boolean
         default: false
+      model:
+        description: The address of the folder that has the models' files and their SHA256SUMS; empty builds without trying them
+        type: string
+        default: ""
 
 # A run that publishes is never cancelled, nor is one beside it.
 concurrency:
@@ -53,7 +60,7 @@ jobs:
       - uses: actions/checkout@v5
       - run: rustup toolchain install
       # The crate's tests need no model, and host.yml runs them. DOCS_RS keeps
-      # sherpa-onnx's build script from downloading its libraries.
+      # ort-sys's build script from looking for the runtime.
       - run: cargo clippy -p floti-speech-engine --all-targets --features model --locked -- -D warnings
         env:
           DOCS_RS: "1"
@@ -78,9 +85,13 @@ jobs:
         shell: bash
     env:
       SYSTEM: ${{ matrix.system }}
-      # The one the host downloads (crates/host/src/speech/pieces.rs).
-      MODEL: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/1b9656b62082e659d631466eedad15e7fa75b2e0
+      MODEL: ${{ inputs.model }}
+      # NVIDIA's test sounds, in the order of their words in check.mjs.
+      SOUNDS: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/1b9656b62082e659d631466eedad15e7fa75b2e0/test_wavs
     steps:
+      - name: The models are named where it publishes
+        if: inputs.publish && inputs.model == ''
+        run: echo "::error::A release is tried with the models first. Say where they are with -f model=<address>."; exit 1
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v6
         with:
@@ -101,11 +112,13 @@ jobs:
           echo "PROGRAM=$program" >>"$GITHUB_ENV"
           echo "TARGET=$target" >>"$GITHUB_ENV"
 
-      - name: Its cores
+      # The runtime answers with a graph of its own kinds of weights, and takes
+      # them laid out for this processor.
+      - name: Its cores and its runtime
         run: |
           set -euo pipefail
           cargo test --release --locked -p floti-speech-engine --features model --config runtime/cargo.toml --target "$TARGET" \
-            --lib -- cores --nocapture
+            --lib --bin floti-speech-engine -- cores runtime processor --nocapture
 
       # No C++ runtime or library that a computer may lack.
       - name: What it asks of the computer
@@ -127,27 +140,41 @@ jobs:
               ! grep -i 'msvcp\|vcruntime\|api-ms-win-crt' asks.txt ;;
           esac
 
-      - name: The model and its test sounds
+      - name: Without a model
+        run: node crates/speech-engine/scripts/check.mjs "$PROGRAM" none
+
+      - name: The models were not tried
+        if: inputs.model == ''
+        run: echo "$SYSTEM was built. It was **not tried with the models**, as the run did not say where they are." >>"$GITHUB_STEP_SUMMARY"
+
+      - name: The models and the test sounds
+        if: inputs.model != ''
         run: |
           set -euo pipefail
           mkdir -p model sounds
-          curl -sSfL --retry 5 --parallel --remote-name-all --output-dir model \
-            "$MODEL/encoder.int8.onnx" "$MODEL/decoder.int8.onnx" "$MODEL/joiner.int8.onnx" "$MODEL/tokens.txt"
-          curl -sSfL --retry 5 --parallel --remote-name-all --output-dir sounds "$MODEL/test_wavs/"{de,en,es,fr}.wav
-          # Each with the SHA-256 the host wants of it.
-          for file in model/*; do
-            if command -v sha256sum >/dev/null; then sum=$(sha256sum <"$file"); else sum=$(shasum -a 256 <"$file"); fi
-            grep -q "\"${sum%% *}\"" crates/host/src/speech/pieces.rs || { echo "::error::$file is not the model's"; exit 1; }
-          done
+          curl -sSfL --retry 5 -o SHA256SUMS "$MODEL/SHA256SUMS"
+          while read -r sum file; do
+            file=${file#\*}
+            [[ $file =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::$file is no name of a file"; exit 1; }
+            curl -sSfL --retry 5 -o "model/$file" "$MODEL/$file"
+            if command -v sha256sum >/dev/null; then is=$(sha256sum <"model/$file"); else is=$(shasum -a 256 <"model/$file"); fi
+            [[ ${is%% *} == "$sum" ]] || { echo "::error::$file is not the file it should be"; exit 1; }
+          done <SHA256SUMS
+          curl -sSfL --retry 5 --parallel --remote-name-all --output-dir sounds "$SOUNDS/"{de,en,es,fr}.wav
 
       - name: Try it
+        if: inputs.model != ''
         run: |
           set -euo pipefail
           check=crates/speech-engine/scripts/check.mjs
           s=sounds
+          long=$s/en.wav+$s/fr.wav+$s/de.wav+$s/es.wav+$s/en.wav+$s/fr.wav+$s/de.wav+$s/es.wav+$s/en.wav+$s/fr.wav
           node $check "$PROGRAM" model $s/de.wav $s/en.wav $s/es.wav $s/fr.wav
-          node $check "$PROGRAM" model --show $s/en.wav+$s/fr.wav+$s/de.wav+$s/es.wav+$s/en.wav+$s/fr.wav+$s/de.wav+$s/es.wav+$s/en.wav+$s/fr.wav
+          node $check "$PROGRAM" model --show $long
           node $check "$PROGRAM" model --damaged damaged
+          # As the host runs it, laid out for this processor.
+          "$PROGRAM" pack model packed
+          node $check "$PROGRAM" model --packed packed $s/de.wav $s/en.wav $s/es.wav $s/fr.wav $long
 
       - uses: actions/upload-artifact@v4
         with:
