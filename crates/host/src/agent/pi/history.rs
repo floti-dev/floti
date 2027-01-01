@@ -10,45 +10,42 @@
 //! settings are read at each look, so nothing has to be remembered.
 //!
 //! A read is bounded: lines are streamed, and one past
-//! [`lines::MAX_LINE`] is passed over.
+//! [`lines::MAX_LINE`] is passed over. A file that grew is read on from where
+//! it was left, and whole again where the conversation took another way.
 
 use std::collections::{BTreeSet, HashMap};
 use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, OnceLock};
 use std::time::SystemTime;
 
 use floti_protocol::channels::sessions::{ArchiveMessage, ArchiveRole};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::entries::{self, Branch, HEADER, Sent, text};
+use super::entries::{self, Branch, HEADER, Place, Sent, text};
 use super::{PI_SESSION_DIR, PiSettings, in_home, models};
 use crate::agent::codex::lines::{self, Encoding};
 use crate::agent::live::{LineAt, parse_line};
 use crate::agent::transcript::session_title_from;
 use crate::agent::{Conversation, Transcript, Whereabouts, WhereaboutsRead};
 use crate::conversation::without_path;
+use crate::history::reading::{self, Flow, Gather, Listed, ReadOn, Reading};
 use crate::{Error, Result};
 
 /// The most of a file read for its header.
 const MAX_HEADER: u64 = 64 * 1024;
 
-/// A size and modification time, which say whether a file changed.
+/// A size and modification time, by which the later of two files is told.
 type Stamp = (u64, Option<SystemTime>);
 
-/// Each file's conversation as last read: `None` for one that could not be,
-/// which is not read again, nor its reason logged again, until it changes.
-type Seen = HashMap<PathBuf, (Stamp, Option<Conversation>)>;
-
-/// Where Pi keeps its conversations, and what was read of them.
+/// Where Pi keeps its conversations.
 pub(super) struct Sessions {
     home: PathBuf,
     agent_dir: PathBuf,
     /// What `PI_CODING_AGENT_SESSION_DIR` names.
     given: Option<PathBuf>,
     whereabouts: OnceLock<Arc<WhereaboutsRead>>,
-    seen: Mutex<Seen>,
 }
 
 #[derive(Default, Deserialize)]
@@ -58,7 +55,7 @@ struct RawSettings {
 }
 
 /// What a look at every folder found.
-struct Listed {
+struct Files {
     /// Each session file with its conversation's id.
     files: Vec<(String, PathBuf)>,
     /// Why a folder could not be looked in.
@@ -77,7 +74,6 @@ impl Sessions {
             agent_dir: settings.agent_dir.clone(),
             given,
             whereabouts: OnceLock::new(),
-            seen: Mutex::default(),
         }
     }
 
@@ -129,7 +125,7 @@ impl Sessions {
     /// # Errors
     ///
     /// Which projects there are could not be read.
-    fn files(&self) -> Result<Listed> {
+    fn files(&self) -> Result<Files> {
         let mut roots = vec![self.root(), self.agent_dir.join("sessions")];
         let mut files = Vec::new();
         let mut unread = None;
@@ -155,7 +151,7 @@ impl Sessions {
                 }
             }
         }
-        Ok(Listed { files, unread })
+        Ok(Files { files, unread })
     }
 
     /// The files conversation `id` is kept in.
@@ -164,7 +160,7 @@ impl Sessions {
     ///
     /// None was found, and a folder it could be in cannot be read.
     pub fn records(&self, id: &str) -> Result<Vec<PathBuf>> {
-        let Listed { files, unread } = self.files()?;
+        let Files { files, unread } = self.files()?;
         let found: Vec<PathBuf> = files
             .into_iter()
             .filter(|(of, _)| of.eq_ignore_ascii_case(id))
@@ -218,67 +214,67 @@ impl Sessions {
     ///
     /// There is none, and a folder they could be in cannot be read.
     pub fn conversations(&self) -> Result<Vec<Conversation>> {
-        let Listed { files, unread } = self.files()?;
+        let mut found: Vec<Conversation> = self
+            .listed()?
+            .into_iter()
+            .filter_map(|listed| Some(read(&listed.id, &listed.file)?.conversation))
+            .collect();
+        found.sort_by(|a, b| b.last_at_ms.cmp(&a.last_at_ms).then(a.id.cmp(&b.id)));
+        Ok(found)
+    }
+
+    /// Every conversation's file, the last written first: of one kept twice,
+    /// the one last written.
+    ///
+    /// # Errors
+    ///
+    /// There is none, and a folder they could be in cannot be read.
+    pub fn listed(&self) -> Result<Vec<Listed>> {
+        let Files { files, unread } = self.files()?;
         if let Some(err) = unread.filter(|_| files.is_empty()) {
             return Err(err);
         }
-        let mut before = std::mem::take(&mut *self.seen());
-        let mut now = Seen::with_capacity(files.len());
+        let mut latest: HashMap<String, (Stamp, Listed)> = HashMap::new();
         for (id, file) in files {
             let Ok(meta) = std::fs::metadata(&file) else {
                 continue;
             };
             let stamp = (meta.len(), meta.modified().ok());
-            let conversation = match before.remove(&file) {
-                Some((at, conversation)) if at == stamp => conversation,
-                _ => read(&id, &file).map(|read| read.conversation),
-            };
-            now.insert(file, (stamp, conversation));
-        }
-        // Of a conversation kept twice, the one last written.
-        let mut latest: HashMap<String, (Stamp, &Conversation)> = HashMap::new();
-        for (stamp, conversation) in now.values() {
-            let Some(conversation) = conversation else {
-                continue;
-            };
-            let held = latest
-                .entry(conversation.id.to_lowercase())
-                .or_insert((*stamp, conversation));
-            if (stamp.1, stamp.0) > (held.0.1, held.0.0) {
-                *held = (*stamp, conversation);
+            let key = id.to_lowercase();
+            let later = latest
+                .get(&key)
+                .is_none_or(|(held, _)| (stamp.1, stamp.0) > (held.1, held.0));
+            if later {
+                let listed = Listed {
+                    id,
+                    file,
+                    folder: None,
+                };
+                latest.insert(key, (stamp, listed));
             }
         }
-        let mut found: Vec<Conversation> =
-            latest.into_values().map(|(_, one)| one.clone()).collect();
-        *self.seen() = now;
-        found.sort_by(|a, b| b.last_at_ms.cmp(&a.last_at_ms).then(a.id.cmp(&b.id)));
-        Ok(found)
-    }
-
-    fn seen(&self) -> std::sync::MutexGuard<'_, Seen> {
-        self.seen.lock().unwrap_or_else(PoisonError::into_inner)
+        let mut found: Vec<(Stamp, Listed)> = latest.into_values().collect();
+        found.sort_by(|a, b| b.0.1.cmp(&a.0.1).then_with(|| a.1.id.cmp(&b.1.id)));
+        Ok(found.into_iter().map(|(_, listed)| listed).collect())
     }
 
     /// Conversation `id`'s messages, or `None` where it has no file that can
     /// be read.
     pub fn transcript(&self, id: &str) -> Result<Option<Transcript>> {
-        // A pass lists every folder first, and then asks for each one.
-        let listed = self
-            .seen()
-            .iter()
-            .filter(|(file, (_, one))| {
-                one.as_ref()
-                    .is_some_and(|one| one.id.eq_ignore_ascii_case(id))
-                    && file.is_file()
-            })
-            .max_by_key(|(_, ((len, modified), _))| (*modified, *len))
-            .map(|(file, _)| file.clone());
-        let file = match listed {
-            Some(file) => Some(file),
-            None => self.record(id)?,
-        };
-        Ok(file.and_then(|file| read(id, &file)))
+        Ok(self.record(id)?.and_then(|file| read(id, &file)))
     }
+}
+
+/// What the session file of `listed` has for a pass, from where `held`
+/// stopped, or `None` when it cannot be read, with the reason in the host's
+/// log.
+pub(super) fn read_on(listed: &Listed, held: Option<Reading>) -> Option<ReadOn> {
+    let file = &listed.file;
+    let read = reading::read_on(file, Encoding::Plain, held, || {
+        Gathered::new(&listed.id, file)
+    });
+    read.map_err(|source| skipped(file, source, &mut |line| crate::log_line!("{line}")))
+        .ok()
 }
 
 /// Adds the session files directly in `folder` to `files`, and answers the
@@ -335,64 +331,112 @@ fn header_id(file: &Path) -> Option<String> {
     (text(&header, "type") == Some(HEADER)).then(|| text(&header, "id").map(str::to_owned))?
 }
 
+/// Says in the host's log why a session file was not read. Agents can read the
+/// log, so the line names neither the conversation nor its file.
+fn skipped(file: &Path, source: std::io::Error, tell: &mut dyn FnMut(String)) {
+    let why = without_path(&Error::path("read", file, source));
+    tell(format!("floti host: a Pi conversation was skipped: {why}"));
+}
+
+/// What a session file's lines are gathered into.
+struct Gathered {
+    id: String,
+    /// The way that is the conversation, which each new entry goes on.
+    branch: Branch,
+    folder: Option<String>,
+    name: Option<String>,
+    /// Lines that were not entries, since the last time they were told of.
+    skipped: usize,
+}
+
+impl Gathered {
+    /// Reads `file` once for its way.
+    fn new(id: &str, file: &Path) -> std::io::Result<Self> {
+        Ok(Self {
+            id: id.to_owned(),
+            branch: Branch::read(file)?,
+            folder: None,
+            name: None,
+            skipped: 0,
+        })
+    }
+
+    fn tell_skipped(&mut self, tell: &mut dyn FnMut(String)) {
+        let skipped = std::mem::take(&mut self.skipped);
+        if skipped > 0 {
+            tell(format!(
+                "floti host: {skipped} line(s) of a Pi conversation were skipped: not an entry Pi writes"
+            ));
+        }
+    }
+}
+
+impl Gather for Gathered {
+    fn line(&mut self, at: LineAt, line: &[u8], said: &mut Vec<ArchiveMessage>) -> Flow {
+        if line.trim_ascii().is_empty() {
+            return Flow::On;
+        }
+        let Some(entry) = parse_line(line).filter(Value::is_object) else {
+            self.skipped += 1;
+            return Flow::On;
+        };
+        if text(&entry, "type") == Some(HEADER) {
+            self.folder = text(&entry, "cwd").map(str::to_owned);
+            return Flow::On;
+        }
+        let place = self.branch.place(at.number, &entry);
+        if place == Place::Elsewhere {
+            return Flow::Again(Vec::new());
+        }
+        match text(&entry, "type") {
+            // The name is the file's own, whichever way it was given on.
+            Some("session_info") => self.name = text(&entry, "name").map(str::to_owned),
+            Some("message") if place == Place::On => {
+                said.extend(messages_of(&self.id, at.number, &entry));
+            }
+            _ => {}
+        }
+        Flow::On
+    }
+
+    fn ended(&mut self) {
+        self.tell_skipped(&mut |line| crate::log_line!("{line}"));
+    }
+
+    fn folder(&self) -> Option<String> {
+        self.folder.clone().filter(|folder| !folder.is_empty())
+    }
+}
+
 /// Conversation `id` in `file`, or `None` where it cannot be read, with the
 /// reason in the host's log.
 fn read(id: &str, file: &Path) -> Option<Transcript> {
     read_telling(id, file, &mut |line| crate::log_line!("{line}"))
 }
 
-/// [`read`], giving `tell` each line for the host's log. Agents can read the
-/// log, so a line names neither the conversation nor its file.
+/// [`read`], giving `tell` each line for the host's log.
 fn read_telling(id: &str, file: &Path, tell: &mut dyn FnMut(String)) -> Option<Transcript> {
-    let mut messages = Vec::new();
-    let mut folder = None;
-    let mut name = None;
-    let mut skipped = 0usize;
-    let streamed = Branch::read(file).and_then(|branch| {
-        lines::for_each_line(file, Encoding::Plain, |at, line| {
-            // What was written since is read on the next pass, by its size.
-            if !branch.reached(at) || line.trim_ascii().is_empty() {
-                return;
-            }
-            let Some(entry) = parse_line(line).filter(Value::is_object) else {
-                skipped += 1;
-                return;
-            };
-            match text(&entry, "type") {
-                Some(HEADER) => folder = text(&entry, "cwd").map(str::to_owned),
-                // The name is the file's own, whichever way it was given on.
-                Some("session_info") => name = text(&entry, "name").map(str::to_owned),
-                Some("message") if !branch.leaves_out(at) => {
-                    messages.extend(messages_of(id, at, &entry));
-                }
-                _ => {}
-            }
-        })
+    let read = Gathered::new(id, file).and_then(|mut gathered| {
+        let messages = reading::whole(file, Encoding::Plain, &mut gathered)?;
+        Ok((gathered, messages))
     });
-    if let Err(source) = streamed {
-        let why = without_path(&Error::path("read", file, source));
-        tell(format!("floti host: a Pi conversation was skipped: {why}"));
-        return None;
-    }
-    if skipped > 0 {
-        tell(format!(
-            "floti host: {skipped} line(s) of a Pi conversation were skipped: not an entry Pi writes"
-        ));
-    }
+    let (mut gathered, messages) = read.map_err(|source| skipped(file, source, tell)).ok()?;
+    gathered.tell_skipped(tell);
     let prompts: Vec<String> = messages
         .iter()
         .filter(|message| message.role == ArchiveRole::User)
         .map(|message| message.text.clone())
         .collect();
     let derived = session_title_from(&prompts);
-    let (title, title_fallback) = match name.filter(|name| !name.trim().is_empty()) {
+    let folder = gathered.folder();
+    let (title, title_fallback) = match gathered.name.filter(|name| !name.trim().is_empty()) {
         Some(name) => (name.trim().to_owned(), false),
         None => (derived.text, derived.fallback),
     };
     Some(Transcript {
         conversation: Conversation {
             id: id.to_owned(),
-            folder: folder.filter(|folder| !folder.is_empty()),
+            folder,
             title,
             title_fallback,
             first_at_ms: messages.iter().map(|message| message.at).min(),

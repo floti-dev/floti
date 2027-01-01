@@ -49,6 +49,7 @@ impl World {
                 bytes: 100,
                 messages,
                 branches: false,
+                taken_back: &[],
             },
         )
         .unwrap();

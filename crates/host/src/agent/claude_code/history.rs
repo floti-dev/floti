@@ -10,62 +10,59 @@
 //! one-line marker naming the tool, and `tool_result`s are dropped. An
 //! unusable line is skipped, not fatal, and rows are de-duplicated by their
 //! own `uuid`, because a forked conversation copies its parent's rows.
+//!
+//! A transcript is streamed, never held whole, and only its whole lines are
+//! read: one still being written is read once it ends.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::fs::{DirEntry, ReadDir};
+use std::hash::{BuildHasher as _, RandomState};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::SystemTime;
 
 use floti_protocol::channels::sessions::{ArchiveMessage, ArchiveRole};
 use serde_json::Value;
 
+use crate::agent::codex::lines::Encoding;
+use crate::agent::live::{LineAt, parse_line};
 use crate::agent::transcript::{parse_instant, session_title_from};
 use crate::agent::{Conversation, Transcript};
+use crate::history::reading::{self, Flow, Gather, Listed, ReadOn, Reading};
 use crate::{Error, Result};
-
-/// A transcript's conversation as last read, with the size and
-/// modification time it was read at.
-type Seen = HashMap<PathBuf, (u64, Option<SystemTime>, Conversation)>;
-
-/// The conversations last read under each config folder. A transcript is
-/// parsed again only when its size or modification time moved, so listing
-/// the conversations costs a directory scan once they have been read.
-static SEEN: LazyLock<Mutex<HashMap<PathBuf, Seen>>> = LazyLock::new(Mutex::default);
 
 /// Every conversation with a transcript on disk, most recent first.
 pub(super) fn conversations(config_dir: &Path) -> Result<Vec<Conversation>> {
-    let files = transcripts(config_dir)?;
-    let mut before = SEEN
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .remove(config_dir)
-        .unwrap_or_default();
-    let mut now = Seen::with_capacity(files.len());
-    for (id, file) in files {
-        let Ok(meta) = std::fs::metadata(&file) else {
-            continue;
-        };
-        let stamp = (meta.len(), meta.modified().ok());
-        let conversation = match before.remove(&file) {
-            Some((len, modified, conversation)) if (len, modified) == stamp => conversation,
-            _ => match read(&id, &file) {
-                Some((conversation, _)) => conversation,
-                None => continue,
-            },
-        };
-        now.insert(file, (stamp.0, stamp.1, conversation));
-    }
-    let mut found: Vec<Conversation> = now
-        .values()
-        .map(|(_, _, conversation)| conversation.clone())
+    let mut found: Vec<Conversation> = listed(config_dir)?
+        .into_iter()
+        .filter_map(|listed| Some(read(&listed.id, &listed.file)?.0))
         .collect();
-    SEEN.lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .insert(config_dir.to_path_buf(), now);
     found.sort_by(|a, b| b.last_at_ms.cmp(&a.last_at_ms).then(a.id.cmp(&b.id)));
     Ok(found)
+}
+
+/// Every transcript on disk, the last written first, so that of the rows a
+/// fork copied the newer conversation is the first to be given them.
+pub(super) fn listed(config_dir: &Path) -> Result<Vec<Listed>> {
+    let mut found: Vec<(Option<SystemTime>, Listed)> = transcripts(config_dir)?
+        .into_iter()
+        .map(|(id, file)| {
+            let written = std::fs::metadata(&file).and_then(|meta| meta.modified());
+            let listed = Listed {
+                id,
+                file,
+                folder: None,
+            };
+            (written.ok(), listed)
+        })
+        .collect();
+    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.id.cmp(&b.1.id)));
+    Ok(found.into_iter().map(|(_, listed)| listed).collect())
+}
+
+/// What the transcript `file` has for a pass, from where `held` stopped.
+pub(super) fn read_on(file: &Path, held: Option<Reading>) -> Option<ReadOn> {
+    reading::read_on(file, Encoding::Plain, held, || Ok(Gathered::default())).ok()
 }
 
 /// One conversation's messages, or `None` when no transcript holds it.
@@ -86,24 +83,9 @@ pub(super) fn holds(config_dir: &Path, id: &str) -> Result<bool> {
     Ok(find(config_dir, &id.to_lowercase())?.is_some())
 }
 
-/// The transcript holding conversation `id` (lower-cased) now. Where the
-/// last listing found it, which spares a scan of every project folder for
-/// each conversation a pass reads; a scan when it has moved.
+/// The transcript holding conversation `id` (lower-cased) now.
 fn find(config_dir: &Path, id: &str) -> Result<Option<PathBuf>> {
-    let listed = SEEN
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get(config_dir)
-        .and_then(|seen| {
-            seen.iter()
-                .find(|(_, (_, _, conversation))| conversation.id == id)
-                .map(|(file, _)| file.clone())
-        })
-        .filter(|file| file.is_file());
-    match listed {
-        Some(file) => Ok(Some(file)),
-        None => Ok(transcripts(config_dir)?.remove(id)),
-    }
+    Ok(transcripts(config_dir)?.remove(id))
 }
 
 /// The folder of project folders.
@@ -231,41 +213,56 @@ fn is_uuid(text: &str) -> bool {
             .all(|(group, len)| group.len() == len && group.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-/// A transcript's conversation and messages, or `None` when it cannot be
-/// read.
-fn read(id: &str, file: &Path) -> Option<(Conversation, Vec<ArchiveMessage>)> {
-    let text = std::fs::read_to_string(file).ok()?;
-    let mut seen = HashSet::new();
-    let mut messages = Vec::new();
-    let mut prompts = Vec::new();
-    let mut folder = None;
-    for line in text.lines().filter(|line| !line.is_empty()) {
-        let Ok(value) = serde_json::from_str::<Value>(line) else {
-            continue;
+/// What a transcript's lines are gathered into.
+#[derive(Default)]
+struct Gathered {
+    folder: Option<String>,
+    /// The rows given so far, by a hash of their `uuid`: a long record's
+    /// are kept between passes, so they are not kept as text.
+    seen: HashSet<u64>,
+    hashes: RandomState,
+}
+
+impl Gather for Gathered {
+    fn line(&mut self, _at: LineAt, line: &[u8], said: &mut Vec<ArchiveMessage>) -> Flow {
+        let Some(value) = parse_line(line) else {
+            return Flow::On;
         };
-        if folder.is_none() {
-            folder = value
+        if self.folder.is_none() {
+            self.folder = value
                 .get("cwd")
                 .and_then(Value::as_str)
                 .filter(|cwd| !cwd.is_empty())
                 .map(str::to_owned);
         }
-        let Some(message) = message(&value) else {
-            continue;
-        };
-        if !seen.insert(message.uuid.clone()) {
-            continue;
+        if let Some(message) = message(&value)
+            && self.seen.insert(self.hashes.hash_one(&message.uuid))
+        {
+            said.push(message);
         }
-        if message.role == ArchiveRole::User {
-            prompts.push(message.text.clone());
-        }
-        messages.push(message);
+        Flow::On
     }
+
+    fn folder(&self) -> Option<String> {
+        self.folder.clone()
+    }
+}
+
+/// A transcript's conversation and messages, or `None` when it cannot be
+/// read.
+fn read(id: &str, file: &Path) -> Option<(Conversation, Vec<ArchiveMessage>)> {
+    let mut gathered = Gathered::default();
+    let messages = reading::whole(file, Encoding::Plain, &mut gathered).ok()?;
+    let prompts: Vec<String> = messages
+        .iter()
+        .filter(|message| message.role == ArchiveRole::User)
+        .map(|message| message.text.clone())
+        .collect();
     let title = session_title_from(&prompts);
     Some((
         Conversation {
             id: id.to_owned(),
-            folder,
+            folder: gathered.folder,
             title: title.text,
             title_fallback: title.fallback,
             first_at_ms: messages.iter().map(|message| message.at).min(),

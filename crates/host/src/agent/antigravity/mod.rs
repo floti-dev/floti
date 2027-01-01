@@ -91,6 +91,7 @@ use crate::agent::commands::AgentCommands;
 use crate::agent::launch_folder::HookState;
 use crate::agent::live::{LiveConversations, RecordReader};
 use crate::agent_cli::TOKEN_VAR;
+use crate::history::reading::{Listed, ReadOn, Reading};
 use crate::platform::command_shell::{CommandShell, Native as NativeShell, ShellFamily};
 use crate::platform::folders::UserEnv;
 use crate::platform::launcher::{self, FileIdentity, ProgramLauncher};
@@ -826,6 +827,14 @@ impl LiveConversations for AntigravityBackend {
 impl HistorySource for AntigravityBackend {
     fn conversations(&self) -> Result<Vec<super::Conversation>> {
         history::conversations(&self.settings.state_dir)
+    }
+
+    fn listed(&self) -> Result<Vec<Listed>> {
+        history::listed(&self.settings.state_dir)
+    }
+
+    fn read_on(&self, listed: &Listed, held: Option<Reading>) -> Result<Option<ReadOn>> {
+        Ok(history::read_on(listed, held))
     }
 
     fn transcript(&self, conversation_id: &str) -> Result<Option<Transcript>> {

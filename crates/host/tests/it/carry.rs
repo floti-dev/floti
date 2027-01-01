@@ -119,6 +119,7 @@ impl World {
                 bytes: 10,
                 messages: &[message("host-1", T0 + 500, &noise(1, 2000))],
                 branches: false,
+                taken_back: &[],
             },
         )
         .unwrap();

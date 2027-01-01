@@ -89,6 +89,7 @@ use super::{
     WhereaboutsRead,
 };
 use crate::agent_config::EffectiveInput;
+use crate::history::reading::{Listed, ReadOn, Reading};
 use crate::platform::command_shell::ShellFamily;
 use crate::platform::folders::UserEnv;
 use crate::platform::launcher::{self, FileIdentity, Program, ProgramLauncher, batch};
@@ -921,6 +922,14 @@ impl Resumer for PiBackend {
 impl HistorySource for PiBackend {
     fn conversations(&self) -> Result<Vec<Conversation>> {
         self.sessions.conversations()
+    }
+
+    fn listed(&self) -> Result<Vec<Listed>> {
+        self.sessions.listed()
+    }
+
+    fn read_on(&self, listed: &Listed, held: Option<Reading>) -> Result<Option<ReadOn>> {
+        Ok(history::read_on(listed, held))
     }
 
     fn transcript(&self, conversation_id: &str) -> Result<Option<Transcript>> {

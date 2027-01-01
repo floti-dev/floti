@@ -38,6 +38,7 @@ use super::blocking::{BlockingRoutes, Ordered};
 use super::{Caller, Feature, FeatureContext};
 use crate::agent::AgentBackend;
 use crate::history::index::{HistoryIndex, PastQuery, PastSession};
+use crate::history::reading::Readings;
 use crate::history::{Indexed, archive, index_every, read_indexed};
 use crate::server::events::Events;
 use crate::server::hosted::Hosted;
@@ -63,6 +64,8 @@ struct Shared {
     backend: BackendId,
     /// Held for the length of a pass.
     passing: Mutex<()>,
+    /// Where each record that grows was read to.
+    readings: Readings,
     /// Set when the host lets the feature go: a pass in flight stops at the
     /// next transcript, so the host's stop does not wait on a long first pass.
     stopping: AtomicBool,
@@ -102,6 +105,7 @@ impl History {
             sources,
             backend,
             passing: Mutex::new(()),
+            readings: Readings::default(),
             stopping: AtomicBool::new(false),
             indexed: Mutex::new(indexed),
         });
@@ -266,7 +270,7 @@ impl Shared {
             .iter()
             .filter_map(|source| Some((source.history()?, source.id())))
             .collect();
-        let error = index_every(|| self.store(), &sources, &keep_going);
+        let error = index_every(|| self.store(), &self.readings, &sources, &keep_going);
         let mut indexed = read_indexed(self.store().connection(), &self.backend)?;
         indexed.summary.error = error;
         let mut last = self.last();
