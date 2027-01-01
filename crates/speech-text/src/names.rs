@@ -25,7 +25,7 @@
 use std::collections::HashMap;
 
 use crate::Names;
-use crate::brought::{BROUGHT, OTHER_NAMES, OTHER_WORDS};
+use crate::brought::{BROUGHT, HEARD_WITH_A_CAPITAL, OTHER_NAMES, OTHER_WORDS};
 use crate::chunk::{Chunk, is_punctuation, is_small, lead_of, starts_sentence, tail_of, word_of};
 use crate::ordinary::is_ordinary;
 
@@ -279,7 +279,8 @@ impl<'a> Index<'a> {
             .filter_map(|&place| {
                 let name = &self.names[place];
                 let is_brought = name.source == Source::Brought;
-                if is_brought && is_another {
+                let is_heard = is_name && HEARD_WITH_A_CAPITAL.contains(&(words[0], name.written));
+                if is_brought && is_another && !is_heard {
                     return None;
                 }
                 let own_length = name.letters.chars().count();
@@ -307,7 +308,7 @@ impl<'a> Index<'a> {
                 }
                 let off = distance(letters, &name.letters);
                 // Further off, a word with the capital of a name is another's.
-                if is_brought && is_name && off > 1 {
+                if is_brought && is_name && off > 1 && !is_heard {
                     return None;
                 }
                 // A brought name comes after every other one.

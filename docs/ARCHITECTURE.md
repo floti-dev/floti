@@ -671,7 +671,8 @@ own computer, over `speech:*` (`server/features/speech.rs`).
   brings the names of the agents and tools Floti works with (`brought.rs`), met as
   closely as a custom word, after every other name, and only in a text that reads
   as English. One of them is not written over another's name: a word with a
-  name's capital has to be within one letter.
+  name's capital has to be within one letter, but for what the speech model is
+  known to write for one.
 - `samples.rs` keeps dictations, only while the user has made the folder
   `speech-samples` in the data folder by hand, which Floti never does. Whether it
   is there is asked as a dictation begins, and only then its sound is copied.

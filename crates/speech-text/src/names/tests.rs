@@ -386,10 +386,21 @@ fn a_real_word_is_not_taken_for_a_brought_name() {
         &[],
         &[],
         &[
-            // With its capital, "Codecs" is two letters off.
-            "Two Codecs are enough",
+            "two codecs are enough",
+            // The capital is the sentence's.
+            "Codecs differ a lot",
             "It is an entropic mess",
             "Ask Gemma and Ollie and Sonny and Jiminy",
+            "We asked Quin today",
         ],
+    );
+}
+
+#[test]
+fn what_the_model_writes_for_a_brought_name_is_that_name() {
+    becomes(
+        &[],
+        &[],
+        &[("We asked Codecs today", "We asked Codex today")],
     );
 }

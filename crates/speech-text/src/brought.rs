@@ -29,7 +29,11 @@ pub const BROUGHT: &[&str] = &[
 
 /// Real words a sound or a letter away from one of [`BROUGHT`], which are never
 /// taken for it.
-pub const OTHER_WORDS: &[&str] = &["entropic"];
+pub const OTHER_WORDS: &[&str] = &["codecs", "entropic"];
+
+/// What the speech model writes for one of [`BROUGHT`] with a capital inside a
+/// sentence, which is then that name, whatever the lists above say.
+pub const HEARD_WITH_A_CAPITAL: &[(&str, &str)] = &[("codecs", "Codex")];
 
 /// People's names that are such, which are left alone where they have their
 /// capital, also at a sentence's start.
