@@ -546,7 +546,7 @@ fn encoding_of(file: &Path) -> Encoding {
 
 /// The bytes of `file` just before `offset`; none for a compressed one,
 /// whose offsets are not its own.
-fn mark_before(file: &Path, offset: u64) -> io::Result<Vec<u8>> {
+pub(crate) fn mark_before(file: &Path, offset: u64) -> io::Result<Vec<u8>> {
     if encoding_of(file) != Encoding::Plain {
         return Ok(Vec::new());
     }
