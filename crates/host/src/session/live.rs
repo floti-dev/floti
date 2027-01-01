@@ -21,7 +21,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::thread;
@@ -376,6 +376,7 @@ impl SessionHost {
             wrote: AtomicU64::new(0),
             given_turn: AtomicU64::new(0),
             turn_signs: TurnSigns::default(),
+            ending: AtomicBool::new(false),
             pty: Mutex::new(Some(Pty::Kept {
                 link: Arc::clone(&link),
                 handle: held.handle,
@@ -478,6 +479,7 @@ impl SessionHost {
             wrote: AtomicU64::new(0),
             given_turn: AtomicU64::new(0),
             turn_signs: TurnSigns::default(),
+            ending: AtomicBool::new(false),
             pty: Mutex::new(Some(Pty::Here { master, writer })),
         });
         // Before the output thread starts: a client attached here misses
@@ -594,6 +596,7 @@ impl SessionHost {
             wrote: AtomicU64::new(0),
             given_turn: AtomicU64::new(0),
             turn_signs: TurnSigns::default(),
+            ending: AtomicBool::new(false),
             pty: Mutex::new(Some(Pty::Kept {
                 link: Arc::clone(&link),
                 handle,
@@ -730,6 +733,8 @@ pub struct Session {
     given_turn: AtomicU64,
     /// What the passes have seen of its turns ([`Session::turn_signs`]).
     turn_signs: TurnSigns,
+    /// Its end has begun ([`Session::takes_messages`]).
+    ending: AtomicBool,
     /// Taken when the session is closed or its program exits. Lock order:
     /// `state`, then `pty`.
     pty: Mutex<Option<Pty>>,
@@ -1279,7 +1284,11 @@ impl Session {
         }
         let written = pty.write(bytes);
         lock(&self.touched).input_at_ms = Some(now_ms());
-        written.map_err(|err| Error::io(format!("type into session {}", self.id), err))?;
+        if let Err(err) = written {
+            // A terminal that takes no more is one that is ending.
+            self.begin_ending();
+            return Err(Error::io(format!("type into session {}", self.id), err));
+        }
         Ok(true)
     }
 
@@ -1411,6 +1420,18 @@ impl Session {
         self.typed.subscribe()
     }
 
+    /// Whether a message may still be given to it: not from the moment its end
+    /// begins, which is before its program has exited and its end is recorded.
+    pub fn takes_messages(&self) -> bool {
+        !self.ending.load(Ordering::SeqCst) && self.exit().is_none() && lock(&self.pty).is_some()
+    }
+
+    /// Its end begins: it is given no message any more, though its turn may be
+    /// stopped before its program is asked to end.
+    pub fn begin_ending(&self) {
+        self.ending.store(true, Ordering::SeqCst);
+    }
+
     /// Asks the program to end, as closing a terminal does: its tree is asked
     /// politely and its terminal is closed, and whatever is still running
     /// after [`GRACE`] is ended outright. A session in the keeper is closed
@@ -1474,6 +1495,7 @@ impl Session {
     /// ending it: an exit that follows is then the host's doing, and an exit
     /// nobody asked for is the program finishing on its own.
     fn mark_ending(&self) {
+        self.begin_ending();
         if let Some(shared) = self.host.upgrade() {
             shared.ledger.ending(self.id);
         }

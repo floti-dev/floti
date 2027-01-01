@@ -2040,6 +2040,8 @@ impl Hosted {
             session.close();
             return;
         };
+        // What waits for its turn to end is not its next one.
+        session.begin_ending();
         let ending = Arc::clone(&session);
         let begun = std::thread::Builder::new()
             .name(format!("session {} ending", session.id()))
