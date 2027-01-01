@@ -143,3 +143,39 @@ fn a_changed_page_is_never_let_go() {
     Seen::default().new_ones().let_go();
     assert_eq!(file.bytes()[SIZE / 2], 9);
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn probe() {
+    let _alone = ONE_LOOKS.lock().unwrap_or_else(PoisonError::into_inner);
+    fn footprint() -> u64 {
+        let mut told = std::mem::MaybeUninit::<libc::rusage_info_v2>::zeroed();
+        // SAFETY: it writes one of the asked kind.
+        unsafe {
+            libc::proc_pid_rusage(libc::getpid(), libc::RUSAGE_INFO_V2, told.as_mut_ptr().cast());
+            told.assume_init().ri_phys_footprint
+        }
+    }
+    let now = |step: &str| {
+        eprintln!("PROBE {step}: resident {} footprint {}", resident(std::ptr::null()) >> 20, footprint() >> 20);
+    };
+    for (kind, protection) in [("rw", libc::PROT_READ | libc::PROT_WRITE), ("r", libc::PROT_READ)] {
+        let mut file = Mapped::new(kind);
+        // SAFETY: the whole mapping, which nothing else uses.
+        let set = |to| unsafe { libc::mprotect(file.start.cast(), SIZE, to) };
+        set(protection);
+        now(&format!("{kind} mapped"));
+        system::ask(&[(file.start as usize, SIZE)]);
+        now(&format!("{kind} asked first"));
+        file.read();
+        now(&format!("{kind} read"));
+        system::let_go(file.start as usize, SIZE);
+        now(&format!("{kind} madvise dontneed"));
+        set(libc::PROT_NONE);
+        set(protection);
+        now(&format!("{kind} mprotect"));
+        system::ask(&[(file.start as usize, SIZE)]);
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        now(&format!("{kind} asked after"));
+    }
+}
