@@ -524,8 +524,10 @@ A session on a model of the host's own computer reaches it through the host
   list of what tunes a model are taken (`TUNING` in `server/preset.rs`), so one
   a newer llama.cpp adds is refused until it is put there. None on it fetches
   something, writes a file, runs a program or opens an address, and a file one
-  of them names has to be on this computer. That file has no way to write a line
-  break, a `;` or a `#`, so a model whose path has one is left out of it and
+  of them names has to be on this computer. The options in a preset file of the
+  user's (`preset_file.rs`) go through the same check, and one that is not on the
+  list, such as an address, a port, a key or a log, is left out. Floti's own file
+  has no way to write a line break, a `;` or a `#`, so a model whose path has one is left out of it and
   shown with the reason.
 - **What is downloaded is checked**, as for Speech dictation, and hashed again
   from the open file right before it is unpacked. An archive that holds a path,

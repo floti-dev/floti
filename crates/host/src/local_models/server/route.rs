@@ -379,7 +379,7 @@ impl Server {
 }
 
 /// Whether `model` can be run at all, or why not, a sentence.
-fn takes(plan: &super::Plan, model: &str) -> Result<(), String> {
+pub(super) fn takes(plan: &super::Plan, model: &str) -> Result<(), String> {
     let planned = plan.model(model).ok_or_else(|| {
         let id: String = model.chars().take(ID_SHOWN).collect();
         gone_from_session(&id)

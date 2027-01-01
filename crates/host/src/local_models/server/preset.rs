@@ -4,7 +4,7 @@
 //! the card on its own, leaving a gigabyte free, and what the user set goes
 //! before anything of ours.
 
-use std::collections::BTreeSet;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use floti_protocol::channels::local_models::{LocalModelFit, LocalModelOptions};
@@ -36,6 +36,8 @@ pub struct Entry {
     /// many times as long as reading it whole.
     pub on_hard_disk: bool,
     pub options: Option<LocalModelOptions>,
+    /// What a preset file of the user's sets, which their options go before.
+    pub file: FromFile,
 }
 
 /// Why llama.cpp cannot be told of the model called `name` in these files, a
@@ -86,9 +88,16 @@ pub fn write(
     let mut file = "version = 1\n".to_owned();
     section(&mut file, "*", &all);
     for entry in entries {
-        section(&mut file, &entry.id, &lines(entry, hardware, settings));
+        file.push_str(&section_of(entry, hardware, settings));
     }
     file
+}
+
+/// The section of one model, as [`write`] has it.
+pub fn section_of(entry: &Entry, hardware: &Hardware, settings: &HostSettings) -> String {
+    let mut text = String::new();
+    section(&mut text, &entry.id, &lines(entry, hardware, settings));
+    text
 }
 
 fn section(file: &mut String, name: &str, lines: &[Line]) {
@@ -98,34 +107,25 @@ fn section(file: &mut String, name: &str, lines: &[Line]) {
     }
 }
 
+/// What Floti works out, then what the user's preset file says, then what the
+/// user set, for the model or the computer, each in place of what is before it.
 fn lines(entry: &Entry, hardware: &Hardware, settings: &HostSettings) -> Vec<Line> {
     let options = entry.options.clone().unwrap_or_default();
     let mut lines: Vec<Line> = vec![("model".into(), entry.path.to_string_lossy().into_owned())];
     if let Some(projector) = &entry.projector {
         lines.push(("mmproj".into(), projector.to_string_lossy().into_owned()));
     }
+    let context_size = options.context_size.or(entry.file.context_size);
     let context_max = entry.context_max.and_then(|max| u32::try_from(max).ok());
-    match options.context_size {
-        Some(size) => lines.push(("ctx-size".into(), size.to_string())),
+    match (context_size, context_max) {
+        (Some(size), _) => lines.push(("ctx-size".into(), size.to_string())),
         // One that knows less than the floor is given all it knows.
-        None => {
-            if let Some(max) = context_max.filter(|max| *max < CONTEXT_FLOOR) {
-                lines.push(("fit-ctx".into(), max.to_string()));
-            }
+        (None, Some(max)) if max < CONTEXT_FLOOR => {
+            lines.push(("fit-ctx".into(), max.to_string()));
         }
-    }
-    let card = computer::chosen(hardware.cards(), &settings.local_model_card)
-        .and_then(|at| hardware.cards()[at].memory);
-    if let (Some(limit), Some(card)) = (options.card_limit, card) {
-        let left = card.saturating_sub(limit).max(computer::CARD_ROOM);
-        lines.push(("fit-target".into(), (left / MIB).to_string()));
+        _ => {}
     }
     let limit = options.memory_limit.or(settings.local_model_memory_limit);
-    if let Some(limit) = limit {
-        // Half of what the model leaves of it, at most.
-        let cache = (limit.saturating_sub(entry.bytes) / 2 / MIB).min(CACHE_BY_ITSELF);
-        lines.push(("cache-ram".into(), cache.to_string()));
-    }
     let room = limit.or(hardware.memory.map(computer::memory_by_itself));
     // What stays in memory is read over and over, unlike what goes to the card.
     let on_card = computer::fit(entry.bytes, entry.options.as_ref(), hardware, settings)
@@ -133,11 +133,31 @@ fn lines(entry: &Entry, hardware: &Hardware, settings: &HostSettings) -> Vec<Lin
     if entry.on_hard_disk && !on_card && room.is_some_and(|room| entry.bytes <= room) {
         lines.push(("load-mode".into(), "none".into()));
     }
+
+    // The card is the user's to choose for every model.
+    let has_card = settings.local_model_card != LOCAL_MODEL_CARD_AUTOMATIC;
+    for line in &entry.file.lines {
+        if !(has_card && option_of(&line.0) == Some(DEVICE)) {
+            put(&mut lines, line.clone());
+        }
+    }
+
+    let card = computer::chosen(hardware.cards(), &settings.local_model_card)
+        .and_then(|at| hardware.cards()[at].memory);
+    if let (Some(limit), Some(card)) = (options.card_limit, card) {
+        let left = card.saturating_sub(limit).max(computer::CARD_ROOM);
+        put(&mut lines, ("fit-target".into(), (left / MIB).to_string()));
+    }
+    if let Some(limit) = limit {
+        // Half of what the model leaves of it, at most.
+        let cache = (limit.saturating_sub(entry.bytes) / 2 / MIB).min(CACHE_BY_ITSELF);
+        put(&mut lines, ("cache-ram".into(), cache.to_string()));
+    }
     // Checked when they were set; a file somebody wrote by hand was not.
     let own = extra(options.extra.as_deref().unwrap_or_default()).unwrap_or_default();
-    let set: BTreeSet<&str> = own.iter().map(|(key, _)| meaning(key)).collect();
-    lines.retain(|(key, _)| !set.contains(meaning(key)));
-    lines.extend(own);
+    for line in own {
+        put(&mut lines, line);
+    }
     lines
 }
 
@@ -151,105 +171,327 @@ fn threads(cores: &Cores) -> Option<u32> {
     (most > 0 && most < cores.physical).then_some(most)
 }
 
-/// What a key is another word for, for those Floti writes itself.
-fn meaning(key: &str) -> &str {
-    match key {
-        "t" => "threads",
-        "lm" => "load-mode",
-        _ => key,
-    }
+/// The options with a field of their own, which the rest of Floti goes by, such
+/// as the context programs are told of. Written as [`TUNING`] is.
+const CONTEXT: &str = "c ctx-size LLAMA_ARG_CTX_SIZE";
+const FIT_CONTEXT: &str = "fitc fit-ctx LLAMA_ARG_FIT_CTX";
+const FIT_TARGET: &str = "fitt fit-target LLAMA_ARG_FIT_TARGET";
+const CACHE_MEMORY: &str = "cram cache-ram LLAMA_ARG_CACHE_RAM";
+const SLEEP: &str = "sleep-idle-seconds";
+const DEVICE: &str = "dev device LLAMA_ARG_DEVICE";
+
+/// What a user sets each of them under.
+const FIELDS: [(&str, &str); 6] = [
+    (CONTEXT, "Context size"),
+    (FIT_CONTEXT, "Context size"),
+    (FIT_TARGET, "Graphics card limit"),
+    (CACHE_MEMORY, "Memory limit"),
+    (SLEEP, "Keep loaded"),
+    (DEVICE, "Graphics card"),
+];
+
+/// The option `key` names, as the lists here have it, so that two names of one
+/// are known for that. `None` for one that is in neither.
+fn option_of(key: &str) -> Option<&'static str> {
+    let fields = FIELDS.iter().map(|(option, _)| *option);
+    fields.chain(TUNING).find(|option| {
+        let mut names = option.split(' ');
+        names.any(|name| name.trim_start_matches('!') == key)
+    })
 }
 
-/// What a user sets a key under instead: it has a field of its own, which the
-/// rest of Floti goes by, such as the context programs are told of.
-fn field_of(key: &str) -> Option<&'static str> {
-    Some(match key {
-        "c" | "ctx-size" | "fitc" | "fit-ctx" => "Context size",
-        "fitt" | "fit-target" => "Graphics card limit",
-        "cram" | "cache-ram" => "Memory limit",
-        "sleep-idle-seconds" => "Keep loaded",
-        "dev" | "device" => "Graphics card",
-        _ => return None,
-    })
+/// Whether `key` turns `option` off.
+fn is_negated(option: &str, key: &str) -> bool {
+    let mut names = option.split(' ');
+    names.any(|name| name.strip_prefix('!') == Some(key))
+}
+
+/// The longest name of `option` that sets it.
+fn name_of(option: &'static str) -> &'static str {
+    let names = option.split(' ');
+    // A variable is in capitals, and so are some of the short names.
+    let mut names = names.filter(|name| !name.starts_with('!') && !name.contains('_'));
+    names.next_back().unwrap_or(option)
+}
+
+/// Has `lines` set what `line` does as `line` has it.
+fn put(lines: &mut Vec<Line>, line: Line) {
+    let option = option_of(&line.0);
+    lines.retain(|(key, _)| *key != line.0 && (option.is_none() || option_of(key) != option));
+    lines.push(line);
+}
+
+/// What a preset file of the user's sets of one model.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FromFile {
+    pub context_size: Option<u32>,
+    pub keep_loaded_minutes: Option<u32>,
+    lines: Vec<Line>,
+}
+
+/// One option as a preset file sets it, by its name in the lists here.
+pub type Set = (&'static str, String);
+
+/// What `key` sets, in a preset file of the user's in `folder`. `Ok(None)` for
+/// an option that is not the file's to set here.
+///
+/// # Errors
+///
+/// What it takes, where that is not `value`: the end of a sentence.
+pub fn of_file(key: &str, value: &str, folder: &Path) -> Result<Option<Set>, String> {
+    // llama.cpp takes a `_` for a `-` on its command line.
+    let dashed = key.replace('_', "-");
+    let Some(option) = option_of(key).or_else(|| option_of(&dashed)) else {
+        return Ok(None);
+    };
+    if value.chars().any(char::is_control) {
+        return Err(format!("{key} has a control character in it"));
+    }
+    if [CONTEXT, SLEEP].contains(&option) && value.parse::<i32>().is_err() {
+        return Err(format!("{key} takes a whole number"));
+    }
+    if FILES.contains(&name_of(option)) {
+        return Ok(path_in(folder, value).map(|path| (option, path)));
+    }
+    let value = if is_negated(option, &dashed) {
+        let is_on = ["on", "enabled", "true", "1"].contains(&value);
+        (if is_on { "false" } else { "true" }).to_owned()
+    } else {
+        value.to_owned()
+    };
+    Ok(Some((option, value)))
+}
+
+/// The full path of the file `value` names in a preset file in `folder`, or
+/// `None` for one Floti's own file cannot have. Every path of a preset file is
+/// checked here, as it is once the folder is before it.
+pub fn path_in(folder: &Path, value: &str) -> Option<String> {
+    let path = folder.join(value).into_os_string().into_string().ok()?;
+    let fits = !path.contains(COMMENT) && !path.chars().any(char::is_control);
+    (!value.is_empty() && is_here(&path) && fits).then_some(path)
+}
+
+/// Tells the options a section has from others.
+pub fn mark(section: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    section.hash(&mut hasher);
+    hasher.finish()
+}
+
+impl FromFile {
+    /// Of what was `set`, for a model trained with `context_max`.
+    pub fn new(set: impl IntoIterator<Item = Set>, context_max: Option<u64>) -> Self {
+        let mut from = Self::default();
+        for (option, value) in set {
+            let number = value.parse::<i32>().ok();
+            match option {
+                // 0 is all it was trained with.
+                CONTEXT => {
+                    let set = number.and_then(|size| u32::try_from(size).ok());
+                    let all = context_max.and_then(|max| u32::try_from(max).ok());
+                    from.context_size = set.filter(|size| *size > 0).or(all);
+                }
+                // Below 0 is never, which it is by itself.
+                SLEEP => {
+                    let seconds = number.and_then(|seconds| u32::try_from(seconds).ok());
+                    from.keep_loaded_minutes = seconds.map(|seconds| seconds.div_ceil(60));
+                }
+                _ => from.lines.push((name_of(option).to_owned(), value)),
+            }
+        }
+        from
+    }
+
+    /// As clients are told of it, `None` where it sets nothing.
+    pub fn told(&self) -> Option<LocalModelOptions> {
+        let words = self.lines.iter().flat_map(|(key, value)| {
+            let value = (value != "true").then(|| value.clone());
+            std::iter::once(format!("--{key}")).chain(value)
+        });
+        let words: Vec<String> = words.collect();
+        let options = LocalModelOptions {
+            context_size: self.context_size,
+            keep_loaded_minutes: self.keep_loaded_minutes,
+            extra: (!words.is_empty()).then_some(words),
+            ..LocalModelOptions::default()
+        };
+        (!options.is_automatic()).then_some(options)
+    }
 }
 
 /// The options a user can set: those that tune how the model runs, as build
 /// 13368 of llama.cpp has them. Any other is refused, so one a newer build adds
 /// is until it is looked at. None that fetches something, writes a file, runs a
 /// program or opens an address belongs here, nor one that is Floti's to give.
+///
+/// Each is all the names one option has, a `!` before one that turns it off, and
+/// its variable, which a preset file can name it by.
 #[rustfmt::skip]
-const TUNING: [&str; 249] = [
+const TUNING: [&str; 150] = [
     // The context, batches and the threads that work on them.
-    "b", "batch-size", "C", "cache-prompt", "cache-reuse", "Cb", "cb",
-    "checkpoint-min-step", "cms", "cont-batching", "context-shift", "cpu-mask",
-    "cpu-mask-batch", "cpu-range", "cpu-range-batch", "cpu-strict", "cpu-strict-batch", "Cr",
-    "Crb", "ctx-checkpoints", "ctxcp", "image-max-tokens", "image-min-tokens",
-    "keep", "kv-unified", "kv-unified-per-slot", "kvu", "mtmd-batch-max-tokens",
-    "no-cache-prompt", "no-cont-batching", "no-context-shift", "no-kv-unified", "no-kvu",
-    "nocb", "np", "numa", "parallel", "poll", "poll-batch", "prio", "prio-batch",
-    "slot-prompt-similarity", "sps", "swa-checkpoints", "swa-full", "t", "tb", "threads",
-    "threads-batch", "ub", "ubatch-size",
+    "b batch-size LLAMA_ARG_BATCH",
+    "C cpu-mask",
+    "cache-prompt !no-cache-prompt LLAMA_ARG_CACHE_PROMPT",
+    "cache-reuse LLAMA_ARG_CACHE_REUSE",
+    "Cb cpu-mask-batch",
+    "cb cont-batching !nocb !no-cont-batching LLAMA_ARG_CONT_BATCHING",
+    "cms checkpoint-min-step LLAMA_ARG_CHECKPOINT_MIN_SPACING_NT",
+    "context-shift !no-context-shift LLAMA_ARG_CONTEXT_SHIFT",
+    "Cr cpu-range",
+    "Crb cpu-range-batch",
+    "cpu-strict",
+    "cpu-strict-batch",
+    "ctxcp ctx-checkpoints swa-checkpoints LLAMA_ARG_CTX_CHECKPOINTS",
+    "image-max-tokens LLAMA_ARG_IMAGE_MAX_TOKENS",
+    "image-min-tokens LLAMA_ARG_IMAGE_MIN_TOKENS",
+    "keep",
+    "kvu kv-unified !no-kvu !no-kv-unified LLAMA_ARG_KV_UNIFIED",
+    "kv-unified-per-slot LLAMA_ARG_KV_UNIFIED_PER_SLOT",
+    "mtmd-batch-max-tokens LLAMA_ARG_MTMD_BATCH_MAX_TOKENS",
+    "np parallel LLAMA_ARG_N_PARALLEL",
+    "numa LLAMA_ARG_NUMA",
+    "poll",
+    "poll-batch",
+    "prio",
+    "prio-batch",
+    "sps slot-prompt-similarity",
+    "swa-full LLAMA_ARG_SWA_FULL",
+    "t threads LLAMA_ARG_THREADS",
+    "tb threads-batch",
+    "ub ubatch-size LLAMA_ARG_UBATCH",
     // What goes to the card, and what stays in memory and how.
-    "cache-idle-slots", "cache-type-k", "cache-type-v", "cmoe", "cpu-moe", "ctk", "ctv", "fa",
-    "fit", "flash-attn", "gpu-layers", "kv-offload", "kvo", "lazy-mode", "lm", "load-mode", "lzm",
-    "main-gpu", "mg", "mmdev", "mmproj-device", "mmproj-offload", "moe-cache-cpu-share",
-    "moe-cache-mib", "n-cpu-ffn", "n-cpu-moe", "n-gpu-layers", "ncffn", "ncmoe", "ngl", "nkvo",
-    "no-cache-idle-slots", "no-host", "no-kv-offload", "no-mmproj-offload", "no-op-offload",
-    "no-repack", "nr", "op-offload", "ot", "override-tensor", "repack", "sm", "split-mode",
-    "tensor-split", "ts",
+    "cache-idle-slots !no-cache-idle-slots LLAMA_ARG_CACHE_IDLE_SLOTS",
+    "ctk cache-type-k LLAMA_ARG_CACHE_TYPE_K",
+    "ctv cache-type-v LLAMA_ARG_CACHE_TYPE_V",
+    "cmoe cpu-moe LLAMA_ARG_CPU_MOE",
+    "fa flash-attn LLAMA_ARG_FLASH_ATTN",
+    "fit LLAMA_ARG_FIT",
+    "ngl gpu-layers n-gpu-layers LLAMA_ARG_N_GPU_LAYERS",
+    "kvo kv-offload !nkvo !no-kv-offload LLAMA_ARG_KV_OFFLOAD",
+    "lzm lazy-mode LLAMA_ARG_LAZY_MODE",
+    "lm load-mode LLAMA_ARG_LOAD_MODE",
+    "mg main-gpu LLAMA_ARG_MAIN_GPU",
+    "mmdev mmproj-device MTMD_BACKEND_DEVICE",
+    "mmproj-offload !no-mmproj-offload LLAMA_ARG_MMPROJ_OFFLOAD",
+    "moe-cache-cpu-share LLAMA_ARG_MOE_CACHE_CPU_SHARE",
+    "moe-cache-mib LLAMA_ARG_MOE_CACHE_MIB",
+    "ncffn n-cpu-ffn LLAMA_ARG_N_CPU_FFN",
+    "ncmoe n-cpu-moe LLAMA_ARG_N_CPU_MOE",
+    "no-host LLAMA_ARG_NO_HOST",
+    "op-offload !no-op-offload",
+    "repack !nr !no-repack LLAMA_ARG_REPACK",
+    "ot override-tensor LLAMA_ARG_OVERRIDE_TENSOR",
+    "sm split-mode LLAMA_ARG_SPLIT_MODE",
+    "ts tensor-split LLAMA_ARG_TENSOR_SPLIT",
     // Positions beyond the context it was trained for.
-    "rope-freq-base", "rope-freq-scale", "rope-scale", "rope-scaling", "yarn-attn-factor",
-    "yarn-beta-fast", "yarn-beta-slow", "yarn-ext-factor", "yarn-orig-ctx",
+    "rope-freq-base LLAMA_ARG_ROPE_FREQ_BASE",
+    "rope-freq-scale LLAMA_ARG_ROPE_FREQ_SCALE",
+    "rope-scale LLAMA_ARG_ROPE_SCALE",
+    "rope-scaling LLAMA_ARG_ROPE_SCALING_TYPE",
+    "yarn-attn-factor LLAMA_ARG_YARN_ATTN_FACTOR",
+    "yarn-beta-fast LLAMA_ARG_YARN_BETA_FAST",
+    "yarn-beta-slow LLAMA_ARG_YARN_BETA_SLOW",
+    "yarn-ext-factor LLAMA_ARG_YARN_EXT_FACTOR",
+    "yarn-orig-ctx LLAMA_ARG_YARN_ORIG_CTX",
     // Speculative decoding.
-    "cache-type-k-draft", "cache-type-v-draft", "Cbd", "Cd", "cmoed", "cpu-mask-batch-draft",
-    "cpu-mask-draft", "cpu-moe-draft", "cpu-range-draft", "cpu-strict-batch-draft",
-    "cpu-strict-draft", "Crd", "ctkd", "ctvd", "devd", "device-draft", "draft", "draft-max",
-    "draft-min", "draft-n", "draft-n-min", "draft-p-min", "draft-p-split", "gpu-layers-draft",
-    "lcs", "lookup-cache-static", "md", "model-draft", "n-cpu-moe-draft", "n-gpu-layers-draft",
-    "ncmoed", "ngld", "no-spec-draft-backend-sampling", "otd", "override-tensor-draft",
-    "poll-batch-draft", "poll-draft", "prio-batch-draft", "prio-draft",
-    "spec-draft-backend-sampling", "spec-draft-cpu-mask", "spec-draft-cpu-mask-batch",
-    "spec-draft-cpu-moe", "spec-draft-cpu-range", "spec-draft-cpu-strict",
-    "spec-draft-cpu-strict-batch", "spec-draft-device", "spec-draft-model",
-    "spec-draft-n-cpu-moe", "spec-draft-n-max", "spec-draft-n-min", "spec-draft-n-ubatch",
-    "spec-draft-ncmoe", "spec-draft-ngl", "spec-draft-override-tensor", "spec-draft-p-min",
-    "spec-draft-p-split", "spec-draft-poll", "spec-draft-poll-batch", "spec-draft-prio",
-    "spec-draft-prio-batch", "spec-draft-sampling", "spec-draft-threads",
-    "spec-draft-threads-batch", "spec-draft-type-k", "spec-draft-type-v",
-    "spec-ngram-map-k-min-hits", "spec-ngram-map-k-size-m", "spec-ngram-map-k-size-n",
-    "spec-ngram-map-k4v-min-hits", "spec-ngram-map-k4v-size-m", "spec-ngram-map-k4v-size-n",
-    "spec-ngram-min-hits", "spec-ngram-mod-n-match", "spec-ngram-mod-n-max",
-    "spec-ngram-mod-n-min", "spec-ngram-simple-min-hits", "spec-ngram-simple-size-m",
-    "spec-ngram-simple-size-n", "spec-ngram-size-m", "spec-ngram-size-n", "spec-type", "tbd",
-    "td", "threads-batch-draft", "threads-draft",
+    "spec-draft-type-k ctkd cache-type-k-draft LLAMA_ARG_SPEC_DRAFT_CACHE_TYPE_K",
+    "spec-draft-type-v ctvd cache-type-v-draft LLAMA_ARG_SPEC_DRAFT_CACHE_TYPE_V",
+    "spec-draft-cpu-mask-batch Cbd cpu-mask-batch-draft",
+    "spec-draft-cpu-mask Cd cpu-mask-draft",
+    "spec-draft-cpu-moe cmoed cpu-moe-draft LLAMA_ARG_SPEC_DRAFT_CPU_MOE",
+    "spec-draft-cpu-range Crd cpu-range-draft",
+    "spec-draft-cpu-strict-batch cpu-strict-batch-draft",
+    "spec-draft-cpu-strict cpu-strict-draft",
+    "spec-draft-device devd device-draft",
+    "draft draft-n draft-max LLAMA_ARG_DRAFT_MAX",
+    "draft-min draft-n-min LLAMA_ARG_DRAFT_MIN",
+    "spec-draft-p-min draft-p-min LLAMA_ARG_SPEC_DRAFT_P_MIN",
+    "spec-draft-p-split draft-p-split LLAMA_ARG_SPEC_DRAFT_P_SPLIT",
+    "spec-draft-ngl ngld gpu-layers-draft n-gpu-layers-draft LLAMA_ARG_N_GPU_LAYERS_DRAFT",
+    "lcs lookup-cache-static",
+    "spec-draft-model md model-draft LLAMA_ARG_SPEC_DRAFT_MODEL",
+    "spec-draft-n-cpu-moe spec-draft-ncmoe ncmoed n-cpu-moe-draft LLAMA_ARG_SPEC_DRAFT_N_CPU_MOE",
+    "spec-draft-backend-sampling !no-spec-draft-backend-sampling LLAMA_ARG_SPEC_DRAFT_BACKEND_SAMPLING",
+    "spec-draft-override-tensor otd override-tensor-draft",
+    "spec-draft-poll-batch poll-batch-draft",
+    "spec-draft-poll poll-draft",
+    "spec-draft-prio-batch prio-batch-draft",
+    "spec-draft-prio prio-draft",
+    "spec-draft-n-max LLAMA_ARG_SPEC_DRAFT_N_MAX",
+    "spec-draft-n-min LLAMA_ARG_SPEC_DRAFT_N_MIN",
+    "spec-draft-n-ubatch LLAMA_ARG_SPEC_DRAFT_N_UBATCH",
+    "spec-draft-sampling LLAMA_ARG_SPEC_DRAFT_SAMPLING",
+    "spec-draft-threads td threads-draft",
+    "spec-draft-threads-batch tbd threads-batch-draft",
+    "spec-ngram-map-k-min-hits",
+    "spec-ngram-map-k-size-m",
+    "spec-ngram-map-k-size-n",
+    "spec-ngram-map-k4v-min-hits",
+    "spec-ngram-map-k4v-size-m",
+    "spec-ngram-map-k4v-size-n",
+    "spec-ngram-min-hits",
+    "spec-ngram-mod-n-match",
+    "spec-ngram-mod-n-max",
+    "spec-ngram-mod-n-min",
+    "spec-ngram-simple-min-hits",
+    "spec-ngram-simple-size-m",
+    "spec-ngram-simple-size-n",
+    "spec-ngram-size-m",
+    "spec-ngram-size-n",
+    "spec-type LLAMA_ARG_SPEC_TYPE",
     // How words are chosen, where the program does not say.
-    "adaptive-decay", "adaptive-target", "backend-sampling", "bs", "dry-allowed-length",
-    "dry-base", "dry-multiplier", "dry-penalty-last-n", "dry-sequence-breaker", "dynatemp-exp",
-    "dynatemp-range", "frequency-penalty", "ignore-eos", "l", "logit-bias", "min-p", "mirostat",
-    "mirostat-ent", "mirostat-lr", "n", "n-predict", "predict", "presence-penalty",
-    "repeat-last-n", "repeat-penalty", "s", "sampler-seq", "samplers", "sampling-seq", "seed",
-    "temp", "temperature", "top-k", "top-n-sigma", "top-nsigma", "top-p", "typical",
-    "typical-p", "xtc-probability", "xtc-threshold",
+    "adaptive-decay",
+    "adaptive-target",
+    "bs backend-sampling LLAMA_ARG_BACKEND_SAMPLING",
+    "dry-allowed-length",
+    "dry-base",
+    "dry-multiplier",
+    "dry-penalty-last-n",
+    "dry-sequence-breaker",
+    "dynatemp-exp",
+    "dynatemp-range",
+    "frequency-penalty LLAMA_ARG_FREQUENCY_PENALTY",
+    "ignore-eos",
+    "l logit-bias",
+    "min-p LLAMA_ARG_MIN_P",
+    "mirostat",
+    "mirostat-ent",
+    "mirostat-lr",
+    "n predict n-predict LLAMA_ARG_N_PREDICT",
+    "presence-penalty LLAMA_ARG_PRESENCE_PENALTY",
+    "repeat-last-n",
+    "repeat-penalty LLAMA_ARG_REPEAT_PENALTY",
+    "s seed",
+    "sampler-seq sampling-seq",
+    "samplers",
+    "temp temperature LLAMA_ARG_TEMPERATURE",
+    "top-k LLAMA_ARG_TOP_K",
+    "top-nsigma top-n-sigma",
+    "top-p LLAMA_ARG_TOP_P",
+    "typical typical-p",
+    "xtc-probability",
+    "xtc-threshold",
     // Templates and reasoning.
-    "chat-template", "chat-template-file", "chat-template-kwargs", "jinja", "no-jinja",
-    "no-prefill-assistant", "no-reasoning-preserve", "no-skip-chat-parsing",
-    "prefill-assistant", "rea", "reasoning", "reasoning-budget", "reasoning-budget-message",
-    "reasoning-effort", "reasoning-format", "reasoning-preserve", "skip-chat-parsing",
+    "chat-template LLAMA_ARG_CHAT_TEMPLATE",
+    "chat-template-file LLAMA_ARG_CHAT_TEMPLATE_FILE",
+    "chat-template-kwargs LLAMA_ARG_CHAT_TEMPLATE_KWARGS",
+    "jinja !no-jinja LLAMA_ARG_JINJA",
+    "prefill-assistant !no-prefill-assistant LLAMA_ARG_PREFILL_ASSISTANT",
+    "reasoning-preserve !no-reasoning-preserve LLAMA_ARG_REASONING_PRESERVE",
+    "skip-chat-parsing !no-skip-chat-parsing LLAMA_ARG_SKIP_CHAT_PARSING",
+    "rea reasoning LLAMA_ARG_REASONING",
+    "reasoning-budget LLAMA_ARG_THINK_BUDGET",
+    "reasoning-budget-message LLAMA_ARG_THINK_BUDGET_MESSAGE",
+    "reasoning-effort LLAMA_ARG_REASONING_EFFORT",
+    "reasoning-format LLAMA_ARG_THINK",
 ];
 
-/// Those of them that name a file.
-const FILES: [&str; 6] = [
-    "chat-template-file",
-    "lcs",
-    "lookup-cache-static",
-    "md",
-    "model-draft",
-    "spec-draft-model",
-];
+/// Those of them that name a file, by [`name_of`].
+const FILES: [&str; 3] = ["chat-template-file", "lookup-cache-static", "model-draft"];
 
 /// Whether `value` is the full path of a file on this computer: a network path
 /// has llama.cpp open an address.
-fn is_here(value: &str) -> bool {
+pub fn is_here(value: &str) -> bool {
     let is_slash = |c: char| c == '/' || c == '\\';
     let begins_with_two = value.chars().take(2).filter(|c| is_slash(*c)).count() == 2;
     Path::new(value).is_absolute() && !begins_with_two
@@ -272,13 +514,13 @@ pub fn extra(words: &[String]) -> Result<Vec<Line>, String> {
         let option = word.split('=').next().unwrap_or(word);
         // llama.cpp takes a `_` for a `-`.
         let key = key.replace('_', "-");
-        if let Some(field) = field_of(&key) {
+        let Some(known) = option_of(&key) else {
+            return Err(format!("{option} can't be set here."));
+        };
+        if let Some((_, field)) = FIELDS.iter().find(|(field, _)| *field == known) {
             return Err(format!("Set it under {field}."));
         }
-        if !TUNING.contains(&key.as_str()) {
-            return Err(format!("{option} can't be set here."));
-        }
-        if FILES.contains(&key.as_str()) && !value.is_some_and(is_here) {
+        if FILES.contains(&name_of(known)) && !value.is_some_and(is_here) {
             return Err(format!(
                 "{option} takes the full path of a file on this computer."
             ));
@@ -368,6 +610,7 @@ mod tests {
             context_max: Some(131_072),
             on_hard_disk: false,
             options: Some(options),
+            file: FromFile::default(),
         }
     }
 
@@ -439,6 +682,135 @@ mod tests {
             own(&set, &defaults()),
             ["model = /models/one.gguf", "lm = mmap"]
         );
+    }
+
+    /// What a file sets with these lines, for a model trained with 131072.
+    fn from_file(lines: &[(&str, &str)]) -> FromFile {
+        let folder = std::env::temp_dir();
+        let set = lines.iter().filter_map(|(key, value)| {
+            of_file(key, value, &folder).unwrap_or_else(|why| panic!("{why}"))
+        });
+        FromFile::new(set, Some(131_072))
+    }
+
+    #[test]
+    fn a_file_goes_before_what_floti_works_out_and_after_what_the_user_set() {
+        let limited = HostSettings {
+            local_model_memory_limit: Some(6 * GB),
+            ..defaults()
+        };
+        let mut one = entry(LocalModelOptions::default());
+        one.file = from_file(&[
+            ("LLAMA_ARG_CTX_SIZE", "8192"),
+            ("cram", "100"),
+            ("temperature", "0.5"),
+            ("n_gpu_layers", "20"),
+            ("no_jinja", "true"),
+            ("dev", "CUDA1"),
+        ]);
+        let section = own(&one, &limited);
+        assert_eq!(
+            section,
+            [
+                "model = /models/one.gguf",
+                "ctx-size = 8192",
+                "temperature = 0.5",
+                "n-gpu-layers = 20",
+                "jinja = false",
+                "device = CUDA1",
+                // The limit the user set for the computer.
+                "cache-ram = 1024",
+            ]
+        );
+        assert!(own(&one, &defaults()).contains(&"cache-ram = 100".to_owned()));
+        one.options = Some(LocalModelOptions {
+            context_size: Some(16384),
+            memory_limit: Some(6 * GB),
+            extra: Some(words(&["--temp", "1", "--jinja"])),
+            ..LocalModelOptions::default()
+        });
+        let processor = HostSettings {
+            local_model_card: LOCAL_MODEL_CARD_NONE.to_owned(),
+            ..defaults()
+        };
+        assert_eq!(
+            own(&one, &processor),
+            [
+                "model = /models/one.gguf",
+                "ctx-size = 16384",
+                "n-gpu-layers = 20",
+                "cache-ram = 1024",
+                "temp = 1",
+                "jinja = true",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_file_sets_only_what_a_user_could() {
+        for key in [
+            "host",
+            "LLAMA_ARG_HOST",
+            "port",
+            "api-key",
+            "LLAMA_API_KEY",
+            "log-file",
+            "models-dir",
+            "alias",
+            "hf-repo",
+            "rpc",
+            "tools",
+            "load-on-startup",
+            "of-a-newer-build",
+        ] {
+            assert_eq!(of_file(key, "1", Path::new("/")), Ok(None), "{key}");
+        }
+        let folder = std::env::temp_dir();
+        let file = |value: &str| of_file("model-draft", value, &folder).unwrap();
+        let beside = folder.join("a draft.gguf");
+        let (_, path) = file("a draft.gguf").unwrap();
+        assert_eq!(Path::new(&path), beside);
+        assert!(file(&beside.to_string_lossy()).is_some());
+        assert_eq!(file("//server/share/draft.gguf"), None);
+        assert_eq!(file(""), None);
+        for folder in ["a\nhost = 0.0.0.0", "a;b", "a#b"] {
+            let folder = std::env::temp_dir().join(folder);
+            for key in ["model-draft", "chat-template-file", "lookup-cache-static"] {
+                assert_eq!(of_file(key, "a.gguf", &folder), Ok(None), "{key}");
+            }
+            assert_eq!(path_in(&folder, "a.gguf"), None);
+        }
+        assert!(of_file("temp", "1\rhost = 0.0.0.0", &folder).is_err());
+        assert!(of_file("ctx-size", "much", &folder).is_err());
+    }
+
+    #[test]
+    fn a_file_is_told_as_the_options_it_stands_for() {
+        let told = from_file(&[
+            ("ctx-size", "0"),
+            ("sleep-idle-seconds", "90"),
+            ("jinja", "on"),
+            ("no-kv-offload", "1"),
+        ]);
+        let told = told.told().unwrap();
+        assert_eq!(told.context_size, Some(131_072));
+        assert_eq!(told.keep_loaded_minutes, Some(2));
+        let extra = told.extra.unwrap();
+        assert_eq!(extra, ["--jinja", "on", "--kv-offload", "false"]);
+        // They can be set word for word.
+        assert!(super::extra(&extra).is_ok());
+        assert_eq!(from_file(&[("sleep-idle-seconds", "-1")]).told(), None);
+    }
+
+    #[test]
+    fn no_name_is_of_two_options() {
+        let mut names = std::collections::BTreeSet::new();
+        for option in FIELDS.iter().map(|(option, _)| *option).chain(TUNING) {
+            assert_eq!(option_of(name_of(option)), Some(option));
+            for name in option.split(' ') {
+                assert!(names.insert(name.trim_start_matches('!')), "{name}");
+            }
+        }
     }
 
     #[test]

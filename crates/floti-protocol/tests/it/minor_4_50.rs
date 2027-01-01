@@ -1,6 +1,7 @@
 //! Protocol 4.50 brings the model servers the user already runs: the setting
 //! `localModelServers`, the servers in what is told of the local models, and
-//! which of the models one of them runs.
+//! which of the models one of them runs. It brings their preset file for
+//! llama.cpp too: `localModelPreset`, and what it sets of each model.
 
 use floti_protocol::channels::local_models::{
     LocalModel, LocalModelServerStanding, LocalModelsState,
@@ -38,6 +39,7 @@ fn protocol_4_50_only_adds_to_what_4_49_had() {
             "HostSettings",
             "HostSettingsPatch",
             "LocalModel",
+            "LocalModelPreset",
             "LocalModelServer",
             "LocalModelServerStanding",
             "LocalModelsState",
@@ -67,6 +69,8 @@ fn an_older_host_has_no_servers_and_runs_every_model_itself() {
     .unwrap();
     assert!(state.servers.is_empty());
     assert_eq!(state.models[0].server, None);
+    assert_eq!(state.preset, None);
+    assert_eq!(state.models[0].preset, None);
 
     // One Floti runs is told as it was before.
     let told = serde_json::to_value(&state.models[0]).unwrap();
@@ -91,4 +95,12 @@ fn the_servers_are_set_as_one_list() {
         serde_json::from_value(json!({ "localModelServers": [] })).unwrap();
     assert_eq!(patch.local_model_servers, Some(Vec::new()));
     assert_eq!(HostSettingsPatch::default().local_model_servers, None);
+}
+
+#[test]
+fn the_preset_file_is_set_to_a_path_or_to_none() {
+    let patch: HostSettingsPatch =
+        serde_json::from_value(json!({ "localModelPreset": null })).unwrap();
+    assert_eq!(patch.local_model_preset, Some(None));
+    assert_eq!(HostSettingsPatch::default().local_model_preset, None);
 }

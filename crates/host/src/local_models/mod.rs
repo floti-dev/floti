@@ -2,8 +2,9 @@
 //! and llama.cpp keep theirs in, and in the folders it is given ([`Finder`]);
 //! what of the computer they run on ([`computer`]), and all of it as clients
 //! are told it ([`service`]); llama.cpp, which runs them ([`program`]), and its
-//! server, which sessions reach through this host ([`server`]); and the model
-//! servers the user runs themselves ([`servers`]).
+//! server, which sessions reach through this host ([`server`]); the preset file
+//! the user has for llama.cpp (`preset_file`); and the model servers they run
+//! themselves ([`servers`]).
 //!
 //! Only the header of a file is read (`gguf`), and what was read is kept by
 //! the file's path, size and time, so a second look reads no unchanged file
@@ -21,6 +22,7 @@ mod gguf;
 mod models;
 mod options;
 mod places;
+mod preset_file;
 pub mod program;
 pub mod server;
 pub mod servers;

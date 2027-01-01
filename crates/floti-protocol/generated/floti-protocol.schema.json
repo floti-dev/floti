@@ -6827,6 +6827,14 @@
             "null"
           ]
         },
+        "localModelPreset": {
+          "default": null,
+          "description": "A preset file for llama.cpp's router (`--models-preset`) that local\nmodels take their options from, or null for the one the host's\nenvironment names. A host before protocol 4.50 sends none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "localModelProgram": {
           "default": null,
           "description": "A llama.cpp server the user already has, used before one on the `PATH`\nand a downloaded one, or null. Written as the program or a folder it is\nin, and kept as the program. A host before protocol 4.49 sends none.",
@@ -7078,6 +7086,12 @@
           "minimum": 0,
           "type": [
             "integer",
+            "null"
+          ]
+        },
+        "localModelPreset": {
+          "type": [
+            "string",
             "null"
           ]
         },
@@ -8092,6 +8106,17 @@
           ],
           "description": "What the user set for it. Null while all of it is automatic."
         },
+        "preset": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocalModelOptions"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the user's preset file sets for it, which `options` go before.\nAbsent where it sets nothing. Added in 4.50."
+        },
         "problem": {
           "description": "Why it could not be loaded the last time, as a sentence, until it is\nloaded or its options change.",
           "type": [
@@ -8320,6 +8345,33 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "LocalModelPreset": {
+      "description": "The user's own preset file for llama.cpp's router. It is only read.",
+      "properties": {
+        "own": {
+          "description": "The user chose it (`localModelPreset`). Otherwise the host's environment\nnames it.",
+          "type": "boolean"
+        },
+        "path": {
+          "description": "Null where there is none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "problem": {
+          "description": "Why it is not used, as a sentence.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "own"
+      ],
       "type": "object"
     },
     "LocalModelProgram": {
@@ -8574,6 +8626,18 @@
         "partial": {
           "description": "The look stopped at its limit of files, so there may be more models.",
           "type": "boolean"
+        },
+        "preset": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocalModelPreset"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The preset file the models take options from. Null from a host before\n4.50, which takes none."
         },
         "program": {
           "$ref": "#/$defs/LocalModelProgram"

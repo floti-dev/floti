@@ -175,6 +175,46 @@ describe('with llama.cpp there', () => {
   })
 })
 
+describe('the preset file', () => {
+  const file = { path: 'D:\\llama\\models.ini', own: true, problem: null }
+
+  it('is chosen by the picker, and typed for another computer', async () => {
+    const here = page()
+    await userEvent.click(button('Choose preset file'))
+    expect(here.onChange).toHaveBeenCalledWith({ localModelPreset: 'C:\\llama\\models.ini' })
+    cleanup()
+    const there = page({ onChooseFile: undefined, onChange: vi.fn(async () => 'expected an absolute path') }, { host: BUILDBOX })
+    await userEvent.click(button('Choose preset file'))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Preset file' }), 'models.ini{Enter}')
+    expect(there.onChange).toHaveBeenCalledWith({ localModelPreset: 'models.ini' })
+    expect((await screen.findByRole('alert')).textContent).toBe('expected an absolute path')
+  })
+
+  it('shows its path, and is let go of by Stop using', async () => {
+    const models = page({ state: state({ preset: file }) })
+    const path = document.querySelector<HTMLElement>('[data-local-preset]')!
+    expect([path.textContent, path.title]).toEqual([file.path, file.path])
+    expect(screen.queryByRole('button', { name: 'Choose preset file' })).toBeNull()
+    await userEvent.click(button('Stop using the preset file'))
+    expect(models.onChange).toHaveBeenCalledWith({ localModelPreset: null })
+  })
+
+  it('says where it is broken', () => {
+    page({ state: state({ preset: { ...file, problem: 'Line 4: the section has no name.' } }) })
+    expect(document.querySelector('[data-local-preset-problem]')!.textContent).toBe('Line 4: the section has no name.')
+  })
+
+  it('has Choose beside one the environment names, and no row for a host that takes none', () => {
+    page({ state: state({ preset: { ...file, own: false } }) })
+    expect(document.querySelector('[data-local-preset]')!.textContent).toBe(file.path)
+    expect(button('Choose preset file')).toBeTruthy()
+    cleanup()
+    const { preset: _, ...older } = state({})
+    page({ state: older })
+    expect(screen.queryByRole('button', { name: 'Choose preset file' })).toBeNull()
+  })
+})
+
 describe('folders', () => {
   it('counts what a folder holds, says one cannot be read, adds one and removes the user’s', async () => {
     const models = page()
@@ -306,6 +346,17 @@ describe('the options of a model', () => {
     expect(models.onSetOptions).toHaveBeenLastCalledWith('finch', { ...automatic, keepLoadedMinutes: 11 })
     await userEvent.type(screen.getByRole('textbox', { name: 'Extra options' }), '--threads 6 --path "a b"{Enter}')
     expect(models.onSetOptions).toHaveBeenLastCalledWith('finch', { ...automatic, extra: ['--threads', '6', '--path', 'a b'] })
+  })
+
+  it('shows what the preset file gives where nothing is set', async () => {
+    const preset = { ...automatic, contextSize: 16_384, keepLoadedMinutes: 0, extra: ['--temp', '0.7'] }
+    const models = await open({ state: state({ models: [localModel('finch', 'Finch Code 8B', { preset })] }) })
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Context size' })).toMatchObject({ value: '', placeholder: '16,384' })
+    expect(document.querySelector('[data-local-preset-extra]')!.textContent).toBe('Preset file: --temp 0.7')
+    expect(button('Reset to defaults')).toHaveProperty('disabled', true)
+    // On is not what the file has, so it is set.
+    await userEvent.click(screen.getByRole('switch', { name: 'Keep loaded' }))
+    expect(models.onSetOptions).toHaveBeenLastCalledWith('finch', { ...automatic, keepLoadedMinutes: 10 })
   })
 
   it('shows what was set and resets it', async () => {

@@ -307,6 +307,7 @@ describe('settings', () => {
       localModelProgramFolder: join(dir, 'programs'),
       localModelProgram: join(dir, 'llama-server'),
       localModelServers: ['http://10.0.0.4:11434'],
+      localModelPreset: join(dir, 'models.ini'),
       reachSshPort: 2222,
       reachRelay: 'https://relay.example',
       pushRelay: 'https://push.example',
@@ -1153,6 +1154,11 @@ describe('settings validation', () => {
       bad: ['', 'llama-server', 4]
     },
     {
+      key: 'localModelPreset',
+      good: [null, join(tmpdir(), 'models.ini')],
+      bad: ['', 'models.ini', 4]
+    },
+    {
       key: 'localModelServers',
       good: [[], ['http://localhost:11434', 'https://models.example/v1']],
       bad: [null, 'http://localhost:11434', ['localhost:11434'], ['http://a', 'http://a/'], [4]]
@@ -1502,6 +1508,7 @@ describe('settings validation', () => {
       localModelProgramFolder: join(dir, 'programs'),
       localModelProgram: join(dir, 'llama-server'),
       localModelServers: ['http://10.0.0.4:11434'],
+      localModelPreset: join(dir, 'models.ini'),
       reachSshPort: 2222,
       reachRelay: 'https://relay.example',
       pushRelay: 'https://push.example',
@@ -1582,6 +1589,7 @@ const DEFAULT_SETTINGS_SHAPE = (dir: string): typeof DEFAULT_SETTINGS => ({
   localModelProgramFolder: join(dir, 'programs'),
   localModelProgram: join(dir, 'llama-server'),
   localModelServers: ['http://10.0.0.4:11434'],
+  localModelPreset: join(dir, 'models.ini'),
   reachSshPort: 2222,
   reachRelay: 'https://relay.example',
   pushRelay: 'https://push.example',

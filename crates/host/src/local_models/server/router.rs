@@ -72,6 +72,14 @@ pub struct News {
     pub loaded: Option<String>,
 }
 
+impl News {
+    /// The model it has in memory, or is bringing there.
+    pub fn holds(&self) -> Option<String> {
+        let loading = self.loading.as_ref().map(|loading| &loading.model);
+        self.loaded.as_ref().or(loading).cloned()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Loading {
     pub model: String,

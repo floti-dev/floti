@@ -383,8 +383,9 @@ export function settingsWithHost(own: AppSettings, host: P.HostSettings | null):
     localModelProgramFolder: host.localModelProgramFolder ?? null,
     // Nor one older than 4.49 of this.
     localModelProgram: host.localModelProgram ?? null,
-    // Nor one older than 4.50 of this.
+    // Nor one older than 4.50 of these.
     localModelServers: host.localModelServers ?? [],
+    localModelPreset: host.localModelPreset ?? null,
     reachSshPort: host.reachSshPort,
     reachRelay: host.reachRelay,
     pushRelay: host.pushRelay,
@@ -477,6 +478,7 @@ export function splitSettingsPatch(patch: Partial<AppSettings>): {
   if (patch.localModelProgramFolder !== undefined) kept.localModelProgramFolder = patch.localModelProgramFolder
   if (patch.localModelProgram !== undefined) kept.localModelProgram = patch.localModelProgram
   if (patch.localModelServers !== undefined) kept.localModelServers = patch.localModelServers
+  if (patch.localModelPreset !== undefined) kept.localModelPreset = patch.localModelPreset
   if (patch.reachSshPort !== undefined) kept.reachSshPort = patch.reachSshPort
   if (patch.reachRelay !== undefined) kept.reachRelay = patch.reachRelay
   if (patch.pushRelay !== undefined) kept.pushRelay = patch.pushRelay

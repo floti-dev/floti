@@ -1229,8 +1229,9 @@ screen. What agents read is written for them and is not held to this.
   its name, and how many models it has, or "Doesn’t answer" or "Wants a key". One the user added has
   Remove. Add server opens a field for an address. With none there is only the heading. With llama.cpp there the card and the memory stand first, each
   with Change, then llama.cpp: a downloaded one has Locate and Remove, a located one its folder and
-  Stop using. Each model has Options, the loaded one Unload too. A model's options take the
-  page's place: what is not set reads Automatic. Until the host's first look is done the page says
+  Stop using. Then the Preset file: Choose, or its path in mono, cut, with Stop using, and why it is
+  not used in `warn` under the name. One the computer's environment names has its path and Choose. Each model has Options, the loaded one Unload too. A model's options take the
+  page's place: what is not set reads as the preset file has it, else Automatic. Until the host's first look is done the page says
   only that it is looking. A host that says nothing of local models has no page and no row for it.
 
   **The host switch** (`HostSwitch`) is the one control every surface that

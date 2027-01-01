@@ -280,7 +280,7 @@
     },
     {
       "name": "desktop_local_models",
-      "description": "The local models sessions can run on: files, through llama.cpp, and those of model servers the user runs (Ollama, LM Studio, llama.cpp). With nothing, lists them: the name a start takes as its model (local/<id>), size, whether it fits the graphics card, whether it is loaded, and whether llama.cpp is here; or the server that runs it, where its loading and options are set. Else one change a call, when the user asks; they are told, with an Undo where there is one. The card and the memory for all models are settings (desktop_set).",
+      "description": "The local models sessions can run on: files, through llama.cpp, and those of model servers the user runs (Ollama, LM Studio, llama.cpp). With nothing, lists them: the name a start takes as its model (local/<id>), size, whether it fits the graphics card, whether it is loaded, and whether llama.cpp is here; or the server that runs it, where its loading and options are set. Else one change a call, when the user asks; they are told, with an Undo where there is one. The card and the memory for all models, and the user's llama.cpp preset file, are settings (desktop_set).",
       "inputSchema": {
         "type": "object",
         "properties": {

@@ -2940,7 +2940,13 @@ localModelProgram: string | null,
  * The `http(s)` addresses of model servers the user added, on the host's
  * computer or another. A host before protocol 4.50 sends none.
  */
-localModelServers: Array<string>, };
+localModelServers: Array<string>, 
+/**
+ * A preset file for llama.cpp's router (`--models-preset`) that local
+ * models take their options from, or null for the one the host's
+ * environment names. A host before protocol 4.50 sends none.
+ */
+localModelPreset: string | null, };
 
 /**
  * A change to some settings. A field left out is unchanged; a nullable
@@ -2950,7 +2956,7 @@ export type HostSettingsPatch = { scanRoots?: Array<string>, pinnedProjects?: Ar
 /**
  * Replaces the whole map.
  */
-backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, artifacts?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, defaultBackend?: BackendId, reachAnywhere?: boolean, reachSshPort?: number, reachRelay?: string, pushRelay?: string, notifyDefault?: NotifyLevel, notifyFromComputer?: boolean, sharePages?: boolean, speech?: boolean, speechCleanup?: boolean, speechWords?: Array<SpeechWord>, localModelFolders?: Array<string>, localModelCard?: string, localModelMemoryLimit?: number | null, localModelProgramFolder?: string | null, localModelProgram?: string | null, localModelServers?: Array<string>, };
+backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, artifacts?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, defaultBackend?: BackendId, reachAnywhere?: boolean, reachSshPort?: number, reachRelay?: string, pushRelay?: string, notifyDefault?: NotifyLevel, notifyFromComputer?: boolean, sharePages?: boolean, speech?: boolean, speechCleanup?: boolean, speechWords?: Array<SpeechWord>, localModelFolders?: Array<string>, localModelCard?: string, localModelMemoryLimit?: number | null, localModelProgramFolder?: string | null, localModelProgram?: string | null, localModelServers?: Array<string>, localModelPreset?: string | null, };
 
 /**
  * Why the host is being stopped, which decides what its sessions become.
@@ -3365,6 +3371,11 @@ contextMax: number | null,
  */
 options: LocalModelOptions | null, 
 /**
+ * What the user's preset file sets for it, which `options` go before.
+ * Absent where it sets nothing. Added in 4.50.
+ */
+preset?: LocalModelOptions, 
+/**
  * The name of the user's server that runs it. Absent for one Floti runs.
  * Its `fit` is `unknown`, as that is not the host's to say. Added in 4.50.
  */
@@ -3461,6 +3472,24 @@ keepLoadedMinutes: number | null,
 extra: Array<string> | null, };
 
 /**
+ * The user's own preset file for llama.cpp's router. It is only read.
+ */
+export type LocalModelPreset = { 
+/**
+ * Null where there is none.
+ */
+path: string | null, 
+/**
+ * The user chose it (`localModelPreset`). Otherwise the host's environment
+ * names it.
+ */
+own: boolean, 
+/**
+ * Why it is not used, as a sentence.
+ */
+problem: string | null, };
+
+/**
  * The llama.cpp that runs the models.
  */
 export type LocalModelProgram = { standing: LocalModelProgramStanding, 
@@ -3555,6 +3584,11 @@ folders: Array<LocalModelFolder>,
  * the user added. Added in 4.50.
  */
 servers: Array<LocalModelServer>, 
+/**
+ * The preset file the models take options from. Null from a host before
+ * 4.50, which takes none.
+ */
+preset: LocalModelPreset | null, 
 /**
  * The look stopped at its limit of files, so there may be more models.
  */

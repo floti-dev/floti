@@ -123,6 +123,8 @@ export type SettingValues =
   | { kind: 'bytes'; min: number; max: number }
   /** Null for Floti's own, or one absolute path. */
   | { kind: 'folder' }
+  /** Null for none chosen, or one absolute path. */
+  | { kind: 'file' }
 
 /** Where a setting is kept: once on this device, or once for each host. */
 export type SettingScope = 'device' | 'host'
@@ -754,6 +756,16 @@ function build(): readonly SettingEntry[] {
       scope: 'host'
     }),
     plain({
+      key: 'localModelPreset',
+      label: 'Preset file',
+      description:
+        'A preset file you have for llama.cpp’s router (--models-preset). Its options are used for local models, unless you set one here, and models only it names are added. The file is never written. With none chosen, the one LLAMA_ARG_MODELS_PRESET names is used.',
+      hint: null,
+      section: 'programs',
+      values: { kind: 'file' },
+      scope: 'host'
+    }),
+    plain({
       key: 'reachRelay',
       label: 'Relay',
       description: 'The https:// address of a relay you run. Leave it empty to use the public ones.',
@@ -964,6 +976,8 @@ export function describeSettingValues(values: SettingValues): string {
       return `null for automatic, or a whole number of bytes from ${String(values.min)} to ${String(values.max)}`
     case 'folder':
       return 'null for a folder of Floti’s own, or a folder’s absolute path'
+    case 'file':
+      return 'null for none, or a file’s absolute path'
   }
 }
 
@@ -1042,6 +1056,7 @@ export function settingValueProblem(values: SettingValues, value: unknown): stri
           (typeof value === 'number' && Number.isInteger(value) && value >= values.min && value <= values.max)
         )
       case 'folder':
+      case 'file':
         return value === null || (typeof value === 'string' && value.trim() !== '' && ABSOLUTE.test(value))
     }
   })()
@@ -1064,6 +1079,7 @@ export function settingValueWords(values: SettingValues, value: unknown): string
     if (values.kind === 'microphone') return 'the system’s own'
     if (values.kind === 'bytes') return 'automatic'
     if (values.kind === 'folder') return 'Floti’s own'
+    if (values.kind === 'file') return 'none'
   }
   if (values.kind === 'words' && isSpeechWords(value)) {
     return value.length === 0 ? 'none' : value.map((entry) => entry.word).join(', ')

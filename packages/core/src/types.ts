@@ -2002,6 +2002,8 @@ export interface AppSettings {
   localModelProgram: string | null
   /** The `http(s)` addresses of model servers the user added, on that computer or another. */
   localModelServers: string[]
+  /** A preset file for llama.cpp's router that models take their options from, or null for the one that computer's environment names. */
+  localModelPreset: string | null
   /** The port of that computer's own SSH server, the one place such a connection ends. */
   reachSshPort: number
   /** The URL of the user's own relay, or empty for the public ones. */
@@ -2368,6 +2370,7 @@ export const HOST_SETTING_KEYS = [
   'localModelProgramFolder',
   'localModelProgram',
   'localModelServers',
+  'localModelPreset',
   'reachSshPort',
   'reachRelay',
   'pushRelay',
@@ -2476,6 +2479,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   localModelProgramFolder: null,
   localModelProgram: null,
   localModelServers: [],
+  localModelPreset: null,
   reachSshPort: REACH_SSH_PORT.default,
   reachRelay: '',
   pushRelay: 'https://push.floti.dev',

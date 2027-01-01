@@ -1,7 +1,7 @@
 import type { AppSettings, LocalModelOptions, LocalModelsState } from '@floti/core/types'
 
 /** The settings a computer keeps of its local models. */
-export type LocalModelSettings = Pick<AppSettings, 'localModelFolders' | 'localModelCard' | 'localModelMemoryLimit' | 'localModelProgramFolder' | 'localModelProgram' | 'localModelServers'>
+export type LocalModelSettings = Pick<AppSettings, 'localModelFolders' | 'localModelCard' | 'localModelMemoryLimit' | 'localModelProgramFolder' | 'localModelProgram' | 'localModelServers' | 'localModelPreset'>
 
 /** What Settings > Programs > Local models shows of the picked computer, and what it asks of it. */
 export interface LocalModelsData {
@@ -27,4 +27,6 @@ export interface LocalModelsData {
   onLocate: (path: string) => Promise<string | null>
   /** This PC's folder picker; absent for a host on another computer, where a path is typed. */
   onChooseFolder?: ((title: string) => Promise<string | null>) | undefined
+  /** Its file picker, where there is the folder's. */
+  onChooseFile?: ((title: string) => Promise<string | null>) | undefined
 }

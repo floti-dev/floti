@@ -14,8 +14,8 @@
 //! Where models are looked for, the card and the memory used, and where
 //! llama.cpp goes are settings of the host (`localModel…` in `HostSettings`).
 //! Added in 4.48; a llama.cpp the user located ([`LocalModelProgram::located`])
-//! in 4.49, and the model servers of the user's ([`LocalModelServer`]) in 4.50.
-//! Those the host only asks: it starts, loads and sets nothing on one, and
+//! in 4.49, and the model servers of the user's ([`LocalModelServer`]) and their
+//! preset file ([`LocalModelPreset`]) in 4.50. The servers the host only asks: it starts, loads and sets nothing on one, and
 //! refuses `localModels:unload` and `localModels:setOptions` for its models.
 
 use schemars::JsonSchema;
@@ -100,6 +100,10 @@ pub struct LocalModelsState {
     /// the user added. Added in 4.50.
     #[serde(default)]
     pub servers: Vec<LocalModelServer>,
+    /// The preset file the models take options from. Null from a host before
+    /// 4.50, which takes none.
+    #[serde(default)]
+    pub preset: Option<LocalModelPreset>,
     /// The look stopped at its limit of files, so there may be more models.
     pub partial: bool,
     /// The host is looking now. Before its first look is done `models` and
@@ -213,6 +217,11 @@ pub struct LocalModel {
     pub context_max: Option<u64>,
     /// What the user set for it. Null while all of it is automatic.
     pub options: Option<LocalModelOptions>,
+    /// What the user's preset file sets for it, which `options` go before.
+    /// Absent where it sets nothing. Added in 4.50.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub preset: Option<LocalModelOptions>,
     /// The name of the user's server that runs it. Absent for one Floti runs.
     /// Its `fit` is `unknown`, as that is not the host's to say. Added in 4.50.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -272,6 +281,19 @@ impl LocalModelOptions {
     pub fn is_automatic(&self) -> bool {
         *self == Self::default()
     }
+}
+
+/// The user's own preset file for llama.cpp's router. It is only read.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalModelPreset {
+    /// Null where there is none.
+    pub path: Option<String>,
+    /// The user chose it (`localModelPreset`). Otherwise the host's environment
+    /// names it.
+    pub own: bool,
+    /// Why it is not used, as a sentence.
+    pub problem: Option<String>,
 }
 
 /// How many minutes a model stays loaded where nobody set another number.

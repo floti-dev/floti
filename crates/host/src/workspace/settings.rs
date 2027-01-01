@@ -78,6 +78,7 @@ const LOCAL_MODEL_MEMORY_LIMIT: &str = "localModelMemoryLimit";
 const LOCAL_MODEL_PROGRAM_FOLDER: &str = "localModelProgramFolder";
 const LOCAL_MODEL_PROGRAM: &str = "localModelProgram";
 const LOCAL_MODEL_SERVERS: &str = "localModelServers";
+const LOCAL_MODEL_PRESET: &str = "localModelPreset";
 
 /// What each limit may be set to. A limit of none is the setting "Sessions
 /// can start agents" turned off, so the lowest is one; the highest keeps a
@@ -144,6 +145,7 @@ pub fn defaults() -> HostSettings {
         local_model_program_folder: None,
         local_model_program: None,
         local_model_servers: Vec::new(),
+        local_model_preset: None,
     }
 }
 
@@ -295,6 +297,17 @@ pub fn read(conn: &Connection) -> Result<HostSettings> {
         let fits = set(text, &mut servers) && model_servers_problem(&servers).is_none();
         if fits {
             settings.local_model_servers = servers;
+        }
+        fits
+    });
+    take(LOCAL_MODEL_PRESET, &mut |text| {
+        let mut file: Option<String> = None;
+        let fits = set(text, &mut file)
+            && file
+                .as_deref()
+                .is_none_or(|file| executable_path_problem(file).is_none());
+        if fits {
+            settings.local_model_preset = file;
         }
         fits
     });
@@ -454,6 +467,9 @@ pub fn problems(patch: &HostSettingsPatch) -> Vec<String> {
     }
     if let Some(servers) = &patch.local_model_servers {
         check(LOCAL_MODEL_SERVERS, model_servers_problem(servers));
+    }
+    if let Some(Some(file)) = &patch.local_model_preset {
+        check(LOCAL_MODEL_PRESET, executable_path_problem(file));
     }
     if let Some(bytes) = patch.transcript_archive_max_bytes
         && !CEILING_RANGE.contains(&bytes)
@@ -883,6 +899,9 @@ pub fn write(
     }
     if let Some(value) = &patch.local_model_servers {
         put(LOCAL_MODEL_SERVERS, value);
+    }
+    if let Some(value) = &patch.local_model_preset {
+        put(LOCAL_MODEL_PRESET, value);
     }
     let edit = conn.transaction().map_err(sql("write the settings"))?;
     for (key, value) in &values {

@@ -2,7 +2,7 @@
 //! is no model to talk to left out, each projector given to its models.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -11,7 +11,7 @@ use crate::sha256::hex_digest;
 
 use super::gguf::{Fault, Header};
 use super::walk::{Directory, Entry, Walk};
-use super::{Finder, Found, Model, ModelFolder, Skipped, Source};
+use super::{Finder, Found, MAX_ENTRIES, Model, ModelFolder, Skipped, Source};
 
 /// Architectures that make vectors or speech, and do not converse.
 const NOT_CONVERSING: [&str; 12] = [
@@ -86,12 +86,41 @@ pub fn look(
     if give_up.load(Ordering::Relaxed) {
         return None;
     }
-    found
-        .models
-        .sort_by_cached_key(|model| (model.name.to_lowercase(), model.id.clone()));
+    sort(&mut found.models);
     found.unreadable = walk.unreadable;
     found.partial = walk.left == 0;
     Some(found)
+}
+
+/// Has them stand by name.
+pub fn sort(models: &mut [Model]) {
+    models.sort_by_cached_key(|model| (model.name.to_lowercase(), model.id.clone()));
+}
+
+/// The model the file at `path` is, or is a part of, as a folder of the user's
+/// with nothing but its own would have it. Of the files beside it only those of
+/// that model and its projector count.
+pub fn at(finder: &Finder, path: &Path, give_up: &AtomicBool) -> Option<Model> {
+    let folder = ModelFolder {
+        source: Source::Folder,
+        path: path.parent()?.to_owned(),
+    };
+    let mut walk = Walk {
+        left: MAX_ENTRIES,
+        directories: Vec::new(),
+        unreadable: Vec::new(),
+        give_up,
+    };
+    let directory = Directory {
+        prefix: String::new(),
+        files: walk.files(&folder.path),
+    };
+    let models = in_directory(finder, &folder, &directory, &mut Vec::new(), give_up)?;
+    let file = Identities.at(path).ok()?;
+    models.into_iter().find(|model| {
+        let mut files = model.files.iter();
+        files.any(|part| Identities.at(part).is_ok_and(|part| part == file))
+    })
 }
 
 /// The models of one directory. `None` when the look was given up.

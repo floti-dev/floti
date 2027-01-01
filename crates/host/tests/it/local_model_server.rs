@@ -472,6 +472,62 @@ async fn a_failure_is_said_in_the_answer_and_the_next_request_starts_anew() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_preset_file_of_the_users_counts_from_the_next_load() {
+    let world = World::new();
+    let elsewhere = world.dirs.folder("elsewhere").join("three.gguf");
+    std::fs::write(elsewhere, gguf_model("Three", 15)).expect("write a model");
+    let file = world.dirs.root().join("models.ini");
+    let no_room = r#"chat-template-kwargs = {"fake-load":"room"}"#;
+    let first = format!("[one]\n{no_room}\n[three]\nmodel = elsewhere/three.gguf\n");
+    std::fs::write(&file, first).expect("write the preset file");
+    let folder = world.dirs.root().join("my models");
+    world.models.follow(&HostSettings {
+        local_model_folders: vec![folder.to_string_lossy().into_owned()],
+        local_model_preset: Some(file.to_string_lossy().into_owned()),
+        ..floti_host::workspace::settings::defaults()
+    });
+    world.look().await;
+    let (one, three) = (world.id("One"), world.id("Three"));
+    let session = world.session();
+
+    // Its section's options, unless the user set one.
+    let answer = session.asks(CHAT, &one).await.all().await;
+    assert!(answer.contains("One did not fit in memory."), "{answer}");
+    world.run_with("One", &json!({}));
+    let answer = session.asks(CHAT, &one).await.all().await;
+    assert!(answer.ends_with("data: [DONE]\n\n"), "{answer}");
+
+    // One that only the file names.
+    let loaded = session.asks(CHAT, &three).await.all().await;
+    assert!(loaded.ends_with("data: [DONE]\n\n"), "{loaded}");
+
+    let edited = format!("[three]\nmodel = elsewhere/three.gguf\n{no_room}\n");
+    std::fs::write(&file, &edited).expect("edit the preset file");
+    let still = session.asks(CHAT, &three).await.all().await;
+    let load = |answer: &str| {
+        let (_, rest) = answer.split_once(" load ").expect("it says its load");
+        rest.split(' ').next().map(str::to_owned)
+    };
+    assert_eq!(run_of(&loaded), run_of(&still));
+    assert_eq!(load(&loaded), load(&still), "it was not loaded again");
+    // Neither does a file that names it no more, or is broken, take it away.
+    for text in ["", "[three\n"] {
+        std::fs::write(&file, text).expect("break the preset file");
+        let still = session.asks(CHAT, &three).await.all().await;
+        assert_eq!(run_of(&loaded), run_of(&still));
+        assert_eq!(load(&loaded), load(&still), "it was not loaded again");
+    }
+    std::fs::write(&file, &edited).expect("mend the preset file");
+    eventually("the unload", || world.models.unload(&three).ok()).await;
+    let answer = session.asks(CHAT, &three).await.all().await;
+    assert!(answer.contains("Three did not fit in memory."), "{answer}");
+
+    let left = std::fs::read_to_string(&file).expect("read the preset file");
+    assert_eq!(left, edited);
+    world.listener.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_model_goes_once_the_last_session_that_used_it_has_ended() {
     let mut world = World::new();
     world.look().await;

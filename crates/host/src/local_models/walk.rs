@@ -108,6 +108,12 @@ impl Walk<'_> {
         }
     }
 
+    /// The `.gguf` files directly in `path`.
+    pub fn files(&mut self, path: &Path) -> Vec<Entry> {
+        self.list(path)
+            .map_or_else(Vec::new, |listing| listing.files)
+    }
+
     /// The folders and `.gguf` files in `path`. `None` when there is nothing
     /// to walk: it is not there, it cannot be read (which is noted), the
     /// look was given up, or enough has been looked at.

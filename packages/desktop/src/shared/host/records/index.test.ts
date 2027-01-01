@@ -49,6 +49,7 @@ const hostSettings = (patch: Partial<P.HostSettings> = {}): P.HostSettings => ({
   localModelProgramFolder: null,
   localModelProgram: null,
   localModelServers: [],
+  localModelPreset: null,
   reachSshPort: 22,
   reachRelay: '',
   pushRelay: 'https://push.floti.dev',

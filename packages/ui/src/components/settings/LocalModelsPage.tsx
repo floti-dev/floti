@@ -13,6 +13,7 @@ import {
   modelServerAddress,
   type LocalModel,
   type LocalModelOptions,
+  type LocalModelPreset,
   type LocalModelServer,
   type LocalModelsState
 } from '@floti/core/types'
@@ -311,13 +312,65 @@ function ProgramFolder({ models }: { models: LocalModelsData }): JSX.Element {
 
 /** The card and the memory models run on, and the llama.cpp they run with, unless it is one found on the `PATH`. */
 function Computer({ models }: { models: LocalModelsData }): JSX.Element {
-  const { program } = models.state
+  const { program, preset } = models.state
   return (
     <Group name="local-computer" title="This computer">
       <CardRow models={models} />
       <MemoryRow models={models} />
       {program.located ? <LocatedRow models={models} /> : !program.own && <DownloadedRow models={models} />}
+      {preset !== undefined && preset !== null && <PresetRow models={models} preset={preset} />}
     </Group>
+  )
+}
+
+/** The preset file the user has for llama.cpp: chosen here, or named by that computer's environment. */
+function PresetRow({ models, preset }: { models: LocalModelsData; preset: LocalModelPreset }): JSX.Element {
+  const { onChange, onChooseFile } = models
+  const [typing, setTyping] = useState(false)
+  const use = async (path: string): Promise<string | null> => {
+    const refused = await onChange({ localModelPreset: path })
+    if (refused === null) setTyping(false)
+    return refused
+  }
+  const choose = (): void => {
+    if (onChooseFile === undefined) return setTyping((now) => !now)
+    void onChooseFile('Preset file').then((path) => {
+      if (path !== null) void use(path)
+    })
+  }
+  return (
+    <>
+      <Row
+        label={labelOf('localModelPreset')}
+        hint={
+          preset.problem === null ? undefined : (
+            <span data-local-preset-problem className="break-words text-warn select-text">
+              {preset.problem}
+            </span>
+          )
+        }
+      >
+        {preset.path !== null && (
+          <span data-local-preset title={preset.path} className="max-w-[320px] min-w-0 truncate font-mono text-code text-fg-muted">
+            {preset.path}
+          </span>
+        )}
+        {preset.own ? (
+          <Button kind="quiet" className="-mr-2" aria-label="Stop using the preset file" onClick={() => void onChange({ localModelPreset: null })}>
+            Stop using
+          </Button>
+        ) : (
+          <Button kind="quiet" className="-mr-2" aria-label="Choose preset file" aria-expanded={onChooseFile === undefined ? typing : undefined} onClick={choose}>
+            Choose
+          </Button>
+        )}
+      </Row>
+      {typing && !preset.own && (
+        <div className="pb-2">
+          <TypedPathField label={labelOf('localModelPreset')} placeholder="Full file path" action="Use" mark="data-local-preset-file" onPath={use} />
+        </div>
+      )}
+    </>
   )
 }
 
@@ -651,7 +704,7 @@ const KEEP_MOST = 24 * 60
 
 const CONTEXT_MOST = 2 ** 32 - 1
 
-/** How one model is run. Each setting left alone is automatic. */
+/** How one model is run. Each setting left alone is the preset file's, else automatic. */
 function ModelOptionsPage({
   model,
   problem,
@@ -671,7 +724,9 @@ function ModelOptionsPage({
   const back = useRef<HTMLButtonElement>(null)
   // The button that led here is gone, so the keyboard stands at the way back.
   useEffect(() => back.current?.focus(), [])
-  const minutes = options.keepLoadedMinutes ?? LOCAL_MODEL_KEEP_MINUTES
+  const preset = model.preset ?? AUTOMATIC
+  const usual = preset.keepLoadedMinutes ?? LOCAL_MODEL_KEEP_MINUTES
+  const minutes = options.keepLoadedMinutes ?? usual
   const keeps = minutes > 0
   return (
     <SettingsSheet
@@ -693,14 +748,14 @@ function ModelOptionsPage({
       {model.problem !== undefined && <Problem text={model.problem} />}
       <Group name="local-option-memory" title="Memory" close>
         <Row label="Context size">
-          <ContextField value={options.contextSize} most={model.contextMax ?? CONTEXT_MOST} onCommit={(contextSize) => set({ contextSize })} />
+          <ContextField value={options.contextSize} unset={preset.contextSize} most={model.contextMax ?? CONTEXT_MOST} onCommit={(contextSize) => set({ contextSize })} />
         </Row>
         <LimitRow label="Graphics card limit" value={options.cardLimit} onCommit={(cardLimit) => set({ cardLimit })} />
         <LimitRow label="Memory limit" value={options.memoryLimit} onCommit={(memoryLimit) => set({ memoryLimit })} />
       </Group>
       <Group name="local-option-keep" title="After the last session">
         <Row label="Keep loaded">
-          <Switch label="Keep loaded" on={keeps} onChange={(on) => set({ keepLoadedMinutes: on ? null : 0 })} />
+          <Switch label="Keep loaded" on={keeps} onChange={(on) => set({ keepLoadedMinutes: !on ? (usual === 0 ? null : 0) : usual === 0 ? LOCAL_MODEL_KEEP_MINUTES : null })} />
         </Row>
         {keeps && (
           <Row label="Minutes">
@@ -709,13 +764,22 @@ function ModelOptionsPage({
               value={minutes}
               min={1}
               max={Math.max(KEEP_MOST, minutes)}
-              onChange={(next) => set({ keepLoadedMinutes: next === LOCAL_MODEL_KEEP_MINUTES ? null : next })}
+              onChange={(next) => set({ keepLoadedMinutes: next === usual ? null : next })}
             />
           </Row>
         )}
       </Group>
       <Group name="local-option-program" title="llama.cpp">
-        <Row label="Extra options">
+        <Row
+          label="Extra options"
+          hint={
+            preset.extra === null ? undefined : (
+              <span data-local-preset-extra className="break-words select-text">
+                Preset file: <span className="font-mono text-code">{written(preset.extra)}</span>
+              </span>
+            )
+          }
+        >
           <ExtraField value={options.extra} onCommit={(extra) => set({ extra })} />
         </Row>
       </Group>
@@ -772,12 +836,12 @@ function CommitField({
   )
 }
 
-/** Tokens; empty is automatic. */
-function ContextField({ value, most, onCommit }: { value: number | null; most: number; onCommit: (value: number | null) => void }): JSX.Element {
+/** Tokens; empty is `unset`, which the preset file gives, or automatic. */
+function ContextField({ value, unset, most, onCommit }: { value: number | null; unset: number | null; most: number; onCommit: (value: number | null) => void }): JSX.Element {
   return (
     <CommitField
       label="Context size"
-      placeholder="Automatic"
+      placeholder={unset === null ? 'Automatic' : unset.toLocaleString('en-US')}
       value={value === null ? '' : value.toLocaleString('en-US')}
       className={cn(FIELD_SMALL, 'w-[110px]')}
       onCommit={(written) => {

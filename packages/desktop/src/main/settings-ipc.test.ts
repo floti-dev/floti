@@ -210,6 +210,7 @@ describe('settings over IPC', () => {
       localModelProgramFolder: dirname(process.execPath),
       localModelProgram: process.execPath,
       localModelServers: ['http://10.0.0.4:11434'],
+      localModelPreset: process.execPath,
       reachSshPort: 2222,
       reachRelay: 'https://relay.example',
       pushRelay: 'https://push.example',

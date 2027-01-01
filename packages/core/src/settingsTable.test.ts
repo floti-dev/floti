@@ -73,6 +73,7 @@ function samples(values: SettingValues): { good: unknown[]; bad: unknown[] } {
     case 'bytes':
       return { good: [null, values.min, values.max], bad: [...common, values.min - 1, values.max + 1, String(values.min)] }
     case 'folder':
+    case 'file':
       return { good: [null, OTHER], bad: [...common, '', 'relative', 4] }
     case 'modelServers':
       return {

@@ -88,9 +88,21 @@ impl World {
         told: &Arc<Mutex<Vec<LocalModelsState>>>,
         servers: Vec<Usual>,
     ) -> LocalModels {
+        Self::models_in(UserEnv::default(), runtime, dirs, settings, told, servers)
+    }
+
+    /// With these variables in the host's environment.
+    fn models_in(
+        env: UserEnv,
+        runtime: &tokio::runtime::Runtime,
+        dirs: &TestDirs,
+        settings: &HostSettings,
+        told: &Arc<Mutex<Vec<LocalModelsState>>>,
+        servers: Vec<Usual>,
+    ) -> LocalModels {
         let cards = vec![sharing("Graphics", false), card("A Card 12", Some(12 * GB))];
         let given = Given {
-            env: UserEnv::default(),
+            env,
             hardware: hardware(Some(cards), Some(32 * GB)),
             program: ProgramFrom::Nowhere,
             servers,
@@ -241,6 +253,15 @@ fn a_models_options_are_kept_and_change_whether_it_fits() {
     assert_eq!(again.set_options("another", None).unwrap_err(), NOT_HERE);
 }
 
+/// A context of so many tokens, with the options model `id` has now.
+fn held(world: &World, id: &str, tokens: u64) -> Held {
+    let now = lock(&world.models.0.now);
+    let entry = now.entry(now.model(id).unwrap());
+    let section = preset::section_of(&entry, &now.hardware, &now.settings);
+    let options = preset::mark(&section);
+    Held { tokens, options }
+}
+
 #[test]
 fn a_launch_is_told_the_models_and_what_each_holds() {
     let world = World::new();
@@ -258,7 +279,7 @@ fn a_launch_is_told_the_models_and_what_each_holds() {
     };
     assert_eq!(holds(&world.models), [32768, 32768]);
 
-    world.models.0.holds(&one, 12345);
+    world.models.0.holds(&one, held(&world, &one, 12345));
     let again = World::models(
         &world.runtime,
         &world.dirs,
@@ -279,6 +300,233 @@ fn a_launch_is_told_the_models_and_what_each_holds() {
     assert_eq!(holds(&again), [8192, 40960]);
     again.set_options(&one, None).unwrap();
     assert_eq!(holds(&again), [32768, 40960]);
+}
+
+#[test]
+fn a_preset_file_is_told_with_what_it_gives_and_read_again_once_it_changed() {
+    let mut world = World::new();
+    world.put("one.gguf", "One", 15);
+    let elsewhere = world.dirs.folder("elsewhere").join("two.gguf");
+    fs::write(elsewhere, gguf_model("Two", 15)).unwrap();
+    let file = world.dirs.root().join("models.ini");
+    let text = "[one]\nctx-size = 8192\n[two]\nmodel = elsewhere/two.gguf\n";
+    fs::write(&file, text).unwrap();
+    let path = file.to_string_lossy().into_owned();
+
+    world.models.look();
+    let before = world.models.state();
+    assert_eq!(before.preset, Some(LocalModelPreset::default()));
+    assert_eq!(before.models.len(), 1);
+
+    world.settings.local_model_preset = Some(path.clone());
+    world.models.follow(&world.settings);
+    is_told(&world, |state| state.models.len() == 2);
+    let state = world.last_told();
+    let used = LocalModelPreset {
+        path: Some(path),
+        own: true,
+        problem: None,
+    };
+    assert_eq!(state.preset, Some(used.clone()));
+    let gives = |state: &LocalModelsState, at: usize| state.models[at].preset.clone();
+    assert_eq!(gives(&state, 0).unwrap().context_size, Some(8192));
+    assert_eq!(gives(&state, 1), None);
+    // What a launch is told of goes by it, but where the user set it.
+    let context = |models: &LocalModels| models.given(true).unwrap()[0].context;
+    assert_eq!(context(&world.models), 8192);
+    let options = LocalModelOptions {
+        context_size: Some(4096),
+        ..LocalModelOptions::default()
+    };
+    let one = state.models[0].id.clone();
+    world.models.set_options(&one, Some(options)).unwrap();
+    assert_eq!(context(&world.models), 4096);
+    world.models.set_options(&one, None).unwrap();
+
+    fs::write(&file, "[one]\nctx-size = 16384\n").unwrap();
+    assert_eq!(context(&world.models), 16384);
+    assert_eq!(world.models.state().models.len(), 1);
+
+    // A broken one is not used, and all else goes on.
+    fs::write(&file, "[one\n").unwrap();
+    world.models.look();
+    let state = world.models.state();
+    let problem = state.preset.unwrap().problem;
+    let wanted = "Line 1: the section has no ] at its end.";
+    assert_eq!(problem.as_deref(), Some(wanted));
+    assert_eq!((state.models.len(), &state.models[0].preset), (1, &None));
+    assert_eq!(fs::read_to_string(&file).unwrap(), "[one\n");
+}
+
+impl World {
+    /// With the preset file at the root of its folders, which says `text`.
+    fn with_preset(text: &str) -> (Self, PathBuf) {
+        let mut world = Self::new();
+        let file = world.dirs.root().join("models.ini");
+        fs::write(&file, text).unwrap();
+        world.settings.local_model_preset = Some(file.to_string_lossy().into_owned());
+        world.models.follow(&world.settings);
+        (world, file)
+    }
+
+    /// The context a launch is told of for the one model there is.
+    fn context(&self) -> u64 {
+        self.models.given(true).unwrap()[0].context
+    }
+}
+
+#[test]
+fn what_a_context_held_is_forgotten_with_the_options_it_was_measured_with() {
+    let (world, file) = World::with_preset("[one]\nctk = f16\n");
+    world.put("one.gguf", "One", 15);
+    assert_eq!(world.context(), 32768);
+    let one = world.models.state().models[0].id.clone();
+    let measured = held(&world, &one, 12345);
+    world.models.0.holds(&one, measured);
+    assert_eq!(world.context(), 12345);
+
+    fs::write(&file, "[one]\nctx-size = 8192\n").unwrap();
+    assert_eq!(world.context(), 8192);
+    // It was loaded before the edit, and measured after it.
+    world.models.0.holds(&one, measured);
+    assert_eq!(world.context(), 8192);
+    // So it is for a host that starts later.
+    let again = World::models(
+        &world.runtime,
+        &world.dirs,
+        &world.settings,
+        &world.told,
+        Vec::new(),
+    );
+    assert_eq!(again.given(true).unwrap()[0].context, 8192);
+
+    // While it is in memory it holds what it holds.
+    lock(&world.models.0.now).holding = Some((one, 12345));
+    assert_eq!(world.context(), 12345);
+    world.models.0.stands_otherwise();
+    assert_eq!(world.context(), 8192);
+}
+
+#[test]
+fn a_model_in_memory_stays_until_it_is_put_away_though_the_file_drops_it() {
+    let (world, file) = World::with_preset("[two]\nmodel = two.gguf\nc = 8192\n");
+    fs::write(world.dirs.root().join("two.gguf"), gguf_model("Two", 15)).unwrap();
+    world.models.look();
+    let id = world.models.state().models[0].id.clone();
+    for text in ["[*]\ntemp = 1\n", "[two\n"] {
+        fs::write(&file, text).unwrap();
+        let in_folders = Found::default();
+        let mut read = Preset::default();
+        match preset_file::read(&file, Path::new("")) {
+            Ok(file) => (_, read.sets) = file.among(&Finder::default(), &in_folders, &false.into()),
+            Err(why) => read.problem = Some(why),
+        }
+        let mut now = lock(&world.models.0.now);
+        let all = in_folders.clone();
+        now.take(in_folders, all, HashSet::new(), read, Some(id.clone()));
+        let plan = plan(&now);
+        assert_eq!(plan.models.len(), 1);
+        assert_eq!(plan.models[0].entry.file.context_size, Some(8192));
+        assert!(!now.let_go_but(Some(&id)));
+    }
+    world.models.0.stands_otherwise();
+    assert_eq!(world.models.state().models, []);
+}
+
+#[test]
+fn a_load_waits_for_the_preset_file_but_not_without_end() {
+    let (mut world, file) = World::with_preset("[one]\nc = 4096\n");
+    world.put("one.gguf", "One", 15);
+    assert_eq!(world.context(), 4096);
+    let inner = Arc::clone(&world.models.0);
+    let context = || {
+        let now = lock(&inner.now);
+        now.context_of(&now.models()[0])
+    };
+    let reads = lock(&inner.reading_preset);
+    fs::write(&file, "[one]\nc = 16384\n").unwrap();
+    let waits = world.runtime.spawn(Arc::clone(&inner).preset_as_it_is());
+    drop(reads);
+    world.runtime.block_on(waits).unwrap();
+    assert_eq!(context(), 16384);
+
+    let works = Works {
+        patience: Patience {
+            file: Duration::from_millis(1),
+            ..Patience::default()
+        },
+        ..world
+            .runtime
+            .block_on(async { Works::of_the_host(Box::new(|| ())) })
+    };
+    world.models = LocalModels::new(
+        LocalModelsFrom::Given(Box::default()),
+        None,
+        &world.dirs.data,
+        world.settings.clone(),
+        works,
+        Box::new(|_| ()),
+    );
+    assert_eq!(world.context(), 16384);
+    let inner = Arc::clone(&world.models.0);
+    let reads = lock(&inner.reading_preset);
+    fs::write(&file, "[one]\nc = 2048\n").unwrap();
+    let as_it_is = || world.runtime.block_on(Arc::clone(&inner).preset_as_it_is());
+    as_it_is();
+    assert!(inner.preset_stalls.load(Ordering::SeqCst));
+    // The next does not wait at all.
+    as_it_is();
+    drop(reads);
+    let deadline = std::time::Instant::now() + crate::testkit::PATIENCE;
+    while inner.preset_stalls.load(Ordering::SeqCst) {
+        assert!(std::time::Instant::now() < deadline, "it stalls for ever");
+        std::thread::yield_now();
+    }
+    assert_eq!(world.context(), 2048);
+}
+
+#[test]
+fn the_environments_preset_file_is_used_where_none_is_chosen() {
+    let world = World::new();
+    world.put("one.gguf", "One", 15);
+    let file = world.dirs.root().join("theirs.ini");
+    fs::write(&file, "[*]\ntemp = 0.5\n").unwrap();
+    let env = |path: &Path| UserEnv {
+        home: None,
+        // Windows has its names in any case.
+        vars: [(PRESET_VARIABLE.to_lowercase().into(), path.into())].into(),
+    };
+    let models = |env: UserEnv, settings: &HostSettings| {
+        let models = World::models_in(
+            env,
+            &world.runtime,
+            &world.dirs,
+            settings,
+            &world.told,
+            Vec::new(),
+        );
+        models.look();
+        models.state()
+    };
+    let state = models(env(&file), &world.settings);
+    let preset = state.preset.unwrap();
+    assert_eq!(preset.path.as_deref(), file.to_str());
+    assert!(!preset.own && preset.problem.is_none());
+    let extra = state.models[0].preset.clone().unwrap().extra.unwrap();
+    assert_eq!(extra, ["--temperature", "0.5"]);
+
+    // Nobody knows what folder this one is from.
+    let state = models(env(Path::new("theirs.ini")), &world.settings);
+    assert_eq!(state.preset, Some(LocalModelPreset::default()));
+
+    let chosen = world.dirs.root().join("chosen.ini");
+    let settings = HostSettings {
+        local_model_preset: Some(chosen.to_string_lossy().into_owned()),
+        ..world.settings.clone()
+    };
+    let preset = models(env(&file), &settings).preset.unwrap();
+    assert!(preset.own);
+    assert_eq!(preset.problem.as_deref(), Some("The file is not there."));
 }
 
 #[test]

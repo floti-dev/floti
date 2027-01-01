@@ -225,6 +225,11 @@ pub struct HostSettings {
     /// computer or another. A host before protocol 4.50 sends none.
     #[serde(default)]
     pub local_model_servers: Vec<String>,
+    /// A preset file for llama.cpp's router (`--models-preset`) that local
+    /// models take their options from, or null for the one the host's
+    /// environment names. A host before protocol 4.50 sends none.
+    #[serde(default)]
+    pub local_model_preset: Option<String>,
 }
 
 /// A word voice typing writes the user's way, such as a name.
@@ -456,6 +461,14 @@ pub struct HostSettingsPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub local_model_servers: Option<Vec<String>>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "Option<String>")]
+    #[ts(optional)]
+    pub local_model_preset: Option<Option<String>>,
 }
 
 /// What setup found for each agent backend the host can run.

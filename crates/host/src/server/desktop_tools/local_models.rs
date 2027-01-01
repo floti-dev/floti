@@ -443,6 +443,13 @@ fn described(state: &LocalModelsState) -> String {
             described_server(server)
         )
     }));
+    if let Some(preset) = &state.preset
+        && let Some(path) = &preset.path
+    {
+        let problem = preset.problem.as_deref();
+        let problem = problem.map_or_else(String::new, |why| format!(", not used. {why}"));
+        lines.push(format!("llama.cpp preset file: {path}{problem}"));
+    }
     if state.partial {
         lines.push("There may be more: the look stopped at its limit of files.".to_owned());
     }
@@ -488,6 +495,9 @@ fn line(model: &LocalModel) -> String {
     }
     if model.options.is_some() {
         said.push_str(", with options of its own");
+    }
+    if model.preset.is_some() {
+        said.push_str(", with options from the preset file");
     }
     if let Some(problem) = &model.problem {
         said.push_str(&format!(". {problem}"));

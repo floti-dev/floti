@@ -14,12 +14,13 @@ export type {
   LocalModelFit,
   LocalModelFolder,
   LocalModelOptions,
+  LocalModelPreset,
   LocalModelProgram,
   LocalModelServer
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 
-/** What a host says of its local models. One of an earlier version than 4.50 says nothing of servers, and takes none. */
-export type LocalModelsState = Omit<ToldOfLocalModels, 'servers'> & Partial<Pick<ToldOfLocalModels, 'servers'>>
+/** What a host says of its local models. One of an earlier version than 4.50 says nothing of servers or a preset file, and takes none. */
+export type LocalModelsState = Omit<ToldOfLocalModels, 'servers' | 'preset'> & Partial<Pick<ToldOfLocalModels, 'servers' | 'preset'>>
 
 /** Where a model would run, as it is said beside its name. */
 export const LOCAL_MODEL_FIT: Readonly<Record<LocalModelFit, string>> = {

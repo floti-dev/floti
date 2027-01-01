@@ -55,5 +55,6 @@ export const LOCAL_MODELS_ROWS: readonly SettingRow[] = [
   found('localModelProgramFolder', ['download', 'local models'], ({ state, values }) =>
     state.program.own ? (values.localModelProgramFolder ?? 'Default') : state.program.folder
   ),
-  found('localModelProgram', ['llama-server', 'local models'], ({ values }) => values.localModelProgram ?? 'Not located')
+  found('localModelProgram', ['llama-server', 'local models'], ({ values }) => values.localModelProgram ?? 'Not located'),
+  found('localModelPreset', ['ini', 'models-preset', 'local models'], ({ state }) => state.preset?.path ?? 'None')
 ]

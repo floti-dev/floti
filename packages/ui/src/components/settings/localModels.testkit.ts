@@ -37,6 +37,7 @@ export const LOCAL_STATE: LocalModelsState = {
     { name: 'Ollama', address: 'http://127.0.0.1:11434', own: false, models: 1, standing: 'answers' },
     { name: '10.0.0.4:8000', address: 'http://10.0.0.4:8000', own: true, models: 0, standing: 'silent' }
   ],
+  preset: { path: null, own: false, problem: null },
   partial: false,
   looking: false
 }
@@ -44,7 +45,7 @@ export const LOCAL_STATE: LocalModelsState = {
 export function localModels(patch: Partial<LocalModelsData> = {}): LocalModelsData {
   return {
     state: LOCAL_STATE,
-    values: { localModelFolders: ['D:\\gone'], localModelCard: 'automatic', localModelMemoryLimit: null, localModelProgramFolder: null, localModelProgram: null, localModelServers: ['http://10.0.0.4:8000'] },
+    values: { localModelFolders: ['D:\\gone'], localModelCard: 'automatic', localModelMemoryLimit: null, localModelProgramFolder: null, localModelProgram: null, localModelServers: ['http://10.0.0.4:8000'], localModelPreset: null },
     problem: null,
     onLook: vi.fn(),
     onDownload: vi.fn(),
@@ -55,6 +56,7 @@ export function localModels(patch: Partial<LocalModelsData> = {}): LocalModelsDa
     onChange: vi.fn(async () => null),
     onLocate: vi.fn(async () => null),
     onChooseFolder: vi.fn(async () => 'C:\\more models'),
+    onChooseFile: vi.fn(async () => 'C:\\llama\\models.ini'),
     ...patch
   }
 }

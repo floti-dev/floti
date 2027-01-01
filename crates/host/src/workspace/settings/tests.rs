@@ -454,6 +454,7 @@ fn local_models_are_automatic_until_something_is_set_and_can_be_so_again() {
             local_model_program_folder: Some(Some(folder.clone())),
             local_model_program: Some(Some(folder.clone())),
             local_model_servers: Some(vec!["http://10.0.0.4:8000/v1".into()]),
+            local_model_preset: Some(Some(folder.clone())),
             ..Default::default()
         })
         .unwrap();
@@ -485,6 +486,10 @@ fn local_models_are_automatic_until_something_is_set_and_can_be_so_again() {
             local_model_program: Some(Some("llama-server".into())),
             ..Default::default()
         },
+        HostSettingsPatch {
+            local_model_preset: Some(Some("models.ini".into())),
+            ..Default::default()
+        },
     ] {
         assert!(world.service.write(&patch).is_err(), "{patch:?}");
     }
@@ -494,12 +499,14 @@ fn local_models_are_automatic_until_something_is_set_and_can_be_so_again() {
             local_model_memory_limit: Some(None),
             local_model_program_folder: Some(None),
             local_model_program: Some(None),
+            local_model_preset: Some(None),
             ..Default::default()
         })
         .unwrap();
     assert_eq!(cleared.local_model_memory_limit, None);
     assert_eq!(cleared.local_model_program_folder, None);
     assert_eq!(cleared.local_model_program, None);
+    assert_eq!(cleared.local_model_preset, None);
 }
 
 #[test]

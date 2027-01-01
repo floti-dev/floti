@@ -8792,6 +8792,13 @@
             "null"
           ]
         },
+        "localModelPreset": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "localModelProgram": {
           "default": null,
           "type": [
@@ -9020,6 +9027,12 @@
           "minimum": 0,
           "type": [
             "integer",
+            "null"
+          ]
+        },
+        "localModelPreset": {
+          "type": [
+            "string",
             "null"
           ]
         },
@@ -9949,6 +9962,16 @@
             }
           ]
         },
+        "preset": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocalModelOptions"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "problem": {
           "type": [
             "string",
@@ -10152,6 +10175,29 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "LocalModelPreset": {
+      "properties": {
+        "own": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "problem": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "own"
+      ],
       "type": "object"
     },
     "LocalModelProgram": {
@@ -10380,6 +10426,17 @@
         },
         "partial": {
           "type": "boolean"
+        },
+        "preset": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocalModelPreset"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "program": {
           "$ref": "#/$defs/LocalModelProgram"

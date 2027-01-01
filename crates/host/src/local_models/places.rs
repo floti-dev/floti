@@ -39,10 +39,10 @@ pub fn folders(env: &UserEnv, own: &[PathBuf]) -> Vec<ModelFolder> {
     found
 }
 
-/// A variable that names a folder, with a leading `~` read as the home
+/// A variable that names a folder or a file, with a leading `~` read as the home
 /// folder.
-fn path_var(env: &UserEnv, name: &str) -> Option<PathBuf> {
-    let path = PathBuf::from(env.var(name)?);
+pub(super) fn path_var(env: &UserEnv, name: &str) -> Option<PathBuf> {
+    let path = PathBuf::from(env.var_any_case(name)?);
     match path.strip_prefix("~") {
         Ok(rest) => Some(env.home.as_ref()?.join(rest)),
         Err(_) => Some(path),

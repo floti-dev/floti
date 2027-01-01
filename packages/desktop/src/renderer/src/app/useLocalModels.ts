@@ -16,14 +16,18 @@ export interface LocalModelsDeps {
   bridges?: (host: string) => DesktopBridge
   /** This PC's folder picker. */
   chooseFolder?: (title: string) => Promise<string | null>
+  /** This PC's file picker. */
+  chooseFile?: (title: string) => Promise<string | null>
 }
 
 const NO_HOSTS: readonly string[] = []
 
 const chooseOnThisPc = async (title: string): Promise<string | null> => (await desktop.invoke('path:chooseDirectory', { title })).path
 
+const chooseFileOnThisPc = async (title: string): Promise<string | null> => (await desktop.invoke('path:chooseFile', { title, any: true })).path
+
 /** Settings > Programs > Local models, wired; undefined while the host says nothing of local models. */
-export function useLocalModels({ host, settings, write, bridges = bridgeFor, chooseFolder = chooseOnThisPc }: LocalModelsDeps): LocalModelsData | undefined {
+export function useLocalModels({ host, settings, write, bridges = bridgeFor, chooseFolder = chooseOnThisPc, chooseFile = chooseFileOnThisPc }: LocalModelsDeps): LocalModelsData | undefined {
   const states = useHostStates('localModels:status', useMemo(() => (host === null ? NO_HOSTS : [host]), [host]), bridges)
   const [problem, setProblem] = useState<{ host: string; why: string } | null>(null)
   const state = host === null ? undefined : states.get(host)
@@ -53,6 +57,6 @@ export function useLocalModels({ host, settings, write, bridges = bridgeFor, cho
       setProblem(null)
       return write(host, { localModelProgram: path })
     },
-    ...(host === LOCAL_HOST_KEY && { onChooseFolder: chooseFolder })
+    ...(host === LOCAL_HOST_KEY && { onChooseFolder: chooseFolder, onChooseFile: chooseFile })
   }
 }

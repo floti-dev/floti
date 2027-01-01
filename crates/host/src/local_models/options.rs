@@ -6,8 +6,8 @@ use std::ops::RangeInclusive;
 use std::path::Path;
 
 use floti_protocol::channels::local_models::LocalModelOptions;
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 
 use crate::agent::launch_folder::write_whole;
 use crate::workspace::settings::LOCAL_MODEL_MEMORY_RANGE;
@@ -57,9 +57,17 @@ pub fn problem(options: &LocalModelOptions) -> Option<String> {
     super::server::preset::extra(extra).err()
 }
 
-/// How many tokens each model's context held when it was last loaded, by its
-/// id, for the models whose options do not say it.
-pub type Contexts = BTreeMap<String, u64>;
+/// What each model's context held when it was last loaded, by its id.
+pub type Contexts = BTreeMap<String, Held>;
+
+/// How many tokens a context held, which counts while the model has the options
+/// it was loaded with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Held {
+    pub tokens: u64,
+    /// The [`super::server::preset::mark`] of those options.
+    pub options: u64,
+}
 
 /// The options kept in `file`: an entry that does not fit takes no other with
 /// it.

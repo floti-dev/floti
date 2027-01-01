@@ -14,21 +14,23 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use floti_protocol::channels::local_models::{
-    LocalModel, LocalModelFit, LocalModelFolder, LocalModelOptions, LocalModelProgram,
-    LocalModelProgramStanding, LocalModelServerStanding, LocalModelStanding, LocalModelsState,
+    LocalModel, LocalModelFit, LocalModelFolder, LocalModelOptions, LocalModelPreset,
+    LocalModelProgram, LocalModelProgramStanding, LocalModelServerStanding, LocalModelStanding,
+    LocalModelsState,
 };
 use floti_protocol::channels::sessions::SessionDoing;
 use floti_protocol::channels::workspace::HostSettings;
 use tokio::runtime::Handle;
 
 use super::computer::{self, Hardware};
-use super::options::{self, Contexts};
+use super::options::{self, Contexts, Held};
+use super::preset_file::{self, Stamp};
 use super::program::{self, Downloaded, Own, ProgramFrom};
 use super::server::route::{Ask, LookOnce};
 use super::server::router::{Ports, free_port};
 use super::server::{self, NOT_HERE, Patience, Plan, Planned, Server, preset};
 use super::servers::{self, ModelServer, Said, Sought, Target, Usual};
-use super::{Finder, Found, Model, Source, folders};
+use super::{Finder, Found, Model, Source, folders, models, places};
 use crate::agent::local::{self, LocalModelGiven};
 use crate::agent_tools::{AnswerFuture, DirectRequest, DirectRoute, GrantId};
 use crate::downloads::{self, Ended, Networks, PAUSES, Piece, STEPS};
@@ -50,6 +52,9 @@ const CONTEXTS_FILE: &str = "contexts.json";
 /// The longest the user's servers are waited for: a look at them has a shorter
 /// time of its own, so this is for a host that is stopping.
 const SERVERS_ANSWER: Duration = Duration::from_secs(20);
+
+/// What llama.cpp's router takes its preset file by, where none is chosen here.
+const PRESET_VARIABLE: &str = "LLAMA_ARG_MODELS_PRESET";
 
 const NO_PROGRAM: &str = "llama.cpp cannot be downloaded for this computer.";
 const NOT_DOWNLOADED: &str = "llama.cpp is not on this computer. Download it in Settings.";
@@ -177,6 +182,12 @@ struct Inner {
     /// The times the user's servers were asked, apart from the looks: neither
     /// waits for the other.
     server_asks: Mutex<ServerAsks>,
+    /// Held while the preset file is read and what it says is matched to the
+    /// models.
+    reading_preset: Mutex<()>,
+    /// The preset file takes too long now, so nothing waits for it.
+    preset_stalls: AtomicBool,
+    patience: Patience,
     servers_answered: Condvar,
     give_up: AtomicBool,
     program: ProgramFrom,
@@ -195,19 +206,40 @@ struct Inner {
 struct Now {
     settings: HostSettings,
     hardware: Hardware,
-    /// `None` until the first look is done.
+    /// What is in the folders. `None` until the first look is done.
+    in_folders: Option<Found>,
+    /// The same with what the user's preset file adds.
     found: Option<Found>,
+    preset: Preset,
     folders: Vec<LocalModelFolder>,
     /// The user's servers as they last answered.
     servers: Vec<ModelServer>,
     looking: bool,
     options: options::ById,
     contexts: Contexts,
+    /// The model in memory and the tokens its context holds, whatever options
+    /// it has by now.
+    holding: Option<(String, u64)>,
     /// The models on a hard disk, by their ids.
     on_hard_disk: HashSet<String>,
     program: Program,
     /// What was told last.
     told: Option<LocalModelsState>,
+}
+
+/// The user's preset file for llama.cpp as it was last read.
+#[derive(Default)]
+struct Preset {
+    path: Option<PathBuf>,
+    /// The user chose it here.
+    own: bool,
+    stamp: Stamp,
+    /// Why it is not used, a sentence.
+    problem: Option<String>,
+    /// What it sets of each model, by its id.
+    sets: HashMap<String, preset::FromFile>,
+    /// The model that is here only while it is in memory.
+    kept: Option<String>,
 }
 
 /// llama.cpp as it was last looked for.
@@ -261,12 +293,15 @@ impl LocalModels {
         let mut now = Now {
             settings,
             hardware: Hardware::default(),
+            in_folders: None,
             found: None,
+            preset: Preset::default(),
             folders: Vec::new(),
             servers: Vec::new(),
             looking: true,
             options: options::read(&options_file),
             contexts: options::read_entries(&contexts_file),
+            holding: None,
             on_hard_disk: HashSet::new(),
             program: Program::default(),
             told: None,
@@ -286,6 +321,9 @@ impl LocalModels {
             looked: Condvar::new(),
             runtime: works.runtime.clone(),
             server_asks: Mutex::default(),
+            reading_preset: Mutex::default(),
+            preset_stalls: AtomicBool::new(false),
+            patience: works.patience,
             servers_answered: Condvar::new(),
             give_up: AtomicBool::new(false),
             asked: program::Asked::default(),
@@ -297,7 +335,7 @@ impl LocalModels {
             tell,
         });
         let (models, stirred) = (Arc::downgrade(&inner), works.stirred);
-        let loads = Weak::clone(&models);
+        let (loads, asks) = (Weak::clone(&models), Weak::clone(&models));
         let means = server::Means {
             folder: data,
             runtime: works.runtime,
@@ -308,13 +346,21 @@ impl LocalModels {
             tell: Box::new(move || {
                 stirred();
                 if let Some(models) = models.upgrade() {
-                    models.told(&mut lock(&models.now));
+                    models.stands_otherwise();
                 }
             }),
-            loaded: Box::new(move |id, context| {
+            loaded: Box::new(move |id, held| {
                 if let Some(models) = loads.upgrade() {
-                    models.holds(id, context);
+                    models.holds(id, held);
                 }
+            }),
+            fresh: Box::new(move || {
+                let models = asks.upgrade();
+                Box::pin(async move {
+                    if let Some(models) = models {
+                        models.preset_as_it_is().await;
+                    }
+                })
             }),
         };
         let _ = inner.server.set(Server::new(means, plan));
@@ -366,7 +412,7 @@ impl LocalModels {
     /// others, and asking the servers where those are.
     pub fn follow(&self, settings: &HostSettings) {
         let looked = lock(&self.0.looks).begun > 0;
-        let (folders_changed, new_servers, program_changed) = {
+        let (folders_changed, new_servers, program_changed, preset_changed) = {
             let mut now = lock(&self.0.now);
             let (usual, ours) = (self.0.from.servers(), self.0.port());
             let sought = now.sought(usual, ours).targets();
@@ -381,6 +427,7 @@ impl LocalModels {
                 before.local_model_program_folder != settings.local_model_program_folder
                     || before.local_model_program != settings.local_model_program
                     || before.local_model_card != settings.local_model_card,
+                before.local_model_preset != settings.local_model_preset,
             )
         };
         if !new_servers.is_empty() && looked {
@@ -391,8 +438,14 @@ impl LocalModels {
         }
         if folders_changed && looked {
             self.look_in_its_own_time();
-        } else if program_changed && looked {
+            return;
+        }
+        if program_changed && looked {
             self.find_program_in_its_own_time();
+        }
+        if preset_changed && looked {
+            let models = Arc::clone(&self.0);
+            std::thread::spawn(move || models.take_preset(None));
         }
     }
 
@@ -419,6 +472,7 @@ impl LocalModels {
             .map_err(|err| format!("The options could not be saved: {err}."))?;
         now.options = all;
         // What it held was with the options it had.
+        now.holding.take_if(|(model, _)| model == id);
         if now.contexts.remove(id).is_some() {
             self.0.keep_contexts(&now);
         }
@@ -436,6 +490,7 @@ impl LocalModels {
         if wait {
             let asked = self.0.ask_servers_first();
             self.0.look_first();
+            self.0.follow_preset();
             self.0.servers_answer(asked);
         } else if lock(&self.0.looks).done == 0 {
             self.look_once();
@@ -487,6 +542,7 @@ impl LocalModels {
             return served(&now).ok_or_else(|| servers::why_gone(&now.servers, id));
         }
         self.0.look_first();
+        self.0.follow_preset();
         let now = lock(&self.0.now);
         let mut models = now.models().iter().zip(names(now.models()));
         models
@@ -623,7 +679,10 @@ impl DirectRoute for LocalModels {
         let models = Arc::clone(&self.0);
         let ask_servers: LookOnce = Arc::new(move || models.servers_answer(models.ask_servers()));
         let server = self.0.server.get();
+        let models = Arc::clone(&self.0);
         Box::pin(async move {
+            // It may name a model anew.
+            models.preset_as_it_is().await;
             match server {
                 Some(server) => server.answer(ask, look, ask_servers).await,
                 None => server::route::not_found(),
@@ -808,15 +867,9 @@ impl Inner {
         let folders = found
             .as_ref()
             .map(|found| folders_told(&self.env, &own, found));
-        let on_hard_disk = found.as_ref().map(|found| self.on_hard_disk(found));
-        {
-            let mut now = lock(&self.now);
-            if let (Some(found), Some(folders)) = (found, folders) {
-                now.found = Some(found);
-                now.folders = folders;
-                now.on_hard_disk = on_hard_disk.unwrap_or_default();
-            }
-            self.told(&mut now);
+        if let (Some(found), Some(folders)) = (found, folders) {
+            lock(&self.now).folders = folders;
+            self.take_preset(Some(found));
         }
         self.find_program();
         let mut now = lock(&self.now);
@@ -824,11 +877,115 @@ impl Inner {
         self.told(&mut now);
     }
 
-    /// Model `id` was loaded with a context of so many tokens.
-    fn holds(&self, id: &str, context: u64) {
+    /// The preset file to read, and whether the user chose it here.
+    fn preset_path(&self, settings: &HostSettings) -> Option<(PathBuf, bool)> {
+        if let Some(chosen) = &settings.local_model_preset {
+            return Some((PathBuf::from(chosen), true));
+        }
+        let path = places::path_var(&self.env, PRESET_VARIABLE)?;
+        path.is_absolute().then_some((path, false))
+    }
+
+    /// Reads the user's preset file again if it is another or not as it was,
+    /// once whoever reads it now is done. Blocking.
+    fn follow_preset(&self) {
+        let one = lock(&self.reading_preset);
+        let (wanted, path, stamp) = {
+            let now = lock(&self.now);
+            let wanted = self.preset_path(&now.settings).map(|(path, _)| path);
+            (wanted, now.preset.path.clone(), now.preset.stamp)
+        };
+        if wanted != path || path.is_some_and(|path| preset_file::stamp(&path) != stamp) {
+            self.read_preset(&one, None);
+        }
+    }
+
+    /// [`Self::follow_preset`], waited for as long as patience has it: after
+    /// that the file counts as it was last read.
+    async fn preset_as_it_is(self: Arc<Self>) {
+        let has_one = {
+            let now = lock(&self.now);
+            now.preset.path.is_some() || self.preset_path(&now.settings).is_some()
+        };
+        if !has_one || self.preset_stalls.load(Ordering::SeqCst) {
+            return;
+        }
+        let models = Arc::clone(&self);
+        let mut reads = tokio::task::spawn_blocking(move || models.follow_preset());
+        let waited = tokio::time::timeout(self.patience.file, &mut reads).await;
+        if waited.is_err() && !self.preset_stalls.swap(true, Ordering::SeqCst) {
+            log_line!(
+                "floti host: the preset file for llama.cpp takes long to read, so it counts as it \
+                 was last read"
+            );
+            self.runtime.clone().spawn(async move {
+                let _ = reads.await;
+                self.preset_stalls.store(false, Ordering::SeqCst);
+            });
+        }
+    }
+
+    /// Reads the user's preset file, and has the models be those `found` in the
+    /// folders, or those that were, with what it says. Blocking.
+    fn take_preset(&self, found: Option<Found>) {
+        self.read_preset(&lock(&self.reading_preset), found);
+    }
+
+    /// [`Self::take_preset`], with its lock held.
+    fn read_preset(&self, _one: &MutexGuard<'_, ()>, found: Option<Found>) {
+        let (in_folders, path) = {
+            let now = lock(&self.now);
+            let had = || now.in_folders.clone();
+            let Some(found) = found.or_else(had) else {
+                return;
+            };
+            (found, self.preset_path(&now.settings))
+        };
+        let mut read = Preset::default();
+        let mut all = in_folders.clone();
+        if let Some((path, own)) = path {
+            read.stamp = preset_file::stamp(&path);
+            match preset_file::read(&path, &self.data.join(server::PRESET)) {
+                Ok(file) => {
+                    (all, read.sets) = file.among(&self.finder, &in_folders, &self.give_up);
+                }
+                Err(why) => read.problem = Some(why),
+            }
+            (read.path, read.own) = (Some(path), own);
+        }
+        let on_hard_disk = self.on_hard_disk(&all);
         let mut now = lock(&self.now);
-        if now.contexts.insert(id.to_owned(), context) != Some(context) {
+        now.take(in_folders, all, on_hard_disk, read, self.in_memory());
+        self.plan_changed(&mut now);
+    }
+
+    /// The model llama.cpp has in memory, or is bringing there.
+    fn in_memory(&self) -> Option<String> {
+        self.server.get()?.standing().holds
+    }
+
+    /// The server stands otherwise than it did: what was only for the model it
+    /// had in memory goes with that.
+    fn stands_otherwise(&self) {
+        let mut now = lock(&self.now);
+        if now.let_go_but(self.in_memory().as_deref()) {
+            self.plan_changed(&mut now);
+        } else {
+            self.told(&mut now);
+        }
+    }
+
+    /// Model `id` was loaded, and its context is `held`.
+    fn holds(&self, id: &str, held: Held) {
+        let mut now = lock(&self.now);
+        let is_in_memory = self.in_memory().as_deref() == Some(id);
+        let holding = is_in_memory.then(|| (id.to_owned(), held.tokens));
+        let is_new = now.contexts.insert(id.to_owned(), held) != Some(held);
+        if is_new {
             self.keep_contexts(&now);
+        }
+        if is_new || now.holding != holding {
+            now.holding = holding;
             // Sessions are told of it.
             self.plan_changed(&mut now);
         }
@@ -1019,6 +1176,80 @@ impl Now {
         servers::twins(self.models(), &self.servers)
     }
 
+    /// Takes what was found in the folders, and `all` with what the preset file
+    /// as it was `read` adds. The model that is `in_memory` stays as it is here
+    /// though neither has it any more.
+    fn take(
+        &mut self,
+        in_folders: Found,
+        mut all: Found,
+        mut on_hard_disk: HashSet<String>,
+        mut read: Preset,
+        in_memory: Option<String>,
+    ) {
+        if let Some(id) = in_memory
+            && !all.models.iter().any(|model| model.id == id)
+            && let Ok(model) = self.model(&id)
+        {
+            all.models.push(model.clone());
+            models::sort(&mut all.models);
+            if let Some(sets) = self.preset.sets.remove(&id) {
+                read.sets.insert(id.clone(), sets);
+            }
+            if self.on_hard_disk.contains(&id) {
+                on_hard_disk.insert(id.clone());
+            }
+            read.kept = Some(id);
+        }
+        self.preset = read;
+        self.in_folders = Some(in_folders);
+        self.found = Some(all);
+        self.on_hard_disk = on_hard_disk;
+    }
+
+    /// Lets go of what is here only for a model in memory, unless that is
+    /// `in_memory` still. Whether there was anything.
+    fn let_go_but(&mut self, in_memory: Option<&str>) -> bool {
+        let is_gone = |id: &String| Some(id.as_str()) != in_memory;
+        let held = self.holding.take_if(|(id, _)| is_gone(id)).is_some();
+        let Some(id) = self.preset.kept.take_if(|id| is_gone(id)) else {
+            return held;
+        };
+        if let Some(found) = &mut self.found {
+            found.models.retain(|model| model.id != id);
+        }
+        self.preset.sets.remove(&id);
+        self.on_hard_disk.remove(&id);
+        true
+    }
+
+    /// `model` as the server's file has it.
+    fn entry(&self, model: &Model) -> preset::Entry {
+        preset::Entry {
+            id: model.id.clone(),
+            path: model.path.clone(),
+            projector: model.projector.clone(),
+            bytes: model.bytes,
+            context_max: model.context_length,
+            on_hard_disk: self.on_hard_disk.contains(&model.id),
+            options: self.options.get(&model.id).cloned(),
+            file: self.preset.sets.get(&model.id).cloned().unwrap_or_default(),
+        }
+    }
+
+    /// What `model` held when it was last loaded, if that was with the options
+    /// it has, or what it holds while it is in memory.
+    fn held(&self, model: &Model) -> Option<u64> {
+        if let Some((id, tokens)) = &self.holding
+            && *id == model.id
+        {
+            return Some(*tokens);
+        }
+        let held = self.contexts.get(&model.id)?;
+        let section = preset::section_of(&self.entry(model), &self.hardware, &self.settings);
+        (held.options == preset::mark(&section)).then_some(held.tokens)
+    }
+
     fn model(&self, id: &str) -> Result<&Model, String> {
         let model = self.models().iter().find(|model| model.id == id);
         model.ok_or_else(|| NOT_HERE.to_owned())
@@ -1036,13 +1267,15 @@ impl Now {
     }
 
     /// How many tokens `model`'s context holds: what it held when it was last
-    /// loaded with the options it has, else what the user set, else the least
-    /// it is loaded with.
+    /// loaded with the options it has, else what the user or their preset file
+    /// set, else the least it is loaded with.
     fn context_of(&self, model: &Model) -> u64 {
         let set = self.options.get(&model.id);
-        let set = set.and_then(|options| options.context_size).map(u64::from);
-        let held = self.contexts.get(&model.id).copied();
-        held.or(set)
+        let set = set.and_then(|options| options.context_size);
+        let file = self.preset.sets.get(&model.id);
+        let set = set.or_else(|| file?.context_size).map(u64::from);
+        self.held(model)
+            .or(set)
             .unwrap_or(preset::CONTEXT_FLOOR.into())
             .min(model.context_length.unwrap_or(u64::MAX))
     }
@@ -1116,23 +1349,15 @@ fn plan(now: &Now) -> Plan {
         program,
         models: models
             .map(|(model, name)| {
-                let options = now.options.get(&model.id);
-                let entry = preset::Entry {
-                    id: model.id.clone(),
-                    path: model.path.clone(),
-                    projector: model.projector.clone(),
-                    bytes: model.bytes,
-                    context_max: model.context_length,
-                    on_hard_disk: now.on_hard_disk.contains(&model.id),
-                    options: options.cloned(),
-                };
+                let entry = now.entry(model);
+                let options = entry.options.as_ref();
                 Planned {
                     problem: problem_of(model, &name),
                     given: now.given(model, name.clone()),
                     listed_by_server: twins.contains(&model.id),
+                    fit: computer::fit(model.bytes, options, &now.hardware, &now.settings),
                     entry,
                     name,
-                    fit: computer::fit(model.bytes, options, &now.hardware, &now.settings),
                 }
             })
             .collect(),
@@ -1178,6 +1403,7 @@ fn state(now: &Now, program: &Path, standing: &server::Standing) -> LocalModelsS
                 problem: standing.problems.get(&model.id).cloned(),
                 context_max: model.context_length,
                 options: options.cloned(),
+                preset: now.preset.sets.get(&model.id).and_then(|set| set.told()),
                 server: None,
             }
         });
@@ -1192,6 +1418,7 @@ fn state(now: &Now, program: &Path, standing: &server::Standing) -> LocalModelsS
         problem: None,
         context_max: model.context_max,
         options: None,
+        preset: None,
         server: Some(server.name.clone()),
     });
     let mut models: Vec<LocalModel> = files.chain(served).collect();
@@ -1202,6 +1429,15 @@ fn state(now: &Now, program: &Path, standing: &server::Standing) -> LocalModelsS
         models,
         folders: now.folders.clone(),
         servers: now.servers.iter().map(ModelServer::told).collect(),
+        preset: Some(LocalModelPreset {
+            path: now
+                .preset
+                .path
+                .as_ref()
+                .map(|path| path.to_string_lossy().into_owned()),
+            own: now.preset.own,
+            problem: now.preset.problem.clone(),
+        }),
         partial: now.found.as_ref().is_some_and(|found| found.partial),
         looking: now.looking,
     }

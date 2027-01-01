@@ -30,6 +30,7 @@ mod turns;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
@@ -44,6 +45,7 @@ use tokio::time::Instant;
 use self::router::{News, Ports, Router, Start, Trouble};
 use self::turns::{May, PAUSE, Place, Turns};
 use super::computer::Hardware;
+use super::options::Held;
 use super::servers::{self, ModelServer, Served};
 use crate::agent::ask;
 use crate::agent::launch_folder::write_whole;
@@ -52,7 +54,7 @@ use crate::agent_tools::{GrantId, Holds};
 use crate::plugins::services::Inherited;
 use crate::plugins::services::launcher::ServiceLauncher;
 
-const PRESET: &str = "models.ini";
+pub const PRESET: &str = "models.ini";
 /// How long a server has to take a connection.
 const CONNECTS: Duration = Duration::from_secs(10);
 /// How long llama.cpp may take to list the cards.
@@ -111,6 +113,8 @@ impl Plan {
 #[derive(Debug, Clone, Default)]
 pub struct Standing {
     pub loaded: Option<String>,
+    /// The model llama.cpp has in memory, or is bringing there.
+    pub holds: Option<String>,
     /// With how far it is, from 0 to 1, where that is known.
     pub loading: Option<(String, Option<f64>)>,
     /// Why each last failed to run, a sentence, by its id.
@@ -126,6 +130,8 @@ pub struct Patience {
     pub load: Duration,
     /// With an answer of which nothing comes.
     pub answer: Duration,
+    /// With the user's preset file. A drive that is asleep or away takes longer.
+    pub file: Duration,
 }
 
 impl Default for Patience {
@@ -134,12 +140,15 @@ impl Default for Patience {
             turn: PAUSE,
             load: Duration::from_secs(15 * 60),
             answer: Duration::from_secs(10 * 60),
+            file: Duration::from_secs(10),
         }
     }
 }
 
-/// Told of a model that was loaded, and of the context it holds.
-pub type Loaded = Box<dyn Fn(&str, u64) + Send + Sync>;
+/// Told of a model that was loaded, and of what its context holds.
+pub type Loaded = Box<dyn Fn(&str, Held) + Send + Sync>;
+/// Has the plan be as the user's preset file is now.
+pub type Fresh = Box<dyn Fn() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 
 /// What runs the server.
 pub struct Means {
@@ -153,9 +162,9 @@ pub struct Means {
     /// Called when anything [`Server::standing`] or [`Server::doing`] say has
     /// changed.
     pub tell: Box<dyn Fn() + Send + Sync>,
-    /// Called with a model that was loaded and how many tokens its context
-    /// holds.
     pub loaded: Loaded,
+    /// Asked before a model is loaded.
+    pub fresh: Fresh,
 }
 
 /// The one server of this host. Dropped, it ends.
@@ -179,6 +188,8 @@ struct State {
     router: Option<Arc<Router>>,
     /// The preset file the router was given.
     given: String,
+    /// The models it was given, each with its section, by their ids.
+    sections: BTreeMap<String, (preset::Entry, String)>,
     /// What llama.cpp calls the card chosen, by the program and the setting.
     device: Option<((PathBuf, String), Option<String>)>,
     asking: BTreeMap<u64, Asking>,
@@ -227,6 +238,7 @@ impl Server {
                 turns,
                 router: None,
                 given: String::new(),
+                sections: BTreeMap::new(),
                 device: None,
                 asking: BTreeMap::new(),
                 next: 0,
@@ -261,6 +273,7 @@ impl Server {
                 let far = news.loading.as_ref().filter(|loading| loading.model == id);
                 (id.to_owned(), far.and_then(|loading| loading.progress))
             }),
+            holds: news.holds(),
             loaded: news.loaded,
             problems: state.problems_told(),
         }
@@ -444,7 +457,11 @@ impl Inner {
             return;
         };
         let options = state.plan.model(&model);
-        let minutes = options.and_then(|one| one.entry.options.as_ref()?.keep_loaded_minutes);
+        let minutes = options.and_then(|one| {
+            let set = one.entry.options.as_ref();
+            set.and_then(|options| options.keep_loaded_minutes)
+                .or(one.entry.file.keep_loaded_minutes)
+        });
         let minutes = Duration::from_secs(60 * u64::from(minutes.unwrap_or(KEEP_LOADED_MINUTES)));
         let now = Instant::now();
         let until = (now + minutes).max(state.turns.over().unwrap_or(now));
@@ -500,7 +517,23 @@ impl Inner {
         let program = plan.program.clone()?;
         let device = self.device(&program, &plan).await;
         let models = plan.models.iter().filter(|one| one.problem.is_none());
-        let entries: Vec<_> = models.map(|one| one.entry.clone()).collect();
+        let mut entries: Vec<_> = models.map(|one| one.entry.clone()).collect();
+        if let Some(router) = runs.as_ref().filter(|router| router.program == program) {
+            let loaded = router.news().borrow().holds();
+            let entry = entries
+                .iter_mut()
+                .find(|one| Some(&one.id) == loaded.as_ref());
+            if let Some(entry) = entry {
+                lock(&self.state).stays(entry, &plan);
+            }
+        }
+        let sections: BTreeMap<_, _> = entries
+            .iter()
+            .map(|entry| {
+                let section = preset::section_of(entry, &plan.hardware, &plan.settings);
+                (entry.id.clone(), (entry.clone(), section))
+            })
+            .collect();
         let text = preset::write(&entries, &plan.hardware, &plan.settings, device.as_deref());
         let file = self.means.folder.join(PRESET);
         let write = || {
@@ -516,7 +549,8 @@ impl Inner {
             if same {
                 write()?;
                 if router.read_preset().await {
-                    lock(&self.state).given = text;
+                    let mut state = lock(&self.state);
+                    (state.given, state.sections) = (text, sections);
                     return Ok(router);
                 }
             }
@@ -540,7 +574,7 @@ impl Inner {
         if state.closed {
             return Err(STOPPING.to_owned());
         }
-        state.given = text;
+        (state.given, state.sections) = (text, sections);
         state.router = Some(Arc::clone(&router));
         Ok(router)
     }
@@ -577,7 +611,16 @@ impl Inner {
                 if let Some(context) = router.context_of(&model).await
                     && let Some(inner) = inner.upgrade()
                 {
-                    (inner.means.loaded)(&model, context);
+                    let options = {
+                        let state = lock(&inner.state);
+                        let section = state.sections.get(&model);
+                        section.map(|(_, section)| preset::mark(section))
+                    };
+                    let held = Held {
+                        tokens: context,
+                        options: options.unwrap_or_default(),
+                    };
+                    (inner.means.loaded)(&model, held);
                 }
             }
         });
@@ -685,6 +728,22 @@ impl State {
             Some((model.entry.id.clone(), problem.to_owned()))
         }));
         problems
+    }
+
+    /// Leaves `entry`, which is loaded, with what it was loaded with where only
+    /// the user's preset file is another now: that counts from its next load.
+    fn stays(&self, entry: &mut preset::Entry, plan: &Plan) {
+        let Some((had, section)) = self.sections.get(&entry.id) else {
+            return;
+        };
+        let as_it_was = preset::Entry {
+            file: had.file.clone(),
+            projector: had.projector.clone(),
+            ..entry.clone()
+        };
+        if preset::section_of(&as_it_was, &plan.hardware, &plan.settings) == *section {
+            *entry = as_it_was;
+        }
     }
 
     /// The loaded model, where no open session wants it.
@@ -817,6 +876,12 @@ impl Asked {
         self.does(Does::Sent);
         // Those behind it that want the same model go with it.
         self.inner.changed.notify_waiters();
+        let holds = lock(&self.inner.state).news().holds();
+        if holds.as_deref() != Some(self.model.as_str()) {
+            (self.inner.means.fresh)().await;
+            // The file may not name it any more.
+            route::takes(&lock(&self.inner.state).plan, &self.model)?;
+        }
         let router = self.inner.router(self.who).await;
         if let Err(why) = &router {
             self.inner.has_problem(&self.model, Some(why.clone()));

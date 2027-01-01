@@ -788,6 +788,22 @@ the user runs. Clients are told of them on
   it reads its models from, with only what llama.cpp cannot work out by itself
   and the user's own options, which win. What has a field of its own on the page
   is not taken among the extra options.
+- `preset_file.rs` reads a preset file the user has for llama.cpp's router
+  (`localModelPreset`, else the one `LLAMA_ARG_MODELS_PRESET` names by its full
+  path), as llama.cpp's own reader does, and never writes it. A section is for the
+  model at its path, a relative one from the file's folder, or for one Floti
+  found by its repository or file name. A model that only the file names is
+  added. What counts is, in this order, what the user set in Floti for the model
+  or the computer, its section, the file's `[*]`, and what Floti works out. Its
+  options go through the check of the extra options; one that is not on that list
+  is left out. It is read again once it changed, with a look, before each request
+  and before each load, which waits for it for 10 seconds at most and then goes by
+  what was read last. A model that is loaded stays, with what it was loaded with,
+  until it is unloaded, also when the file names it no more. A file is not used,
+  and the state says why, when it is broken (with the line), is over 256 KB, gives
+  a model more than 16 KB of options, is no plain file or is the one Floti writes
+  for llama.cpp itself. What a model's context held is kept with a mark of the
+  options it was loaded with, and counts only while it has those.
 - A session reaches the models at `/local-models` on the agent tools' listener
   ([AGENT-TOOLS.md](AGENT-TOOLS.md#the-listener)), with its own token:
   `/v1/models`, `/v1/chat/completions` and `/v1/responses`. The list says what
