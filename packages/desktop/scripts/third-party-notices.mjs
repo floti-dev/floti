@@ -563,7 +563,7 @@ export function speechEngineNotices({
       ...resolved,
       ...bundledRuntime(),
       ...bundledModels(),
-      { pkg: { name: 'libstdc++ and libgcc', version: '11', license: 'GPL-3.0-or-later WITH GCC-exception-3.1, in the programs for Linux' }, texts: vendoredText('gcc-runtime.txt') }
+      { pkg: { name: 'libstdc++ and libgcc', version: '14', license: 'GPL-3.0-or-later WITH GCC-exception-3.1, in the programs for Linux' }, texts: vendoredText('gcc-runtime.txt') }
     ]
   })
 }

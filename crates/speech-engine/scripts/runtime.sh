@@ -11,6 +11,8 @@
 # The program asks nothing of the computer but its system: the C++ runtime is
 # linked in, on Windows and on Linux. glibc is not: it is LGPL, and Linux has it.
 # So build on an old Linux: a program may ask for the glibc it was built with.
+# The Linux libraries want the C++ library of GCC 14 too. The manylinux_2_28
+# image has both, and speech-engine.yml builds there.
 set -euo pipefail
 
 # The one src/engine/layout.rs writes weights for, and third-party/ has the licences of.

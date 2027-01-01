@@ -2,7 +2,7 @@ use ort::value::TensorRef;
 
 use super::*;
 use crate::engine::Stop;
-use crate::pages::Pages;
+use crate::pages::Seen;
 
 /// A graph that multiplies by weights of 4 bits and then by some of 8, as the
 /// encoder does, by which every system shows that its runtime knows them.
@@ -54,7 +54,7 @@ fn a_graph_answers_the_same_as_it_came_and_laid_out_for_this_processor() {
     let mut session = runtime.load(&laid, 2, For::Speech).unwrap();
     assert_eq!(answer(&mut session), given);
     // What is taken out of the memory comes back when it is read.
-    Pages::mapped(&Pages::default()).let_go();
+    Seen::default().new_ones();
     assert_eq!(answer(&mut session), given);
 
     // Told to end before it began, and a file that is no graph.

@@ -1999,19 +1999,22 @@ that `crates/host/src/speech/pieces.rs` names.
   turns it on. Another version of the runtime is a change of `version` and the
   sums there, of the version `src/runtime/tests.rs` wants, and
   `third-party-notices.mjs vendor-onnxruntime`.
-- Its models are in one folder: `frontend.onnx`, `encoder.int8.onnx` or
-  `encoder.int4.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx` and `tokens.txt`
-  hear, and `cleanup_tagger.int8_compact.onnx`, `runtime_config.json` and
-  `tokens.npz`, which may be left out together, mark the words. Weights are in
-  a graph or beside it in a file that ends in `.weights`.
+- Its models are in one folder: `frontend.onnx`, the encoder, `decoder.int8.onnx`,
+  `joiner.int8.onnx` and `tokens.txt` hear. The encoder is one graph, as
+  `encoder.int8.onnx`, or several that run one after the other, `encoder-0.int8.onnx`,
+  `encoder-1.int8.onnx` and so on, of which only one is in memory at a time.
+  `cleanup_tagger.int8_compact.onnx`, `runtime_config.json` and `tokens.npz`,
+  which may be left out together, mark the words. Weights are in a graph or
+  beside it in a file that ends in `.weights`.
 - `floti-speech-engine pack <model> <folder>` writes the weights as the
   computer's own processor multiplies them, so that they are mapped and not laid
   out at each start. The program takes that folder as its second argument, and
   uses it only while its key names this processor, this runtime and these files
   (`src/engine/layout.rs`). Otherwise it runs the model as it came.
-- On Linux it needs glibc 2.34 or later, as the AppImage does. It is built on
-  Ubuntu 22.04 with glibc as a shared library, and the workflow
-  refuses a program that asks for a newer one or for any library but glibc's.
+- On Linux it needs glibc 2.28 or later. It is built in the `manylinux_2_28`
+  image, where ONNX Runtime's libraries were built, with glibc as a shared
+  library, and the workflow refuses a program that asks for a newer one or for
+  any library but glibc's.
   GCC's C++ library and libgcc are linked in.
 - `gh workflow run speech-engine.yml --ref <branch>` builds it for the five
   systems and tries each one's runtime with a small graph. With

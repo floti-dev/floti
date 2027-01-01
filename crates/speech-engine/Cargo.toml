@@ -23,7 +23,7 @@ doc = false
 
 [features]
 # Build it as scripts/runtime.sh says: on its own it finds no ONNX Runtime to link.
-model = ["cores", "dep:ort", "dep:serde_json", "dep:sha2", "windows-sys/Win32_System_Memory", "windows-sys/Win32_System_ProcessStatus"]
+model = ["cores", "dep:ort", "dep:serde_json", "dep:sha2", "windows-sys/Win32_System_Memory", "windows-sys/Win32_System_ProcessStatus", "windows-sys/Win32_System_SystemInformation", "windows-sys/Win32_System_Threading"]
 # How many threads a model gets, which crates/cleanup-engine asks too.
 cores = ["dep:libc", "dep:num_cpus", "dep:windows-sys"]
 

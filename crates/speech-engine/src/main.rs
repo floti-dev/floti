@@ -8,6 +8,7 @@
 //! standard error never says what was said. It writes no file but for `pack`,
 //! which lays the models out for this computer.
 
+mod cpus;
 mod engine;
 mod models;
 mod pages;
