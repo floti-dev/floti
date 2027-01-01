@@ -137,7 +137,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo test --release --locked -p floti-speech-engine --features model --config runtime/cargo.toml --target "$TARGET" \
-            --lib --bin floti-speech-engine -- cores cpus models runtime --nocapture
+            --lib --bin floti-speech-engine -- cores cpus models pages runtime --nocapture
 
       # No C++ runtime or library that a computer may lack.
       - name: What it asks of the computer
