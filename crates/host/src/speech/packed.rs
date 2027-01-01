@@ -37,10 +37,8 @@ fn named(name: &str) -> Option<Named<'_>> {
         .split_once('.')
         .map_or((rest, None), |(number, rest)| (number, Some(rest)));
     let is_unfinished = |rest: &str| {
-        let own = rest
-            .strip_suffix("new")
-            .map(|own| own.trim_end_matches('.'));
-        own.is_some_and(|own| own.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+        let own = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'.';
+        rest == "new" || rest.ends_with(".new") && rest.bytes().all(own)
     };
     let is_ours = of.len() == 12
         && of.bytes().all(is_hash)
@@ -100,8 +98,28 @@ impl Packed {
         Ok(all)
     }
 
-    /// Removes what was never finished, which no engine is ever given.
-    pub fn remove_unfinished(&self) -> io::Result<()> {
+    /// Has `pack` write one under a new name, and answers once it has exited.
+    /// One that is ended leaves what it wrote, more than a gigabyte, which goes
+    /// then, or before the next where the host ended too.
+    pub fn make(&self, pack: impl FnOnce(PathBuf) -> Result<(), String>) -> Result<(), String> {
+        self.remove_unfinished();
+        let made = self.another().map_err(|err| err.to_string()).and_then(pack);
+        if made.is_err() {
+            self.remove_unfinished();
+        }
+        made
+    }
+
+    /// Removes what was never finished, which no engine is ever given. No
+    /// `pack` may run.
+    fn remove_unfinished(&self) {
+        let removed = self.try_remove_unfinished();
+        if let Err(err) = removed {
+            log_line!("floti host: half a laid out speech model could not be deleted: {err}");
+        }
+    }
+
+    fn try_remove_unfinished(&self) -> io::Result<()> {
         let names = names(&self.folder)?;
         let unfinished = names
             .iter()
@@ -165,7 +183,7 @@ mod tests {
         );
         for unfinished in [
             "packed-0123456789ab-3.new",
-            "packed-0123456789ab-3.77-a1.new",
+            "packed-0123456789ab-3.77.a-1.new",
         ] {
             let named = named(unfinished).unwrap();
             assert_eq!((named.number, named.is_whole), (3, false), "{unfinished}");
@@ -176,6 +194,7 @@ mod tests {
             "packed-0123456789ab-+1",
             "packed-0123456789ab-1 copy",
             "packed-0123456789ab-1.old",
+            "packed-0123456789ab-1.brandnew",
             "packed-0123456789ab-1.my notes.new",
             "packed-0123456789AB-1",
             "packed-holiday-1",
@@ -216,8 +235,21 @@ mod tests {
         link_folder(&theirs, &fourth);
         assert_eq!(ours.newest(), Some(second.clone()));
 
-        ours.remove_unfinished().unwrap();
-        assert!(!ended.exists() && first.exists());
+        // One that is ended too takes with it what it and the last one left.
+        let made = ours.make(|folder| {
+            assert!(!ended.exists() && first.exists());
+            let mut unfinished = folder.into_os_string();
+            unfinished.push(".78-0.new");
+            fs::create_dir(unfinished).unwrap();
+            Err("it was ended".to_owned())
+        });
+        assert_eq!(made, Err("it was ended".to_owned()));
+        assert!(
+            names(&folder)
+                .unwrap()
+                .iter()
+                .all(|name| !name.ends_with(".new"))
+        );
         fs::write(folder.join("pieces.json"), "{}").unwrap();
         remove(ours.old().unwrap()).unwrap();
         assert_eq!(all(&folder).unwrap(), [second]);

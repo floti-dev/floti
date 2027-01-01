@@ -192,14 +192,9 @@ impl Engines for Program {
         let program = self.program.clone();
         let (model, packed) = (self.model.clone(), self.packed.clone());
         std::thread::spawn(move || {
-            // One that was ended before it was done leaves what it wrote.
-            if let Err(err) = packed.remove_unfinished() {
-                log_line!("floti host: half a laid out speech model could not be deleted: {err}");
-            }
-            let packed = packed.another().map_err(|err| err.to_string());
-            let _ = tell.send(
-                packed.and_then(|packed| pack(&program, &["pack".into(), model, packed], &process)),
-            );
+            let made =
+                packed.make(|folder| pack(&program, &["pack".into(), model, folder], &process));
+            let _ = tell.send(made);
         });
         Packing::new(done, move || {
             std::thread::spawn(move || {

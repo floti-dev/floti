@@ -563,6 +563,7 @@ impl Work {
             }
             if let Some(reply) = self.pausing.take() {
                 self.paused = true;
+                self.stop_packing();
                 self.let_go();
                 self.gone.push(reply);
                 self.tell_gone();
@@ -579,8 +580,9 @@ impl Work {
 
     /// When the models are to be laid out, if they are: at a time, or now.
     fn packs_at(&self) -> Option<Option<Instant>> {
-        let waits =
-            |pack: &&Pack| pack.running.is_none() && self.wanted().is_none() && !self.paused;
+        // One that is still ending has its files open.
+        let may = self.wanted().is_none() && !self.paused && self.going == 0;
+        let waits = |pack: &&Pack| may && pack.running.is_none();
         self.packing.as_ref().filter(waits)?;
         Some(self.talked.map(|since| since + QUIET))
     }

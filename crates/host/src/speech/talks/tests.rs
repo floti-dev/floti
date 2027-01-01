@@ -679,3 +679,26 @@ async fn the_models_are_laid_out_while_nobody_talks_and_it_is_begun_again_after(
     settled(&talks).await;
     assert_eq!(ended.load(Ordering::SeqCst), 1);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_pause_ends_the_laying_out_and_two_are_never_at_work_at_once() {
+    let (started, _engines) = unbounded_channel();
+    let (packer, mut packers) = unbounded_channel();
+    let stage = Stage(Mutex::new(started), Mutex::new(packer));
+    let talks = Talks::new(Arc::new(stage), Box::new(|| {}));
+    let packed = talks.pack();
+    let (tell, ended) = packers.recv().await.unwrap();
+
+    let mut paused = talks.pause();
+    settled(&talks).await;
+    assert_eq!(ended.load(Ordering::SeqCst), 1);
+    assert!(paused.try_recv().is_err(), "it has not exited yet");
+    talks.resume(None);
+    settled(&talks).await;
+    assert!(packers.try_recv().is_err(), "the last one still writes");
+
+    drop(tell);
+    let (tell, _) = packers.recv().await.unwrap();
+    tell.send(Ok(())).unwrap();
+    assert_eq!(packed.await.unwrap(), Ok(()));
+}

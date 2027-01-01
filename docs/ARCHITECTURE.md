@@ -638,7 +638,8 @@ own computer, over `speech:*` (`server/features/speech.rs`).
   and started again once nobody has talked for 30 seconds. Each time has a new
   name, as the engine writes only where nothing is. An engine is given the newest
   that is whole, and says itself whether it fits. The host removes the others by
-  their names, while no engine runs (`packed.rs`). Without one, dictation starts
+  their names, while no engine runs, and what an ended `pack` left
+  (`<name>.<its own>.new`) once that has exited (`packed.rs`). Without one, dictation starts
   more slowly and takes more memory; where it cannot be made that is logged, and
   tried again after the next start of the host.
 - The engine is a program of its own, so its memory (up to 1.6 GB) goes with it
