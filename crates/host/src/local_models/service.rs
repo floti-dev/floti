@@ -954,9 +954,18 @@ impl Inner {
             (read.path, read.own) = (Some(path), own);
         }
         let on_hard_disk = self.on_hard_disk(&all);
+        let deleted = self.in_memory().filter(|id| self.is_deleted(id));
         let mut now = lock(&self.now);
-        now.take(in_folders, all, on_hard_disk, read, self.in_memory());
+        let in_memory = self.in_memory().filter(|id| deleted.as_ref() != Some(id));
+        now.take(in_folders, all, on_hard_disk, read, in_memory);
         self.plan_changed(&mut now);
+    }
+
+    /// Whether the file of model `id` is no longer there. One that cannot be
+    /// looked for may be. Blocking.
+    fn is_deleted(&self, id: &str) -> bool {
+        let path = lock(&self.now).model(id).map(|model| model.path.clone());
+        path.is_ok_and(|path| matches!(path.try_exists(), Ok(false)))
     }
 
     /// The model llama.cpp has in memory, or is bringing there.
@@ -1177,8 +1186,9 @@ impl Now {
     }
 
     /// Takes what was found in the folders, and `all` with what the preset file
-    /// as it was `read` adds. The model that is `in_memory` stays as it is here
-    /// though neither has it any more.
+    /// as it was `read` adds. The model that is `in_memory`, its file still on
+    /// the disk, stays as it is here where only the preset file had it and has
+    /// it no more. One that a folder had goes with the folder or its file.
     fn take(
         &mut self,
         in_folders: Found,
@@ -1187,7 +1197,11 @@ impl Now {
         mut read: Preset,
         in_memory: Option<String>,
     ) {
+        let had = self.in_folders.as_ref();
+        let in_a_folder =
+            |id: &String| had.is_some_and(|had| had.models.iter().any(|model| model.id == *id));
         if let Some(id) = in_memory
+            && !in_a_folder(&id)
             && !all.models.iter().any(|model| model.id == id)
             && let Ok(model) = self.model(&id)
         {

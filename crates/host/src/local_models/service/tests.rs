@@ -429,8 +429,24 @@ fn a_model_in_memory_stays_until_it_is_put_away_though_the_file_drops_it() {
         assert_eq!(plan.models[0].entry.file.context_size, Some(8192));
         assert!(!now.let_go_but(Some(&id)));
     }
+    // One whose own file was deleted does not stay.
+    assert!(!world.models.0.is_deleted(&id));
+    fs::remove_file(world.dirs.root().join("two.gguf")).unwrap();
+    assert!(world.models.0.is_deleted(&id));
     world.models.0.stands_otherwise();
     assert_eq!(world.models.state().models, []);
+}
+
+#[test]
+fn a_model_of_a_folder_goes_with_it_though_it_is_in_memory() {
+    let (world, _) = World::with_preset("[one]\nc = 8192\n");
+    world.put("one.gguf", "One", 15);
+    world.models.look();
+    let id = world.models.state().models[0].id.clone();
+    let mut now = lock(&world.models.0.now);
+    let (none, read) = (Found::default(), Preset::default());
+    now.take(none.clone(), none, HashSet::new(), read, Some(id));
+    assert_eq!(plan(&now).models.len(), 0);
 }
 
 #[test]
