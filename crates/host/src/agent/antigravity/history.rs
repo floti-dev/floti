@@ -32,8 +32,9 @@
 //! ([`crate::history::index_history`]).
 //!
 //! Reads are bounded: lines are streamed and never held whole, a line past
-//! [`lines::MAX_LINE`] is passed over, and only lines that end are read, so
-//! a tail agy is still writing is read on a later pass. A record that is not
+//! [`lines::MAX_LINE`](crate::agent::codex::lines::MAX_LINE) is passed over, and only lines that end are read, so
+//! a tail agy is still writing is read on a later pass, from where the last
+//! one stopped. A record that is not
 //! a step is skipped, and a pass names how many in the host's log; a
 //! transcript that cannot be read is skipped with the reason, and read again
 //! once it changes.
@@ -47,20 +48,14 @@ use std::time::SystemTime;
 use floti_protocol::channels::sessions::{ArchiveMessage, ArchiveRole};
 use serde_json::Value;
 
-use crate::agent::codex::lines::{self, Encoding};
+use crate::agent::codex::lines::Encoding;
+use crate::agent::live::{LineAt, parse_line};
 use crate::agent::pictures::{self, Picture};
 use crate::agent::transcript::{parse_instant, session_title_from};
 use crate::agent::{Conversation, Transcript};
 use crate::conversation::without_path;
+use crate::history::reading::{self, Flow, Gather, Listed, ReadOn, Reading};
 use crate::{Error, Result};
-
-/// A transcript's conversation as last read, with the size and modification
-/// time it was read at; `None` for one that could not be read, so it is not
-/// read again, nor its reason logged again, until it changes.
-type Seen = HashMap<PathBuf, (u64, Option<SystemTime>, Option<Conversation>)>;
-
-/// The conversations last read under each state root.
-static SEEN: LazyLock<Mutex<HashMap<PathBuf, Seen>>> = LazyLock::new(Mutex::default);
 
 /// The largest `conversation_metadata.json` read. agy keeps a summary of
 /// each conversation there; one past this is passed over, with the reason
@@ -198,37 +193,47 @@ fn conversation_store(state_dir: &Path, id: &str) -> PathBuf {
 
 /// Every conversation with a transcript on disk, most recent first.
 pub(super) fn conversations(state_dir: &Path) -> Result<Vec<Conversation>> {
-    let files = transcripts(state_dir)?;
-    let mut before = SEEN
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .remove(state_dir)
-        .unwrap_or_default();
-    let mut now = Seen::with_capacity(files.len());
-    for (id, file) in files {
-        let Ok(meta) = std::fs::metadata(&file) else {
-            continue;
-        };
-        let stamp = (meta.len(), meta.modified().ok());
-        let conversation = match before.remove(&file) {
-            Some((len, modified, conversation)) if (len, modified) == stamp => conversation,
-            _ => read(&id, &file).map(|(conversation, _)| conversation),
-        };
-        now.insert(file, (stamp.0, stamp.1, conversation));
-    }
-    let mut found: Vec<Conversation> = now
-        .values()
-        .filter_map(|(_, _, conversation)| conversation.clone())
+    let mut found: Vec<Conversation> = listed(state_dir)?
+        .into_iter()
+        .filter_map(|listed| {
+            let (mut conversation, _) = read(&listed.id, &listed.file)?;
+            conversation.folder = listed.folder;
+            Some(conversation)
+        })
         .collect();
-    SEEN.lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .insert(state_dir.to_path_buf(), now);
-    let folders = folders(state_dir);
-    for conversation in &mut found {
-        conversation.folder = folders.get(&conversation.id).cloned();
-    }
     found.sort_by(|a, b| b.last_at_ms.cmp(&a.last_at_ms).then(a.id.cmp(&b.id)));
     Ok(found)
+}
+
+/// Every conversation's transcript, the last written first, with the folder
+/// agy's metadata names.
+pub(super) fn listed(state_dir: &Path) -> Result<Vec<Listed>> {
+    let files = transcripts(state_dir)?;
+    let mut folders = folders(state_dir);
+    let mut found: Vec<(Option<SystemTime>, Listed)> = files
+        .into_iter()
+        .map(|(id, file)| {
+            let written = std::fs::metadata(&file).and_then(|meta| meta.modified());
+            let folder = folders.remove(&id);
+            (written.ok(), Listed { id, file, folder })
+        })
+        .collect();
+    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.id.cmp(&b.1.id)));
+    Ok(found.into_iter().map(|(_, listed)| listed).collect())
+}
+
+/// What the transcript of `listed` has for a pass, from where `held` stopped,
+/// or `None` when it cannot be read, with the reason in the host's log.
+pub(super) fn read_on(listed: &Listed, held: Option<Reading>) -> Option<ReadOn> {
+    let tell = &mut |line| crate::log_line!("{line}");
+    let read = reading::read_on(&listed.file, Encoding::Plain, held, || {
+        Ok(Gathered::new(&listed.id))
+    });
+    let mut read = read
+        .map_err(|source| skipped(&listed.file, source, tell))
+        .ok()?;
+    read.folder.clone_from(&listed.folder);
+    Some(read)
 }
 
 /// One conversation's messages, or `None` when no transcript holds it or it
@@ -299,43 +304,76 @@ fn transcripts(state_dir: &Path) -> Result<BTreeMap<String, PathBuf>> {
         .collect())
 }
 
+/// Says in the host's log why a transcript was not read. Agents can read the
+/// log, so the line names neither the conversation nor its file.
+fn skipped(file: &Path, source: std::io::Error, tell: &mut dyn FnMut(String)) {
+    let why = without_path(&Error::path("read", file, source));
+    tell(format!(
+        "floti host: an Antigravity conversation was skipped: {why}"
+    ));
+}
+
+/// What a transcript's lines are gathered into.
+struct Gathered {
+    id: String,
+    /// Lines that were not steps, since the last time they were told of.
+    skipped: usize,
+}
+
+impl Gathered {
+    fn new(id: &str) -> Self {
+        Self {
+            id: id.to_owned(),
+            skipped: 0,
+        }
+    }
+
+    fn tell_skipped(&mut self, tell: &mut dyn FnMut(String)) {
+        let skipped = std::mem::take(&mut self.skipped);
+        if skipped > 0 {
+            tell(format!(
+                "floti host: {skipped} line(s) of an Antigravity conversation were skipped: not a step agy writes"
+            ));
+        }
+    }
+}
+
+impl Gather for Gathered {
+    fn line(&mut self, at: LineAt, line: &[u8], said: &mut Vec<ArchiveMessage>) -> Flow {
+        if line.trim_ascii().is_empty() {
+            return Flow::On;
+        }
+        match parse_line(line) {
+            Some(step) if step.is_object() => {
+                said.extend(step_messages(&self.id, at.number, &step));
+            }
+            _ => self.skipped += 1,
+        }
+        Flow::On
+    }
+
+    fn ended(&mut self) {
+        self.tell_skipped(&mut |line| crate::log_line!("{line}"));
+    }
+}
+
 /// A transcript's conversation and messages, or `None` when it cannot be
 /// read, with the reason in the host's log.
 fn read(id: &str, file: &Path) -> Option<(Conversation, Vec<ArchiveMessage>)> {
     read_telling(id, file, &mut |line| crate::log_line!("{line}"))
 }
 
-/// [`read`], giving `tell` each line for the host's log. Agents can read the
-/// log, so a line names neither the conversation nor its file.
+/// [`read`], giving `tell` each line for the host's log.
 fn read_telling(
     id: &str,
     file: &Path,
     tell: &mut dyn FnMut(String),
 ) -> Option<(Conversation, Vec<ArchiveMessage>)> {
-    let mut messages = Vec::new();
-    let mut skipped = 0usize;
-    let streamed = lines::for_each_line(file, Encoding::Plain, |at, bytes| {
-        let text = String::from_utf8_lossy(bytes);
-        if text.trim().is_empty() {
-            return;
-        }
-        match serde_json::from_str::<Value>(&text) {
-            Ok(step) if step.is_object() => messages.extend(step_messages(id, at, &step)),
-            _ => skipped += 1,
-        }
-    });
-    if let Err(source) = streamed {
-        let why = without_path(&Error::path("read", file, source));
-        tell(format!(
-            "floti host: an Antigravity conversation was skipped: {why}"
-        ));
-        return None;
-    }
-    if skipped > 0 {
-        tell(format!(
-            "floti host: {skipped} line(s) of an Antigravity conversation were skipped: not a step agy writes"
-        ));
-    }
+    let mut gathered = Gathered::new(id);
+    let messages = reading::whole(file, Encoding::Plain, &mut gathered)
+        .map_err(|source| skipped(file, source, tell))
+        .ok()?;
+    gathered.tell_skipped(tell);
     let prompts: Vec<String> = messages
         .iter()
         .filter(|message| message.role == ArchiveRole::User)

@@ -82,6 +82,7 @@ use floti_protocol::{
     BackendDescriptor, BackendFeature, BackendId, Knowable, WorkspacePart, WorkspaceSupport,
 };
 
+use crate::history::reading::{Listed, ReadOn, Reading};
 use crate::platform::command_shell::ShellFamily;
 use crate::platform::launcher::command_line::{CommandLineRules, Overrun};
 use crate::session::ReportedStatus;
@@ -927,6 +928,32 @@ pub type WhereaboutsRead = dyn Fn() -> Result<Whereabouts> + Send + Sync;
 pub trait HistorySource: Send + Sync {
     /// Every conversation on disk, most recent first.
     fn conversations(&self) -> Result<Vec<Conversation>>;
+
+    /// Every record on disk for a History pass, most recently written first,
+    /// read no more than it takes to name it. The default reads the
+    /// conversations.
+    fn listed(&self) -> Result<Vec<Listed>> {
+        let listed = self
+            .conversations()?
+            .into_iter()
+            .map(|conversation| Listed {
+                id: conversation.id,
+                file: conversation.file,
+                folder: conversation.folder,
+            });
+        Ok(listed.collect())
+    }
+
+    /// What the record `listed` has for a pass: what it gained since `held`
+    /// where the record is still that one with more after it, and all of it
+    /// otherwise. `None` for one that cannot be read. The default reads the
+    /// conversation whole, for a record that is not added to.
+    fn read_on(&self, listed: &Listed, held: Option<Reading>) -> Result<Option<ReadOn>> {
+        drop(held);
+        Ok(self
+            .transcript(&listed.id)?
+            .map(|transcript| ReadOn::whole(transcript.conversation.folder, transcript.messages)))
+    }
 
     /// Somebody looks at History, or a session ended: the next
     /// [`conversations`](Self::conversations) may start the agent to ask it

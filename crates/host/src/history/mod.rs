@@ -5,25 +5,30 @@
 //! - [`archive`]: the transcript archive, the conversations kept after the
 //!   agent deletes them, under a ceiling.
 //! - [`command_use`]: how much each of an agent's commands is used.
+//! - [`reading`]: how a record that grew is read on from where it was left.
 //!
 //! [`index_history`] is one pass over one backend's history into both, and
 //! touches no other backend's rows. A pass
 //! reads the agent's prompt record, where it keeps one, and its transcripts
 //! without holding the store, then writes what it read in its own
-//! transactions. Only what the record gained and a transcript that changed
-//! since the last pass are read again; nothing in the agent's folder is ever
-//! written.
+//! transactions. Only what the prompt record and each transcript gained since
+//! the last pass is read, where that can be told ([`reading`]); nothing in the
+//! agent's folder is ever written.
 
 pub mod archive;
 pub mod command_use;
 pub mod index;
+pub mod reading;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use floti_protocol::BackendId;
-use floti_protocol::channels::sessions::{ArchiveRole, ArchiveStats, HistorySummary};
+use floti_protocol::channels::sessions::{
+    ArchiveMessage, ArchiveRole, ArchiveStats, HistorySummary,
+};
 use rusqlite::{Connection, params};
 
 use crate::agent::{HistorySource, Whereabouts};
@@ -33,6 +38,7 @@ use crate::{Error, Result};
 
 use archive::ArchiveInput;
 use index::{HistoryIndex, IndexInput, PromptLine, TranscriptFile, UNKNOWN_FOLDER};
+use reading::{Reading, Readings};
 
 /// A failed statement as an error naming what the host was doing.
 pub(crate) fn sql(action: &'static str) -> impl FnOnce(rusqlite::Error) -> Error {
@@ -168,17 +174,32 @@ fn unplaced(conn: &Connection, backend: &BackendId) -> Result<BTreeSet<String>> 
         .map_err(sql("read the sessions with no folder"))
 }
 
+/// A transcript read this pass, to be archived.
+struct Tail {
+    session_id: String,
+    file: String,
+    bytes: u64,
+    messages: Vec<ArchiveMessage>,
+    /// `messages` are only what the transcript gained.
+    added: bool,
+    /// Messages an earlier pass archived are no longer what it says.
+    retracted: bool,
+    /// Where to go on from, and the folder its prompts are under.
+    reading: Option<(Reading, Option<String>)>,
+}
+
 /// One pass over each backend's history in `sources`, each on its own: a
 /// pass that fails is logged, and the passes after it still run. Answers
 /// the first error a pass gave or a backend's history named, if any.
 pub fn index_every<S: Deref<Target = Store>>(
     lock: impl Fn() -> S,
+    readings: &Readings,
     sources: &[(&dyn HistorySource, &BackendId)],
     keep_going: &dyn Fn() -> bool,
 ) -> Option<String> {
     let mut first = None;
     for &(source, backend) in sources {
-        let error = match index_history(&lock, source, backend, keep_going) {
+        let error = match index_history(&lock, readings, source, backend, keep_going) {
             Ok(indexed) => indexed.summary.error,
             Err(err) => {
                 let why = without_path(&err);
@@ -200,7 +221,8 @@ pub fn index_every<S: Deref<Target = Store>>(
 /// conversation with a transcript is a session and its prompts are what its
 /// transcript says the person submitted. Either way a transcript is read
 /// again, for its messages for the archive, only when it changed size since
-/// the last pass, or when it is listed under no folder and the agent's
+/// the last pass, and then from where `readings` left it
+/// ([`HistorySource::read_on`]), or when it is listed under no folder and the agent's
 /// records or Floti's own session row have named its folder since (a pass can read a new
 /// conversation before the hook's record has reached its row), and a
 /// conversation whose transcript has gone stays in
@@ -215,12 +237,14 @@ pub fn index_every<S: Deref<Target = Store>>(
 /// messages.
 pub fn index_history<S: Deref<Target = Store>>(
     lock: impl Fn() -> S,
+    readings: &Readings,
     source: &dyn HistorySource,
     backend: &BackendId,
     keep_going: &dyn Fn() -> bool,
 ) -> Result<Indexed> {
-    let conversations = match source.conversations() {
-        Ok(conversations) => conversations,
+    readings.forget_quiet(Instant::now());
+    let listed = match source.listed() {
+        Ok(listed) => listed,
         Err(err) => {
             let store = lock();
             let mut indexed = read_indexed(store.connection(), backend)?;
@@ -253,68 +277,93 @@ pub fn index_history<S: Deref<Target = Store>>(
         Some(_) => BTreeSet::new(),
         None => unplaced(lock().connection(), backend)?,
     };
-    for conversation in conversations {
+    for found in listed {
         if !keep_going() {
             return read_indexed(lock().connection(), backend);
         }
-        let Ok(meta) = std::fs::metadata(&conversation.file) else {
+        let Ok(meta) = std::fs::metadata(&found.file) else {
             continue;
         };
-        let file = conversation.file.display().to_string();
+        let file = found.file.display().to_string();
         let bytes = meta.len();
+        let stamp = (bytes, meta.modified().ok());
+        if readings.failed(&found.file, stamp) {
+            continue;
+        }
         record = record.or_else(|| {
             source
                 .transcripts_dir()
-                .or_else(|| conversation.file.parent()?.parent().map(Path::to_path_buf))
+                .or_else(|| found.file.parent()?.parent().map(Path::to_path_buf))
                 .map(|folder| folder.display().to_string())
         });
         transcripts.insert(
-            conversation.id.clone(),
+            found.id.clone(),
             TranscriptFile {
                 file: file.clone(),
                 bytes,
             },
         );
-        if cursors.get(&file) == Some(&bytes) {
+        let cursor = cursors.get(&file).copied();
+        let unchanged = cursor == Some(bytes);
+        if unchanged {
             // Listed under no folder, and one is known now: the agent's
             // records or Floti's row named it after the pass that read it.
-            let placed_since = unplaced.contains(&conversation.id.to_lowercase())
-                && (conversation.folder.is_some()
-                    || launched.folder(&lock, &conversation.id)?.is_some());
+            let placed_since = unplaced.contains(&found.id.to_lowercase())
+                && (found.folder.is_some() || launched.folder(&lock, &found.id)?.is_some());
             if !placed_since {
                 continue;
             }
         }
-        let Some(mut transcript) = source.transcript(&conversation.id)? else {
+        // One placed since is read whole, to list every prompt under it.
+        let held = readings.take(&found.file, cursor).filter(|_| !unchanged);
+        let held_project = held.as_ref().and_then(|held| held.project.clone());
+        let mut read = source.read_on(&found, held.map(|held| held.reading))?;
+        let mut project = None;
+        if let Some(given) = &read {
+            project = match &given.folder {
+                Some(folder) => Some(folder.clone()),
+                None => launched.folder(&lock, &found.id)?,
+            };
+            // Its prompts are all indexed under one folder, so another one
+            // now is all of them again.
+            if given.added && recorded.is_none() && project != held_project {
+                read = source.read_on(&found, None)?;
+            }
+        }
+        let Some(read) = read else {
+            transcripts.remove(&found.id);
+            readings.fail(&found.file, stamp);
             continue;
         };
-        if transcript.conversation.folder.is_none() {
-            transcript.conversation.folder = launched.folder(&lock, &conversation.id)?;
-        }
         // With a prompt record the transcript is read for the archive only.
         if recorded.is_none() {
-            replaced.insert(conversation.id.clone());
+            if !read.added {
+                replaced.insert(found.id.clone());
+            }
             // A conversation whose folder nobody recorded is still listed,
             // under a folder not known.
-            let project = transcript
-                .conversation
-                .folder
-                .as_deref()
-                .unwrap_or(UNKNOWN_FOLDER);
+            let folder = project.as_deref().unwrap_or(UNKNOWN_FOLDER);
             lines.extend(
-                transcript
-                    .messages
+                read.messages
                     .iter()
                     .filter(|message| message.role == ArchiveRole::User)
                     .map(|message| PromptLine {
-                        session_id: conversation.id.clone(),
-                        project: project.to_owned(),
+                        session_id: found.id.clone(),
+                        project: folder.to_owned(),
                         at: message.at,
                         text: message.text.clone(),
                     }),
             );
         }
-        tails.push((conversation.id, file, bytes, transcript.messages));
+        tails.push(Tail {
+            session_id: found.id,
+            file,
+            bytes,
+            messages: read.messages,
+            added: read.added,
+            retracted: read.retracted,
+            reading: read.reading.map(|reading| (reading, project)),
+        });
     }
 
     let summary = {
@@ -360,7 +409,7 @@ pub fn index_history<S: Deref<Target = Store>>(
         }
         summary
     };
-    for (session_id, file, bytes, messages) in &tails {
+    for tail in tails {
         if !keep_going() {
             break;
         }
@@ -368,13 +417,17 @@ pub fn index_history<S: Deref<Target = Store>>(
             lock().connection(),
             &ArchiveInput {
                 backend,
-                file,
-                session_id,
-                bytes: *bytes,
-                messages,
-                branches: source.branches(),
+                file: &tail.file,
+                session_id: &tail.session_id,
+                bytes: tail.bytes,
+                messages: &tail.messages,
+                // What was added says nothing of the messages before it.
+                branches: !tail.added && (source.branches() || tail.retracted),
             },
         )?;
+        if let Some((reading, project)) = tail.reading {
+            readings.keep(reading, tail.bytes, project);
+        }
     }
     let store = lock();
     let conn = store.connection();

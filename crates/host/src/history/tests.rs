@@ -11,11 +11,14 @@ use floti_protocol::channels::sessions::{
 use serde_json::json;
 
 use super::index::HistoryIndex;
+use super::reading::{Listed, ReadOn, Reading, Readings};
 use super::{archive, directory_exists, index_every, index_history, read_indexed};
 use crate::Result;
 use crate::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
 use crate::agent::codex::{CodexBackend, CodexSettings};
 use crate::agent::{AgentBackend, Conversation, HistorySource, Transcript};
+
+mod growth;
 use crate::platform::process_tree::Native as NativeTree;
 use crate::store::Store;
 use crate::testkit::TestDirs;
@@ -194,6 +197,14 @@ impl HistorySource for Unrecorded<'_> {
     fn transcript(&self, id: &str) -> Result<Option<Transcript>> {
         self.0.history().unwrap().transcript(id)
     }
+
+    fn listed(&self) -> Result<Vec<Listed>> {
+        self.0.history().unwrap().listed()
+    }
+
+    fn read_on(&self, listed: &Listed, held: Option<Reading>) -> Result<Option<ReadOn>> {
+        self.0.history().unwrap().read_on(listed, held)
+    }
 }
 
 /// A history without a prompt record that counts how often a transcript is
@@ -209,14 +220,23 @@ impl HistorySource for Counting<'_> {
     }
 
     fn transcript(&self, id: &str) -> Result<Option<Transcript>> {
-        self.reads.fetch_add(1, Ordering::SeqCst);
         self.inner.history().unwrap().transcript(id)
+    }
+
+    fn listed(&self) -> Result<Vec<Listed>> {
+        self.inner.history().unwrap().listed()
+    }
+
+    fn read_on(&self, listed: &Listed, held: Option<Reading>) -> Result<Option<ReadOn>> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        self.inner.history().unwrap().read_on(listed, held)
     }
 }
 
 fn pass(store: &Mutex<Store>, source: &dyn HistorySource) -> crate::history::Indexed {
     index_history(
         || store.lock().unwrap(),
+        &Readings::default(),
         source,
         &BackendId::claude_code(),
         &|| true,
@@ -669,14 +689,25 @@ fn a_pass_told_to_stop_writes_nothing_more_and_the_next_carries_on_from_there() 
     let source = backend.history().unwrap();
     let id = BackendId::claude_code();
 
-    let stopped = index_history(|| store.lock().unwrap(), source, &id, &|| false).unwrap();
+    let stopped = index_history(
+        || store.lock().unwrap(),
+        &Readings::default(),
+        source,
+        &id,
+        &|| false,
+    )
+    .unwrap();
     assert_eq!((stopped.summary.sessions, stopped.stats.messages), (0, 0));
 
     // Stopped between the two transcripts' messages: one is archived.
     let asked = AtomicUsize::new(0);
-    let partway = index_history(|| store.lock().unwrap(), source, &id, &|| {
-        asked.fetch_add(1, Ordering::SeqCst) < 3
-    })
+    let partway = index_history(
+        || store.lock().unwrap(),
+        &Readings::default(),
+        source,
+        &id,
+        &|| asked.fetch_add(1, Ordering::SeqCst) < 3,
+    )
     .unwrap();
     assert_eq!(partway.summary.sessions, 2);
     assert_eq!(partway.stats.messages, 1);
@@ -898,7 +929,14 @@ fn compress_rollout(plain: &Path, remove: bool) -> PathBuf {
 }
 
 fn pass_as(store: &Mutex<Store>, source: &dyn HistorySource, backend: &BackendId) {
-    index_history(|| store.lock().unwrap(), source, backend, &|| true).expect("a pass");
+    index_history(
+        || store.lock().unwrap(),
+        &Readings::default(),
+        source,
+        backend,
+        &|| true,
+    )
+    .expect("a pass");
 }
 
 /// Everything the index and the archive hold of `id`, `backend`'s: its
@@ -1095,6 +1133,7 @@ fn a_backend_whose_pass_fails_is_named_and_the_backends_after_it_are_still_index
     let failing = Failing(&claude);
     let error = index_every(
         || store.lock().unwrap(),
+        &Readings::default(),
         &[
             (&failing as &dyn HistorySource, &claude_id),
             (codex.history().unwrap(), &codex_id),
@@ -1272,6 +1311,7 @@ fn a_corrupt_compressed_rollout_is_skipped_and_the_pass_indexes_the_rest() {
     let codex = codex(&world);
     let indexed = index_history(
         || store.lock().unwrap(),
+        &Readings::default(),
         codex.history().unwrap(),
         &codex_id,
         &|| true,
@@ -1424,8 +1464,16 @@ impl HistorySource for CountingAgy<'_> {
     }
 
     fn transcript(&self, id: &str) -> Result<Option<Transcript>> {
-        self.reads.fetch_add(1, Ordering::SeqCst);
         self.inner.transcript(id)
+    }
+
+    fn listed(&self) -> Result<Vec<Listed>> {
+        self.inner.listed()
+    }
+
+    fn read_on(&self, listed: &Listed, held: Option<Reading>) -> Result<Option<ReadOn>> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        self.inner.read_on(listed, held)
     }
 }
 
