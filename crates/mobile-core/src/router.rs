@@ -20,6 +20,7 @@ use tokio::sync::{Notify, oneshot};
 use tokio::time::Instant;
 
 use crate::error::RequestError;
+use crate::heard::Arrived;
 use crate::mailbox::{Receiver, Sender, mailbox};
 
 /// The most events that wait for one listener. Past that, as while the phone
@@ -92,6 +93,8 @@ struct Subscription {
     state: bool,
     cursor: EventCursor,
     updates: Sender<Update>,
+    /// When its last snapshot came.
+    arrived: Option<Arrived>,
 }
 
 struct Stream {
@@ -117,6 +120,8 @@ pub(crate) struct Router {
     /// it too.
     early: EarlyAsked,
     outbox: Outbox,
+    /// When the message now received came.
+    arrived: Option<Arrived>,
 }
 
 #[derive(Default)]
@@ -211,6 +216,7 @@ impl Router {
                 state,
                 cursor: EventCursor::new(),
                 updates,
+                arrived: None,
             },
         );
         self.start(handle);
@@ -343,6 +349,16 @@ impl Router {
         self.outbox.next_message()
     }
 
+    /// The message to be [received](Self::receive) next came then.
+    pub fn arrives(&mut self, arrived: Arrived) {
+        self.arrived = Some(arrived);
+    }
+
+    /// When the last snapshot of `handle` came.
+    pub fn snapshot_arrived(&self, handle: u64) -> Option<Arrived> {
+        self.subscriptions.get(&handle)?.arrived
+    }
+
     /// Takes a message from the host. An error is the host breaking the
     /// protocol, which ends the connection.
     pub fn receive(&mut self, message: Message) -> Result<(), String> {
@@ -373,10 +389,12 @@ impl Router {
     }
 
     fn snapshot(&mut self, snapshot: Snapshot) {
+        let arrived = self.arrived;
         let Some(subscription) = self.numbered(snapshot.subscription) else {
             return;
         };
         subscription.cursor.on_snapshot(&snapshot);
+        subscription.arrived = arrived;
         // The state includes whatever still waits.
         subscription
             .updates
@@ -556,6 +574,36 @@ mod tests {
 
     fn state(value: u64) -> Payload {
         Payload::from(value)
+    }
+
+    #[tokio::test]
+    async fn a_subscription_knows_when_its_snapshot_came_and_not_what_came_since() {
+        let mut router = Router::default();
+        let (handle, _updates) = router.subscribe(STATE.to_owned(), None).unwrap();
+        let subscription = number(&sent(&mut router));
+        assert_eq!(router.snapshot_arrived(handle), None);
+        let now = Instant::now();
+        let at = |ms| Arrived {
+            first: now,
+            whole: now + Duration::from_millis(ms),
+        };
+        router.arrives(at(5));
+        let snapshot = Snapshot {
+            subscription,
+            seq: 1,
+            state: state(1),
+        };
+        router.receive(Message::Snapshot(snapshot)).unwrap();
+        router.arrives(at(9));
+        let event = Event {
+            subscription,
+            seq: 2,
+            payload: state(2),
+        };
+        router.receive(Message::Event(event)).unwrap();
+        assert_eq!(router.snapshot_arrived(handle), Some(at(5)));
+        router.unsubscribe(handle);
+        assert_eq!(router.snapshot_arrived(handle), None);
     }
 
     #[tokio::test(start_paused = true)]
