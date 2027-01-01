@@ -177,7 +177,7 @@ impl World {
         assert_eq!(page(readings, &self.backend, ID, "none", 30).unwrap(), None);
 
         let whole = self.plainly();
-        let changes = whole.changes();
+        let changes = changes_of(&whole);
         assert!(!changes.is_empty());
         for some in changes.chunks(changes.len() / 3 + 1) {
             let wanted = some.iter().map(|change| change.block.clone()).collect();
@@ -414,12 +414,17 @@ fn opencode(n: usize) -> Vec<Value> {
     ]
 }
 
+fn changes_of(tail: &Tail) -> Vec<Change> {
+    let changes = tail.changes(None).expect("it was read whole");
+    changes.expect("nothing is held").1
+}
+
 /// What a tail that was read whole says.
 fn all_of(tail: &Tail) -> (Latest, Vec<Change>, Option<Vec<Background>>, ModelUse) {
     assert!(tail.is_whole());
     (
         tail.latest(),
-        tail.changes(),
+        changes_of(tail),
         tail.background(),
         tail.using(),
     )
@@ -513,6 +518,8 @@ async fn the_rest_is_read_beside_the_end_and_told_as_a_start_over() {
     tail.read_latest().unwrap();
     assert!(!tail.is_whole());
     assert_eq!(tail.latest().before, None);
+    assert!(tail.stamp().is_some());
+    assert_eq!(tail.changes(None), None, "not what its end says alone");
     let wake = Arc::new(Notify::new());
     tail.read_the_rest(&wake);
     let read = tokio::time::timeout(crate::testkit::PATIENCE, wake.notified());
@@ -520,6 +527,7 @@ async fn the_rest_is_read_beside_the_end_and_told_as_a_start_over() {
     assert!(tail.is_whole());
     assert_eq!(tail.read_latest().unwrap(), Found::Afresh);
     assert_eq!(all_of(&tail), all_of(&world.plainly()));
+    assert_eq!(tail.changes(tail.stamp().as_ref()), Some(None));
     assert_eq!(tail.read_latest().unwrap(), Found::Same);
 }
 
@@ -588,4 +596,100 @@ fn what_a_client_followed_is_kept_a_while_and_what_is_kept_is_bounded() {
     }
     assert!(!kept("0"), "the one left first");
     assert!(kept("1") && kept(&MOST_KEPT.to_string()));
+}
+
+#[test]
+fn a_client_that_opens_a_kept_conversation_finds_a_newer_copy_at_once() {
+    let world = World::claude_code();
+    world.write(0..2);
+    let readings = Readings::default();
+    let mut tail = world.follow(&readings);
+    tail.read().unwrap();
+    drop(tail);
+
+    // Its project was copied, and the agent goes on there.
+    let folder = world.file.parent().unwrap().with_file_name("q");
+    std::fs::create_dir_all(&folder).unwrap();
+    let copy = folder.join(world.file.file_name().unwrap());
+    let older = std::fs::read_to_string(&world.file).unwrap();
+    let newer: String = claude_code(2)
+        .iter()
+        .map(|row| format!("{row}\n"))
+        .collect();
+    std::fs::write(&copy, older + &newer).unwrap();
+
+    let mut tail = world.follow(&readings);
+    assert_eq!(tail.read_latest().unwrap(), Found::Afresh);
+    assert_eq!(tail.stamp().unwrap().file, copy);
+}
+
+/// Each place has a copy of a call that is still open there.
+#[test]
+fn a_reading_takes_what_its_places_hold_and_is_not_kept_where_that_is_too_much() {
+    const PLACES: usize = 70;
+    const LARGE: usize = 1024 * 1024;
+    let large = "x".repeat(LARGE);
+    let filler = "y".repeat(8 * 1024);
+    let claude = |kind: &str, n: usize, content: Value| {
+        json!({ "type": kind, "uuid": format!("u{n}"), "timestamp": "2026-10-09T08:53:20.000Z",
+                "message": { "content": content } })
+    };
+    let pi = |n: usize, kind: &str, name: &str, value: Value| {
+        json!({ "type": kind, "id": format!("e{n}"), "parentId": format!("e{}", n.wrapping_sub(1)),
+                "timestamp": "2026-12-26T10:00:01.000Z", "display": true, "customType": "x",
+                name: value })
+    };
+    let open = |kind: &str, n: usize, data: Value| json!({ "event": format!("session.{kind}"), "id": format!("evt_{n}"), "at": 20, "data": data });
+    type Line<'a> = Box<dyn Fn(usize) -> Value + 'a>;
+    let worlds: [(World, Value, Line<'_>); 3] = [
+        (
+            World::claude_code(),
+            claude(
+                "assistant",
+                0,
+                json!([{ "type": "tool_use", "id": "t", "name": "TodoWrite", "input": { "todos": large } }]),
+            ),
+            Box::new(|n| claude("user", n, json!(filler))),
+        ),
+        (
+            World::pi(),
+            pi(
+                0,
+                "message",
+                "message",
+                json!({ "role": "assistant", "content": [
+                    { "type": "toolCall", "id": "c", "name": "write", "arguments": { "content": large } },
+                ]}),
+            ),
+            Box::new(|n| pi(n, "custom_message", "content", json!(filler))),
+        ),
+        (
+            World::opencode(),
+            open(
+                "tool.called",
+                0,
+                json!({ "assistantMessageID": "m", "id": "c", "name": "write", "input": { "content": large } }),
+            ),
+            Box::new(|n| {
+                open(
+                    "text.ended",
+                    n,
+                    json!({ "assistantMessageID": "m", "ordinal": n, "text": filler }),
+                )
+            }),
+        ),
+    ];
+    for (world, call, line) in worlds {
+        let id = world.backend.id().as_str().to_owned();
+        let lines = std::iter::once(call).chain((1..=PLACES).map(line));
+        world.append(&lines.map(|line| format!("{line}\n")).collect::<String>());
+        let readings = Readings::tiny();
+        let mut tail = world.follow(&readings);
+        tail.read().unwrap();
+        let bytes = tail.reading.with(Place::bytes).unwrap();
+        assert!(bytes > PLACES * LARGE, "{id}: {bytes}");
+        drop(tail);
+        readings.sweep(Instant::now());
+        assert!(readings.held(world.backend.id(), ID).is_none(), "{id}");
+    }
 }

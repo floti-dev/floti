@@ -84,7 +84,7 @@ const PART_OVERHEAD: usize = 96;
 const LINE_OVERHEAD: usize = 3;
 
 /// About how many bytes `block` takes in a message.
-fn weight(block: &ConversationBlock) -> usize {
+pub(crate) fn weight(block: &ConversationBlock) -> usize {
     let texts = match &block.body {
         BlockBody::User { text } | BlockBody::Assistant { text } | BlockBody::Thinking { text } => {
             text.len()
@@ -114,7 +114,7 @@ fn weight(block: &ConversationBlock) -> usize {
     BLOCK_OVERHEAD + block.id.len() + PART_OVERHEAD * block.pictures.len() + texts
 }
 
-fn edit_weight(edit: &FileEdit) -> usize {
+pub(crate) fn edit_weight(edit: &FileEdit) -> usize {
     let hunk = |hunk: &DiffHunk| {
         let lines = hunk.lines.iter().map(|line| LINE_OVERHEAD + line.len());
         PART_OVERHEAD + lines.sum::<usize>()

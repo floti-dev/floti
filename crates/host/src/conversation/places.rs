@@ -64,6 +64,8 @@ struct Kept {
 pub(super) struct Places {
     every: u64,
     kept: Vec<Kept>,
+    /// About how much memory their readers take.
+    held: usize,
     /// Each block's id, in order, as a number.
     blocks: Vec<u64>,
     /// The calls with no result yet.
@@ -104,6 +106,7 @@ impl Places {
         Self {
             every,
             kept: Vec::new(),
+            held: 0,
             blocks: Vec::new(),
             running: HashSet::new(),
         }
@@ -114,11 +117,10 @@ impl Places {
         let is_due =
             (self.kept.last()).is_none_or(|last| at.start - last.start.at.start >= self.every);
         if is_due {
+            let reader = reader.fork();
+            self.held += size_of_val(&*reader) + reader.bytes();
             self.kept.push(Kept {
-                start: Start {
-                    at,
-                    reader: reader.fork(),
-                },
+                start: Start { at, reader },
                 blocks: self.blocks.len(),
             });
         }
@@ -164,8 +166,9 @@ impl Places {
 
     /// About how much memory they take.
     pub fn bytes(&self) -> usize {
-        const PLACE: usize = 4 * 1024;
-        PLACE * self.kept.len() + size_of::<u64>() * (self.blocks.len() + 2 * self.running.len())
+        size_of::<Kept>() * self.kept.len()
+            + self.held
+            + size_of::<u64>() * (self.blocks.len() + 2 * self.running.len())
     }
 }
 

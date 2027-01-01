@@ -61,6 +61,14 @@ pub(super) enum Place {
 }
 
 impl Branch {
+    /// About how much memory it takes beside its own size. What its clones
+    /// share counts for the first of them.
+    pub fn bytes(&self) -> usize {
+        let is_first = Arc::strong_count(&self.off) <= 2;
+        let off = if is_first { self.off.len() } else { 0 };
+        2 * size_of::<usize>() * off + self.leaf.as_ref().map_or(0, String::len)
+    }
+
     /// Reads `file` for its last entry and the way to it.
     pub fn read(file: &Path) -> io::Result<Self> {
         Self::read_lines(file, LineAt::default()).map(|(branch, _)| branch)

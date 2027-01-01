@@ -35,9 +35,10 @@ use super::note;
 use crate::agent::edits;
 use crate::agent::live::{
     BlockChange, LaunchedWith, LineAt, RecordReader, block, parse_line, prompt, report, tell,
-    tool_call, tool_failed, tool_result, tool_subject, with_edits,
+    tool_call, tool_failed, tool_result, tool_subject, value_bytes, with_edits,
 };
 use crate::agent::pictures::{self, Picture, PictureAt};
+use crate::conversation::weight;
 
 /// What says what a tool was called on, the most telling first.
 const SUBJECT_KEYS: [&str; 6] = ["command", "path", "pattern", "url", "query", "task"];
@@ -340,6 +341,20 @@ impl RecordReader for Reader {
             }
             _ => {}
         }
+    }
+
+    fn bytes(&self) -> usize {
+        let running = self.running.iter().map(|call| {
+            size_of::<Call>()
+                + call.id.len()
+                + call.name.len()
+                + value_bytes(&call.arguments)
+                + weight(&call.block)
+        });
+        let named = self.named.iter().map(|named| {
+            weight(&named.block) + named.pictures.iter().map(Picture::bytes).sum::<usize>()
+        });
+        running.chain(named).sum::<usize>() + self.branch.bytes()
     }
 
     fn fork(&self) -> Box<dyn RecordReader> {

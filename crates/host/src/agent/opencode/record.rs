@@ -29,8 +29,8 @@ use serde_json::{Map, Value, json};
 use crate::agent::edits;
 use crate::agent::live::{
     Background, BackgroundLog, BlockChange, Called, LineAt, RecordReader, block, parse_line,
-    prompt, report, tell, todo_list, tool_call, tool_failed, tool_result, tool_subject, with_edits,
-    with_todos,
+    prompt, report, tell, todo_list, tool_call, tool_failed, tool_result, tool_subject,
+    value_bytes, with_edits, with_todos,
 };
 use crate::agent::pictures::{self, Picture};
 use crate::agent::transcript::parse_instant;
@@ -596,6 +596,22 @@ impl RecordReader for Reader {
                 changes,
             );
         }
+    }
+
+    fn bytes(&self) -> usize {
+        let running = self.running.iter().map(|call| {
+            size_of::<Call>()
+                + call.of.0.len()
+                + call.of.1.len()
+                + call.name.len()
+                + value_bytes(&call.input)
+        });
+        let ids = self.told.iter().chain(&self.noted);
+        running
+            .chain(ids.map(|id| size_of::<String>() + id.len()))
+            .sum::<usize>()
+            + self.error.as_ref().map_or(0, String::len)
+            + self.background.bytes()
     }
 
     fn fork(&self) -> Box<dyn RecordReader> {

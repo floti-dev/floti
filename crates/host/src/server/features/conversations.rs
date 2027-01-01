@@ -505,17 +505,14 @@ impl Followee {
     }
 
     /// What conversation `conversation` changed in files and the record that
-    /// says so, where this is that one and the whole of it was read. The inner one is
-    /// `None` where that is the record as it was at `held`.
+    /// says so, as [`Tail::changes`] answers them, where this is that one.
     pub(super) fn changes(
         &self,
         conversation: &str,
         held: Option<&RecordStamp>,
     ) -> Option<Option<(RecordStamp, Vec<Change>)>> {
-        let tail = self.read_tail().filter(|tail| tail.is_whole())?;
-        let stamp = tail.stamp()?;
-        (tail.conversation_id() == conversation)
-            .then(|| (Some(&stamp) != held).then(|| (stamp, tail.changes())))
+        let tail = self.read_tail()?;
+        (tail.conversation_id() == conversation).then(|| tail.changes(held))?
     }
 
     /// The conversation it is told to be in: none where nothing is recorded.

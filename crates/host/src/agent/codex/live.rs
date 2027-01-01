@@ -48,12 +48,13 @@ use super::local::PROVIDER;
 use crate::agent::edits;
 use crate::agent::live::{
     Background, BackgroundLog, BlockChange, Called, LineAt, RecordReader, block, joined_texts,
-    parse_line, prompt, tell, todo_list, tool_call, tool_failed, tool_result, tool_subject,
-    with_edits, with_todos,
+    parse_line, prompt, tell, todo_list, todos_bytes, tool_call, tool_failed, tool_result,
+    tool_subject, with_edits, with_todos,
 };
 use crate::agent::local::RECORDED_PREFIX;
 use crate::agent::pictures::{self, Picture};
 use crate::agent::transcript::parse_instant;
+use crate::conversation::{edit_weight, weight};
 
 /// What says what a tool was called on, the most telling first.
 const SUBJECT_KEYS: [&str; 9] = [
@@ -372,6 +373,28 @@ impl RecordReader for Reader {
                 }
             }
         }
+    }
+
+    fn bytes(&self) -> usize {
+        let running = self.running.iter().map(|(id, call)| {
+            let patched = call.patched.iter().flat_map(|(edits, _)| edits);
+            size_of::<Call>()
+                + id.len()
+                + weight(&call.block)
+                + patched.map(edit_weight).sum::<usize>()
+                + todos_bytes(&call.todos)
+                + call.called.bytes()
+                + call.waits_for.as_ref().map_or(0, String::len)
+        });
+        let answered = self.answered.iter().map(|(id, block)| {
+            // Its first fork and the reader have it.
+            let is_first = Arc::strong_count(block) <= 2;
+            size_of::<String>() + id.len() + if is_first { weight(block) } else { 0 }
+        });
+        running.chain(answered).sum::<usize>()
+            + self.held.as_ref().map_or(0, weight)
+            + self.attached.iter().map(Picture::bytes).sum::<usize>()
+            + self.background.bytes()
     }
 
     fn fork(&self) -> Box<dyn RecordReader> {

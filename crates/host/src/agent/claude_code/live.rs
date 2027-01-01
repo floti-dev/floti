@@ -60,10 +60,11 @@ use super::window::window_of;
 use crate::agent::edits;
 use crate::agent::live::{
     Background, BackgroundLog, BlockChange, Called, LineAt, RecordReader, block, joined_texts,
-    message_from, parse_line, prompt, report, tell, todo, todo_list, todo_state, tool_call,
-    tool_result, tool_subject, with_edits, with_todos,
+    message_from, parse_line, prompt, report, tell, todo, todo_list, todo_state, todos_bytes,
+    tool_call, tool_result, tool_subject, value_bytes, with_edits, with_todos,
 };
 use crate::agent::pictures::{self, Picture};
+use crate::conversation::weight;
 
 /// Where an `image` part has its base64.
 const PICTURE_DATA: &str = "/source/data";
@@ -461,6 +462,25 @@ impl RecordReader for Reader {
             is_within: self.is_within,
             ..Self::default()
         })
+    }
+
+    fn bytes(&self) -> usize {
+        let running = self.running.iter().map(|(id, call)| {
+            let todo = call.todo.as_ref();
+            size_of::<Call>()
+                + id.len()
+                + weight(&call.block)
+                + call.tool.len()
+                + call.called.bytes()
+                + todo.map_or(0, |todo| value_bytes(&todo.input))
+                + call.sends.iter().map(Picture::bytes).sum::<usize>()
+        });
+        let tasks = self.tasks.iter().map(|(id, task)| {
+            size_of::<String>() + id.len() + todos_bytes(std::slice::from_ref(task))
+        });
+        size_of::<u64>() * self.seen.len()
+            + running.chain(tasks).sum::<usize>()
+            + self.background.bytes()
     }
 
     fn left_out(&self) -> bool {

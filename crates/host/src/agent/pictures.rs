@@ -60,6 +60,17 @@ pub struct Picture {
     pub at: PictureAt,
 }
 
+impl Picture {
+    /// About how much memory it takes.
+    pub fn bytes(&self) -> usize {
+        size_of::<Self>()
+            + match &self.at {
+                PictureAt::Recorded { pointer, .. } => pointer.len(),
+                PictureAt::File(file) => file.as_os_str().len(),
+            }
+    }
+}
+
 /// What a picture is, by its content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {

@@ -138,6 +138,16 @@ impl Place {
         self.began.start == 0
     }
 
+    /// The record as it was when it was read last.
+    fn stamp(&self) -> Option<RecordStamp> {
+        let (len, modified) = self.stamp?;
+        Some(RecordStamp {
+            file: self.file.clone(),
+            len,
+            modified,
+        })
+    }
+
     /// Reads what the record has now that it did not at the last read.
     fn read_on(&mut self) -> io::Result<ReadOn> {
         let meta = std::fs::metadata(&self.file)?;
@@ -223,6 +233,7 @@ impl Place {
         const EACH: usize = 128;
         self.window.bytes()
             + self.places.bytes()
+            + self.reader.bytes()
             + EACH * self.pictures.len()
             + 2 * EACH * self.changes.all().len()
     }
@@ -610,22 +621,23 @@ impl Tail {
         self.reading.with(Place::is_whole).unwrap_or(true)
     }
 
-    /// What the conversation changed in files, as far as the record was read.
-    pub fn changes(&self) -> Vec<Change> {
-        let changes = self.reading.with(|place| place.changes.all().to_vec());
-        changes.unwrap_or_default()
+    /// What the conversation changed in files, and the record that says so.
+    /// `None` unless the whole record was read, and the inner one where it is
+    /// the record as it was at `held`. All of it is of one moment: who else
+    /// follows the conversation may read it on, or anew, at any time.
+    pub fn changes(
+        &self,
+        held: Option<&RecordStamp>,
+    ) -> Option<Option<(RecordStamp, Vec<Change>)>> {
+        self.reading.with(|place| {
+            let stamp = place.stamp().filter(|_| place.is_whole())?;
+            Some((Some(&stamp) != held).then(|| (stamp, place.changes.all().to_vec())))
+        })?
     }
 
     /// The record as it was when it was read last.
     pub fn stamp(&self) -> Option<RecordStamp> {
-        self.reading.with(|place| {
-            let (len, modified) = place.stamp?;
-            Some(RecordStamp {
-                file: place.file.clone(),
-                len,
-                modified,
-            })
-        })?
+        self.reading.with(Place::stamp)?
     }
 
     /// What the record says runs in the background, as far as it was read.
@@ -745,7 +757,8 @@ impl Readings {
     }
 
     /// Conversation `conversation_id` of `backend` for a client: each read
-    /// tells what came since the last.
+    /// tells what came since the last. The first searches the agent's folders
+    /// for the record, as a kept reading may know of an older copy alone.
     pub fn follow(&self, backend: &Arc<dyn AgentBackend>, conversation_id: String) -> Tail {
         let news = Arc::new(Mutex::new(News {
             afresh: true,
@@ -753,7 +766,10 @@ impl Readings {
             bytes: 0,
         }));
         let reading = self.reading(backend, conversation_id, true);
-        lock(&reading.state).followers.push(Arc::downgrade(&news));
+        let mut state = lock(&reading.state);
+        state.search = None;
+        state.followers.push(Arc::downgrade(&news));
+        drop(state);
         Tail {
             reading,
             news: Some(news),

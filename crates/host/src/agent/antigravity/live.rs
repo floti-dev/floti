@@ -41,10 +41,12 @@ use super::history::{self, tool_name};
 use crate::agent::edits;
 use crate::agent::live::{
     Background, BackgroundLog, BlockChange, Called, LineAt, RecordReader, block, parse_line,
-    prompt, tell, todo_list, tool_call, tool_result, tool_subject, with_edits, with_todos,
+    prompt, tell, todo_list, todos_bytes, tool_call, tool_result, tool_subject, with_edits,
+    with_todos,
 };
 use crate::agent::pictures::{self, Picture};
 use crate::agent::transcript::parse_instant;
+use crate::conversation::weight;
 
 /// What says what a tool was called on, the most telling first.
 const SUBJECT_KEYS: [&str; 9] = [
@@ -283,6 +285,19 @@ impl RecordReader for Reader {
             }
             _ => {}
         }
+    }
+
+    fn bytes(&self) -> usize {
+        let running = self.running.iter().map(|call| {
+            size_of::<Call>()
+                + weight(&call.block)
+                + todos_bytes(&call.todos)
+                + call.picture.as_ref().map_or(0, Picture::bytes)
+                + call.called.bytes()
+                + call.kills.as_ref().map_or(0, String::len)
+        });
+        let timers = self.timers.iter().map(|id| size_of::<String>() + id.len());
+        running.chain(timers).sum::<usize>() + self.background.bytes()
     }
 
     fn fork(&self) -> Box<dyn RecordReader> {

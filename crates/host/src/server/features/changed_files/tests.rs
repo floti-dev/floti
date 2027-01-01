@@ -287,6 +287,48 @@ fn each_file_is_listed_once_by_its_path_in_the_project_whoever_below_changed_it(
     );
 }
 
+/// Another follower may begin to read a record anew just after it was read
+/// whole here.
+#[test]
+fn a_record_of_which_only_the_end_is_read_is_not_taken_for_what_it_changed() {
+    let world = World::new();
+    let lead = world.start("lead", &world.project, None);
+    // Of a record over 4 MB the end is read first.
+    let long = "word ".repeat(2_000);
+    for n in 0..500 {
+        world.edits(
+            "lead",
+            &format!("e{n}"),
+            1,
+            &world.project.join("a.ts"),
+            &long,
+        );
+    }
+    world.end(lead);
+    let mut listing = world.open(lead);
+    world
+        .changed
+        .look_at(&mut listing, MayRead::Nothing)
+        .unwrap();
+    let key = (BackendId::claude_code(), id_of("lead"));
+    let member = &listing.family.members[0];
+    let record = listing.records.get_mut(&key).unwrap();
+    let backend = world.changed.backend(&key.0).unwrap();
+    let mut tail = world.changed.readings.look_in(backend, key.1.clone());
+    tail.read_latest().unwrap();
+    record.tail = Some(tail);
+
+    let looked = world
+        .changed
+        .read(Ok(Found::Same), record, &key, member, false);
+    assert!(looked.waits && !looked.changed);
+    assert!(!record.settled && !record.kept);
+    assert_eq!(record.stamp, None);
+
+    world.whole(&mut listing);
+    assert_eq!(told(&listing), [("a.ts", 500, None)]);
+}
+
 #[test]
 fn a_file_that_moved_is_one_file_and_one_made_and_deleted_is_none() {
     let world = World::new();
