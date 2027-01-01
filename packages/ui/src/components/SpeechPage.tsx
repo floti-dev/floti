@@ -196,7 +196,6 @@ function DictationRow({ speech, problem, onTurnOn, onTurnOff }: { speech: Speech
       {asks === 'off' && on && (
         <TurnOffDialog
           name={label}
-          bytes={isOnOlder ? null : here}
           onClose={close}
           onTurnOff={(remove) => {
             close()

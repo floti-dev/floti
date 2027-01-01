@@ -45,8 +45,6 @@ export function TurnOnDialog({ name, bytes, onDownload, onCancel }: TurnOnDialog
 
 export interface TurnOffDialogProps {
   name: string
-  /** How much is on the disk for it, or null where that is not known. */
-  bytes: number | null
   /** Turns it off, and with `remove` deletes that. */
   onTurnOff: (remove: boolean) => void
   /** It stays on. */
@@ -54,13 +52,13 @@ export interface TurnOffDialogProps {
 }
 
 /** Before something is turned off whose model is here. */
-export function TurnOffDialog({ name, bytes, onTurnOff, onClose }: TurnOffDialogProps): JSX.Element {
+export function TurnOffDialog({ name, onTurnOff, onClose }: TurnOffDialogProps): JSX.Element {
   const first = useFirst()
   const title = `Turn off ${name}`
   return (
     <Overlay aria-label={title} data-speech-dialog="off" className="max-w-[440px]" onDismiss={onClose}>
       <DialogHeader icon={<MicIcon width={15} height={15} />} title={title} onClose={onClose} />
-      <p className="px-[22px] pt-2 pb-3 text-body text-fg-muted">Remove the model too?{bytes !== null && ` That frees ${downloadSize(bytes)}.`}</p>
+      <p className="px-[22px] pt-2 pb-3 text-body text-fg-muted">Remove the model too?</p>
       <DialogFooter>
         <Button ref={first} className={FOCUSED} onClick={() => onTurnOff(false)}>
           Keep
