@@ -54,6 +54,9 @@ fn a_graph_answers_the_same_as_it_came_and_laid_out_for_this_processor() {
     let mut session = runtime.load(&laid, 2, For::Speech).unwrap();
     assert_eq!(answer(&mut session), given);
     // What is taken out of the memory comes back when it is read.
+    let _alone = crate::pages::ONE_LOOKS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     Seen::default().new_ones();
     assert_eq!(answer(&mut session), given);
 
