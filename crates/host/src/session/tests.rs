@@ -714,9 +714,15 @@ fn s16_a_client_attaching_mid_session_gets_the_screen_then_the_live_output() {
         let _ = write!(drawing, "\x1b[3{}mrow {i}\x1b[0m\r\n", i % 8);
     }
     drawing.push_str("\x1b[1;44mbold on blue\x1b[0m 漢字 \x1b[3;10Hmoved here\x1b[8;1Hdrawn\r\n");
-    let print = format!("--fake-print={}", hex(drawing.as_bytes()));
+    let trigger = fx.dirs.root().join("draw");
+    let print = format!("--fake-print-on={}", trigger.display());
     let session = fx.start(&folder, &[&print], size);
     let mut a = Watcher::attach(&session, A, size);
+    // Once A is attached, so the drawing is in its live output and not in the
+    // screen it was first sent. Whole at once, as the program looks for it.
+    let whole = trigger.with_extension("whole");
+    std::fs::write(&whole, hex(drawing.as_bytes())).unwrap();
+    std::fs::rename(&whole, &trigger).unwrap();
     a.wait_for_text("drawn");
     session.input(A, b"first\r").unwrap();
     a.wait_for_text("echo: first");
