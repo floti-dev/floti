@@ -169,6 +169,7 @@ fn read(mut input: impl Read, desk: &Desk) -> io::Result<()> {
     while let Some(frame) = ToEngine::read(&mut input)? {
         let mut talk = desk.talk();
         match (frame, talk.as_mut()) {
+            (ToEngine::Mark(_), _) => return Err(io::Error::other(OUT_OF_ORDER)),
             (ToEngine::Begin(form), None) => {
                 last += 1;
                 *talk = Some(Talk {
@@ -202,7 +203,7 @@ fn hear<M: Model>(
             return Err(io::Error::other("the model could not be loaded"));
         }
     };
-    FromEngine::Loaded.write(&mut output)?;
+    FromEngine::Loaded(env!("CARGO_PKG_VERSION").to_owned()).write(&mut output)?;
     loop {
         let piece = desk.next();
         let heard = sound::hear(&mut model, &piece.sound);

@@ -27,6 +27,10 @@ impl Model for Counts {
     }
 }
 
+fn loaded() -> FromEngine {
+    FromEngine::Loaded(env!("CARGO_PKG_VERSION").into())
+}
+
 struct Program {
     to: Option<Sender<Vec<u8>>>,
     written: Receiver<()>,
@@ -65,7 +69,7 @@ impl Program {
     fn ready() -> Self {
         let mut program = Self::start(|| Ok(()));
         program.go_on = None;
-        assert_eq!(program.says(), Some(FromEngine::Loaded));
+        assert_eq!(program.says(), Some(loaded()));
         program
     }
 
@@ -172,7 +176,7 @@ fn a_sound_may_be_cut_inside_a_sample() {
 
 #[test]
 fn what_comes_while_the_model_loads_is_heard_once_it_is_there() {
-    let (loaded, wait) = channel::<()>();
+    let (done, wait) = channel::<()>();
     let mut program = Program::start(move || {
         let _ = wait.recv();
         Ok(())
@@ -181,15 +185,15 @@ fn what_comes_while_the_model_loads_is_heard_once_it_is_there() {
     program.send(ToEngine::Begin(Form::SPEECH));
     program.sound(4, 1_000);
     program.send(ToEngine::Finish);
-    loaded.send(()).unwrap();
-    assert_eq!(program.says(), Some(FromEngine::Loaded));
+    done.send(()).unwrap();
+    assert_eq!(program.says(), Some(loaded()));
     assert_eq!(program.text(), "4 from 1000.");
 }
 
 #[test]
 fn a_long_sound_is_heard_in_pieces_while_more_comes_in() {
     let mut program = Program::start(|| Ok(()));
-    assert_eq!(program.says(), Some(FromEngine::Loaded));
+    assert_eq!(program.says(), Some(loaded()));
     program.send(ToEngine::Begin(Form::SPEECH));
     program.sound(sound::PIECE + 1, 1_000);
     let first = program.begins();
@@ -208,7 +212,7 @@ fn a_long_sound_is_heard_in_pieces_while_more_comes_in() {
 #[test]
 fn a_cancelled_text_is_dropped_and_never_answered() {
     let mut program = Program::start(|| Ok(()));
-    assert_eq!(program.says(), Some(FromEngine::Loaded));
+    assert_eq!(program.says(), Some(loaded()));
     program.send(ToEngine::Begin(Form::SPEECH));
     program.sound(3 * sound::PIECE, 1_000);
     program.begins();
