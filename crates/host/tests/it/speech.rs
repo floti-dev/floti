@@ -334,6 +334,11 @@ async fn a_model_that_cannot_be_loaded_says_why() {
 #[tokio::test(flavor = "multi_thread")]
 async fn turned_off_it_keeps_the_model_unless_it_is_to_go_too() {
     let mut world = World::ready("a model").await;
+    let is_packed = |file: &PathBuf| file.ends_with("packed");
+    eventually("the model is laid out for this computer", || {
+        world.files().iter().any(is_packed).then_some(())
+    })
+    .await;
     // With the engine running, which holds its own file on Windows.
     world.say("hello").await.unwrap();
     world.turn_off(false).await;
