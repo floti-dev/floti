@@ -280,7 +280,12 @@ impl Speech {
 
 impl Drop for Speech {
     fn drop(&mut self) {
-        lock(&self.0.now).stop.ask();
+        let mut now = lock(&self.0.now);
+        now.stop.ask();
+        // An engine that ends from here on has nobody look at the files.
+        if now.standing != SpeechStanding::Unavailable {
+            now.standing = SpeechStanding::Off;
+        }
         self.0.talks.end(TURNED_OFF);
     }
 }

@@ -142,6 +142,27 @@ fn put(folder: &Path, file: &str, body: &[u8], hash: &str) {
     std::fs::write(folder.join(RECORD), record).unwrap();
 }
 
+/// Dropped, waits until nobody works on the files, which would else be written
+/// again after the test's folder is gone.
+struct Rest(Arc<Inner>);
+
+impl Drop for Rest {
+    fn drop(&mut self) {
+        let now = lock(&self.0.now);
+        let waited = self
+            .0
+            .changed
+            .wait_timeout_while(now, PATIENCE, |now| now.working);
+        let is_late = waited.unwrap_or_else(PoisonError::into_inner).1.timed_out();
+        assert!(
+            !is_late || std::thread::panicking(),
+            "somebody still works on the files"
+        );
+    }
+}
+
+/// Its fields go in this order: what the work waits for, then the work, and the
+/// folder last.
 struct World {
     engines: mpsc::Receiver<Played>,
     packers: mpsc::Receiver<Packer>,
@@ -149,6 +170,7 @@ struct World {
     told: mpsc::Receiver<SpeechPart>,
     answer: mpsc::Sender<bool>,
     asked: Arc<AtomicU32>,
+    _rest: Rest,
     dirs: TestDirs,
 }
 
@@ -189,6 +211,7 @@ impl World {
             }),
         });
         Self {
+            _rest: Rest(Arc::clone(&speech.0)),
             engines,
             packers,
             speech,

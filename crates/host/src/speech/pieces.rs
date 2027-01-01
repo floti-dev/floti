@@ -58,10 +58,104 @@ struct Published {
 /// of its own (`.github/workflows/speech-engine.yml`), whose `SHA256SUMS` has
 /// these hashes. A computer with none here has no voice typing, and nothing is
 /// downloaded to it.
-const ENGINES: &[Published] = ENGINES_0_1;
+const ENGINES: &[Published] = &[];
 
-/// The models' files that engine reads.
-const MODEL: &[Published] = MODEL_0_1;
+macro_rules! model {
+    ($name:literal, $bytes:literal, $sha256:literal) => {
+        Published {
+            name: $name,
+            target: None,
+            url: concat!(
+                "https://github.com/floti-dev/floti/releases/download/speech-model-v1/",
+                $name
+            ),
+            bytes: $bytes,
+            sha256: $sha256,
+            program: false,
+        }
+    };
+}
+
+/// The models' files that engine reads, from a GitHub release of their own:
+/// Parakeet Ultra, which hears, and Dettivo's tagger. Their licences ask that
+/// `NOTICE` goes with them.
+const MODEL: &[Published] = &[
+    model!(
+        "NOTICE",
+        34_859,
+        "8f7b72f8d12858895c208dd8c2f5ee1d31d9e298a9d549fad20ecf8bba10dfd7"
+    ),
+    model!(
+        "cleanup_tagger.int8_compact.onnx",
+        64_314_593,
+        "4067a2da15feb7a711fb939a53bc2b6de41c8e7968d0d0c3434b69c12f37884b"
+    ),
+    model!(
+        "decoder.int8.onnx",
+        11_896_483,
+        "054e45b8d45e5b2e69783aac9197cc138b126c21dfc9c9673669d5119c9cdd2e"
+    ),
+    model!(
+        "encoder-0.int8.onnx",
+        299_665,
+        "7d1ea4b789e7451f438013d86a6a33c64442a1336bc2bd2cac4e5c1d1a09e8fa"
+    ),
+    model!(
+        "encoder-0.int8.weights",
+        205_910_016,
+        "10c20f4e85e7f9a4446373324f89b249269c5b047ce0a547371727cf541888b5"
+    ),
+    model!(
+        "encoder-1.int8.onnx",
+        288_334,
+        "1139cb87b4b2ab43ce4cff95e79f3f4edf1a7720a01fd3d6e99f2548b3b68438"
+    ),
+    model!(
+        "encoder-1.int8.weights",
+        202_637_312,
+        "8771870952f7a1659540c9c3c9146c2ba9a189623b0970e6ea8affc0d406efb5"
+    ),
+    model!(
+        "encoder-2.int8.onnx",
+        289_294,
+        "768679a038abcf7a9df948d50e5fe4de799912eb71637e06bd8901f22b708d68"
+    ),
+    model!(
+        "encoder-2.int8.weights",
+        202_637_312,
+        "c46d1a619b8b2bd311c8ad62b8f35887c309240f272efcc95fef042e3a9cd40e"
+    ),
+    model!(
+        "frontend.onnx",
+        80_790,
+        "a1fc0a53ba1915e5343a1cbe5264e41beba71fd63b1da9f7faed5042b76611a6"
+    ),
+    model!(
+        "frontend.weights",
+        4_771_840,
+        "d4ef3e5a058c5e014412f0884b292754df78f82d2b1d0bf1fca82d43ce13a338"
+    ),
+    model!(
+        "joiner.int8.onnx",
+        9_589_201,
+        "5255259ca4b7e6c1d728da6640fa189f523427d7729f0252be65074c6cde60c7"
+    ),
+    model!(
+        "runtime_config.json",
+        29_976,
+        "889551df1f17124db0515b0be1a6c73fa6d6fc6cc174eb001764e5b8d18c3ac7"
+    ),
+    model!(
+        "tokens.npz",
+        2_414_906,
+        "6517bbd5d46370694a6893ac42c0bc8733121610960a0c889912ddc3446d26ae"
+    ),
+    model!(
+        "tokens.txt",
+        93_939,
+        "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"
+    ),
+];
 
 /// The speech engine at a version, for one kind of computer.
 macro_rules! engine {
@@ -128,7 +222,7 @@ const ENGINES_0_1: &[Published] = &[
     ),
 ];
 
-macro_rules! model {
+macro_rules! model_0_1 {
     ($name:literal, $bytes:literal, $sha256:literal) => {
         Published {
             name: $name,
@@ -149,22 +243,22 @@ macro_rules! model {
 /// revision is pinned, so the files behind an address never change.
 /// `third-party/parakeet.txt` is the credit its licence asks for.
 const MODEL_0_1: &[Published] = &[
-    model!(
+    model_0_1!(
         "encoder.int8.onnx",
         653_312_901,
         "75746d7d8c3c386eb12e4a853f97bc821c577f2635aba078777ed3466c5dfd2f"
     ),
-    model!(
+    model_0_1!(
         "decoder.int8.onnx",
         11_845_274,
         "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5"
     ),
-    model!(
+    model_0_1!(
         "joiner.int8.onnx",
         6_355_277,
         "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98"
     ),
-    model!(
+    model_0_1!(
         "tokens.txt",
         93_939,
         "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"
@@ -266,7 +360,8 @@ mod tests {
             speech[0].url.as_str(),
             "https://github.com/floti-dev/floti/releases/download/speech-engine-v0.1.0/floti-speech-engine-0.1.0-linux-x64"
         );
-        let model: u64 = MODEL_0_1.iter().map(|piece| piece.bytes).sum();
-        assert_eq!(model, 671_607_391);
+        let size = |model: &[Published]| model.iter().map(|piece| piece.bytes).sum::<u64>();
+        assert_eq!(size(MODEL_0_1), 671_607_391);
+        assert_eq!(size(MODEL), 705_288_520);
     }
 }

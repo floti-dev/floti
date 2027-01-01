@@ -2021,6 +2021,10 @@ that `crates/host/src/speech/pieces.rs` names.
   `-f model=<address of a folder>`, which has the models' files and their
   `SHA256SUMS`, it tries each with the real models too (`scripts/check.mjs`).
   With `-f publish=true`, on `main`, it then publishes them, and wants `model`.
+- The models' files are in a release of their own too, `speech-model-v<number>`,
+  which is never GitHub's `latest`, with `NOTICE`, which has the credit and the
+  licences they ask for, and `SHA256SUMS`. `pieces.rs` names each of them but that
+  list. Other files are another number: those behind an address never change.
 
 ## Third-party notices
 

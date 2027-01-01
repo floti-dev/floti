@@ -646,7 +646,8 @@ own computer, over `speech:*` (`server/features/speech.rs`).
   (`<name>.<process id>-<number>.new`) once that has exited (`packed.rs`). Without
   one, dictation starts more slowly and takes more memory; where it cannot be made
   that is logged, and tried again after the next start of the host.
-- The engine is a program of its own, so its memory (up to 1.6 GB) goes with it
+- The engine is a program of its own, so its memory (up to 0.8 GB, and
+  under half of that with the models laid out) goes with it
   and a crash of it takes only the text it was at. It is started when somebody
   begins to talk, in a tree tied to the host, and ended after 5 minutes without
   use. The host and it speak in frames over its standard input and output,
