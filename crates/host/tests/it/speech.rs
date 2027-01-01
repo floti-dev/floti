@@ -365,7 +365,7 @@ async fn a_text_in_english_is_cleaned_up_by_what_the_engine_says_of_its_words() 
     let text = world.say("basically, we keep the epic in the list").await;
     let text = text.unwrap();
     assert_eq!(text.heard, "basically, we keep the epic in the list");
-    assert_eq!(text.text, "We keep the epic in the list");
+    assert_eq!(text.text, "We keep the epic in the list.");
 
     // One in another language stands as it was heard.
     let german = "basically ich war in dem Haus und der Hund ist gekommen";
@@ -434,13 +434,13 @@ async fn with_the_folder_for_it_there_a_dictation_is_kept_as_a_sample() {
         (
             said,
             "basically, we keep the epic open",
-            "We keep the epic open",
+            "We keep the epic open.",
             "pcm16",
         ),
         (
             from_a_phone,
             "basically, we open a third page",
-            "We open a third page",
+            "We open a third page.",
             "imaAdpcm",
         ),
     ] {
