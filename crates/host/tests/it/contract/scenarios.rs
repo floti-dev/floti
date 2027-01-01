@@ -2610,13 +2610,24 @@ pub async fn wait_that_holds_up_a_turn<S: Subject>() {
 
     let at = wait().await;
     let interrupts = world.reread(&parent).interrupts;
-    let stopped = client
-        .request::<SessionInterrupt>(&SessionInterruptRequest {
-            host_session_id: parent.id(),
-        })
-        .await
-        .expect("an agent with a stop key");
-    assert!(stopped.interrupted);
+    // The agent notes its call before the host has read that it is in a turn,
+    // and until then there is none to stop and nothing is pressed.
+    let deadline = std::time::Instant::now() + PATIENCE;
+    loop {
+        let stopped = client
+            .request::<SessionInterrupt>(&SessionInterruptRequest {
+                host_session_id: parent.id(),
+            })
+            .await
+            .expect("an agent with a stop key");
+        if stopped.interrupted {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the host knew of no turn within {PATIENCE:?}"
+        );
+    }
     world
         .until("the stop key to end the turn", &parent, |run| {
             (run.interrupts > interrupts).then_some(())

@@ -870,6 +870,9 @@ impl Hosted {
             .ok()?;
         let message = waiting.into_iter().find(|message| message.id == id)?;
         let recipient = self.recipient_of(child)?;
+        if !recipient.session.takes_messages() {
+            return None;
+        }
         let keys = self.now_keys(child, &recipient, &message)?.clone();
         Some((recipient, keys, message))
     }
@@ -1341,6 +1344,9 @@ impl Hosted {
             .iter()
             .filter_map(|session| self.to_stop_first(session))
             .collect();
+        for session in ending {
+            session.begin_ending();
+        }
         std::thread::scope(|scope| {
             for folder in &folders {
                 scope.spawn(|| stop_and_wait(folder));
@@ -1376,7 +1382,8 @@ impl Hosted {
         let Some(first) = waiting.into_iter().next() else {
             return Next::Empty;
         };
-        let Some(recipient) = self.recipient_of(child) else {
+        let recipient = self.recipient_of(child);
+        let Some(recipient) = recipient.filter(|one| one.session.takes_messages()) else {
             let dropped = {
                 let store = self.ledger.store();
                 if self.leaves_running(&store, child) {
@@ -1548,7 +1555,8 @@ impl Hosted {
                     found.name
                 ));
             }
-            let session = self.sessions.get(found.id).filter(|_| found.running);
+            let session = self.sessions.get(found.id);
+            let session = session.filter(|session| found.running && session.takes_messages());
             (
                 (found.name.clone(), found.backend.clone()),
                 session.ok_or_else(|| {

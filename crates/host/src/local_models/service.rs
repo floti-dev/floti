@@ -1406,6 +1406,9 @@ fn state(now: &Now, program: &Path, standing: &server::Standing) -> LocalModelsS
         .map(|(model, name)| {
             let options = now.options.get(&model.id);
             let (stands, progress) = stands(&model.id);
+            let limit = options.and_then(|options| options.memory_limit);
+            let is_limited = limit.or(now.settings.local_model_memory_limit).is_some();
+            let file = now.preset.sets.get(&model.id);
             LocalModel {
                 id: model.id.clone(),
                 name,
@@ -1417,7 +1420,7 @@ fn state(now: &Now, program: &Path, standing: &server::Standing) -> LocalModelsS
                 problem: standing.problems.get(&model.id).cloned(),
                 context_max: model.context_length,
                 options: options.cloned(),
-                preset: now.preset.sets.get(&model.id).and_then(|set| set.told()),
+                preset: file.and_then(|set| set.told(is_limited)),
                 server: None,
             }
         });

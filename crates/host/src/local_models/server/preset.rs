@@ -302,9 +302,12 @@ impl FromFile {
         from
     }
 
-    /// As clients are told of it, `None` where it sets nothing.
-    pub fn told(&self) -> Option<LocalModelOptions> {
-        let words = self.lines.iter().flat_map(|(key, value)| {
+    /// As clients are told of it, `None` where it sets nothing. What a memory
+    /// limit of the user's goes before is left out where there `is_limited` one.
+    pub fn told(&self, is_limited: bool) -> Option<LocalModelOptions> {
+        let lines = self.lines.iter();
+        let lines = lines.filter(|(key, _)| !(is_limited && option_of(key) == Some(CACHE_MEMORY)));
+        let words = lines.flat_map(|(key, value)| {
             let value = (value != "true").then(|| value.clone());
             std::iter::once(format!("--{key}")).chain(value)
         });
@@ -792,14 +795,19 @@ mod tests {
             ("jinja", "on"),
             ("no-kv-offload", "1"),
         ]);
-        let told = told.told().unwrap();
+        let told = told.told(false).unwrap();
         assert_eq!(told.context_size, Some(131_072));
         assert_eq!(told.keep_loaded_minutes, Some(2));
         let extra = told.extra.unwrap();
         assert_eq!(extra, ["--jinja", "on", "--kv-offload", "false"]);
         // They can be set word for word.
         assert!(super::extra(&extra).is_ok());
-        assert_eq!(from_file(&[("sleep-idle-seconds", "-1")]).told(), None);
+        let never = from_file(&[("sleep-idle-seconds", "-1")]);
+        assert_eq!(never.told(false), None);
+        let cache = from_file(&[("cram", "100")]);
+        let extra = cache.told(false).unwrap().extra.unwrap();
+        assert_eq!(extra, ["--cache-ram", "100"]);
+        assert_eq!(cache.told(true), None);
     }
 
     #[test]

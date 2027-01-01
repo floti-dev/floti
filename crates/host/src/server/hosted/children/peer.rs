@@ -317,7 +317,7 @@ impl Hosted {
                     && self
                         .sessions
                         .get(id)
-                        .is_some_and(|session| session.exit().is_none());
+                        .is_some_and(|session| session.takes_messages());
                 let senders_child = rows::link_of(&store, id)
                     .map_err(|err| err.to_string())?
                     .filter(|link| link.parent == sender)

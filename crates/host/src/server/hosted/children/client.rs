@@ -243,7 +243,7 @@ impl Hosted {
             && self
                 .sessions
                 .get(id)
-                .is_some_and(|session| session.exit().is_none());
+                .is_some_and(|session| session.takes_messages());
         if !running {
             return Err("The session has ended.".to_owned());
         }
@@ -458,7 +458,52 @@ fn told(message: FromClient, held: Option<Hold>, now: bool) -> ClientMessage {
 mod tests {
     use super::*;
     use crate::agent::PictureInput;
-    use crate::testkit::TestDirs;
+    use crate::session::ClientId;
+    use crate::testkit::{OtherAgent, TestDirs};
+    use floti_protocol::channels::host::HostStopReason;
+    use floti_protocol::channels::sessions::StartSessionRequest;
+
+    #[test]
+    fn a_message_sent_once_the_end_has_begun_is_refused_and_one_that_waits_is_dropped() {
+        let dirs = TestDirs::new();
+        let store = Arc::new(std::sync::Mutex::new(Store::open(&dirs.data).unwrap()));
+        let agent = OtherAgent::new(&dirs);
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let _inside = runtime.enter();
+        let hosted = Hosted::new(
+            store,
+            dirs.data.clone(),
+            vec![Arc::new(agent.backend_without_tools())],
+            std::env::vars_os().collect(),
+            None,
+        );
+        let hosted = Arc::new(hosted.unwrap());
+        let request = StartSessionRequest {
+            cwd: dirs.folder("work").display().to_string(),
+            cols: 80,
+            rows: 24,
+            ..StartSessionRequest::default()
+        };
+        let started = hosted.start(ClientId(1), request).unwrap();
+        let number = started.session.id;
+        let id = session_id(number).unwrap();
+        let session = hosted.sessions.get(id).unwrap();
+        let waits =
+            queue::push_from_client(&hosted.ledger.store(), id, "go on", &[], None).unwrap();
+
+        // As long as an agent takes to stop its turn, its program runs on.
+        session.begin_ending();
+        let refused = hosted.enqueue_from_client(number, "too late", &[], None);
+        assert_eq!(refused.unwrap_err(), "The session has ended.");
+        let delivery = runtime.block_on(hosted.deliver_to(id, None));
+        assert_eq!(delivery.delivered, [0_i64; 0]);
+        let listed = hosted.client_messages(number).unwrap();
+        let listed: Vec<_> = listed.iter().map(|one| (one.id, one.state)).collect();
+        let waits = u64::try_from(waits).unwrap();
+        assert_eq!(listed, [(waits, ClientMessageState::Dropped)]);
+        assert!(session.exit().is_none(), "its program runs still");
+        hosted.stop(HostStopReason::Stop);
+    }
 
     #[test]
     fn a_text_too_long_or_past_what_may_wait_for_a_session_is_refused() {
