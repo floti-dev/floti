@@ -180,7 +180,9 @@ jobs:
             curl -sSfL --retry 5 -o "model/$file" "$MODEL/$file"
             [[ $(sum_of "model/$file") == "$sum" ]] || { echo "::error::$file is not the file it should be"; exit 1; }
           done <SHA256SUMS
-          curl -sSfL --retry 5 --parallel --remote-name-all --output-dir sounds "$SOUNDS/"{de,en,es,fr}.wav
+          for file in de.wav en.wav es.wav fr.wav; do
+            curl -sSfL --retry 5 -o "sounds/$file" "$SOUNDS/$file"
+          done
 
       - name: Try it
         if: inputs.model != ''
