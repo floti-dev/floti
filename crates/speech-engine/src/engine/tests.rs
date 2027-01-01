@@ -278,8 +278,12 @@ fn what_was_heard_in_a_pause_is_given_up_when_the_talk_goes_on() {
     program.send(ToEngine::Mark(" ".repeat(200_000)));
     program.go_on = None;
     program.given_up.recv_timeout(PATIENCE).unwrap();
-    assert_eq!(program.says(), Some(FromEngine::Tags(Some(Vec::new()))));
-    assert_eq!(program.text(), format!("{} from 20.", said + 50 * FRAME));
+    // The text to mark may be read only once the other is being heard.
+    let answers = [program.says(), program.says()];
+    let text = format!("{} from 20.", said + 50 * FRAME);
+    for one in [FromEngine::Tags(Some(Vec::new())), FromEngine::Text(text)] {
+        assert!(answers.contains(&Some(one)), "{answers:?}");
+    }
 }
 
 #[test]
