@@ -1168,8 +1168,8 @@ test('timings are asked after and sent once the list and the chat have come, and
   const add = link.asked.shift()
   expect(add?.channel).toBe('timings:add')
   expect(add?.payload).toMatchObject([
-    { kind: 'connection', made: true, steps: { tcp: 800 }, way: 'direct', network: 'wifi' },
-    { kind: 'opening', hostMs: 7, drawnMs: 0 }
+    { timing: { kind: 'connection', made: true, steps: { tcp: 800 }, way: 'direct', network: 'wifi' } },
+    { timing: { kind: 'opening', hostMs: 7, drawnMs: 0 } }
   ])
   add?.fail(new RequestFailed('refused', 'internal', 'no'))
   await settle()
@@ -1188,7 +1188,28 @@ test('timings are asked after and sent once the list and the chat have come, and
   await settle()
   world.link.asked.shift()?.answer(true)
   await settle()
-  expect(world.link.asked.at(-1)?.payload).toMatchObject([{ made: true }, { kind: 'opening' }, { made: false }, { made: true }])
+  expect(world.link.asked.at(-1)?.payload).toMatchObject([
+    { timing: { made: true } },
+    { timing: { kind: 'opening' } },
+    { agoMs: 5_000, timing: { made: false } },
+    { agoMs: 0, timing: { made: true } }
+  ])
+})
+
+test('timings wait while anything the app asked for has no answer', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed(undefined, undefined, { major: 4, minor: 51 })
+  const reading = host.request('conversation:before', { hostSessionId: 1, before: 'b', limit: 30 })
+  await say(world.link, [record(1)])
+  await settle()
+  const [asked] = world.link.asked
+  expect(world.link.asked.map(({ channel }) => channel)).toEqual(['conversation:before'])
+  asked?.fail(new RequestFailed('refused', 'internal', 'no'))
+  await expect(reading).rejects.toThrow('no')
+  await settle()
+  expect(world.link.asked.map(({ channel }) => channel)).toEqual(['conversation:before', 'timings:wanted'])
 })
 
 test('a host from before timings is asked nothing of them', async () => {

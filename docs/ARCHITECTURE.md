@@ -393,15 +393,18 @@ host up:
 - `timings.ts` and `openings.ts` time each connection, and each chat the user
   opens from the tap until its rows are drawn or they leave it, for a user who
   made the folder `phone-timings` in the host's data folder by hand, which Floti
-  never does. The core says when a chat's message came, its first bytes and its
-  last, and the host how long it took with it (`tookMs`). The phone asks the host
-  once on each connection whether the folder is there, and sends nothing until it
-  said yes. At most 100 timings wait, in memory, and they go together once the
-  list has come and no chat is on its way or being opened. What fails goes once
-  more with the next, and the user sees none of it. The host writes each as a
-  line of `phone-timings/<date>.jsonl` (`server/features/timings.rs`), with the
-  time, its version and the client's protocol version, and at 50 MB keeps no more.
-  It answers before it has written them, and Floti sends them nowhere.
+  never does. The core says when the very message that brought a chat came, its
+  first bytes and its last, and its size, and the host how long it took with it
+  (`tookMs`). The phone asks the host once on each connection whether the folder
+  is there, and sends nothing until it said yes. The host says so again each time
+  it is sent some, and after a no the phone drops what waits. At most 100 timings
+  wait, in memory, and they go together, each with how long ago it was, once the
+  list has come, no chat is on its way or being opened and nothing the app asked
+  for is unanswered. What fails goes once more with the next, and the user sees
+  none of it. The host writes each as a line of `phone-timings/<date>.jsonl`
+  (`server/features/timings.rs`), with when it was, the host's version and the
+  client's protocol version, and at 50 MB keeps no more. It answers before it has
+  written them, and Floti sends them nowhere.
 - `modules/push` is Android's notifications, in Kotlin, and `src/notify` their
   switch.
 - `src/pages` and `modules/local-page` open a session's server in the phone's

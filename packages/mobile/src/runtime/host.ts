@@ -90,6 +90,8 @@ export class OneHost implements HostRuntime {
   /** Whether the host takes timings, as it last said its version. */
   #takesTimings = false
   #network: TimingNetwork
+  /** How many requests of the app's have no answer yet. */
+  #unanswered = 0
   readonly #connector: Connector
   #known: KnownHost | null
   /** Lets the phone in the first time, and goes with each attempt until it is in. */
@@ -150,7 +152,7 @@ export class OneHost implements HostRuntime {
     this.#ports = ports
     this.#network = phone.network.kind
     const now = () => ports.clock.now()
-    this.#openings = new Openings(now, () => this.#network, (timing) => {
+    this.#openings = new Openings(ports.clock, () => this.#network, (timing) => {
       if (timing) this.#timings.add({ kind: 'opening', ...timing })
       this.#timings.advance()
     })
@@ -159,7 +161,7 @@ export class OneHost implements HostRuntime {
       ports.note(chatLine(load))
     }
     this.#channels = new Channels(now, loaded, this.#openings, () => this.#timings.advance())
-    this.#timings = new Timings(() => this.#channels.isQuiet() && !this.#openings.waits)
+    this.#timings = new Timings(now, () => this.#channels.isQuiet() && !this.#openings.waits && this.#unanswered === 0)
     this.id = saved.host.id
     this.#inFront = phone.inFront
     this.#used = phone.inFront
@@ -371,7 +373,13 @@ export class OneHost implements HostRuntime {
   async request<C extends RequestChannel>(channel: C, payload: RequestOf<C>): Promise<ResponseOf<C>> {
     const { link } = this.#connector
     if (!link) throw new RequestFailed('offline', null, 'the host is not connected')
-    return (await link.request(channel, payload)) as ResponseOf<C>
+    this.#unanswered += 1
+    try {
+      return (await link.request(channel, payload)) as ResponseOf<C>
+    } finally {
+      this.#unanswered -= 1
+      this.#timings.advance()
+    }
   }
 
   show(sessionId: number): () => void {

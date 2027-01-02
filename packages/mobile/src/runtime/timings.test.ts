@@ -9,13 +9,13 @@ const link = () => new FakeLink(HOST, null, { loggedIn: () => {}, closed: () => 
 /** One that is told apart by its bytes. */
 const timing = (bytes: number): Timing => ({ kind: 'connection', made: true, steps: {}, bytes, way: 'ssh', network: 'wifi' })
 
-const sent = ({ asked }: FakeLink) => asked.map(({ channel, payload }) => [channel, (payload as { bytes: number }[] | null)?.map(({ bytes }) => bytes)])
+const sent = ({ asked }: FakeLink) => asked.map(({ channel, payload }) => [channel, (payload as { timing: { bytes: number } }[] | null)?.map(({ timing }) => timing.bytes)])
 
 /** Timings on a link whose host takes them, with `isQuiet` under the test's hand. */
 function begin() {
   const only = link()
-  const now = { isQuiet: true }
-  const timings = new Timings(() => now.isQuiet)
+  const now = { isQuiet: true, at: 1_000 }
+  const timings = new Timings(() => now.at, () => now.isQuiet)
   timings.carryOver(only, true)
   const add = async (...bytes: number[]) => {
     for (const each of bytes) timings.add(timing(each))
@@ -49,7 +49,7 @@ test('nothing is asked or sent while the user waits for something, and then all 
   // One at a time.
   await add(3)
   expect(only.asked).toHaveLength(1)
-  await answer(null)
+  await answer(true)
   expect(sent(only)).toEqual([['timings:add', [3]]])
 })
 
@@ -115,6 +115,30 @@ test('what failed goes once more with the next, and then no more', async () => {
   await fail()
   await add(3)
   expect(sent(only)).toEqual([['timings:add', [2, 3]]])
+})
+
+test('a host that keeps none any more says so as it is sent some, and what waits is dropped', async () => {
+  const { only, add, answer } = begin()
+  await add(1)
+  await answer(true)
+  await add(2)
+  await answer(false)
+  await add(3)
+  expect(only.asked).toEqual([])
+})
+
+test('each says how long ago it was as it is sent, one that failed by then too', async () => {
+  const { only, now, add, answer } = begin()
+  const ago = () => (only.asked[0]?.payload as { agoMs: number }[]).map(({ agoMs }) => agoMs)
+  await add(1)
+  now.at += 400
+  await answer(true)
+  expect(ago()).toEqual([400])
+  only.asked.shift()?.fail(new RequestFailed('refused', 'internal', 'no'))
+  await settle()
+  now.at += 100
+  await add(2)
+  expect(ago()).toEqual([500, 0])
 })
 
 test('the newest hundred wait', async () => {

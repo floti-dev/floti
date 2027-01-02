@@ -5,6 +5,7 @@
  */
 import type {
   ConnectionTiming,
+  SentTiming,
   Timing,
   TimingNetwork,
   TimingWay,
@@ -46,6 +47,8 @@ export const takesTimings = ({ protocol: { major, minor } }: Pick<Welcome, 'prot
 
 interface Waiting {
   readonly timing: Timing
+  /** When it was over. */
+  readonly at: number
   /** It was sent once, and that failed. */
   readonly failed: boolean
 }
@@ -61,7 +64,10 @@ export class Timings {
   #isDue = false
 
   /** `isQuiet` is whether nothing that the user waits for is on its way. */
-  constructor(private readonly isQuiet: () => boolean) {}
+  constructor(
+    private readonly now: () => number,
+    private readonly isQuiet: () => boolean
+  ) {}
 
   /** There is another connection, or null for none. `takes` is whether its host takes timings. */
   carryOver(link: Link | null, takes: boolean): void {
@@ -70,9 +76,9 @@ export class Timings {
     if (this.#kept === 'no') this.#waiting = []
   }
 
-  /** Keeps `timing` until it is sent. It is not sent by this. */
+  /** Keeps `timing`, which is just over, until it is sent. It is not sent by this. */
   add(timing: Timing): void {
-    if (this.#kept !== 'no') this.#wait([...this.#waiting, { timing, failed: false }])
+    if (this.#kept !== 'no') this.#wait([...this.#waiting, { timing, at: this.now(), failed: false }])
   }
 
   /**
@@ -111,11 +117,19 @@ export class Timings {
       this.#sending = false
       this.advance()
     }
-    link.request('timings:add', sent.map(({ timing }) => timing)).then(over, () => {
-      const again = sent.filter(({ failed }) => !failed).map(({ timing }) => ({ timing, failed: true }))
-      this.#wait([...again, ...this.#waiting])
-      over()
-    })
+    const now = this.now()
+    const timings: SentTiming[] = sent.map(({ timing, at }) => ({ agoMs: msOf(now - at), timing }))
+    link.request('timings:add', timings).then(
+      (kept) => {
+        if (kept !== true) this.#answered(link, false)
+        over()
+      },
+      () => {
+        const again = sent.filter(({ failed }) => !failed).map((each) => ({ ...each, failed: true }))
+        this.#wait([...again, ...this.#waiting])
+        over()
+      }
+    )
   }
 
   #answered(link: Link, kept: boolean): void {
