@@ -56,10 +56,14 @@ interface ChatProps {
   foot: ReactNode
   /** How many texts the user has sent: at each, it goes to its end. */
   sends: number
+  /** Whether the user is looking at it. */
+  showing: boolean
+  /** Its rows are on the screen and the user is looking at them: told again each time both come to be so. */
+  onDrawn: () => void
 }
 
 /** A conversation, from its end. It stays at the end as more comes, unless the user has scrolled up. */
-export function Chat({ conversation, place, foot, sends }: ChatProps) {
+export function Chat({ conversation, place, foot, sends, showing, onDrawn }: ChatProps) {
   const styles = useStyles()
   const reduced = useReducedMotion()
   const { rows, earlier } = useStore(conversation.view)
@@ -223,6 +227,13 @@ export function Chat({ conversation, place, foot, sends }: ChatProps) {
     fillNow.current()
     return () => filling.stop()
   }, [placed, earlier, rows, conversation, filling])
+  const drawn = useRef(onDrawn)
+  useEffect(() => {
+    drawn.current = onDrawn
+  })
+  useEffect(() => {
+    if (placed && showing) drawn.current()
+  }, [placed, showing])
   const jump = () => {
     const where = at.current
     const near = where.content - where.height - where.offset < 2 * where.height

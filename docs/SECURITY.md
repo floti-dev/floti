@@ -451,6 +451,14 @@ of theirs turns it on, writes down what is said to a client
   link the user made, to another disk for example. Floti never makes the
   folder, deletes nothing in it and sends nothing of it anywhere
   (`speech/samples.rs`).
+- **How long the phone app took is kept only in a folder like it.** While the user
+  has a folder `phone-timings` in the host's data folder, made by hand, the phone
+  sends its own host how long each connection and each opening of a chat took, and
+  the host writes them there, in files only the user can open
+  (`server/features/timings.rs`). A timing can hold only numbers, booleans and
+  fixed words, such as the kind of network: no session, name, address or message.
+  Without the folder the phone sends none. Floti never makes the folder, deletes
+  nothing in it and sends nothing of it anywhere.
 - **What is cleaned up is cleaned up there too.** The text goes back to the same
   engine for its words to be marked, in memory, and rules in the host do the
   rest (`crates/speech-cleanup`). They leave words out and move them, and cannot

@@ -14,8 +14,9 @@ use floti_host::testkit::PATIENCE;
 use floti_mobile_core::{
     BytesAt, CloseReason, ConnectError, ConnectOptions, Connected, Connection, ConnectionListener,
     ConnectionState, LastWay, ListenerError, Packed, Pins, Reach, RequestError, Route, SignError,
-    SshSigner, StepTimes, StreamEnd, StreamListener, SubscriptionEnd, SubscriptionListener,
-    TerminalKey, TerminalKind, TerminalListener, authorized_key, new_device_key, terminal_held,
+    SnapshotCame, SshSigner, StepTimes, StreamEnd, StreamListener, SubscriptionEnd,
+    SubscriptionListener, TerminalKey, TerminalKind, TerminalListener, authorized_key,
+    new_device_key, terminal_held,
 };
 use floti_route::testkit::Relay;
 use p256::ecdsa::signature::Signer;
@@ -81,7 +82,14 @@ enum Followed {
 
 #[async_trait::async_trait]
 impl SubscriptionListener for Tells<Followed> {
-    async fn snapshot(&self, state: Packed) -> Result<(), ListenerError> {
+    async fn snapshot(
+        &self,
+        state: Packed,
+        came: Option<SnapshotCame>,
+    ) -> Result<(), ListenerError> {
+        if let Some(came) = came {
+            assert!(came.bytes > 0 && came.first_at_ms <= came.whole_at_ms);
+        }
         self.tell(Followed::Snapshot(state.json.parse().unwrap()))
     }
 
@@ -101,7 +109,11 @@ impl SubscriptionListener for Tells<Followed> {
 /// Passes on a subscription's events alone, as they were packed.
 #[async_trait::async_trait]
 impl SubscriptionListener for Tells<Packed> {
-    async fn snapshot(&self, _state: Packed) -> Result<(), ListenerError> {
+    async fn snapshot(
+        &self,
+        _state: Packed,
+        _came: Option<SnapshotCame>,
+    ) -> Result<(), ListenerError> {
         Ok(())
     }
 

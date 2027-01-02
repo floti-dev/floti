@@ -1,3 +1,5 @@
+import type { ConversationSnapshot } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { Openings } from './openings'
 import type { Link, LinkReader, LinkStream, LinkTerminalStream } from './ports'
 import {
   type ChannelListener,
@@ -78,8 +80,17 @@ export class Channels {
   constructor(
     private readonly now: () => number = () => 0,
     /** Told of each chat that was waited for. */
-    private readonly loaded: (load: ChatLoad) => void = () => {}
+    private readonly loaded: (load: ChatLoad) => void = () => {},
+    /** What times the chats the user opens. */
+    private readonly openings: Openings | null = null,
+    /** Told each time something may have come or begun. */
+    private readonly moved: () => void = () => {}
   ) {}
+
+  /** Whether the session list has come and no chat is on its way. */
+  isQuiet(): boolean {
+    return this.#list === 'come' && ![...this.#following].some((each) => each.channel === LARGE && each.asked !== 'answered')
+  }
 
   /** Moves everything to `link`, where it begins as `listing()` and `listed()` are called, or, on null, leaves it to wait for the next. */
   carryOver(link: Link | null): void {
@@ -95,6 +106,7 @@ export class Channels {
       each.asked = false
       each.stream = null
     }
+    this.openings?.carryOver(link)
   }
 
   /** The session list is asked for: the chat on show goes beside it. */
@@ -124,11 +136,15 @@ export class Channels {
   #show(session: number | null): void {
     if (this.#shown === session) return
     this.#shown = session
+    let chat: 'no' | 'asked' | 'here' = 'no'
     for (const each of this.#following) {
-      if (sessionOf(each) !== session || each.asked === 'answered') continue
+      if (sessionOf(each) !== session) continue
+      if (each.channel === LARGE && (each.stated || each.asked === 'yes')) chat = each.stated ? 'here' : 'asked'
+      if (each.asked === 'answered') continue
       each.since.at = this.now()
       each.since.bytes = this.#link?.received() ?? 0
     }
+    this.openings?.show(session, chat)
     this.#advance()
   }
 
@@ -143,6 +159,7 @@ export class Channels {
       unsubscribe: () => {
         if (!this.#following.delete(following)) return
         following.stop?.()
+        if (channel === LARGE) this.openings?.gone(sessionOf(following))
         this.#advance()
       }
     }
@@ -150,6 +167,11 @@ export class Channels {
 
   /** Begins what has its turn. */
   #advance(): void {
+    this.#beginNext()
+    this.moved()
+  }
+
+  #beginNext(): void {
     const link = this.#link
     if (!link || this.#list === 'no') return
     const isBeside = (each: Following) => {
@@ -239,6 +261,7 @@ export class Channels {
     const current = () => this.#link === link && this.#following.has(following)
     const refuse = (reason: string) => {
       this.#following.delete(following)
+      if (following.channel === LARGE) this.openings?.refused(sessionOf(following))
       listener.refused?.(reason)
       this.#answered(following)
     }
@@ -246,11 +269,13 @@ export class Channels {
     if (following.begun && !following.stated) listener.missed?.()
     following.begun = true
     if (!current()) return
+    if (following.channel === LARGE) this.openings?.asked(sessionOf(following))
     try {
       const stop = link.subscribe(following.channel, following.key, {
-        snapshot: (state) => {
+        snapshot: (state, came) => {
           if (!current()) return
           this.#measure(following, link)
+          if (following.channel === LARGE) this.openings?.came(sessionOf(following), state as ConversationSnapshot, came)
           following.stated = true
           listener.snapshot?.(state as never)
           this.#answered(following)

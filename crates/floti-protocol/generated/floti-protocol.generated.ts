@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 50 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 51 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -1612,6 +1612,50 @@ export type ConnectProviderRequest = { backend: BackendId,
 cols: number, rows: number, };
 
 /**
+ * How long each step of a connection took, in the order they come. One it did
+ * not come to is left out. Added in 4.51.
+ */
+export type ConnectionSteps = { 
+/**
+ * Looking the host's name up.
+ */
+lookup?: number, 
+/**
+ * Reaching the computer, over TCP or from anywhere.
+ */
+tcp?: number, keyExchange?: number, signIn?: number, 
+/**
+ * The handshake with the host, over SSH with running `floti connect`.
+ */
+floti?: number, welcome?: number, 
+/**
+ * From the welcome to the first session list.
+ */
+list?: number, };
+
+/**
+ * A connection, until the session list had come. Added in 4.51.
+ */
+export type ConnectionTiming = { 
+/**
+ * Whether the session list came. One that failed was in the last of its
+ * steps.
+ */
+made: boolean, steps: ConnectionSteps, 
+/**
+ * What came from the host meanwhile.
+ */
+bytes: number, 
+/**
+ * Unknown for one that failed before a way there was found.
+ */
+way: TimingWay, 
+/**
+ * What the phone was on when it was made, or failed.
+ */
+network: TimingNetwork, };
+
+/**
  * One frontmatter `key: value`, as a chip.
  */
 export type ContentChip = { key: string, value: string, values: Array<string>, };
@@ -1883,7 +1927,13 @@ before?: EarlierWork,
  * The model it is on and how full its context is. Left out while nothing
  * is known of either, and by a host before protocol 4.38.
  */
-using?: ModelUse, };
+using?: ModelUse, 
+/**
+ * How long the host took, in milliseconds, from getting the subscription
+ * to having this ready, with what it waited for. Only what a subscription
+ * starts with has it. Added in 4.51.
+ */
+tookMs?: number, };
 
 /**
  * Whether a session's conversation could be read.
@@ -3674,6 +3724,65 @@ export type NotifyLevel = "every" | "needsMe" | "off";
 export type OpenBackgroundRequest = { backend: BackendId, jobId: string, cols: number, rows: number, };
 
 /**
+ * A session's chat, from the user's tap on it until it was drawn or they left
+ * it. Every time is from the tap. A step it did not come to, or did not need, is
+ * left out. Added in 4.51.
+ */
+export type OpeningTiming = { 
+/**
+ * Whether the phone held a connection at the tap. It may have been a dead
+ * one that nothing had told of yet.
+ */
+connected: boolean, 
+/**
+ * Whether the phone had the chat already, from before.
+ */
+had: boolean, 
+/**
+ * Until the host was asked for it: it waits for a connection, and for its
+ * turn on it. 0 for one that was asked for before the tap. Where a
+ * connection ended before it came, this is of the last that it was asked
+ * for on.
+ */
+askedMs?: number, 
+/**
+ * Until the first bytes of the message that carries it came. This, `wholeMs`
+ * and `bytes` are left out too where the phone's core does not know them.
+ */
+firstMs?: number, 
+/**
+ * Until all of that message had come.
+ */
+wholeMs?: number, 
+/**
+ * Until its rows were on the screen, or what stands there for a chat with
+ * none.
+ */
+drawnMs?: number, 
+/**
+ * Until the user left it, where it was not drawn by then.
+ */
+leftMs?: number, 
+/**
+ * How long the host took, by its own clock: what came as
+ * [`ConversationSnapshot::took_ms`](super::sessions::ConversationSnapshot::took_ms).
+ */
+hostMs?: number, 
+/**
+ * The size of the message that carries it as it came, which is compressed on
+ * most connections, without the little that encryption adds.
+ */
+bytes?: number, 
+/**
+ * As it was when the chat came, or when this ended where it did not.
+ */
+way: TimingWay, 
+/**
+ * What the phone was on at the tap.
+ */
+network: TimingNetwork, };
+
+/**
  * The panels of one session or group.
  */
 export type OwnerPanels = { owner: PanelOwner, 
@@ -5448,6 +5557,15 @@ export type SentNow = {
  */
 sent: boolean, };
 
+/**
+ * A timing as it is sent. Added in 4.51.
+ */
+export type SentTiming = { 
+/**
+ * How long ago it was over.
+ */
+agoMs: number, timing: Timing, };
+
 export type SessionActivation = { id: number, };
 
 /**
@@ -6697,6 +6815,21 @@ fill?: TerminalFill, };
 export type TestedRange = { min: string, max: string, };
 
 /**
+ * One timing. Added in 4.51.
+ */
+export type Timing = { "kind": "connection" } & ConnectionTiming | { "kind": "opening" } & OpeningTiming;
+
+/**
+ * The kind of network a phone is on. Added in 4.51.
+ */
+export type TimingNetwork = "wifi" | "mobile" | "other" | "unknown";
+
+/**
+ * How the host was reached. Added in 4.51.
+ */
+export type TimingWay = "direct" | "relayed" | "ssh" | "unknown";
+
+/**
  * One entry of an agent's to-do list. Added in 4.18.
  */
 export type TodoItem = { 
@@ -7318,6 +7451,8 @@ export interface RequestChannels {
   "template:preview": { request: TemplatePreviewRequest; response: TemplatePreview; capability: null };
   "template:rename": { request: RenameTemplateRequest; response: TemplateWriteResult; capability: null };
   "template:substitute": { request: TemplateFileRequest; response: TemplateWriteResult; capability: null };
+  "timings:add": { request: Array<SentTiming>; response: boolean; capability: null };
+  "timings:wanted": { request: null; response: boolean; capability: null };
   "update:appStays": { request: null; response: null; capability: null };
   "update:check": { request: null; response: UpdateState; capability: null };
   "update:install": { request: null; response: null; capability: null };
@@ -7617,6 +7752,8 @@ export const CHANNELS = [
   { name: "template:preview", kind: "request", capability: null },
   { name: "template:rename", kind: "request", capability: null },
   { name: "template:substitute", kind: "request", capability: null },
+  { name: "timings:add", kind: "request", capability: null },
+  { name: "timings:wanted", kind: "request", capability: null },
   { name: "update:appStays", kind: "request", capability: null },
   { name: "update:check", kind: "request", capability: null },
   { name: "update:install", kind: "request", capability: null },

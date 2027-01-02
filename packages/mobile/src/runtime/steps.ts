@@ -3,7 +3,7 @@
 import type { ChatLoad } from './channels'
 
 /** The steps of a connection, in the order they come. `list` is the host's first list of its sessions. */
-const STEPS = ['lookup', 'tcp', 'keyExchange', 'signIn', 'floti', 'welcome', 'list'] as const
+export const STEPS = ['lookup', 'tcp', 'keyExchange', 'signIn', 'floti', 'welcome', 'list'] as const
 export type Step = (typeof STEPS)[number]
 
 /** How long each step took, in ms. The last there is of a connection that failed is the step it was in. */

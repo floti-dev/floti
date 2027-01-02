@@ -13,6 +13,7 @@ import { onTapped, tapped } from '../native/tapped'
 import { readSessionLink } from '../notify/link'
 import { readLink } from '../plugins/address'
 import { pageKey } from '../plugins/open'
+import type { HostsRuntime } from '../runtime/types'
 import { AddPicturesSheet } from '../screens/AddPicturesSheet'
 import { AddHostScreen } from '../screens/AddHostScreen'
 import { AppearanceSheet } from '../screens/AppearanceSheet'
@@ -49,29 +50,32 @@ const Tab = createBottomTabNavigator<TabParams>()
 const navigation = createNavigationContainerRef<RootParams>()
 
 /** Opens the page a link names, as the home screen's and the notifications' do. Any app may send one, so it opens a page and does nothing in it. */
-function follow(link: string | null | undefined) {
+function follow(hosts: HostsRuntime, link: string | null | undefined) {
   const page = link ? readLink(link) : null
   if (page) navigation.navigate('Plugin', page)
   const session = link ? readSessionLink(link) : null
-  if (session) navigation.navigate('Session', session)
+  if (!session) return
+  hosts.get(session.hostId)?.opened.tapped(session.sessionId)
+  navigation.navigate('Session', session)
 }
 
 export function Navigation() {
+  const hosts = useHosts()
   const theme = useTheme()
   const reducedMotion = useReducedMotion()
   const look = useMemo(() => navigationTheme(theme), [theme])
   useEffect(() => {
     const listening = Linking.addEventListener('url', ({ url }) => {
-      if (navigation.isReady()) follow(url)
+      if (navigation.isReady()) follow(hosts, url)
     })
     const stop = onTapped(() => {
-      if (navigation.isReady()) follow(tapped())
+      if (navigation.isReady()) follow(hosts, tapped())
     })
     return () => {
       listening.remove()
       stop()
     }
-  }, [])
+  }, [hosts])
   const sheet: NativeStackNavigationOptions = {
     presentation: 'formSheet',
     animation: reducedMotion ? 'none' : 'slide_from_bottom',
@@ -85,8 +89,8 @@ export function Navigation() {
       theme={look}
       // The link the app was started with, and the notification.
       onReady={() => {
-        void Linking.getInitialURL().then(follow, () => {})
-        follow(tapped())
+        void Linking.getInitialURL().then((link) => follow(hosts, link), () => {})
+        follow(hosts, tapped())
       }}
     >
       <Stack.Navigator

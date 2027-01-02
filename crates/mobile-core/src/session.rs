@@ -16,6 +16,7 @@ use russh::client::Msg;
 
 use crate::door::{DoorInput, DoorOutput};
 use crate::error::{ConnectError, OutOfDate};
+use crate::heard::{Arrivals, Arrived};
 use crate::listeners::CloseReason;
 use crate::ssh::{RemoteOutput, RemoteProgram};
 
@@ -158,6 +159,7 @@ pub struct Incoming {
     output: Output,
     opener: Opener,
     decoder: FrameDecoder,
+    arrivals: Arrivals,
 }
 
 /// The writing half of a session.
@@ -242,6 +244,7 @@ pub async fn handshake(
                         output,
                         opener,
                         decoder,
+                        arrivals: Arrivals::new(),
                     },
                     Outgoing {
                         input,
@@ -359,9 +362,20 @@ impl Incoming {
     /// ended. An error is the end of it too. `heard` is called for whatever
     /// comes meanwhile: a long message takes a while.
     pub async fn next(&mut self, heard: impl Fn()) -> Result<Option<Message>, String> {
+        let next = self.next_arrived(heard).await?;
+        Ok(next.map(|(message, _)| message))
+    }
+
+    /// [`next`](Self::next), and when it came.
+    pub async fn next_arrived(
+        &mut self,
+        heard: impl Fn(),
+    ) -> Result<Option<(Message, Arrived)>, String> {
         loop {
+            let unread = self.decoder.buffered();
             if let Some(message) = self.decoder.next_message().map_err(|err| err.to_string())? {
-                return Ok(Some(message));
+                let size = unread - self.decoder.buffered();
+                return Ok(Some((message, self.arrivals.message(size))));
             }
             let Some(data) = self.output.next().await else {
                 self.opener.finish().map_err(|err| err.to_string())?;
@@ -369,6 +383,8 @@ impl Incoming {
                 return Ok(None);
             };
             heard();
+            let between = self.decoder.buffered() == 0 && self.opener.buffered() == 0;
+            self.arrivals.bytes(between);
             let opened = self.opener.open(&data).map_err(|err| err.to_string())?;
             self.decoder.push(&opened);
         }

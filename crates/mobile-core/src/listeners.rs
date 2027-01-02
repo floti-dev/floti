@@ -3,9 +3,11 @@
 //! it has settled, so a listener is given things in order, one at a time.
 
 use std::sync::{Arc, Weak};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::connection::Shared;
 use crate::error::{ConnectError, ListenerError};
+use crate::heard::Arrived;
 use crate::mailbox::Receiver;
 use crate::packed::Packed;
 use crate::router::{Incoming, StreamEnd, SubscriptionEnd, Update};
@@ -43,6 +45,34 @@ pub enum CloseReason {
     Lost { reason: String },
 }
 
+/// When the message that brought a snapshot came, by the phone's clock in ms
+/// since 1970, as JavaScript's `Date.now` has it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct SnapshotCame {
+    /// Its first bytes.
+    pub first_at_ms: u64,
+    /// Its last.
+    pub whole_at_ms: u64,
+    /// Its size as it came, compressed where it was, without what encryption
+    /// adds.
+    pub bytes: u32,
+}
+
+impl From<Arrived> for SnapshotCame {
+    fn from(arrived: Arrived) -> Self {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        let whole = now.saturating_sub(arrived.whole.elapsed());
+        let took = arrived.whole.duration_since(arrived.first);
+        Self {
+            first_at_ms: whole.saturating_sub(took).as_millis() as u64,
+            whole_at_ms: whole.as_millis() as u64,
+            bytes: arrived.bytes,
+        }
+    }
+}
+
 /// Told where the connection stands.
 #[uniffi::export(with_foreign)]
 #[async_trait::async_trait]
@@ -56,8 +86,12 @@ pub trait ConnectionListener: Send + Sync {
 pub trait SubscriptionListener: Send + Sync {
     /// The channel's whole state, in place of everything given before. A
     /// channel that carries state starts with one, and gives another after
-    /// events were missed.
-    async fn snapshot(&self, state: Packed) -> Result<(), ListenerError>;
+    /// events were missed. `came` is when this very one did, where that is known.
+    async fn snapshot(
+        &self,
+        state: Packed,
+        came: Option<SnapshotCame>,
+    ) -> Result<(), ListenerError>;
 
     /// The next event.
     async fn event(&self, payload: Packed) -> Result<(), ListenerError>;
@@ -103,8 +137,8 @@ pub(crate) async fn serve_subscription(
 ) {
     while let Some(update) = updates.next().await {
         let given = match update {
-            Update::Snapshot(state) => match Packed::of(state) {
-                Ok(state) => listener.snapshot(state).await,
+            Update::Snapshot(state, arrived) => match Packed::of(state) {
+                Ok(state) => listener.snapshot(state, arrived.map(Into::into)).await,
                 Err(reason) => Err(ListenerError::Threw { reason }),
             },
             Update::Event(payload) => match Packed::of(payload) {

@@ -94,6 +94,7 @@ function Pages({ runtime, host, state, asked }: PagesProps) {
     (key, version) => {
       const panel = panels.find((each) => each.key === key)
       if (!panel) return false
+      if (panel.kind === 'session') runtime.opened.tapped(panel.id)
       navigation.setParams(
         // One that is put beside the session has its page among that one's.
         panel.kind === 'session' && !isBorrowed(panel)
@@ -103,7 +104,7 @@ function Pages({ runtime, host, state, asked }: PagesProps) {
       )
       return true
     },
-    [navigation, panels]
+    [runtime, navigation, panels]
   )
   const groups = useStore(runtime.panels).groups
   const found = groups?.find(({ id }) => id === group)

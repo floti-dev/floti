@@ -49,7 +49,7 @@ export const CODE: HostCode = {
   secret: '5e'.repeat(32)
 }
 
-export const WELCOME = { hostVersion: '1.2.3', backends: [], capabilities: [] } as unknown as Welcome
+export const WELCOME = { protocol: { major: 4, minor: 50 }, hostVersion: '1.2.3', backends: [], capabilities: [] } as unknown as Welcome
 
 export const KNOWN: KnownHost = {
   sshHostKey: 'ssh-ed25519 AAAA',
@@ -108,8 +108,8 @@ export class FakeLink implements Link {
     return this.#connected.promise
   }
 
-  async succeed(computer?: string, backends = WELCOME.backends): Promise<void> {
-    const welcome = { ...WELCOME, backends, ...(computer !== undefined && { computer }) }
+  async succeed(computer?: string, backends = WELCOME.backends, protocol = WELCOME.protocol): Promise<void> {
+    const welcome = { ...WELCOME, backends, protocol, ...(computer !== undefined && { computer }) }
     this.#connected.resolve({ welcome, known: this.host.door ? KNOWN_BY_CODE : KNOWN })
     await settle()
   }
@@ -241,7 +241,7 @@ export class World {
   readonly cache = new Map<string, HostSessions>()
   /** The sessions the host says crashed, on each connection from here on. Null for a host before 4.28, which cannot say. */
   crashed: SessionRecord[] | null = []
-  phone: Phone = { inFront: true, network: { connected: true, via: 'wifi' } }
+  phone: Phone = { inFront: true, network: { connected: true, via: 'wifi', kind: 'wifi' } }
 
   readonly dial = (host: Host, known: KnownHost | null, events: LinkEvents, first: FirstTime): FakeLink => {
     const link = new FakeLink(host, known, events, first, this.crashed)

@@ -18,6 +18,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::Instant;
 
 use floti_protocol::Payload;
 use floti_protocol::channel::{EventChannel, KeyedChannel, from_payload, to_payload};
@@ -63,6 +64,12 @@ pub(crate) trait Followed: Send + Sync + 'static {
 
     /// `topic` as a subscription starts with it.
     fn snapshot(&self, topic: &Self::Topic) -> <Self::Channel as EventChannel>::Snapshot;
+
+    /// Notes in `snapshot` that it took `ms` from when its subscription came
+    /// until it was ready, where the channel tells that.
+    fn took(snapshot: &mut <Self::Channel as EventChannel>::Snapshot, ms: u32) {
+        let _ = (snapshot, ms);
+    }
 }
 
 /// The topics of one channel.
@@ -189,6 +196,7 @@ impl<F: Followed> Topics<F> {
     /// How a subscription to the topic `key` names starts, once its client is
     /// among those that [`follow`](Self::follow) it.
     fn start(topics: &Weak<Self>, key: &Payload) -> KeyedStart {
+        let asked = Instant::now();
         let key = from_payload::<HostSessionKey>(key);
         let topics = topics.upgrade();
         Box::pin(async move {
@@ -197,12 +205,13 @@ impl<F: Followed> Topics<F> {
             let topics = topics.ok_or_else(ended)?;
             let topic = lock(&topics.open).topics.get(&session).cloned();
             let topic = topic.ok_or_else(ended)?;
-            off_runtime(move || topics.start_on(&topic)).await
+            off_runtime(move || topics.start_on(&topic, asked)).await
         })
     }
 
-    /// `topic` as it is now, and its number.
-    fn start_on(&self, topic: &Topic<F::Topic>) -> Result<(u64, Payload), String> {
+    /// `topic` as it is now, for a subscription that came at `asked`, and its
+    /// number.
+    fn start_on(&self, topic: &Topic<F::Topic>, asked: Instant) -> Result<(u64, Payload), String> {
         let mut told = lock(&topic.told);
         if told.topic.is_some() {
             self.look_at(topic.session, &mut told);
@@ -213,7 +222,12 @@ impl<F: Followed> Topics<F> {
             told.topic = Some(opened);
         }
         let Told { seq, topic } = &*told;
-        let snapshot = topic.as_ref().map(|topic| self.followed.snapshot(topic));
+        let snapshot = topic.as_ref().map(|topic| {
+            let mut snapshot = self.followed.snapshot(topic);
+            let ms = asked.elapsed().as_millis();
+            F::took(&mut snapshot, u32::try_from(ms).unwrap_or(u32::MAX));
+            snapshot
+        });
         let snapshot = to_payload(&snapshot).map_err(|err| err.to_string())?;
         Ok((*seq, snapshot))
     }
@@ -272,6 +286,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use floti_protocol::channels::sessions::{
         ConversationBlock, ConversationEvent, ConversationSnapshot, ConversationState,
         SessionConversation,
@@ -327,7 +343,12 @@ mod tests {
                 has_earlier: false,
                 before: None,
                 using: None,
+                took_ms: None,
             }
+        }
+
+        fn took(snapshot: &mut ConversationSnapshot, ms: u32) {
+            snapshot.took_ms = Some(ms);
         }
     }
 
@@ -426,6 +447,18 @@ mod tests {
         let (second, blocks) = world.start(1).await.unwrap();
         assert_eq!((second, blocks), (first + 1, vec!["one".to_owned()]));
         assert_eq!(world.heard(), [(1, second)], "the first follower hears it");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_snapshot_says_how_long_it_took_with_the_wait_for_a_look_under_way() {
+        let world = World::new();
+        world.topics.follow(A, BTreeSet::from([1]));
+        let topic = Arc::clone(&lock(&world.topics.open).topics[&1]);
+        let asked = Instant::now() - Duration::from_millis(250);
+        let (_, snapshot) = world.topics.start_on(&topic, asked).unwrap();
+        let snapshot: ConversationSnapshot = from_payload(&snapshot).unwrap();
+        assert!(snapshot.took_ms >= Some(250));
+        assert_eq!(world.topics.followed.looks.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test(start_paused = true)]

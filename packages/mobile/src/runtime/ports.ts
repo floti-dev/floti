@@ -1,5 +1,5 @@
 /** What the runtime is given: the core, the clock, the phone and its storage. */
-import type { PushRegistration, RouteAddress, Welcome } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { PushRegistration, RouteAddress, TimingNetwork, Welcome } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { Clock } from '../../../core/src/chat/host'
 import type { StepTimes } from './steps'
 import type {
@@ -50,8 +50,17 @@ export class NotConnected extends Error {
   }
 }
 
+/** When the message that brought a snapshot came, by the phone's clock: its first bytes, and its last. */
+export interface SnapshotCame {
+  readonly firstAt: number
+  readonly wholeAt: number
+  /** Its size as it came, compressed where it was. */
+  readonly bytes: number
+}
+
 export interface LinkSubscriber {
-  snapshot(state: unknown): void
+  /** `came` is when it did, by the core. Absent where that is not known. */
+  snapshot(state: unknown, came?: SnapshotCame): void
   event(event: unknown): void
   missed(): void
   /** `refusal` is why the host does not serve it, or null when the connection ended. */
@@ -160,6 +169,7 @@ export interface SessionsCache {
 export interface Network {
   readonly connected: boolean
   readonly via: string
+  readonly kind: TimingNetwork
 }
 
 /** Where the hosts send this phone's notifications. */

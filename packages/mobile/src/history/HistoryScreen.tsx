@@ -52,9 +52,10 @@ export function HistoryScreen() {
     (session: PastSession) => {
       // The search's keyboard would stay up over what opens.
       Keyboard.dismiss()
+      if (session.sessionId !== null) hosts.get(session.hostId)?.opened.tapped(session.sessionId)
       navigation.navigate('Session', { hostId: session.hostId, sessionId: session.sessionId ?? NO_SESSION, past: session })
     },
-    [navigation]
+    [hosts, navigation]
   )
   return (
     <>

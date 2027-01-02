@@ -39,6 +39,13 @@ export function Past({ runtime, host, state, past, onResumed }: PastProps) {
   const now = useNow(TICK)
   const awaySince = useAwaySince(state)
   const showing = useIsFocused()
+  const drawn = () => {
+    if (sessionId !== null) runtime.opened.drawn(sessionId)
+  }
+  const standsIn = showing && phase !== 'ready' && phase !== 'loading'
+  useEffect(() => {
+    if (standsIn && sessionId !== null) runtime.opened.drawn(sessionId)
+  }, [runtime, sessionId, standsIn])
   const online = state.state === 'online'
   const program = useBackendName(runtime, backend) ?? backend
   const author = useMemo(() => ({ backend, name: program }), [backend, program])
@@ -51,7 +58,7 @@ export function Past({ runtime, host, state, past, onResumed }: PastProps) {
         {phase === 'ready' ? (
           <PicturesContext value={pictures}>
             <AuthorContext value={author}>
-              <Chat conversation={conversation} place={place} sends={0} foot={null} />
+              <Chat conversation={conversation} place={place} sends={0} foot={null} showing={showing} onDrawn={drawn} />
             </AuthorContext>
           </PicturesContext>
         ) : (

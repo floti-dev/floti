@@ -83,7 +83,8 @@ pub use error::{
 };
 pub use keys::{authorized_key, key_fingerprint, new_device_key};
 pub use listeners::{
-    CloseReason, ConnectionListener, ConnectionState, StreamListener, SubscriptionListener,
+    CloseReason, ConnectionListener, ConnectionState, SnapshotCame, StreamListener,
+    SubscriptionListener,
 };
 pub use packed::{BytesAt, Packed};
 pub use ports::{OpenPort, PortError, open_port};

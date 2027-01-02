@@ -20,6 +20,7 @@ use tokio::sync::{Notify, oneshot};
 use tokio::time::Instant;
 
 use crate::error::RequestError;
+use crate::heard::Arrived;
 use crate::mailbox::{Receiver, Sender, mailbox};
 
 /// The most events that wait for one listener. Past that, as while the phone
@@ -37,8 +38,9 @@ static CATALOGUE: LazyLock<Catalogue> = LazyLock::new(Catalogue::protocol);
 /// What a subscription's listener is given.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Update {
-    /// The channel's whole state, in place of everything before it.
-    Snapshot(Payload),
+    /// The channel's whole state, in place of everything before it, and when the
+    /// message that brought it came, where that is known.
+    Snapshot(Payload, Option<Arrived>),
     Event(Payload),
     /// Events of a channel without state were missed.
     Missed,
@@ -117,6 +119,8 @@ pub(crate) struct Router {
     /// it too.
     early: EarlyAsked,
     outbox: Outbox,
+    /// When the message now received came.
+    arrived: Option<Arrived>,
 }
 
 #[derive(Default)]
@@ -343,6 +347,11 @@ impl Router {
         self.outbox.next_message()
     }
 
+    /// The message to be [received](Self::receive) next came then.
+    pub fn arrives(&mut self, arrived: Arrived) {
+        self.arrived = Some(arrived);
+    }
+
     /// Takes a message from the host. An error is the host breaking the
     /// protocol, which ends the connection.
     pub fn receive(&mut self, message: Message) -> Result<(), String> {
@@ -373,6 +382,7 @@ impl Router {
     }
 
     fn snapshot(&mut self, snapshot: Snapshot) {
+        let arrived = self.arrived.take();
         let Some(subscription) = self.numbered(snapshot.subscription) else {
             return;
         };
@@ -380,7 +390,7 @@ impl Router {
         // The state includes whatever still waits.
         subscription
             .updates
-            .replace(Update::Snapshot(snapshot.state));
+            .replace(Update::Snapshot(snapshot.state, arrived));
     }
 
     fn event(&mut self, event: Event) {
@@ -558,6 +568,46 @@ mod tests {
         Payload::from(value)
     }
 
+    #[test]
+    fn a_snapshot_is_given_with_when_its_own_message_came() {
+        let mut router = Router::default();
+        let (_, mut updates) = router.subscribe(STATE.to_owned(), None).unwrap();
+        let subscription = number(&sent(&mut router));
+        let now = Instant::now();
+        let at = |ms| Arrived {
+            first: now,
+            whole: now + Duration::from_millis(ms),
+            bytes: 7,
+        };
+        let snapshot = |seq| {
+            Message::Snapshot(Snapshot {
+                subscription,
+                seq,
+                state: state(seq),
+            })
+        };
+        router.arrives(at(5));
+        router.receive(snapshot(1)).unwrap();
+        router.arrives(at(9));
+        let event = Event {
+            subscription,
+            seq: 2,
+            payload: state(2),
+        };
+        router.receive(Message::Event(event)).unwrap();
+        assert_eq!(
+            waiting(&mut updates),
+            [
+                Update::Snapshot(state(1), Some(at(5))),
+                Update::Event(state(2))
+            ]
+        );
+        // One it is not known of has none, and not that of another.
+        router.receive(snapshot(3)).unwrap();
+        router.receive(snapshot(4)).unwrap();
+        assert_eq!(waiting(&mut updates), [Update::Snapshot(state(4), None)]);
+    }
+
     #[tokio::test(start_paused = true)]
     async fn the_app_is_given_what_was_asked_for_in_the_first_message_once_and_not_late() {
         const LIST: &str = "session:list";
@@ -586,7 +636,7 @@ mod tests {
         let mut crashed = router.request(CRASHED.to_owned(), Payload::Null);
         assert_eq!(crashed.try_recv().unwrap().ok(), Some(state(1)));
         let (_, mut active) = router.subscribe(STATE.to_owned(), None).unwrap();
-        assert_eq!(waiting(&mut active), [Update::Snapshot(state(2))]);
+        assert_eq!(waiting(&mut active), [Update::Snapshot(state(2), None)]);
         assert!(sent(&mut router).is_empty());
 
         // The next asks are the app's own.
@@ -634,7 +684,7 @@ mod tests {
         );
         assert_eq!(
             waiting(&mut updates),
-            [Update::Snapshot(state(7)), Update::Event(state(8))]
+            [Update::Snapshot(state(7), None), Update::Event(state(8))]
         );
     }
 
@@ -662,7 +712,7 @@ mod tests {
         );
         assert_eq!(
             waiting(&mut updates),
-            [Update::Snapshot(state(5)), Update::Event(state(6))]
+            [Update::Snapshot(state(5), None), Update::Event(state(6))]
         );
     }
 
@@ -684,7 +734,7 @@ mod tests {
         router.start(handle);
         let again = number(&sent(&mut router));
         receive(&mut router, [snapshot(again, 900)]);
-        assert_eq!(waiting(&mut updates), [Update::Snapshot(state(900))]);
+        assert_eq!(waiting(&mut updates), [Update::Snapshot(state(900), None)]);
     }
 
     #[test]

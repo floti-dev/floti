@@ -1371,8 +1371,11 @@ async fn read(mut incoming: Incoming, shared: Arc<Shared>) {
         let heard = || {
             shared.heard.fetch_add(1, Ordering::Relaxed);
         };
-        match incoming.next(heard).await {
-            Ok(Some(message)) => match shared.with(|router| router.receive(message)) {
+        match incoming.next_arrived(heard).await {
+            Ok(Some((message, arrived))) => match shared.with(|router| {
+                router.arrives(arrived);
+                router.receive(message)
+            }) {
                 Some(Ok(())) => {}
                 Some(Err(reason)) => break CloseReason::Lost { reason },
                 // It was closed from here. The host may still be reading.

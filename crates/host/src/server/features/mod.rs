@@ -22,6 +22,8 @@
 //!   (`session:links`, `session:takeLink`).
 //! - [`local_models`]: the language models on this computer (`localModels:*`).
 //! - [`speech`]: voice typing (`speech:*`): sound in, text out.
+//! - [`timings`]: how long a phone's connections and openings took, kept only
+//!   where the user made a folder for it (`timings:*`).
 //! - [`commands`]: what a session takes behind a `/` (`session:commands`).
 //! - [`forwards`]: connections to the loopback ports a session's own process
 //!   tree listens on (`sessions:port`).
@@ -96,6 +98,7 @@ mod shares;
 mod speech;
 mod templates;
 mod terminals;
+mod timings;
 mod update;
 mod workspace;
 mod worktrees;
@@ -487,6 +490,7 @@ impl Features {
         )?;
         let models = Arc::clone(local_models.models());
         features.push(Box::new(local_models));
+        features.push(Box::new(timings::Timings::new(&data)));
         Ok(Self {
             features,
             events: context.events,

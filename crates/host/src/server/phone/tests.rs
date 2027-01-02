@@ -34,6 +34,7 @@ fn snapshot(blocks: Vec<ConversationBlock>) -> ConversationSnapshot {
         has_earlier: false,
         before: None,
         using: None,
+        took_ms: Some(12),
     }
 }
 
@@ -52,6 +53,7 @@ fn a_conversation_starts_and_starts_over_with_its_last_blocks_and_counts_the_res
     assert_eq!(ids.len(), PHONE_CONVERSATION_BLOCKS);
     assert_eq!((ids[0], ids[29]), ("11", "40"));
     assert!(told.has_earlier);
+    assert_eq!(told.took_ms, Some(12));
     let before = told.before.clone().expect("what was before is counted");
     assert_eq!(before.edits.len(), 1);
     assert_eq!(before.edits[0].path, "a.rs");

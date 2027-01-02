@@ -131,8 +131,16 @@ export function SessionPage({ runtime, host, state, panel, group, panels, goTo, 
   const pictures = useMemo(() => ({ host: runtime, sessionId }), [runtime, sessionId])
   const look = (at: SessionView) => {
     Keyboard.dismiss()
+    if (at === 'terminal') runtime.opened.left(sessionId)
     setChosen(at)
   }
+  const hasRows = phase === 'ready' || (phase === 'none' && going.length > 0)
+  const onChat = showing && view === 'chat'
+  useEffect(() => {
+    if (showing && view === 'terminal') runtime.opened.none(sessionId)
+    // What stands in place of rows there are none of.
+    else if (onChat && !hasRows && phase !== 'loading') runtime.opened.drawn(sessionId)
+  }, [runtime, sessionId, showing, view, onChat, hasRows, phase])
   const tasks = useTasks(runtime, sessionId)
   const changed = useChangedFiles(runtime, sessionId)
   const linked = useLinkedPages(runtime, sessionId)
@@ -211,13 +219,15 @@ export function SessionPage({ runtime, host, state, panel, group, panels, goTo, 
             accessibilityElementsHidden={view !== 'chat'}
             importantForAccessibility={view === 'chat' ? 'auto' : 'no-hide-descendants'}
           >
-            {phase === 'ready' || (phase === 'none' && onItsWay) ? (
+            {hasRows ? (
               <PicturesContext value={pictures}>
                 <LinkedWordsContext value={words}>
                   <Chat
                     conversation={conversation}
                     place={kept.chat}
                     sends={sends}
+                    showing={onChat}
+                    onDrawn={() => runtime.opened.drawn(sessionId)}
                     foot={
                       <>
                         {onItsWay}

@@ -62,6 +62,58 @@ impl Heard {
     }
 }
 
+/// When a message from the host came.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Arrived {
+    /// Its first bytes.
+    pub first: Instant,
+    /// Its last.
+    pub whole: Instant,
+    /// Its size as it came, compressed where it was, without what encryption
+    /// adds.
+    pub bytes: u32,
+}
+
+/// Tells when each message came, of a connection that brings their bytes split
+/// anywhere.
+#[derive(Debug)]
+pub struct Arrivals {
+    /// When the bytes of the message now read began to come.
+    began: Instant,
+    /// When something last came.
+    came: Instant,
+}
+
+impl Arrivals {
+    pub fn new() -> Self {
+        let now = Instant::now();
+        Self {
+            began: now,
+            came: now,
+        }
+    }
+
+    /// Bytes came. `between` is whether all before them was read, so that they
+    /// begin a message.
+    pub fn bytes(&mut self, between: bool) {
+        self.came = Instant::now();
+        if between {
+            self.began = self.came;
+        }
+    }
+
+    /// A message of this size was read whole. What is left began with the bytes
+    /// that ended it.
+    pub fn message(&mut self, bytes: usize) -> Arrived {
+        let first = std::mem::replace(&mut self.began, self.came);
+        Arrived {
+            first,
+            whole: self.came,
+            bytes: u32::try_from(bytes).unwrap_or(u32::MAX),
+        }
+    }
+}
+
 /// What `doing` comes to, unless nothing is heard for as long as `silence`
 /// while it goes on, or it takes longer than `most`.
 pub async fn unless_silent<T>(
@@ -116,6 +168,33 @@ mod tests {
         };
         assert_eq!(unless_silent(slow, &heard, SILENCE, most).await, None);
         start.elapsed()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_message_came_from_its_first_bytes_to_its_last() {
+        let start = Instant::now();
+        let after = |ms: u64| start + Duration::from_millis(ms);
+        let pass = |ms: u64| tokio::time::advance(Duration::from_millis(ms));
+        let mut arrivals = Arrivals::new();
+        pass(100).await;
+        arrivals.bytes(true);
+        pass(50).await;
+        // The end of one, all of another and the start of a third.
+        arrivals.bytes(false);
+        let came = |first, whole| Arrived {
+            first: after(first),
+            whole: after(whole),
+            bytes: 7,
+        };
+        assert_eq!(arrivals.message(7), came(100, 150));
+        assert_eq!(arrivals.message(7), came(150, 150));
+        pass(30).await;
+        arrivals.bytes(false);
+        assert_eq!(arrivals.message(7), came(150, 180));
+        // One that is asked for later did not begin with the last.
+        pass(500).await;
+        arrivals.bytes(true);
+        assert_eq!(arrivals.message(7), came(680, 680));
     }
 
     #[tokio::test(start_paused = true)]
