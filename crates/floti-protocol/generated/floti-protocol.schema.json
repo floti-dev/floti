@@ -14001,6 +14001,26 @@
       ],
       "type": "object"
     },
+    "SentTiming": {
+      "additionalProperties": false,
+      "description": "A timing as it is sent. Added in 4.51.",
+      "properties": {
+        "agoMs": {
+          "description": "How long ago it was over.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "timing": {
+          "$ref": "#/$defs/Timing"
+        }
+      },
+      "required": [
+        "agoMs",
+        "timing"
+      ],
+      "type": "object"
+    },
     "SessionActivation": {
       "properties": {
         "id": {
@@ -16860,7 +16880,7 @@
           "description": "A chat the user opened.",
           "properties": {
             "askedMs": {
-              "description": "Until the host was asked for it: it waits for a connection, and for its\nturn on it. 0 for one that was asked for before the tap. Where a\nconnection ended meanwhile, this and what follows are of the last.",
+              "description": "Until the host was asked for it: it waits for a connection, and for its\nturn on it. 0 for one that was asked for before the tap. Where a\nconnection ended before it came, this is of the last that it was asked\nfor on.",
               "format": "uint32",
               "minimum": 0,
               "type": [
@@ -16869,7 +16889,7 @@
               ]
             },
             "bytes": {
-              "description": "All that came from the host from the tap until the chat had, whatever it\nwas. Left out where the chat did not come.",
+              "description": "The size of the message that carries it as it came, which is compressed on\nmost connections, without the little that encryption adds.",
               "format": "uint64",
               "minimum": 0,
               "type": [
@@ -16891,7 +16911,7 @@
               ]
             },
             "firstMs": {
-              "description": "Until the first bytes of the message that carries it came.",
+              "description": "Until the first bytes of the message that carries it came. This, `wholeMs`\nand `bytes` are left out too where the phone's core does not know them.",
               "format": "uint32",
               "minimum": 0,
               "type": [
@@ -16931,7 +16951,7 @@
             },
             "way": {
               "$ref": "#/$defs/TimingWay",
-              "description": "As it was when this ended."
+              "description": "As it was when the chat came, or when this ended where it did not."
             },
             "wholeMs": {
               "description": "Until all of that message had come.",
@@ -20660,12 +20680,12 @@
       "name": "timings:add",
       "request": {
         "items": {
-          "$ref": "#/$defs/Timing"
+          "$ref": "#/$defs/SentTiming"
         },
         "type": "array"
       },
       "response": {
-        "type": "null"
+        "type": "boolean"
       }
     },
     {

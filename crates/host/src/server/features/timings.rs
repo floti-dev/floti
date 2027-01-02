@@ -4,21 +4,24 @@
 //! It is done only while there is a folder [`TIMINGS_FOLDER`] in the data
 //! folder, which the user makes by hand. The host never makes it, deletes
 //! nothing in it and sends nothing of it anywhere. Each timing is a line of JSON
-//! in the file of its day, the user's alone, with the time, this host's version
+//! in the file of its day, the user's alone, with when it was, this host's version
 //! and the protocol version its client said in `hello`, which is all a client
 //! says of its version. What a timing may hold is the protocol's to say
 //! ([`floti_protocol::channels::timings`]): numbers and fixed words.
 //!
-//! A client is answered before its timings are written, and nobody waits for
-//! that.
+//! A client is answered before its timings are written, with whether any are
+//! kept still, and nobody waits for the writing.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use floti_protocol::ProtocolVersion;
 use floti_protocol::channel::Router;
-use floti_protocol::channels::timings::{TIMINGS_AT_ONCE, Timing, TimingsAdd, TimingsWanted};
+use floti_protocol::channels::timings::{
+    SentTiming, TIMINGS_AT_ONCE, Timing, TimingsAdd, TimingsWanted,
+};
 use serde::Serialize;
 
 use super::blocking::{BlockingRoutes, Ordered};
@@ -37,7 +40,7 @@ const MOST: u64 = 50_000_000;
 pub(super) struct Timings {
     kept: Arc<Kept>,
     /// The writes, one after another.
-    writes: Ordered,
+    writes: Arc<Ordered>,
 }
 
 struct Kept {
@@ -52,6 +55,7 @@ struct Kept {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Line<'a> {
+    /// When it was, by this host's clock.
     at: &'a str,
     floti: &'static str,
     client_protocol: &'a str,
@@ -63,7 +67,7 @@ impl Timings {
     pub fn new(data: &Path) -> Self {
         Self {
             kept: Arc::new(Kept::new(data, MOST)),
-            writes: Ordered::default(),
+            writes: Arc::default(),
         }
     }
 }
@@ -81,9 +85,35 @@ impl Kept {
         self.folder.is_dir()
     }
 
+    /// Has `timings`, which came now, written down with nobody waiting for it.
+    /// Answers whether any are kept.
+    fn take(
+        self: Arc<Self>,
+        mut timings: Vec<SentTiming>,
+        from: ProtocolVersion,
+        writes: &Ordered,
+    ) -> bool {
+        if !self.wanted() {
+            return false;
+        }
+        timings.truncate(TIMINGS_AT_ONCE);
+        let now = SystemTime::now();
+        writes.spawn(move || {
+            if let Some(line) = self.add(&timings, from, now) {
+                log_line!("floti host: {line}");
+            }
+        });
+        true
+    }
+
     /// Writes `timings` down where the folder is there, and answers what is to
     /// be logged of that.
-    fn add(&self, timings: &[Timing], from: ProtocolVersion, now: SystemTime) -> Option<String> {
+    fn add(
+        &self,
+        timings: &[SentTiming],
+        from: ProtocolVersion,
+        now: SystemTime,
+    ) -> Option<String> {
         if timings.is_empty() || !self.wanted() {
             return None;
         }
@@ -97,29 +127,34 @@ impl Kept {
 
     fn write(
         &self,
-        timings: &[Timing],
+        timings: &[SentTiming],
         from: ProtocolVersion,
         now: SystemTime,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let since = now.duration_since(UNIX_EPOCH);
-        let at = iso(since.map_or(0, |since| since.as_millis() as u64));
+        let since = now.duration_since(UNIX_EPOCH).unwrap_or_default();
         let from = from.to_string();
-        let mut lines = Vec::new();
-        for timing in timings {
+        let mut days = BTreeMap::<String, Vec<u8>>::new();
+        for SentTiming { ago_ms, timing } in timings {
+            let was = since.saturating_sub(Duration::from_millis(u64::from(*ago_ms)));
+            let at = iso(was.as_millis() as u64);
+            let (day, _) = at.split_once('T').unwrap_or((&at, ""));
+            let lines = days.entry(day.to_owned()).or_default();
             let line = Line {
                 at: &at,
                 floti: FLOTI_VERSION,
                 client_protocol: &from,
                 timing: *timing,
             };
-            serde_json::to_writer(&mut lines, &line)?;
+            serde_json::to_writer(&mut *lines, &line)?;
             lines.push(b'\n');
         }
-        if size_of(&self.folder)? + lines.len() as u64 > self.most {
+        let more: usize = days.values().map(Vec::len).sum();
+        if size_of(&self.folder)? + more as u64 > self.most {
             return Err(format!("it holds {} MB", self.most / 1_000_000).into());
         }
-        let (day, _) = at.split_once('T').unwrap_or((&at, ""));
-        Native.append(&self.folder.join(format!("{day}.jsonl")), &lines)?;
+        for (day, lines) in days {
+            Native.append(&self.folder.join(format!("{day}.jsonl")), &lines)?;
+        }
         Ok(())
     }
 }
@@ -131,15 +166,9 @@ impl Feature for Timings {
                 let kept = Arc::clone(&self.kept);
                 move || Ok(kept.wanted())
             })
-            .handle::<TimingsAdd>(move |mut timings| {
-                timings.truncate(TIMINGS_AT_ONCE);
-                let kept = Arc::clone(&self.kept);
-                self.writes.spawn(move || {
-                    if let Some(line) = kept.add(&timings, protocol, SystemTime::now()) {
-                        log_line!("floti host: {line}");
-                    }
-                });
-                Ok(())
+            .handle_blocking::<TimingsAdd, _>(move |timings| {
+                let (kept, writes) = (Arc::clone(&self.kept), Arc::clone(&self.writes));
+                move || Ok(kept.take(timings, protocol, &writes))
             });
     }
 }
@@ -187,9 +216,15 @@ mod tests {
         })
     }
 
-    /// 2026-10-27T20:30:53.462Z, and so many days after.
-    fn day(after: u64) -> SystemTime {
-        UNIX_EPOCH + Duration::from_millis(1_793_133_053_462 + after * 86_400_000)
+    const DAY_MS: u32 = 86_400_000;
+
+    fn sent(ago_ms: u32, timing: Timing) -> SentTiming {
+        SentTiming { ago_ms, timing }
+    }
+
+    /// 2026-10-28T20:30:53.462Z.
+    fn now() -> SystemTime {
+        UNIX_EPOCH + Duration::from_millis(1_793_219_453_462)
     }
 
     #[test]
@@ -199,9 +234,9 @@ mod tests {
         std::fs::create_dir(&folder).unwrap();
         let kept = Kept::new(&dirs.data, MOST);
         assert!(kept.wanted());
-        assert_eq!(kept.add(&[connection()], FROM, day(0)), None);
-        assert_eq!(kept.add(&[left()], FROM, day(0)), None);
-        assert_eq!(kept.add(&[left()], FROM, day(1)), None);
+        let older = [sent(DAY_MS, connection()), sent(0, left())];
+        assert_eq!(kept.add(&older, FROM, now()), None);
+        assert_eq!(kept.add(&[sent(DAY_MS - 1_000, left())], FROM, now()), None);
 
         let first = folder.join("2026-10-27.jsonl");
         assert!(Native.owner_only(&first).unwrap());
@@ -220,7 +255,7 @@ mod tests {
                     "network": "mobile",
                 }),
                 json!({
-                    "at": "2026-10-27T20:30:53.462Z", "floti": FLOTI_VERSION,
+                    "at": "2026-10-27T20:30:54.462Z", "floti": FLOTI_VERSION,
                     "clientProtocol": "4.51", "kind": "opening", "connected": true,
                     "had": false, "askedMs": 3, "leftMs": 9_000, "way": "relayed",
                     "network": "wifi",
@@ -236,8 +271,23 @@ mod tests {
         let dirs = TestDirs::new();
         let kept = Kept::new(&dirs.data, MOST);
         assert!(!kept.wanted());
-        assert_eq!(kept.add(&[left()], FROM, day(0)), None);
+        assert_eq!(kept.add(&[sent(0, left())], FROM, now()), None);
         assert!(!dirs.data.join(TIMINGS_FOLDER).exists());
+    }
+
+    /// Outside a runtime the writes are made at once.
+    #[test]
+    fn what_is_added_is_answered_with_whether_timings_are_kept_still() {
+        let dirs = TestDirs::new();
+        let folder = dirs.data.join(TIMINGS_FOLDER);
+        std::fs::create_dir(&folder).unwrap();
+        let kept = Arc::new(Kept::new(&dirs.data, MOST));
+        let writes = Ordered::default();
+        assert!(Arc::clone(&kept).take(vec![sent(0, left())], FROM, &writes));
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(!kept.take(vec![sent(0, left())], FROM, &writes));
+        assert!(!folder.exists());
     }
 
     #[test]
@@ -247,8 +297,8 @@ mod tests {
         std::fs::create_dir(&folder).unwrap();
         std::fs::write(folder.join("earlier.jsonl"), [b' '; 1_000]).unwrap();
         let kept = Kept::new(&dirs.data, 1_100);
-        assert!(kept.add(&[left()], FROM, day(0)).is_some());
-        assert_eq!(kept.add(&[left()], FROM, day(0)), None);
+        assert!(kept.add(&[sent(0, left())], FROM, now()).is_some());
+        assert_eq!(kept.add(&[sent(0, left())], FROM, now()), None);
         assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
     }
 }

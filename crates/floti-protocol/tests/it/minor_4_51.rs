@@ -3,7 +3,7 @@
 
 use floti_protocol::channel::{from_payload, to_payload};
 use floti_protocol::channels::sessions::{ConversationSnapshot, ConversationState};
-use floti_protocol::channels::timings::Timing;
+use floti_protocol::channels::timings::{SentTiming, Timing};
 use floti_protocol::record::{Change, differences, records, records_dir};
 use floti_protocol::version::negotiate;
 use floti_protocol::{PROTOCOL_VERSION, ProtocolVersion};
@@ -35,6 +35,7 @@ fn protocol_4_51_only_adds_to_what_4_50_had() {
         [
             "ConnectionSteps",
             "ConversationSnapshot",
+            "SentTiming",
             "Timing",
             "TimingNetwork",
             "TimingWay",
@@ -70,6 +71,20 @@ fn a_timing_is_read_and_written_as_it_was_sent() {
         let read = read(&timing).unwrap();
         assert_eq!(serde_json::to_value(read).unwrap(), timing);
     }
+}
+
+#[test]
+fn a_timing_is_sent_with_how_long_ago_it_was_and_nothing_else() {
+    let sent = |value: Value| from_payload::<SentTiming>(&to_payload(&value).unwrap());
+    let timing = opening();
+    assert_eq!(
+        sent(json!({ "agoMs": 40, "timing": timing }))
+            .unwrap()
+            .ago_ms,
+        40
+    );
+    assert!(sent(json!({ "agoMs": 40, "timing": timing, "session": 4 })).is_err());
+    assert!(sent(json!({ "agoMs": "a while", "timing": timing })).is_err());
 }
 
 #[test]

@@ -72,10 +72,6 @@ const FROM_MEMORY: &[(&str, &str)] = &[
         "history:summary",
         "the last index's summary, kept in memory",
     ),
-    (
-        "timings:add",
-        "hands the timings over to be written off the connection's task, which nobody waits for",
-    ),
     ("usage:read", "answers an empty list, reading nothing"),
     ("plugins:cancel", "cancels a call held in memory"),
     ("plugins:answer", "settles a secret dialog held in memory"),

@@ -2500,12 +2500,12 @@
       "kind": "request",
       "request": {
         "items": {
-          "$ref": "#/$defs/Timing"
+          "$ref": "#/$defs/SentTiming"
         },
         "type": "array"
       },
       "response": {
-        "type": "null"
+        "type": "boolean"
       }
     },
     "timings:wanted": {
@@ -15398,6 +15398,24 @@
       },
       "required": [
         "sent"
+      ],
+      "type": "object"
+    },
+    "SentTiming": {
+      "additionalProperties": false,
+      "properties": {
+        "agoMs": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "timing": {
+          "$ref": "#/$defs/Timing"
+        }
+      },
+      "required": [
+        "agoMs",
+        "timing"
       ],
       "type": "object"
     },

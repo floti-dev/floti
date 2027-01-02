@@ -3741,11 +3741,13 @@ had: boolean,
 /**
  * Until the host was asked for it: it waits for a connection, and for its
  * turn on it. 0 for one that was asked for before the tap. Where a
- * connection ended meanwhile, this and what follows are of the last.
+ * connection ended before it came, this is of the last that it was asked
+ * for on.
  */
 askedMs?: number, 
 /**
- * Until the first bytes of the message that carries it came.
+ * Until the first bytes of the message that carries it came. This, `wholeMs`
+ * and `bytes` are left out too where the phone's core does not know them.
  */
 firstMs?: number, 
 /**
@@ -3767,12 +3769,12 @@ leftMs?: number,
  */
 hostMs?: number, 
 /**
- * All that came from the host from the tap until the chat had, whatever it
- * was. Left out where the chat did not come.
+ * The size of the message that carries it as it came, which is compressed on
+ * most connections, without the little that encryption adds.
  */
 bytes?: number, 
 /**
- * As it was when this ended.
+ * As it was when the chat came, or when this ended where it did not.
  */
 way: TimingWay, 
 /**
@@ -5554,6 +5556,15 @@ export type SentNow = {
  * longer waited, and an id that is no client's message to this session.
  */
 sent: boolean, };
+
+/**
+ * A timing as it is sent. Added in 4.51.
+ */
+export type SentTiming = { 
+/**
+ * How long ago it was over.
+ */
+agoMs: number, timing: Timing, };
 
 export type SessionActivation = { id: number, };
 
@@ -7440,7 +7451,7 @@ export interface RequestChannels {
   "template:preview": { request: TemplatePreviewRequest; response: TemplatePreview; capability: null };
   "template:rename": { request: RenameTemplateRequest; response: TemplateWriteResult; capability: null };
   "template:substitute": { request: TemplateFileRequest; response: TemplateWriteResult; capability: null };
-  "timings:add": { request: Array<Timing>; response: null; capability: null };
+  "timings:add": { request: Array<SentTiming>; response: boolean; capability: null };
   "timings:wanted": { request: null; response: boolean; capability: null };
   "update:appStays": { request: null; response: null; capability: null };
   "update:check": { request: null; response: UpdateState; capability: null };

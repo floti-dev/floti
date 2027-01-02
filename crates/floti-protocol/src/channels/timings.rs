@@ -30,9 +30,19 @@ request_channel! {
 
 request_channel! {
     /// Timings for the host to keep, at most [`TIMINGS_AT_ONCE`]. It answers
-    /// before it has written them, and drops them where it keeps none. Added in
-    /// 4.51.
-    TimingsAdd = "timings:add", Vec<Timing> => ()
+    /// before it has written them, with whether it still keeps timings: where it
+    /// does not, it dropped them, and the phone sends no more on this
+    /// connection. Added in 4.51.
+    TimingsAdd = "timings:add", Vec<SentTiming> => bool
+}
+
+/// A timing as it is sent. Added in 4.51.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SentTiming {
+    /// How long ago it was over.
+    pub ago_ms: u32,
+    pub timing: Timing,
 }
 
 /// One timing. Added in 4.51.
@@ -107,11 +117,13 @@ pub struct OpeningTiming {
     pub had: bool,
     /// Until the host was asked for it: it waits for a connection, and for its
     /// turn on it. 0 for one that was asked for before the tap. Where a
-    /// connection ended meanwhile, this and what follows are of the last.
+    /// connection ended before it came, this is of the last that it was asked
+    /// for on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub asked_ms: Option<u32>,
-    /// Until the first bytes of the message that carries it came.
+    /// Until the first bytes of the message that carries it came. This, `wholeMs`
+    /// and `bytes` are left out too where the phone's core does not know them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub first_ms: Option<u32>,
@@ -133,12 +145,12 @@ pub struct OpeningTiming {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub host_ms: Option<u32>,
-    /// All that came from the host from the tap until the chat had, whatever it
-    /// was. Left out where the chat did not come.
+    /// The size of the message that carries it as it came, which is compressed on
+    /// most connections, without the little that encryption adds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "number")]
     pub bytes: Option<u64>,
-    /// As it was when this ended.
+    /// As it was when the chat came, or when this ended where it did not.
     pub way: TimingWay,
     /// What the phone was on at the tap.
     pub network: TimingNetwork,
