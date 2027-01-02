@@ -372,8 +372,10 @@ impl Incoming {
         heard: impl Fn(),
     ) -> Result<Option<(Message, Arrived)>, String> {
         loop {
+            let unread = self.decoder.buffered();
             if let Some(message) = self.decoder.next_message().map_err(|err| err.to_string())? {
-                return Ok(Some((message, self.arrivals.message())));
+                let size = unread - self.decoder.buffered();
+                return Ok(Some((message, self.arrivals.message(size))));
             }
             let Some(data) = self.output.next().await else {
                 self.opener.finish().map_err(|err| err.to_string())?;

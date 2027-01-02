@@ -50,15 +50,17 @@ export class NotConnected extends Error {
   }
 }
 
-/** How long ago a message came from the host, in ms: its first bytes, and its last. */
-export interface CameAgo {
-  readonly first: number
-  readonly whole: number
+/** When the message that brought a snapshot came, by the phone's clock: its first bytes, and its last. */
+export interface SnapshotCame {
+  readonly firstAt: number
+  readonly wholeAt: number
+  /** Its size as it came, compressed where it was. */
+  readonly bytes: number
 }
 
 export interface LinkSubscriber {
-  /** `came` is when it did, by the core, or null or absent where that is not known. Of use only during this call. */
-  snapshot(state: unknown, came?: () => CameAgo | null): void
+  /** `came` is when it did, by the core. Absent where that is not known. */
+  snapshot(state: unknown, came?: SnapshotCame): void
   event(event: unknown): void
   missed(): void
   /** `refusal` is why the host does not serve it, or null when the connection ended. */

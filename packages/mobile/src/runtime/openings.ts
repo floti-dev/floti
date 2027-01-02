@@ -1,10 +1,14 @@
 import type {
   ConversationSnapshot,
   OpeningTiming,
-  TimingNetwork
+  TimingNetwork,
+  TimingWay
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import type { CameAgo, Link } from './ports'
+import type { Clock, Link, SnapshotCame } from './ports'
 import { msOf, wayOf } from './timings'
+
+/** How long a tap waits for its page, in ms. One whose page comes later, or never, says nothing. */
+const PAGE_WITHIN = 5_000
 
 /** What the pages tell of the chats on them. It changes nothing they do. */
 export interface ChatsOpened {
@@ -24,22 +28,22 @@ interface Tap {
   readonly at: number
   readonly connected: boolean
   readonly network: TimingNetwork
-  /** What had come by then on the connection there is. */
-  bytes: number
 }
 
 interface Opening extends Tap {
   had: boolean
   refused: boolean
-  /** When it was asked for, and came. */
+  /** When it was asked for. */
   asked: number | null
-  came: { readonly first: number; readonly whole: number; readonly hostMs: number | undefined; readonly bytes: number } | null
+  /** It came, which nothing after it changes. `when` is absent where the core does not know. */
+  came: { readonly when: SnapshotCame | undefined; readonly hostMs: number | undefined; readonly way: TimingWay } | null
 }
 
 /** Times each chat the user opens, from the tap until it is drawn or they leave it. One at a time. */
 export class Openings implements ChatsOpened {
   #link: Link | null = null
   #tap: Tap | null = null
+  #callOffTap = () => {}
   #opening: Opening | null = null
   /** The session whose page is on show. */
   #shown: number | null = null
@@ -47,9 +51,9 @@ export class Openings implements ChatsOpened {
   #drawn: number | null = null
 
   constructor(
-    private readonly now: () => number,
+    private readonly clock: Clock,
     private readonly network: () => TimingNetwork,
-    /** Told once an opening is over, with its timing where it has one. */
+    /** Told once an opening or the wait for its page is over, with its timing where it has one. */
     private readonly over: (timing: OpeningTiming | null) => void
   ) {}
 
@@ -59,7 +63,13 @@ export class Openings implements ChatsOpened {
   }
 
   tapped(session: number): void {
-    if (this.#shown !== session) this.#tap = this.#begin(session)
+    if (this.#shown === session) return
+    this.#callOffTap()
+    this.#tap = this.#begin(session)
+    this.#callOffTap = this.clock.after(PAGE_WITHIN, () => {
+      this.#tap = null
+      this.over(null)
+    })
   }
 
   /** The page of `session` is on show, or null for none. `chat` is how far its chat is. */
@@ -69,7 +79,10 @@ export class Openings implements ChatsOpened {
     const left = before && this.#timed(before, { leftMs: this.#since(before) })
     this.#opening = null
     if (session !== null) {
-      const tap = this.#tap?.session === session ? this.#tap : null
+      // No timer runs while the app is behind.
+      const isOld = this.#tap !== null && this.clock.now() - this.#tap.at >= PAGE_WITHIN
+      const tap = this.#tap?.session === session && !isOld ? this.#tap : null
+      this.#callOffTap()
       this.#tap = null
       if (tap || this.#drawn !== session) {
         this.#drawn = null
@@ -80,28 +93,22 @@ export class Openings implements ChatsOpened {
     if (left) this.over(left)
   }
 
-  /** What was on its way comes no more, and is asked for again on `link`. */
+  /** What was on its way comes no more, and is asked for again on `link`. What came stays. */
   carryOver(link: Link | null): void {
     this.#link = link
-    // The next link counts from nothing.
-    if (this.#tap) this.#tap.bytes = 0
-    if (this.#opening) Object.assign(this.#opening, { asked: null, came: null, bytes: 0 })
+    if (this.#opening?.came === null) this.#opening.asked = null
   }
 
   /** The chat of `session` is asked for. */
   asked(session: number | null): void {
     const opening = this.#of(session)
-    if (opening) opening.asked = this.now()
+    if (opening?.came === null) opening.asked = this.clock.now()
   }
 
-  /** It came. `ago` says when, where the core knows. */
-  came(session: number | null, { tookMs }: Partial<ConversationSnapshot>, ago?: () => CameAgo | null): void {
+  /** It came. `when` is when it did, where the core knows. */
+  came(session: number | null, { tookMs }: Partial<ConversationSnapshot>, when?: SnapshotCame): void {
     const opening = this.#of(session)
-    if (!opening || opening.came) return
-    const now = this.now()
-    const { first, whole } = ago?.() ?? { first: 0, whole: 0 }
-    const bytes = Math.max(0, (this.#link?.received() ?? 0) - opening.bytes)
-    opening.came = { first: now - first, whole: now - whole, hostMs: tookMs, bytes }
+    if (opening?.came === null) opening.came = { when, hostMs: tookMs, way: wayOf(this.#link) }
   }
 
   /** The host does not give it. */
@@ -139,8 +146,7 @@ export class Openings implements ChatsOpened {
   }
 
   #begin(session: number): Tap {
-    const link = this.#link
-    return { session, at: this.now(), connected: link !== null, network: this.network(), bytes: link?.received() ?? 0 }
+    return { session, at: this.clock.now(), connected: this.#link !== null, network: this.network() }
   }
 
   #of(session: number | null): Opening | null {
@@ -152,7 +158,7 @@ export class Openings implements ChatsOpened {
     this.over(timing)
   }
 
-  #since({ at }: Opening, then = this.now()): number {
+  #since({ at }: Opening, then = this.clock.now()): number {
     return msOf(then - at)
   }
 
@@ -162,14 +168,14 @@ export class Openings implements ChatsOpened {
       connected,
       had,
       ...(asked !== null && { askedMs: this.#since(opening, asked) }),
-      ...(came && {
-        firstMs: this.#since(opening, came.first),
-        wholeMs: this.#since(opening, came.whole),
-        ...(came.hostMs !== undefined && { hostMs: came.hostMs }),
-        bytes: came.bytes
+      ...(came?.when && {
+        firstMs: this.#since(opening, came.when.firstAt),
+        wholeMs: this.#since(opening, came.when.wholeAt),
+        bytes: came.when.bytes
       }),
+      ...(came?.hostMs !== undefined && { hostMs: came.hostMs }),
       ...end,
-      way: wayOf(this.#link),
+      way: came ? came.way : wayOf(this.#link),
       network
     }
   }

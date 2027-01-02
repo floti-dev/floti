@@ -216,11 +216,11 @@ class CoreLink implements Link {
   subscribe(...[channel, key, subscriber]: Parameters<Link['subscribe']>): () => void {
     try {
       const subscription = this.#made().subscribe(channel, key === null ? undefined : JSON.stringify(key), {
-        snapshot: async (state) =>
-          subscriber.snapshot(unpack(state), () => {
-            const came = subscription.snapshotCame()
-            return came ? { first: came.firstMs, whole: came.wholeMs } : null
-          }),
+        snapshot: async (state, came) =>
+          subscriber.snapshot(
+            unpack(state),
+            came && { firstAt: Number(came.firstAtMs), wholeAt: Number(came.wholeAtMs), bytes: came.bytes }
+          ),
         event: async (payload) => subscriber.event(unpack(payload)),
         missed: async () => subscriber.missed(),
         ended: async (end) => {

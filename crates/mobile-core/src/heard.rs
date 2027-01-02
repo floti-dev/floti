@@ -69,6 +69,9 @@ pub struct Arrived {
     pub first: Instant,
     /// Its last.
     pub whole: Instant,
+    /// Its size as it came, compressed where it was, without what encryption
+    /// adds.
+    pub bytes: u32,
 }
 
 /// Tells when each message came, of a connection that brings their bytes split
@@ -99,12 +102,14 @@ impl Arrivals {
         }
     }
 
-    /// A message was read whole. What is left began with the bytes that ended it.
-    pub fn message(&mut self) -> Arrived {
+    /// A message of this size was read whole. What is left began with the bytes
+    /// that ended it.
+    pub fn message(&mut self, bytes: usize) -> Arrived {
         let first = std::mem::replace(&mut self.began, self.came);
         Arrived {
             first,
             whole: self.came,
+            bytes: u32::try_from(bytes).unwrap_or(u32::MAX),
         }
     }
 }
@@ -179,16 +184,17 @@ mod tests {
         let came = |first, whole| Arrived {
             first: after(first),
             whole: after(whole),
+            bytes: 7,
         };
-        assert_eq!(arrivals.message(), came(100, 150));
-        assert_eq!(arrivals.message(), came(150, 150));
+        assert_eq!(arrivals.message(7), came(100, 150));
+        assert_eq!(arrivals.message(7), came(150, 150));
         pass(30).await;
         arrivals.bytes(false);
-        assert_eq!(arrivals.message(), came(150, 180));
+        assert_eq!(arrivals.message(7), came(150, 180));
         // One that is asked for later did not begin with the last.
         pass(500).await;
         arrivals.bytes(true);
-        assert_eq!(arrivals.message(), came(680, 680));
+        assert_eq!(arrivals.message(7), came(680, 680));
     }
 
     #[tokio::test(start_paused = true)]

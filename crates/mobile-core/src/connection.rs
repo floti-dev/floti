@@ -192,15 +192,6 @@ pub struct Received {
     pub quiet_ms: u32,
 }
 
-/// How long ago what a subscription was given last came from the host.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
-pub struct CameAgo {
-    /// The first bytes of the message that brought it.
-    pub first_ms: u32,
-    /// The last.
-    pub whole_ms: u32,
-}
-
 /// How a host is reached.
 #[derive(Clone, uniffi::Enum)]
 pub enum Reach {
@@ -856,17 +847,6 @@ impl Subscription {
         if let Some(connection) = self.connection.upgrade() {
             connection.with(|router| router.unsubscribe(self.handle));
         }
-    }
-
-    /// How long ago its last snapshot came. `None` before the first, and once
-    /// the connection or the subscription has ended.
-    pub fn snapshot_came(&self) -> Option<CameAgo> {
-        let connection = self.connection.upgrade()?;
-        let arrived = connection.with(|router| router.snapshot_arrived(self.handle))??;
-        Some(CameAgo {
-            first_ms: millis(arrived.first.elapsed()),
-            whole_ms: millis(arrived.whole.elapsed()),
-        })
     }
 }
 
